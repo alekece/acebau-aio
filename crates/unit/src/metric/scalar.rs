@@ -5,7 +5,7 @@ use crate::{Decimal, Metric, Unit};
 pub type Scalar = Metric<ScalarUnit>;
 
 /// The unit of a [`Scalar`]: none.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ScalarUnit;
 
 impl Unit for ScalarUnit {
@@ -19,8 +19,10 @@ impl Unit for ScalarUnit {
     fn symbol(self) -> Option<&'static str> {
         None
     }
+}
 
-    fn largest() -> Self {
-        Self
+impl Scalar {
+    pub fn from_number(value: impl Into<Decimal>) -> Self {
+        Self::with_unit(value, ScalarUnit)
     }
 }

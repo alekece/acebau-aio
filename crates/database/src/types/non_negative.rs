@@ -47,6 +47,9 @@ mod tests {
             *NonNegative::new(PricePerTime::default()).unwrap(),
             PricePerTime::default()
         );
-        assert_eq!(NonNegative::new(PricePerTime::new(dec!(-0.01))), Err(NonNegativeError));
+        assert_eq!(
+            NonNegative::new(PricePerTime::from_euros_per_hour(dec!(-0.01))),
+            Err(NonNegativeError)
+        );
     }
 }

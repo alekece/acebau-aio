@@ -1,8 +1,9 @@
 //! The printer machine models machines are bought as.
 
 use acebau_database::{
-    Connection, Database, IsolationLevel, Page, PageQuery, Record, Validated,
-    models::{MachineModel, MachineModelId, MachineModelPatch, MachineModelPrintProfile, PrintProfile},
+    Connection, Database, DeletionImpact, IsolationLevel, Page, PageQuery, Record, Validated,
+    models::{MachineModel, MachineModelId, MachineModelPatch},
+    views::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
 };
 use axum::{extract::State, http::StatusCode};
 
@@ -53,9 +54,9 @@ pub async fn create_machine_model(
 /// Reads a model.
 #[utoipa::path(
     get,
-    path = "/api/machine-models/{id}",
+    path = "/api/machine-models/{machine_model_id}",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
         (status = OK, description = "The model", body = ModelRecord),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
@@ -64,18 +65,18 @@ pub async fn create_machine_model(
 )]
 pub async fn get_machine_model(
     database: State<Database>,
-    id: Path<MachineModelId>,
+    machine_model_id: Path<MachineModelId>,
 ) -> Result<Json<ModelRecord>, ErrorResponse> {
-    crud::get::<MachineModel>(database, id).await
+    crud::get::<MachineModel>(database, machine_model_id).await
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
 /// model as it is.
 #[utoipa::path(
     patch,
-    path = "/api/machine-models/{id}",
+    path = "/api/machine-models/{machine_model_id}",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     request_body = MachineModelPatch,
     responses(
         (status = OK, description = "The model as saved", body = ModelRecord),
@@ -87,38 +88,64 @@ pub async fn get_machine_model(
 )]
 pub async fn update_machine_model(
     database: State<Database>,
-    id: Path<MachineModelId>,
+    machine_model_id: Path<MachineModelId>,
     patch: Json<MachineModelPatch>,
 ) -> Result<Json<ModelRecord>, ErrorResponse> {
-    crud::update::<MachineModel>(database, id, patch).await
+    crud::update::<MachineModel>(database, machine_model_id, patch).await
 }
 
-/// Deletes a model for good.
+/// Lists what deleting a model deletes with it: its machines and the print profiles for it, each naming
+/// `machine_model_id`, which a replacement given to the deletion takes instead.
+#[utoipa::path(
+    get,
+    path = "/api/machine-models/{machine_model_id}/deletion-impact",
+    tag = "machine-models",
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
+    responses(
+        (status = OK, description = "What deleting the model deletes with it, by kind then label", body = Vec<DeletionImpact>),
+        (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_machine_model_deletion_impact(
+    database: State<Database>,
+    machine_model_id: Path<MachineModelId>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    crud::deletion_impact::<MachineModel>(database, machine_model_id).await
+}
+
+/// Deletes a model for good, with its machines and the print profiles for it, unless a replacement takes them.
 #[utoipa::path(
     delete,
-    path = "/api/machine-models/{id}",
+    path = "/api/machine-models/{machine_model_id}",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(
+        ("machine_model_id" = MachineModelId, Path, description = "The model's identifier"),
+        ("replacement_id" = Option<MachineModelId>, Query, description = "Another model, which the deleted model's machines and print profiles take instead"),
+    ),
     responses(
-        (status = NO_CONTENT, description = "The model is deleted"),
+        (status = NO_CONTENT, description = "The model is deleted, its machines and print profiles moved to the replacement or deleted"),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
+        (status = CONFLICT, description = "The listed print profiles are for a piece version and nozzle diameter the replacement has a profile for (`replacement_duplicates`); nothing changes", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another model (`unknown_reference`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_machine_model(
     database: State<Database>,
-    id: Path<MachineModelId>,
+    machine_model_id: Path<MachineModelId>,
+    replacement: Query<crud::Replacement<MachineModelId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<MachineModel>(database, id).await
+    crud::delete_or_replace::<MachineModel>(database, machine_model_id, replacement).await
 }
 
 /// Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model
 /// deletes.
 #[utoipa::path(
     get,
-    path = "/api/machine-models/{id}/print-profiles",
+    path = "/api/machine-models/{machine_model_id}/print-profiles",
     tag = "machine-models",
-    params(("id" = MachineModelId, Path, description = "The model's identifier")),
+    params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
         (status = OK, description = "The model's print profiles, by printed piece reference then version number", body = Vec<MachineModelPrintProfile>),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
@@ -127,13 +154,19 @@ pub async fn delete_machine_model(
 )]
 pub async fn list_machine_model_print_profiles(
     State(mut database): State<Database>,
-    Path(id): Path<MachineModelId>,
+    Path(machine_model_id): Path<MachineModelId>,
 ) -> Result<Json<Vec<MachineModelPrintProfile>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    transaction.repository::<MachineModel>().ensure_exists(id).await?;
+    transaction
+        .repository::<MachineModel>()
+        .ensure_exists(machine_model_id)
+        .await?;
 
-    let profiles = transaction.repository::<PrintProfile>().of_machine_model(id).await?;
+    let filter = MachineModelPrintProfileFilter {
+        machine_model_id: Some(machine_model_id),
+    };
+    let profiles = transaction.view::<MachineModelPrintProfile>().find(filter).await?;
 
     transaction.commit().await?;
 
@@ -335,5 +368,150 @@ mod tests {
                 assert_eq!(error["code"], "not_found", "{uri}");
             }
         }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_model_lists_then_deletes_its_machines_and_print_profiles(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = app.create("/api/machine-models", &model("Bambu Lab", "P1S")).await;
+        let a1 = app.create("/api/machine-models", &model("Bambu Lab", "A1")).await;
+        let p1s_uri = format!("/api/machine-models/{}", p1s["id"]);
+        let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
+        let environment = app.create("/api/environments", &environment).await;
+        let machine = json!({
+            "nickname": "Bambi",
+            "machine_model_id": p1s["id"],
+            "environment_id": environment["id"],
+            "purchase_price": "549",
+            "nozzle_diameter": "400",
+            "printed_time": "0",
+        });
+        let machine = app.create("/api/machines", &machine).await;
+        let piece = app
+            .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
+            .await;
+        let piece_version = &piece["current_version"]["id"];
+        let profiles_uri = format!("/api/printed-pieces/{}/versions/{piece_version}/profiles", piece["id"]);
+        let profile = json!({
+            "machine_model_id": p1s["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
+        });
+        let profile = app.create(&profiles_uri, &profile).await;
+
+        assert_eq!(
+            app.get(&format!("{p1s_uri}/deletion-impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    {
+                        "kind": "machine",
+                        "id": machine["id"],
+                        "label": "Bambi",
+                        "parents": [],
+                        "effect": "deleted",
+                        "field": "machine_model_id",
+                        "takes": [],
+                    },
+                    {
+                        "kind": "print_profile",
+                        "id": profile["id"],
+                        "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+                        "parents": [
+                            { "kind": "printed_piece", "id": piece["id"] },
+                            { "kind": "printed_piece_version", "id": piece_version },
+                        ],
+                        "effect": "deleted",
+                        "field": "machine_model_id",
+                        "takes": [],
+                    },
+                ])
+            )
+        );
+        assert_eq!(
+            app.get(&format!("/api/machine-models/{}/deletion-impact", a1["id"]))
+                .await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(app.delete(&p1s_uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(
+            app.get(&format!("/api/machines/{}", machine["id"])).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(app.get(&profiles_uri).await, (StatusCode::OK, json!([])));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_replacement_takes_the_machines_and_print_profiles_of_a_deleted_model_unless_they_would_duplicate(
+        pool: PgPool,
+    ) {
+        let app = TestApp::new(pool);
+        let p1s = app.create("/api/machine-models", &model("Bambu Lab", "P1S")).await;
+        let a1 = app.create("/api/machine-models", &model("Bambu Lab", "A1")).await;
+        let p1s_uri = format!("/api/machine-models/{}", p1s["id"]);
+        let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
+        let environment = app.create("/api/environments", &environment).await;
+        let machine = json!({
+            "nickname": "Bambi",
+            "machine_model_id": p1s["id"],
+            "environment_id": environment["id"],
+            "purchase_price": "549",
+            "nozzle_diameter": "400",
+            "printed_time": "0",
+        });
+        let machine = app.create("/api/machines", &machine).await;
+        let piece = app
+            .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
+            .await;
+        let piece_version = &piece["current_version"]["id"];
+        let profiles_uri = format!("/api/printed-pieces/{}/versions/{piece_version}/profiles", piece["id"]);
+        let profile = |model: &Value| {
+            json!({
+                "machine_model_id": model["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
+            })
+        };
+        let p1s_profile = app.create(&profiles_uri, &profile(&p1s)).await;
+        let a1_profile = app.create(&profiles_uri, &profile(&a1)).await;
+        let replaced_uri = format!("{p1s_uri}?replacement_id={}", a1["id"]);
+        let (status, error) = app.delete(&replaced_uri).await;
+
+        assert_eq!(status, StatusCode::CONFLICT, "{error}");
+        assert_eq!(error["code"], "replacement_duplicates");
+        assert_eq!(
+            error["items"],
+            json!([{
+                    "kind": "print_profile",
+                    "id": p1s_profile["id"],
+                    "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+                    "parents": [
+                        { "kind": "printed_piece", "id": piece["id"] },
+                        { "kind": "printed_piece_version", "id": piece_version },
+                ],
+            }])
+        );
+        assert_eq!(
+            app.get(&p1s_uri).await.0,
+            StatusCode::OK,
+            "a refused replacement changes nothing"
+        );
+        assert_eq!(
+            app.delete(&format!("{profiles_uri}/{}", a1_profile["id"])).await.0,
+            StatusCode::NO_CONTENT
+        );
+
+        let (status, body) = app.delete(&replaced_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(app.get(&p1s_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.get(&format!("/api/machines/{}", machine["id"])).await.1["machine_model_id"],
+            a1["id"]
+        );
+
+        let (_, profiles) = app.get(&profiles_uri).await;
+
+        assert_eq!(
+            (&profiles[0]["id"], &profiles[0]["machine_model_id"]),
+            (&p1s_profile["id"], &a1["id"]),
+            "the profile moves to the replacement"
+        );
     }
 }

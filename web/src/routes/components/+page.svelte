@@ -2,6 +2,7 @@
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import SpoolIcon from '@lucide/svelte/icons/spool';
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
@@ -13,7 +14,6 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
-	import { euros, exactly } from '#lib/format.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -32,42 +32,49 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import {
-		bestOf,
-		blankFilament,
-		duration,
-		filamentName,
-		filaments,
-		models,
-		printedProfiles,
-		setPrintedProfiles,
-		units,
-		type ExampleKind,
-		type Filament,
-		type Kind,
-		type Profile
-	} from './example.svelte.js';
+	import { type Model } from '../machines/machines.js';
+	import { type Kind } from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
+	import {
+		filamentBody,
+		filamentForm,
+		filamentName,
+		kilogramPriceText,
+		listFilamentChoices,
+		listFilamentKinds,
+		listFilaments,
+		type Filament,
+		type FilamentChoices,
+		type FilamentForm
+	} from './filaments.js';
 	import MaterialFields from './MaterialFields.svelte';
 	import {
+		listMaterialCategories,
 		listMaterials,
 		materialBody,
 		materialForm,
+		unitPriceText,
 		type Material,
 		type MaterialForm
 	} from './materials.js';
+	import { listSupplierOffers } from './offers.js';
 	import PieceFields from './PieceFields.svelte';
 	import {
+		addProfile as postProfile,
 		attachFile,
+		durationText,
 		listPieces,
+		massText,
+		newProfileForm,
 		pieceDescription,
 		pieceForm,
+		profileReady,
 		type PieceDraft,
-		type PrintedPiece
+		type PrintedPiece,
+		type ProfileForm
 	} from './pieces.js';
 	import ProfileFields from './ProfileFields.svelte';
 	import SupplierFields from './SupplierFields.svelte';
@@ -79,16 +86,6 @@
 		type Supplier,
 		type SupplierForm
 	} from './suppliers.js';
-
-	const euro = euros();
-	const preciseEuro = new Intl.NumberFormat(getLocale(), {
-		style: 'currency',
-		currency: 'EUR',
-		maximumFractionDigits: 3
-	});
-	const gram = new Intl.NumberFormat(getLocale(), { style: 'unit', unit: 'gram' });
-
-	const lists: Record<ExampleKind, Filament[]> = { filaments };
 
 	const addLabels: Record<Kind, () => string> = {
 		pieces: m.piece_add,
@@ -105,10 +102,12 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Kind; copy: boolean } | null>(null);
-	let draft = $state<Filament | MaterialForm | SupplierForm | PieceDraft>(blankFilament());
+	let draft = $state<FilamentForm | MaterialForm | SupplierForm | PieceDraft>(filamentForm());
 	let draftInvalid = $state(false);
 	// The category a material copy keeps, until the dialog edits it.
 	let draftCategory = $state<number | null>(null);
+	// What a filament's fields pick from, once loaded.
+	let filamentChoices = $state<FilamentChoices>({ brands: [], kinds: [], colours: [] });
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -116,30 +115,36 @@
 		remove: () => unknown;
 	} | null>(null);
 	let deleting = $state(false);
+	// The piece whose first profile the dialog adds, with the profile's fields and the models it can be for.
 	let profiled = $state<PrintedPiece | null>(null);
-	let profile = $state<Profile>({
-		model: '',
-		nozzle: '',
-		minutes: '',
-		grams: '',
-		perPlate: '1',
-		quality: 3
-	});
+	let profile = $state<ProfileForm>(newProfileForm());
+	let profileModels = $state<Model[]>([]);
 
 	const pieces = new ApiList(listPieces);
 	const materials = new ApiList(listMaterials);
+	const materialCategories = new ApiList(listMaterialCategories);
+	const filaments = new ApiList(listFilaments);
+	const filamentKinds = new ApiList(listFilamentKinds);
 	const suppliers = new ApiList(listSuppliers);
 
 	const views = {
 		pieces: new TableView(() => pieces.items, {
 			reference: (piece) => piece.reference,
 			version: (piece) => piece.current_version.number,
-			profiles: (piece) => profilesOf(piece).length,
-			time: (piece) => Number(bestOf(profilesOf(piece))?.minutes ?? Infinity),
-			filament: (piece) => Number(bestOf(profilesOf(piece))?.grams ?? Infinity)
+			profiles: (piece) => piece.profile_count,
+			// A piece without profiles has no best one and sorts after every profiled one.
+			time: {
+				key: (piece) => new Big(piece.best_profile?.printing_time ?? Number.MAX_SAFE_INTEGER),
+				text: bestTimeText
+			},
+			filament: {
+				key: (piece) => new Big(piece.best_profile?.filament_mass ?? Number.MAX_SAFE_INTEGER),
+				text: bestMassText
+			}
 		}),
 		materials: new TableView(() => materials.items, {
 			name: (material) => material.name,
+			category: categoryText,
 			price: {
 				// A material without offers has no price and sorts after every priced one.
 				key: (material) => new Big(material.best_price ?? Number.MAX_SAFE_INTEGER),
@@ -147,12 +152,16 @@
 			},
 			offers: (material) => material.offer_count
 		}),
-		filaments: new TableView(() => filaments, {
+		filaments: new TableView(() => filaments.items, {
 			brand: (filament) => filament.brand,
-			type: (filament) => filament.type,
-			color: (filament) => filament.color,
-			price: (filament) => filament.price,
-			offers: (filament) => filament.offers.length
+			kind: kindText,
+			colour: (filament) => filament.colour,
+			price: {
+				// A filament without offers has no price and sorts after every priced one.
+				key: (filament) => new Big(filament.best_price ?? Number.MAX_SAFE_INTEGER),
+				text: (filament) => kilogramPriceText(filament.best_price)
+			},
+			offers: (filament) => filament.offer_count
 		}),
 		suppliers: new TableView(() => suppliers.items, {
 			name: (supplier) => supplier.name,
@@ -163,39 +172,54 @@
 		})
 	};
 
-	/** Opens the item's own page, where all its fields are edited. */
-	function pageOf(kind: ExampleKind, item: Filament) {
-		return resolve('/components/[kind]/[index]', {
-			kind,
-			index: String(lists[kind].indexOf(item))
-		});
-	}
-
-	function open(kind: ExampleKind, item: Filament, section?: string) {
-		void goto(pageOf(kind, item)).then(() =>
-			section ? document.getElementById(section)?.scrollIntoView() : undefined
-		);
-	}
-
-	/** The page of an item from the API, where all its fields are edited, found by its identifier. */
-	function recordPage(kind: Exclude<Kind, ExampleKind>, record: { id: number }) {
+	/** The page of an item, where all its fields are edited, found by its identifier. */
+	function recordPage(kind: Kind, record: { id: number }) {
 		return resolve('/components/[kind]/[index]', { kind, index: String(record.id) });
 	}
 
-	function openRecord(kind: Exclude<Kind, ExampleKind>, record: { id: number }) {
+	function openRecord(kind: Kind, record: { id: number }) {
 		void goto(recordPage(kind, record));
+	}
+
+	/** The name of the material's category, or a dash without one. */
+	function categoryText(material: Material) {
+		return materialCategories.items.find((entry) => entry.id === material.category_id)?.name ?? '—';
 	}
 
 	/** The material's best price per unit, such as « 1,25 €/m », or a dash without offers. */
 	function bestPriceText(material: Material) {
-		if (material.best_price === null) return '—';
-
-		return `${exactly(preciseEuro, material.best_price)}${units[material.unit].per()}`;
+		return unitPriceText(material.best_price, material.unit);
 	}
 
-	/** The profiles of the piece's current version. */
-	function profilesOf(piece: PrintedPiece) {
-		return printedProfiles(piece.current_version.id);
+	/** The name of the filament's kind, or an empty text without one. */
+	function kindName(filament: Filament) {
+		return filamentKinds.items.find((entry) => entry.id === filament.kind_id)?.name ?? '';
+	}
+
+	/** The name of the filament's kind, or a dash without one. */
+	function kindText(filament: Filament) {
+		return kindName(filament) || '—';
+	}
+
+	/** Lists what a filament's fields pick from, for the dialog. */
+	function loadFilamentChoices() {
+		filamentChoices = { brands: [], kinds: [], colours: [] };
+		listFilamentKinds()
+			.then(listFilamentChoices)
+			.then(
+				(choices) => (filamentChoices = choices),
+				(error: unknown) => toast.error(ApiError.message(error))
+			);
+	}
+
+	/** The printing time of the piece's best profile, such as « 1 h 24 », or a dash without profiles. */
+	function bestTimeText(piece: PrintedPiece) {
+		return piece.best_profile ? durationText(piece.best_profile.printing_time) : '—';
+	}
+
+	/** The filament mass of the piece's best profile, such as « 70 g », or a dash without profiles. */
+	function bestMassText(piece: PrintedPiece) {
+		return piece.best_profile ? massText(piece.best_profile.filament_mass) : '—';
 	}
 
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
@@ -218,6 +242,9 @@
 		untrack(() => {
 			void reload(pieces);
 			void reload(materials);
+			void reload(materialCategories);
+			void reload(filaments);
+			void reload(filamentKinds);
 			void reload(suppliers);
 		});
 	});
@@ -225,30 +252,33 @@
 	/** Adds the first profile of a piece from the list, without opening the piece. */
 	function startProfile(piece: PrintedPiece) {
 		profiled = piece;
-		profile = {
-			model: models[0],
-			nozzle: '0.4',
-			minutes: '',
-			grams: '',
-			perPlate: '1',
-			quality: 3
-		};
+		profile = newProfileForm();
+		ApiError.unwrap(api.GET('/api/machine-models')).then(
+			(page) => (profileModels = page.records),
+			(error: unknown) => toast.error(ApiError.message(error))
+		);
 	}
 
+	/** Adds the profile to the piece's current version, then lists the pieces with it. */
 	async function addProfile() {
-		const piece = profiled;
-		const added = $state.snapshot(profile);
+		if (!profiled) return;
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		if (piece) setPrintedProfiles(piece.current_version.id, [...profilesOf(piece), added]);
-		setTimeout(() => (profiled = null), 500);
+		const { id, current_version } = profiled;
+
+		await postProfile(id, current_version.id, $state.snapshot(profile)).catch(failed);
+		profiled = null;
+		await reload(pieces);
 	}
 
 	function startCreating(kind: Kind) {
 		if (kind === 'pieces') draft = { reference: '', description: '', file: null };
 		else if (kind === 'materials')
 			draft = materialForm({ name: '', unit: 'piece', kind: 'component' });
-		else draft = kind === 'suppliers' ? supplierForm({ name: '' }) : blankFilament();
+		else if (kind === 'suppliers') draft = supplierForm({ name: '' });
+		else {
+			draft = filamentForm();
+			loadFilamentChoices();
+		}
 		draftInvalid = false;
 		draftCategory = null;
 		creating = { kind, copy: false };
@@ -276,13 +306,13 @@
 		creating = { kind: 'pieces', copy: true };
 	}
 
-	/** Prefills the dialog with the item's fields, so the copy can be adjusted or cancelled before it exists. */
-	function startDuplicating(kind: ExampleKind, item: Filament) {
-		const copy = structuredClone<Filament>($state.snapshot(item));
+	/** Prefills the dialog with the filament's fields, its colour marked as a copy. */
+	function startDuplicatingFilament(filament: Filament) {
+		const form = filamentForm(filament, kindName(filament));
 
-		copy.color = m.copy_of({ name: copy.color });
-		draft = copy;
-		creating = { kind, copy: true };
+		draft = { ...form, colour: m.copy_of({ name: form.colour }) };
+		loadFilamentChoices();
+		creating = { kind: 'filaments', copy: true };
 	}
 
 	/** Creates the item, then opens it to fill in the rest. */
@@ -330,16 +360,13 @@
 			return;
 		}
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
-		setTimeout(() => {
-			if (!kind) return;
+		if (kind === 'filaments') {
+			const body = filamentBody(item as FilamentForm);
+			const created = await ApiError.unwrap(api.POST('/api/filaments', { body })).catch(failed);
 
-			const list = lists[kind];
-
-			list.push(item as Filament);
-			open(kind, list[list.length - 1]);
 			creating = null;
-		}, 500);
+			openRecord('filaments', created);
+		}
 	}
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
@@ -351,17 +378,21 @@
 		await deletion?.remove();
 	}
 
-	function without<Entry>(items: Entry[], item: Entry) {
-		return async () => {
-			await new Promise((resolve) => setTimeout(resolve, 800));
-			items.splice(items.indexOf(item), 1);
-		};
+	/** Deletes the filament for good, with its offers, then lists what remains. */
+	async function deleteFilament(filament: Filament) {
+		const request = api.DELETE('/api/filaments/{filament_id}', {
+			params: { path: { filament_id: filament.id } }
+		});
+
+		await ApiError.unwrap(request).catch(failed);
+		filaments.deleted(filament.id);
+		await reload(filaments);
 	}
 
 	/** Deletes the piece for good, with its versions and their files, then lists what remains. */
 	async function deletePiece(piece: PrintedPiece) {
-		const request = api.DELETE('/api/printed-pieces/{id}', {
-			params: { path: { id: piece.id } }
+		const request = api.DELETE('/api/printed-pieces/{printed_piece_id}', {
+			params: { path: { printed_piece_id: piece.id } }
 		});
 
 		await ApiError.unwrap(request).catch(failed);
@@ -371,20 +402,40 @@
 
 	/** Deletes the material for good, with its offers, then lists what remains. */
 	async function deleteMaterial(material: Material) {
-		const request = api.DELETE('/api/materials/{id}', { params: { path: { id: material.id } } });
+		const request = api.DELETE('/api/materials/{material_id}', {
+			params: { path: { material_id: material.id } }
+		});
 
 		await ApiError.unwrap(request).catch(failed);
 		materials.deleted(material.id);
 		await reload(materials);
 	}
 
-	/** Deletes the supplier for good, then lists what remains. */
+	/** Asks to delete the supplier, listing the materials and filaments whose offers it would delete. */
+	async function askSupplierDeletion(supplier: Supplier) {
+		const offers = await listSupplierOffers(supplier.id).catch(failed);
+		const items = [...new Set(offers.map((offer) => offer.item_name))];
+
+		askDeletion({
+			title: m.delete_title({ name: supplier.name }),
+			description:
+				items.length > 0
+					? m.supplier_delete_cascade_description()
+					: m.supplier_delete_description(),
+			alsoDeleted: items,
+			remove: () => deleteSupplier(supplier)
+		});
+	}
+
+	/** Deletes the supplier for good, with its offers, then lists what remains and the prices left. */
 	async function deleteSupplier(supplier: Supplier) {
-		const request = api.DELETE('/api/suppliers/{id}', { params: { path: { id: supplier.id } } });
+		const request = api.DELETE('/api/suppliers/{supplier_id}', {
+			params: { path: { supplier_id: supplier.id } }
+		});
 
 		await ApiError.unwrap(request).catch(failed);
 		suppliers.deleted(supplier.id);
-		await reload(suppliers);
+		await Promise.all([reload(suppliers), reload(materials), reload(filaments)]);
 	}
 </script>
 
@@ -459,18 +510,12 @@
 								<Table.Cell>
 									<Badge variant="secondary">v{piece.current_version.number}</Badge>
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{profilesOf(piece).length}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{@const best = bestOf(profilesOf(piece))}
-									{best ? duration(Number(best.minutes)) : '—'}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{@const best = bestOf(profilesOf(piece))}
-									{best ? gram.format(Number(best.grams)) : '—'}
-								</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{piece.profile_count}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{bestTimeText(piece)}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{bestMassText(piece)}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										warning={profilesOf(piece).length
+										warning={piece.profile_count
 											? undefined
 											: {
 													label: m.piece_no_profile_short(),
@@ -503,6 +548,12 @@
 							<SortableHead view={views.materials} column="name" label={m.material_name()} />
 							<SortableHead
 								view={views.materials}
+								column="category"
+								label={m.material_category()}
+								class="w-48"
+							/>
+							<SortableHead
+								view={views.materials}
 								column="price"
 								label={m.material_best_price()}
 								class="w-40"
@@ -528,12 +579,19 @@
 								<Table.Cell>
 									<RowLink href={recordPage('materials', material)}>{material.name}</RowLink>
 								</Table.Cell>
+								<Table.Cell>{categoryText(material)}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									{bestPriceText(material)}
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">{material.offer_count}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
+										warning={!material.category_id
+											? {
+													label: m.material_no_category(),
+													onclick: () => openRecord('materials', material)
+												}
+											: undefined}
 										onduplicate={() => startDuplicatingMaterial(material)}
 										ondelete={() =>
 											askDeletion({
@@ -545,7 +603,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={4} icon={PackageIcon} label={m.material_none()} />
+							<EmptyRow columns={5} icon={PackageIcon} label={m.material_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -559,8 +617,8 @@
 					<Table.Header>
 						<Table.Row>
 							<SortableHead view={views.filaments} column="brand" label={m.filament_brand()} />
-							<SortableHead view={views.filaments} column="type" label={m.filament_type()} />
-							<SortableHead view={views.filaments} column="color" label={m.filament_color()} />
+							<SortableHead view={views.filaments} column="kind" label={m.filament_type()} />
+							<SortableHead view={views.filaments} column="colour" label={m.filament_color()} />
 							<SortableHead
 								view={views.filaments}
 								column="price"
@@ -579,36 +637,41 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each views.filaments.rows as filament (filament)}
+						{#each views.filaments.rows as filament (filament.id)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) => isRowClick(event) && open('filaments', filament)}
+								onclick={(event: MouseEvent) =>
+									isRowClick(event) && openRecord('filaments', filament)}
 							>
 								<Table.Cell>
-									<RowLink href={pageOf('filaments', filament)}>{filament.brand}</RowLink>
+									<RowLink href={recordPage('filaments', filament)}>{filament.brand}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{filament.type}</Table.Cell>
+								<Table.Cell>{kindText(filament)}</Table.Cell>
 								<Table.Cell>
 									<span class="flex items-center gap-2">
-										<SwatchDot color={filament.swatch} />{filament.color}
+										<SwatchDot color={filament.shade} />{filament.colour}
 									</span>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(filament.price)}{m.per_kilogram()}
+									{kilogramPriceText(filament.best_price)}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{filament.offers.length}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{filament.offer_count}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										onduplicate={() => startDuplicating('filaments', filament)}
+										onduplicate={() => startDuplicatingFilament(filament)}
 										ondelete={() =>
 											askDeletion({
-												title: m.delete_title({ name: filamentName(filament) }),
+												title: m.delete_title({
+													name: filamentName({ ...filament, kind: kindName(filament) })
+												}),
 												description: m.filament_delete_description(),
-												remove: without(filaments, filament)
+												remove: () => deleteFilament(filament)
 											})}
 									/>
 								</Table.Cell>
 							</Table.Row>
+						{:else}
+							<EmptyRow columns={6} icon={SpoolIcon} label={m.filament_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -646,12 +709,7 @@
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicatingSupplier(supplier)}
-										ondelete={() =>
-											askDeletion({
-												title: m.delete_title({ name: supplier.name }),
-												description: m.supplier_delete_description(),
-												remove: () => deleteSupplier(supplier)
-											})}
+										ondelete={() => askSupplierDeletion(supplier)}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -664,10 +722,6 @@
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>
-
-	{#if tab.current === 'pieces' || tab.current === 'filaments'}
-		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
-	{/if}
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
@@ -690,7 +744,11 @@
 			{:else if creating?.kind === 'materials'}
 				<MaterialFields bind:material={draft as MaterialForm} onchange={() => {}} />
 			{:else if creating?.kind === 'filaments'}
-				<FilamentFields bind:filament={draft as Filament} />
+				<FilamentFields
+					bind:filament={draft as FilamentForm}
+					bind:choices={filamentChoices}
+					onchange={() => {}}
+				/>
 			{:else if creating?.kind === 'suppliers'}
 				<SupplierFields bind:supplier={draft as SupplierForm} bind:invalid={draftInvalid} />
 			{/if}
@@ -714,14 +772,16 @@
 			<Dialog.Title>{m.profile_add()}</Dialog.Title>
 			<Dialog.Description>{profiled?.reference}</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group><ProfileFields bind:profile /></Field.Group>
+		<Field.Group><ProfileFields bind:profile models={profileModels} /></Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addProfile}>{m.create()}</ActionButton>
+			<ActionButton action={addProfile} disabled={!profileReady(profile)}>
+				{m.create()}
+			</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

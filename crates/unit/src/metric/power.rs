@@ -4,7 +4,7 @@ use crate::{Decimal, Metric, Unit};
 pub type Power = Metric<PowerUnit>;
 
 /// A unit of power.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PowerUnit {
     #[default]
     Watt,
@@ -27,10 +27,6 @@ impl Unit for PowerUnit {
             Self::Watt => "W",
             Self::Kilowatt => "kW",
         })
-    }
-
-    fn largest() -> Self {
-        Self::Kilowatt
     }
 }
 

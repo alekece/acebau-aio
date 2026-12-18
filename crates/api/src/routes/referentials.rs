@@ -2,17 +2,19 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    Connection, Database, Expanded, IsolationLevel, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
     models::{
-        NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryFilter, ReferentialEntryId,
-        ReferentialEntryPatch, ReferentialEntryUse, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
+        NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
+        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind,
+        ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
+    views::{ReferentialEntryUse, ReferentialEntryUseFilter},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 
-use crate::{json::Json, path::Path, response::ErrorResponse, routes::crud};
+use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
 
 /// A referential with how many entries it holds, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -124,9 +126,9 @@ pub async fn create_referential(
 /// Reads a referential.
 #[utoipa::path(
     get,
-    path = "/api/referentials/{id}",
+    path = "/api/referentials/{referential_id}",
     tag = "referentials",
-    params(("id" = ReferentialId, Path, description = "The referential's identifier")),
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
     responses(
         (status = OK, description = "The referential", body = ReferentialResponse),
         (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
@@ -135,9 +137,12 @@ pub async fn create_referential(
 )]
 pub async fn get_referential(
     State(mut database): State<Database>,
-    Path(id): Path<ReferentialId>,
+    Path(referential_id): Path<ReferentialId>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
-    let record = database.repository::<Expanded<Referential>>().fetch_by_id(id).await?;
+    let record = database
+        .repository::<Expanded<Referential>>()
+        .fetch_by_id(referential_id)
+        .await?;
 
     Ok(Json(record.into()))
 }
@@ -146,9 +151,9 @@ pub async fn get_referential(
 /// nothing and answers the referential as it is.
 #[utoipa::path(
     patch,
-    path = "/api/referentials/{id}",
+    path = "/api/referentials/{referential_id}",
     tag = "referentials",
-    params(("id" = ReferentialId, Path, description = "The referential's identifier")),
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
     request_body = ReferentialPatch,
     responses(
         (status = OK, description = "The referential as saved", body = ReferentialResponse),
@@ -160,43 +165,78 @@ pub async fn get_referential(
 )]
 pub async fn update_referential(
     State(mut database): State<Database>,
-    Path(id): Path<ReferentialId>,
+    Path(referential_id): Path<ReferentialId>,
     Json(patch): Json<ReferentialPatch>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
     let record = database
         .repository::<Referential>()
-        .update_then_expand(id, patch)
+        .update_then_expand(referential_id, patch)
         .await?;
 
     Ok(Json(record.into()))
 }
 
-/// Deletes a referential created by the user and its entries for good.
+/// Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the
+/// options using it, each taking the variants taking one of its values.
+#[utoipa::path(
+    get,
+    path = "/api/referentials/{referential_id}/deletion-impact",
+    tag = "referentials",
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
+    responses(
+        (status = OK, description = "What deleting the referential deletes with it, by kind then label", body = Vec<DeletionImpact>),
+        (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The referential is built in", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_referential_deletion_impact(
+    State(mut database): State<Database>,
+    Path(referential_id): Path<ReferentialId>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    Ok(Json(
+        database
+            .repository::<Referential>()
+            .deletion_impact(referential_id)
+            .await?,
+    ))
+}
+
+/// Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
+/// the variants taking one of its values, with their photos unless something else holds them.
 #[utoipa::path(
     delete,
-    path = "/api/referentials/{id}",
+    path = "/api/referentials/{referential_id}",
     tag = "referentials",
-    params(("id" = ReferentialId, Path, description = "The referential's identifier")),
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The referential and its entries are deleted"),
+        (status = NO_CONTENT, description = "The referential, its entries, the options using it and the variants taking one of its values are deleted"),
         (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The referential is built in", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_referential(
-    database: State<Database>,
-    id: Path<ReferentialId>,
+    State(mut database): State<Database>,
+    State(files): State<Files>,
+    Path(referential_id): Path<ReferentialId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Referential>(database, id).await
+    let removed_file_keys = database
+        .repository::<Referential>()
+        .delete_with_removed_file_keys(referential_id)
+        .await?;
+
+    files.discard_unkept(&removed_file_keys).await;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists a referential's entries, in their order, from the first one created.
 #[utoipa::path(
     get,
-    path = "/api/referentials/{id}/entries",
+    path = "/api/referentials/{referential_id}/entries",
     tag = "referentials",
-    params(("id" = ReferentialId, Path, description = "The referential's identifier")),
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
     responses(
         (status = OK, description = "The referential's entries, in their order", body = Vec<ReferentialEntryResponse>),
         (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
@@ -205,16 +245,19 @@ pub async fn delete_referential(
 )]
 pub async fn list_entries(
     State(mut database): State<Database>,
-    Path(id): Path<ReferentialId>,
+    Path(referential_id): Path<ReferentialId>,
 ) -> Result<Json<Vec<ReferentialEntryResponse>>, ErrorResponse> {
     let entries = {
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-        transaction.repository::<Referential>().ensure_exists(id).await?;
+        transaction
+            .repository::<Referential>()
+            .ensure_exists(referential_id)
+            .await?;
 
         let entries = transaction
             .repository::<Expanded<ReferentialEntry>>()
-            .find(ReferentialEntryFilter::from_referential(id))
+            .find(ReferentialEntryFilter::from_referential(referential_id))
             .await?;
 
         transaction.commit().await?;
@@ -228,9 +271,9 @@ pub async fn list_entries(
 /// Adds an entry after a referential's other entries.
 #[utoipa::path(
     post,
-    path = "/api/referentials/{id}/entries",
+    path = "/api/referentials/{referential_id}/entries",
     tag = "referentials",
-    params(("id" = ReferentialId, Path, description = "The referential's identifier")),
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
     request_body = NewReferentialEntryRequest,
     responses(
         (status = CREATED, description = "The created entry", body = ReferentialEntryResponse),
@@ -242,11 +285,11 @@ pub async fn list_entries(
 )]
 pub async fn create_entry(
     State(mut database): State<Database>,
-    Path(id): Path<ReferentialId>,
+    Path(referential_id): Path<ReferentialId>,
     Json(request): Json<NewReferentialEntryRequest>,
 ) -> Result<(StatusCode, Json<ReferentialEntryResponse>), ErrorResponse> {
     let new = NewReferentialEntry {
-        referential_id: id,
+        referential_id,
         name: request.name,
         code: request.code,
         shade: request.shade,
@@ -263,11 +306,11 @@ pub async fn create_entry(
 /// Reads an entry of a referential.
 #[utoipa::path(
     get,
-    path = "/api/referentials/{id}/entries/{entry_id}",
+    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}",
     tag = "referentials",
     params(
-        ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
+        ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
+        ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     responses(
         (status = OK, description = "The entry", body = ReferentialEntryResponse),
@@ -277,11 +320,11 @@ pub async fn create_entry(
 )]
 pub async fn get_entry(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+    Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
     let record = database
         .repository::<Expanded<ReferentialEntry>>()
-        .fetch_of(id, entry_id)
+        .fetch_of(referential_id, referential_entry_id)
         .await?;
 
     Ok(Json(record.into()))
@@ -291,11 +334,11 @@ pub async fn get_entry(
 /// clears the shade. An empty JSON object changes nothing and answers the entry as it is.
 #[utoipa::path(
     patch,
-    path = "/api/referentials/{id}/entries/{entry_id}",
+    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}",
     tag = "referentials",
     params(
-        ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
+        ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
+        ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     request_body = ReferentialEntryPatch,
     responses(
@@ -308,7 +351,7 @@ pub async fn get_entry(
 )]
 pub async fn update_entry(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+    Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
     Json(patch): Json<ReferentialEntryPatch>,
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
     let record = {
@@ -316,12 +359,12 @@ pub async fn update_entry(
 
         transaction
             .repository::<ReferentialEntry>()
-            .ensure_of(id, entry_id)
+            .ensure_of(referential_id, referential_entry_id)
             .await?;
 
         let record = transaction
             .repository::<ReferentialEntry>()
-            .update_then_expand(entry_id, patch)
+            .update_then_expand(referential_entry_id, patch)
             .await?;
 
         transaction.commit().await?;
@@ -332,34 +375,84 @@ pub async fn update_entry(
     Ok(Json(record.into()))
 }
 
-/// Deletes an entry of a referential for good; the items using it keep the field it filled, emptied.
+/// Lists what deleting an entry of a referential touches: the products taking it as their category or collection,
+/// naming `category_id` or `collection_id`, each taking its versions and their variants; the materials, filaments and
+/// version files it is cleared from, naming `category_id`, `kind_id` or `file_type_id`; the options picking it,
+/// cleared of it in `value_ids`; and the variants taking it, naming `value_id`. A replacement given to the deletion
+/// takes its place in each named field.
 #[utoipa::path(
-    delete,
-    path = "/api/referentials/{id}/entries/{entry_id}",
+    get,
+    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}/deletion-impact",
     tag = "referentials",
     params(
-        ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
+        ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
+        ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The entry is deleted"),
+        (status = OK, description = "What deleting the entry touches, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_entry_deletion_impact(
+    State(mut database): State<Database>,
+    Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    let impacts = database
+        .repository::<ReferentialEntry>()
+        .deletion_impact_of(referential_id, referential_entry_id)
+        .await?;
+
+    Ok(Json(impacts))
+}
+
+/// Deletes an entry of a referential for good, with the products taking it as their category or collection and the
+/// variants taking it as a value, and their files, 3D models and photos unless something else holds them; the
+/// materials, filaments and version files using it lose their category, kind or file type, and the options picking it
+/// lose that value. With a replacement, every item referring to it takes the replacement instead, all at once, and
+/// an option picking both keeps the replacement once.
+#[utoipa::path(
+    delete,
+    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}",
+    tag = "referentials",
+    params(
+        ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
+        ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
+        ReferentialEntryDeletionQuery,
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The entry is deleted, what refers to it moved to the replacement, deleted or cleared"),
+        (status = NOT_FOUND, description = "The referential has no entry with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, or the replacement is not another entry of the referential (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "The replacement would make the listed items alike another of theirs: two products of the same category, collection and name, two filaments of the same brand, kind and colour, or two variants of a version taking the same values (`replacement_duplicates`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_entry(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+    State(files): State<Files>,
+    Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+    Query(query): Query<ReferentialEntryDeletionQuery>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let mut transaction = database.begin().await?;
+    let removed_file_keys = {
+        let mut transaction = database.begin().await?;
 
-    transaction
-        .repository::<ReferentialEntry>()
-        .ensure_of(id, entry_id)
-        .await?;
-    transaction.repository::<ReferentialEntry>().delete(entry_id).await?;
+        transaction
+            .repository::<ReferentialEntry>()
+            .ensure_of(referential_id, referential_entry_id)
+            .await?;
 
-    transaction.commit().await?;
+        let removed_file_keys = transaction
+            .repository::<ReferentialEntry>()
+            .delete_with_removed_file_keys(referential_entry_id, query.replacement_id)
+            .await?;
+
+        transaction.commit().await?;
+
+        removed_file_keys
+    };
+
+    files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -367,11 +460,11 @@ pub async fn delete_entry(
 /// Lists the items using an entry of a referential, such as for a confirmation before deleting it.
 #[utoipa::path(
     get,
-    path = "/api/referentials/{id}/entries/{entry_id}/uses",
+    path = "/api/referentials/{referential_id}/entries/{referential_entry_id}/uses",
     tag = "referentials",
     params(
-        ("id" = ReferentialId, Path, description = "The referential's identifier"),
-        ("entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
+        ("referential_id" = ReferentialId, Path, description = "The referential's identifier"),
+        ("referential_entry_id" = ReferentialEntryId, Path, description = "The entry's identifier"),
     ),
     responses(
         (status = OK, description = "The items using the entry", body = Vec<ReferentialEntryUse>),
@@ -381,17 +474,21 @@ pub async fn delete_entry(
 )]
 pub async fn list_entry_uses(
     State(mut database): State<Database>,
-    Path((id, entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
+    Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
 ) -> Result<Json<Vec<ReferentialEntryUse>>, ErrorResponse> {
     let uses = {
         let mut transaction = database.begin().await?;
 
         transaction
             .repository::<ReferentialEntry>()
-            .ensure_of(id, entry_id)
+            .ensure_of(referential_id, referential_entry_id)
             .await?;
 
-        let uses = transaction.repository::<ReferentialEntry>().uses(entry_id).await?;
+        let filter = ReferentialEntryUseFilter {
+            entry_id: Some(referential_entry_id),
+            ..Default::default()
+        };
+        let uses = transaction.view::<ReferentialEntryUse>().find(filter).await?;
 
         transaction.commit().await?;
 
@@ -401,28 +498,35 @@ pub async fn list_entry_uses(
     Ok(Json(uses))
 }
 
-/// Lists the items using a referential the user created as an attribute, the options of product versions, such as
-/// for a confirmation before deleting it.
+/// Lists the items using a referential the user created as an attribute, the options of product versions and the
+/// variants taking one of its values, such as for a confirmation before deleting it.
 #[utoipa::path(
     get,
-    path = "/api/referentials/{id}/uses",
+    path = "/api/referentials/{referential_id}/uses",
     tag = "referentials",
-    params(("id" = ReferentialId, Path, description = "The referential's identifier")),
+    params(("referential_id" = ReferentialId, Path, description = "The referential's identifier")),
     responses(
-        (status = OK, description = "The items using the referential, by name", body = Vec<ReferentialEntryUse>),
+        (status = OK, description = "The items using the referential, by kind then name", body = Vec<ReferentialEntryUse>),
         (status = NOT_FOUND, description = "No referential has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn list_referential_uses(
     State(mut database): State<Database>,
-    Path(id): Path<ReferentialId>,
+    Path(referential_id): Path<ReferentialId>,
 ) -> Result<Json<Vec<ReferentialEntryUse>>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    transaction.repository::<Referential>().ensure_exists(id).await?;
+    transaction
+        .repository::<Referential>()
+        .ensure_exists(referential_id)
+        .await?;
 
-    let uses = transaction.repository::<Referential>().uses(id).await?;
+    let filter = ReferentialEntryUseFilter {
+        referential_id: Some(referential_id),
+        ..Default::default()
+    };
+    let uses = transaction.view::<ReferentialEntryUse>().find(filter).await?;
 
     transaction.commit().await?;
 
@@ -685,6 +789,24 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_unused_entry_of_a_built_in_referential_is_deleted_without_a_replacement(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let categories = app.referential("product_category").await;
+        let applique = create(&app, &categories, json!({ "name": "Applique" })).await;
+        let suspension = create(&app, &categories, json!({ "name": "Suspension" })).await;
+        let applique_uri = format!("{categories}/entries/{}", applique["id"]);
+        let (status, body) = app.delete(&applique_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(app.get(&applique_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            entries(&app, &categories).await,
+            [(suspension["name"].clone(), suspension["code"].clone())],
+            "only the deleted entry is gone"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn referentials_and_entries_are_renamed_and_deleted_each_within_its_referential(pool: PgPool) {
         let app = TestApp::new(pool);
         let couleur = create_referential(&app, "Couleur", "colour").await;
@@ -781,5 +903,124 @@ mod tests {
             .collect();
 
         assert_eq!(names, ["Taille"]);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_term_clears_it_from_materials_and_deletes_the_products_taking_it(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, [product, version, variant]) = app.create_variant("Desk").await;
+        let material = json!({ "name": "Câble textile", "unit": "metre", "category": { "name": "Électrique" } });
+        let material = app.create("/api/materials", &material).await;
+        let material_uri = format!("/api/materials/{}", material["id"]);
+        let category_uri = format!(
+            "{}/entries/{}",
+            app.referential("material_category").await,
+            material["category_id"]
+        );
+        let collection_uri = format!(
+            "{}/entries/{}",
+            app.referential("collection").await,
+            product["collection_id"]
+        );
+        let product_parent = json!({ "kind": "product", "id": product["id"] });
+
+        let (status, impact) = app.get(&format!("{category_uri}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            impact,
+            json!([{
+                "kind": "material", "id": material["id"], "label": "Câble textile", "effect": "cleared",
+                "field": "category_id", "parents": [], "takes": [],
+            }])
+        );
+
+        let (status, impact) = app.get(&format!("{collection_uri}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            impact,
+            json!([{
+                "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "effect": "deleted",
+                "field": "collection_id", "parents": [],
+                "takes": [
+                    {
+                        "kind": "product_variant", "id": variant["id"], "label": variant["sku"],
+                        "parents": [product_parent, { "kind": "product_version", "id": version["id"] }],
+                    },
+                    {
+                        "kind": "product_version", "id": version["id"], "label": "Lamp Ondra Desk v1",
+                        "parents": [product_parent],
+                    },
+                ],
+            }])
+        );
+
+        for uri in [&category_uri, &collection_uri] {
+            let (status, body) = app.delete(uri).await;
+
+            assert_eq!(status, StatusCode::NO_CONTENT, "{uri}: {body}");
+        }
+
+        let (status, material) = app.get(&material_uri).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            material["category_id"],
+            Value::Null,
+            "the material stays without a category"
+        );
+        assert_eq!(
+            app.get(&format!("/api/products/{}", product["id"])).await.0,
+            StatusCode::NOT_FOUND,
+            "the product goes with its collection"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_unused_entry_or_attribute_touches_nothing_and_a_vocabulary_has_no_impact(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let collections = app.referential("collection").await;
+        let lumen = create(&app, &collections, json!({ "name": "Lumen" })).await;
+        let couleur = create_referential(&app, "Couleur", "colour").await;
+        let cafe = create(&app, &couleur, json!({ "name": "Café" })).await;
+        let couleur_id = app.get(&couleur).await.1["id"].clone();
+
+        for uri in [
+            format!("{collections}/entries/{}/deletion-impact", lumen["id"]),
+            format!("{couleur}/entries/{}/deletion-impact", cafe["id"]),
+        ] {
+            assert_eq!(app.get(&uri).await, (StatusCode::OK, json!([])), "{uri}");
+        }
+
+        let (status, impact) = app.get(&format!("{couleur}/deletion-impact")).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            impact,
+            json!([{
+                "kind": "referential_entry", "id": cafe["id"], "label": "Café", "effect": "deleted",
+                "parents": [{ "kind": "referential", "id": couleur_id }],
+                "takes": [],
+            }]),
+            "an attribute takes its values"
+        );
+
+        for (uri, status, code) in [
+            (
+                format!("{couleur}/entries/{}/deletion-impact", lumen["id"]),
+                StatusCode::NOT_FOUND,
+                "not_found",
+            ),
+            (
+                format!("{collections}/deletion-impact"),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_input",
+            ),
+        ] {
+            let (actual, error) = app.get(&uri).await;
+
+            assert_eq!((actual, error["code"].as_str()), (status, Some(code)), "{uri}");
+        }
     }
 }

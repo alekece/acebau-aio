@@ -1,19 +1,19 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
         PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
         PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
-    types::NonBlank,
+    types::{NonBlank, Positive},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
+use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type PrintedPieceVersionRecord = Record<PrintedPieceVersion>;
 type PrintProfileRecord = Record<PrintProfile>;
@@ -27,6 +27,9 @@ pub struct PrintedPieceResponse {
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
     pub current_version: PrintedPieceVersionRecord,
+    /// The number given to the piece's latest version; a deleted version's number is never given again.
+    #[schema(value_type = i32, minimum = 1)]
+    pub last_version_number: Positive<i32>,
     /// How many print profiles its current version has.
     pub profile_count: usize,
     /// The best rated print profile of its current version, then the fastest; null without profiles.
@@ -43,14 +46,8 @@ pub struct NewPrintedPieceVersionBody {
     #[serde(default)]
     pub copy_from: Option<PrintedPieceVersionId>,
     /// Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default.
-    #[serde(default = "NewPrintedPieceVersionBody::default_copy_print_profiles")]
+    #[serde(default = "acebau_database::serde::boolean_true")]
     pub copy_print_profiles: bool,
-}
-
-impl NewPrintedPieceVersionBody {
-    const fn default_copy_print_profiles() -> bool {
-        true
-    }
 }
 
 impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
@@ -64,6 +61,7 @@ impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
                 id: entity.current_version_id,
                 data: metadata.current_version,
             },
+            last_version_number: entity.last_version_number,
             profile_count: metadata.current_profiles.count,
             best_profile: metadata.current_profiles.best,
         }
@@ -121,9 +119,9 @@ pub async fn create_printed_piece(
 /// Reads a printed piece with its current version.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{id}",
+    path = "/api/printed-pieces/{printed_piece_id}",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
         (status = OK, description = "The printed piece", body = PrintedPieceResponse),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
@@ -132,9 +130,12 @@ pub async fn create_printed_piece(
 )]
 pub async fn get_printed_piece(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    let piece = database.repository::<Expanded<PrintedPiece>>().fetch_by_id(id).await?;
+    let piece = database
+        .repository::<Expanded<PrintedPiece>>()
+        .fetch_by_id(printed_piece_id)
+        .await?;
 
     Ok(Json(piece.into()))
 }
@@ -143,9 +144,9 @@ pub async fn get_printed_piece(
 /// piece's own. An empty JSON object changes nothing and answers the printed piece as it is.
 #[utoipa::path(
     patch,
-    path = "/api/printed-pieces/{id}",
+    path = "/api/printed-pieces/{printed_piece_id}",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     request_body = PrintedPiecePatch,
     responses(
         (status = OK, description = "The printed piece as saved", body = PrintedPieceResponse),
@@ -157,24 +158,44 @@ pub async fn get_printed_piece(
 )]
 pub async fn update_printed_piece(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
     Json(patch): Json<PrintedPiecePatch>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
     let piece = database
         .repository::<PrintedPiece>()
-        .update_then_expand(id, patch)
+        .update_then_expand(printed_piece_id, patch)
         .await?;
 
     Ok(Json(piece.into()))
 }
 
-/// Deletes a printed piece for good, with its versions, their print profiles and their files, unless another
-/// piece's version holds one.
+/// Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print
+/// profiles, and the recipe lines using them, which name `printed_piece_version_id`.
+#[utoipa::path(
+    get,
+    path = "/api/printed-pieces/{printed_piece_id}/deletion-impact",
+    tag = "printed pieces",
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    responses(
+        (status = OK, description = "What deleting the printed piece deletes with it, by kind then label", body = Vec<DeletionImpact>),
+        (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_printed_piece_deletion_impact(
+    database: State<Database>,
+    printed_piece_id: Path<PrintedPieceId>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    crud::deletion_impact::<PrintedPiece>(database, printed_piece_id).await
+}
+
+/// Deletes a printed piece for good, with its versions, their print profiles, the recipe lines using them, and their
+/// files unless another piece's version holds one.
 #[utoipa::path(
     delete,
-    path = "/api/printed-pieces/{id}",
+    path = "/api/printed-pieces/{printed_piece_id}",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
         (status = NO_CONTENT, description = "The printed piece, its versions, their print profiles and their files are deleted"),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
@@ -184,11 +205,11 @@ pub async fn update_printed_piece(
 pub async fn delete_printed_piece(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<PrintedPiece>()
-        .delete_with_removed_file_keys(id)
+        .delete_with_removed_file_keys(printed_piece_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -199,9 +220,9 @@ pub async fn delete_printed_piece(
 /// Lists the versions of a printed piece, from the first.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{id}/versions",
+    path = "/api/printed-pieces/{printed_piece_id}/versions",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
         (status = OK, description = "The versions, from the first", body = Vec<PrintedPieceVersionRecord>),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
@@ -210,11 +231,11 @@ pub async fn delete_printed_piece(
 )]
 pub async fn list_printed_piece_versions(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
     let versions = database
         .repository::<PrintedPieceVersion>()
-        .find(PrintedPieceVersionFilter::from_printed_piece(id))
+        .find(PrintedPieceVersionFilter::from_printed_piece(printed_piece_id))
         .await?;
 
     // A piece always has a version.
@@ -225,14 +246,14 @@ pub async fn list_printed_piece_versions(
     Ok(Json(versions))
 }
 
-/// Adds a version numbered one more than the piece's highest, blank or copied from one of its versions, and makes
-/// it current. A copied file is a copy sharing its content, which either can replace without changing the other, and
-/// a copy starts with copies of the print profiles unless asked not to.
+/// Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,
+/// and makes it current. A copied file is a copy sharing its content, which either can replace without changing the
+/// other, and a copy starts with copies of the print profiles unless asked not to.
 #[utoipa::path(
     post,
-    path = "/api/printed-pieces/{id}/versions",
+    path = "/api/printed-pieces/{printed_piece_id}/versions",
     tag = "printed pieces",
-    params(("id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
+    params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     request_body = NewPrintedPieceVersionBody,
     responses(
         (status = CREATED, description = "The added version, now current", body = PrintedPieceVersionRecord),
@@ -243,11 +264,11 @@ pub async fn list_printed_piece_versions(
 )]
 pub async fn add_printed_piece_version(
     State(mut database): State<Database>,
-    Path(id): Path<PrintedPieceId>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
     Json(body): Json<NewPrintedPieceVersionBody>,
 ) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
     let new = NewPrintedPieceVersion {
-        printed_piece_id: id,
+        printed_piece_id,
         copy_from: body.copy_from,
         copy_print_profiles: body.copy_print_profiles,
     };
@@ -261,11 +282,11 @@ pub async fn add_printed_piece_version(
 /// version gives up is deleted unless another version holds it.
 #[utoipa::path(
     patch,
-    path = "/api/printed-pieces/{id}/versions/{version_id}",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     request_body = PrintedPieceVersionPatch,
     responses(
@@ -278,12 +299,12 @@ pub async fn add_printed_piece_version(
 pub async fn update_printed_piece_version(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let (version, removed_file_keys) = database
         .repository::<PrintedPieceVersion>()
-        .update_of(id, version_id, patch)
+        .update_of(printed_piece_id, printed_piece_version_id, patch)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -291,30 +312,64 @@ pub async fn update_printed_piece_version(
     Ok(Json(version))
 }
 
-/// Deletes a version for good, with its print profiles and its file unless another version holds it. When it was
-/// current, the piece's highest remaining version becomes current; when it was the last, the piece is deleted.
+/// Lists what deleting a version of a printed piece deletes with it: its print profiles, which are part of it, the
+/// recipe lines using it, which name `printed_piece_version_id`, which a replacement given to the deletion takes
+/// instead, and its piece when it is the piece's last version.
 #[utoipa::path(
-    delete,
-    path = "/api/printed-pieces/{id}/versions/{version_id}",
+    get,
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/deletion-impact",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The version and its print profiles are deleted"),
+        (status = OK, description = "What deleting the version deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_printed_piece_version_deletion_impact(
+    State(mut database): State<Database>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    let impacts = database
+        .repository::<PrintedPieceVersion>()
+        .deletion_impact_of(printed_piece_id, printed_piece_version_id)
+        .await?;
+
+    Ok(Json(impacts))
+}
+
+/// Deletes a version for good, with its print profiles, the recipe lines using it unless a replacement takes them, and
+/// its file unless another version holds it. Deleting the current version names another version of the piece, which
+/// becomes current; deleting the last version deletes the piece.
+#[utoipa::path(
+    delete,
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
+    tag = "printed pieces",
+    params(
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("replacement_id" = Option<PrintedPieceVersionId>, Query, description = "Another version of the piece, which the recipe lines using the deleted one take instead, keeping their filament and count, and which becomes current when the deleted one is; required to delete the current version while others remain"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The version and its print profiles are deleted, the recipe lines using it moved to the replacement or deleted, the replacement made current when the version was, and the piece deleted too when it was its last version"),
+        (status = NOT_FOUND, description = "The printed piece has no version with this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another version of the piece (`unknown_reference`), or the version is current and other versions remain but no replacement is given (`replacement_required`); nothing changes", body = ErrorResponse),
+        (status = CONFLICT, description = "The variants of the listed recipe lines have a line of the replacement in the same filament (`replacement_duplicates`); nothing changes", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_printed_piece_version(
     State(mut database): State<Database>,
     State(files): State<Files>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Query(query): Query<crud::Replacement<PrintedPieceVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
     let removed_file_keys = database
         .repository::<PrintedPieceVersion>()
-        .delete_of(id, version_id)
+        .delete_of(printed_piece_id, printed_piece_version_id, query.replacement_id)
         .await?;
 
     files.discard_unkept(&removed_file_keys).await;
@@ -325,11 +380,11 @@ pub async fn delete_printed_piece_version(
 /// Lists the print profiles of a version of a printed piece, by machine model and nozzle diameter.
 #[utoipa::path(
     get,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     responses(
         (status = OK, description = "The version's print profiles, by machine model and nozzle diameter", body = Vec<PrintProfileRecord>),
@@ -339,18 +394,18 @@ pub async fn delete_printed_piece_version(
 )]
 pub async fn list_print_profiles(
     State(mut database): State<Database>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
 ) -> Result<Json<Vec<PrintProfileRecord>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .fetch_of(id, version_id)
+        .fetch_of(printed_piece_id, printed_piece_version_id)
         .await?;
 
     let profiles = transaction
         .repository::<PrintProfile>()
-        .find(PrintProfileFilter::from_printed_piece_version(version_id))
+        .find(PrintProfileFilter::from_printed_piece_version(printed_piece_version_id))
         .await?;
 
     transaction.commit().await?;
@@ -361,11 +416,11 @@ pub async fn list_print_profiles(
 /// Adds a print profile to a version of a printed piece, for a machine model and nozzle diameter it has no profile for.
 #[utoipa::path(
     post,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
     ),
     request_body = NewPrintProfile,
     responses(
@@ -378,19 +433,19 @@ pub async fn list_print_profiles(
 )]
 pub async fn add_print_profile(
     State(mut database): State<Database>,
-    Path((id, version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
+    Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(new): Json<NewPrintProfile>,
 ) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .fetch_of(id, version_id)
+        .fetch_of(printed_piece_id, printed_piece_version_id)
         .await?;
 
     let profile = transaction
         .repository::<PrintProfile>()
-        .insert(&(version_id, new))
+        .insert(&(printed_piece_version_id, new))
         .await?;
 
     transaction.commit().await?;
@@ -402,12 +457,12 @@ pub async fn add_print_profile(
 /// as it is.
 #[utoipa::path(
     patch,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles/{print_profile_id}",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
-        ("profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("print_profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
     ),
     request_body = PrintProfilePatch,
     responses(
@@ -420,12 +475,16 @@ pub async fn add_print_profile(
 )]
 pub async fn update_print_profile(
     State(mut database): State<Database>,
-    Path((id, version_id, profile_id)): Path<(PrintedPieceId, PrintedPieceVersionId, PrintProfileId)>,
+    Path((printed_piece_id, printed_piece_version_id, print_profile_id)): Path<(
+        PrintedPieceId,
+        PrintedPieceVersionId,
+        PrintProfileId,
+    )>,
     Json(patch): Json<PrintProfilePatch>,
 ) -> Result<Json<PrintProfileRecord>, ErrorResponse> {
     let profile = database
         .repository::<PrintProfile>()
-        .update_of(id, version_id, profile_id, patch)
+        .update_of(printed_piece_id, printed_piece_version_id, print_profile_id, patch)
         .await?;
 
     Ok(Json(profile))
@@ -434,12 +493,12 @@ pub async fn update_print_profile(
 /// Deletes a print profile of a version for good.
 #[utoipa::path(
     delete,
-    path = "/api/printed-pieces/{id}/versions/{version_id}/profiles/{profile_id}",
+    path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles/{print_profile_id}",
     tag = "printed pieces",
     params(
-        ("id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
-        ("version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
-        ("profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
+        ("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier"),
+        ("printed_piece_version_id" = PrintedPieceVersionId, Path, description = "The version's identifier"),
+        ("print_profile_id" = PrintProfileId, Path, description = "The print profile's identifier"),
     ),
     responses(
         (status = NO_CONTENT, description = "The print profile is deleted"),
@@ -449,11 +508,15 @@ pub async fn update_print_profile(
 )]
 pub async fn delete_print_profile(
     State(mut database): State<Database>,
-    Path((id, version_id, profile_id)): Path<(PrintedPieceId, PrintedPieceVersionId, PrintProfileId)>,
+    Path((printed_piece_id, printed_piece_version_id, print_profile_id)): Path<(
+        PrintedPieceId,
+        PrintedPieceVersionId,
+        PrintProfileId,
+    )>,
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<PrintProfile>()
-        .delete_of(id, version_id, profile_id)
+        .delete_of(printed_piece_id, printed_piece_version_id, print_profile_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)
@@ -464,7 +527,7 @@ mod tests {
     use std::{fs, time::Duration};
 
     use acebau_database::{
-        Executor, IsolationLevel,
+        IsolationLevel,
         models::{File, FileId},
     };
     use axum::http::StatusCode;
@@ -550,42 +613,6 @@ mod tests {
         let (status, _, content) = app.download(&format!("/api/files/{}/content", copy.id.0)).await;
 
         assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
-    }
-
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_piece_and_its_versions_can_be_deleted_with_immediate_constraints(pool: PgPool) {
-        let app = TestApp::new(pool.clone());
-        let file = upload(&app, "socle.3mf", MODEL).await;
-        let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
-        let mut database = Database::from(pool);
-        let mut transaction = database.begin().await.unwrap();
-
-        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
-            .execute(transaction.executor())
-            .await
-            .unwrap();
-
-        transaction
-            .repository::<PrintedPiece>()
-            .delete(PrintedPieceId(piece["id"].as_i64().unwrap()))
-            .await
-            .unwrap();
-
-        transaction.commit().await.unwrap();
-
-        assert_eq!(
-            app.get(&format!("/api/printed-pieces/{}", piece["id"])).await.0,
-            StatusCode::NOT_FOUND
-        );
-        assert_eq!(app.get(&format!("/api/files/{file}")).await.0, StatusCode::NOT_FOUND);
-        assert!(
-            database
-                .repository::<PrintedPieceVersion>()
-                .fetch_all()
-                .await
-                .unwrap()
-                .is_empty()
-        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -702,33 +729,60 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_versions_moves_the_current_one_and_frees_their_numbers(pool: PgPool) {
+    async fn deleting_the_current_version_makes_its_replacement_current_and_never_gives_numbers_again(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = upload(&app, "ONDRA-SOCLE-L.3mf", MODEL).await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-L", "file_id": file })).await;
+        let file = upload(&app, "VELIA-FOOT-L.3mf", MODEL).await;
+        let piece = create(&app, &json!({ "reference": "VELIA-FOOT-L", "file_id": file })).await;
+        let other = create(&app, &json!({ "reference": "VELIA-FOOT-M" })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = piece["current_version"].clone();
         let second = add_version(&app, &uri, &json!({ "copy_from": first["id"] })).await;
         let third = add_version(&app, &uri, &json!({})).await;
+        let third_uri = format!("{uri}/versions/{}", third["id"]);
 
-        let (status, _) = app.delete(&format!("{uri}/versions/{}", third["id"])).await;
+        for (refused, code) in [
+            (third_uri.clone(), "replacement_required"),
+            (
+                format!("{third_uri}?replacement_id={}", third["id"]),
+                "unknown_reference",
+            ),
+            (
+                format!("{third_uri}?replacement_id={}", other["current_version"]["id"]),
+                "unknown_reference",
+            ),
+        ] {
+            let (status, error) = app.delete(&refused).await;
+
+            assert_eq!(
+                (status, &error["code"]),
+                (StatusCode::UNPROCESSABLE_ENTITY, &json!(code)),
+                "{refused}"
+            );
+        }
+
+        assert_eq!(
+            app.get(&uri).await.1["current_version"],
+            third,
+            "a refused deletion changes nothing"
+        );
+
+        let (status, _) = app.delete(&format!("{third_uri}?replacement_id={}", first["id"])).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
 
-        let (_, piece) = app.get(&uri).await;
+        let (_, read) = app.get(&uri).await;
 
-        assert_eq!(
-            piece["current_version"], second,
-            "the highest remaining version becomes current"
-        );
+        assert_eq!(read["current_version"], first, "the replacement becomes current");
+        assert_eq!(read["last_version_number"], 3, "the piece keeps the last number given");
 
         let again = add_version(&app, &uri, &json!({})).await;
 
-        assert_eq!(again["number"], 3, "a deleted number is given again");
+        assert_eq!(again["number"], 4, "a deleted number is never given again");
+        assert_eq!(app.get(&uri).await.1["last_version_number"], 4);
 
         let (status, _) = app.delete(&format!("{uri}/versions/{}", first["id"])).await;
 
-        assert_eq!(status, StatusCode::NO_CONTENT);
+        assert_eq!(status, StatusCode::NO_CONTENT, "another version needs no replacement");
         assert_eq!(stored_contents(&app), 1, "the copy still keeps the content");
 
         let (status, _, content) = app.download(&format!("/api/files/{}/content", second["file_id"])).await;
@@ -749,6 +803,197 @@ mod tests {
             "deleting the last version deletes the piece"
         );
         assert_eq!(stored_contents(&app), 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_piece_or_a_version_lists_what_it_takes_and_a_replacement_takes_the_recipe_lines(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let p1s = create_machine_model(&app, "P1S").await;
+        let piece = create(&app, &json!({ "reference": "DESK-FOOT" })).await;
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let v1 = piece["current_version"].clone();
+        let v1_uri = format!("{uri}/versions/{}", v1["id"]);
+        let profile = json!({
+            "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "3600", "filament_mass": "50", "quality": 4,
+        });
+        let profile = app.create(&format!("{v1_uri}/profiles"), &profile).await;
+        let filament = json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" });
+        let filament = app.create("/api/filaments", &filament).await;
+        let (variant_uri, [product, version, variant]) = app.create_variant("Desk").await;
+        let lines_uri = format!("{variant_uri}/recipe-lines");
+        let piece_line = |version: &Value| {
+            json!({
+                "kind": "printed_piece",
+                "printed_piece_id": piece["id"],
+                "printed_piece_version_id": version["id"],
+                "filament_id": filament["id"],
+                "count": 2,
+            })
+        };
+        let line = app.create(&lines_uri, &piece_line(&v1)).await;
+        let sku = variant["sku"].as_str().unwrap();
+        let piece_item = json!({ "kind": "printed_piece", "id": piece["id"], "label": "DESK-FOOT", "parents": [] });
+        let profile_item = json!({
+            "kind": "print_profile",
+            "id": profile["id"],
+            "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+            "parents": [
+                { "kind": "printed_piece", "id": piece["id"] },
+                { "kind": "printed_piece_version", "id": v1["id"] },
+            ],
+        });
+        let line_item = json!({
+            "kind": "recipe_line",
+            "id": line["id"],
+            "label": format!("Lamp Ondra Desk v1 · {sku} · DESK-FOOT"),
+            "parents": [
+                { "kind": "product", "id": product["id"] },
+                { "kind": "product_version", "id": version["id"] },
+                { "kind": "product_variant", "id": variant["id"] },
+            ],
+        });
+        let v1_item = json!({
+            "kind": "printed_piece_version",
+            "id": v1["id"],
+            "label": "DESK-FOOT v1",
+            "parents": [{ "kind": "printed_piece", "id": piece["id"] }],
+        });
+        let deleted = |item: &Value, field: Option<&str>, takes: Value| {
+            let mut impact = item.clone();
+
+            impact["effect"] = json!("deleted");
+            impact["takes"] = takes;
+
+            if let Some(field) = field {
+                impact["field"] = json!(field);
+            }
+
+            impact
+        };
+        let line_impact = deleted(&line_item, Some("printed_piece_version_id"), json!([]));
+
+        assert_eq!(
+            app.get(&format!("{v1_uri}/deletion-impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    deleted(&profile_item, None, json!([])),
+                    deleted(&piece_item, None, json!([])),
+                    line_impact,
+                ])
+            ),
+            "deleting the last version deletes the piece"
+        );
+
+        let v2 = add_version(
+            &app,
+            &uri,
+            &json!({ "copy_from": v1["id"], "copy_print_profiles": false }),
+        )
+        .await;
+        let v2_uri = format!("{uri}/versions/{}", v2["id"]);
+        let v2_item = json!({
+            "kind": "printed_piece_version",
+            "id": v2["id"],
+            "label": "DESK-FOOT v2",
+            "parents": [{ "kind": "printed_piece", "id": piece["id"] }],
+        });
+
+        assert_eq!(
+            app.get(&format!("{v1_uri}/deletion-impact")).await,
+            (
+                StatusCode::OK,
+                json!([deleted(&profile_item, None, json!([])), line_impact])
+            )
+        );
+        assert_eq!(
+            app.get(&format!("{v2_uri}/deletion-impact")).await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(
+            app.get(&format!("{uri}/deletion-impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    deleted(&v1_item, None, json!([profile_item])),
+                    deleted(&v2_item, None, json!([])),
+                    line_impact,
+                ])
+            )
+        );
+
+        for missing in [
+            format!(
+                "/api/printed-pieces/{}/versions/{}/deletion-impact",
+                create(&app, &json!({ "reference": "DESK-ARM" })).await["id"],
+                v1["id"]
+            ),
+            format!("{uri}/versions/0/deletion-impact"),
+            "/api/printed-pieces/0/deletion-impact".to_owned(),
+        ] {
+            assert_eq!(app.get(&missing).await.0, StatusCode::NOT_FOUND, "{missing}");
+        }
+
+        let duplicate = app.create(&lines_uri, &piece_line(&v2)).await;
+        let (status, error) = app.delete(&format!("{v1_uri}?replacement_id={}", v2["id"])).await;
+
+        assert_eq!(
+            (status, &error["code"], &error["items"]),
+            (
+                StatusCode::CONFLICT,
+                &json!("replacement_duplicates"),
+                &json!([line_item])
+            ),
+            "a replacement refuses a line its variant has for the replacement in the same filament"
+        );
+        assert_eq!(
+            app.get(&format!("{v1_uri}/deletion-impact")).await.0,
+            StatusCode::OK,
+            "a refused replacement changes nothing"
+        );
+        assert_eq!(
+            app.delete(&format!("{lines_uri}/{}", duplicate["id"])).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            app.delete(&format!("{v1_uri}?replacement_id={}", v2["id"])).await.0,
+            StatusCode::NO_CONTENT
+        );
+
+        let (status, lines) = app.get(&lines_uri).await;
+
+        assert_eq!(status, StatusCode::OK, "{lines}");
+        assert_eq!(
+            (
+                lines.as_array().map(Vec::len),
+                &lines[0]["id"],
+                &lines[0]["printed_piece_version_id"],
+                &lines[0]["count"]
+            ),
+            (Some(1), &line["id"], &v2["id"], &json!(2)),
+            "the line takes the replacement and keeps its count"
+        );
+        assert_eq!(app.get(&format!("{v1_uri}/profiles")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.get(&uri).await.1["current_version"],
+            v2,
+            "the replacement stays current"
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn versions_added_at_once_take_their_own_numbers(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let piece = create(&app, &json!({ "reference": "VELIA-ARM" })).await;
+        let uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let blank = json!({});
+        let (first, second) = tokio::join!(add_version(&app, &uri, &blank), add_version(&app, &uri, &blank));
+        let mut numbers = [first["number"].as_i64(), second["number"].as_i64()];
+
+        numbers.sort();
+
+        assert_eq!(numbers, [Some(2), Some(3)]);
+        assert_eq!(app.get(&uri).await.1["last_version_number"], 3);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

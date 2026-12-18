@@ -1,45 +1,52 @@
 <script lang="ts">
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import { display } from '#lib/display.svelte.js';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { MICROMETRES_PER_MILLIMETRE } from '../machines/machines.js';
 
-	import type { ProductVersion, Variant } from './example.svelte.js';
+	import type { ProductVariantValue, VariantForm, VariantOption } from './products.js';
 
 	let {
-		variant = $bindable(),
-		version,
-		full,
+		values = $bindable(),
+		form = $bindable(),
+		options,
 		onchange,
 		part
 	}: {
-		variant: Variant;
-		/** The version whose options the variant combines. */
-		version: ProductVersion;
-		/** Shows the price and characteristics too, not only the options. */
-		full: boolean;
-		/** Called when an option is picked; typed fields report their changes through the form. */
+		/** The value the variant takes for each option. */
+		values: ProductVariantValue[];
+		/** The price and characteristics, shown only when given. */
+		form?: VariantForm;
+		/** The options of the version the variant takes a value of. */
+		options: VariantOption[];
+		/** Called when a value is picked; typed fields report their changes through the form. */
 		onchange: () => void;
-		/** Shows only the price, labour and options, or only the size and weight. */
+		/** Shows only the price and options, or only the size and weight. */
 		part?: 'main' | 'characteristics';
 	} = $props();
 
-	const millimetres = [
-		{ name: 'cm', label: 'cm', factor: 10 },
-		{ name: 'mm', label: 'mm', factor: 1 }
+	const lengths = [
+		{ name: 'cm', label: 'cm', factor: 10 * MICROMETRES_PER_MILLIMETRE },
+		{ name: 'mm', label: 'mm', factor: MICROMETRES_PER_MILLIMETRE }
 	];
+	const sizes = [
+		{ field: 'length', label: m.variant_length },
+		{ field: 'width', label: m.variant_width },
+		{ field: 'height', label: m.variant_height }
+	] as const;
 
-	/** Whether picking the value would give the variant the same options as another one. */
-	function taken(name: string, value: string) {
-		const options = { ...variant.options, [name]: value };
+	function valueOf(option: VariantOption) {
+		return values.find((value) => value.option_id === option.id)?.value_id;
+	}
 
-		return version.variants.some(
-			(other) =>
-				other !== variant &&
-				version.options.every((option) => other.options[option.name] === options[option.name])
-		);
+	function pick(option: VariantOption, value: number) {
+		values = [
+			...values.filter((item) => item.option_id !== option.id),
+			{ option_id: option.id, value_id: value }
+		];
+		onchange();
 	}
 </script>
 
@@ -47,25 +54,23 @@
 	<!-- The options share the line, however many the version has. -->
 	<div
 		class="grid items-start gap-4 sm:grid-cols-(--options)"
-		style:--options={`repeat(${Math.min(version.options.length, 4)}, minmax(0, 1fr))`}
+		style:--options={`repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))`}
 	>
-		{#each version.options as option (option.name)}
+		{#each options as option (option.id)}
+			{@const chosen = option.values.find((value) => value.id === valueOf(option))}
 			<Field.Field>
-				<Field.Label for={`variant-option-${option.name}`} required>{option.name}</Field.Label>
+				<Field.Label for={`variant-option-${option.id}`} required>{option.name}</Field.Label>
 				<Select.Root
 					type="single"
-					value={variant.options[option.name]}
-					onValueChange={(value: string) => {
-						variant.options[option.name] = value;
-						onchange();
-					}}
+					value={chosen ? String(chosen.id) : ''}
+					onValueChange={(value: string) => pick(option, Number(value))}
 				>
-					<Select.Trigger id={`variant-option-${option.name}`} aria-required="true" class="w-full">
-						{variant.options[option.name] || m.recipe_choose()}
+					<Select.Trigger id={`variant-option-${option.id}`} aria-required="true" class="w-full">
+						{chosen?.name ?? m.recipe_choose()}
 					</Select.Trigger>
 					<Select.Content>
-						{#each option.values as value (value)}
-							<Select.Item {value} label={value} disabled={taken(option.name, value)} />
+						{#each option.values as value (value.id)}
+							<Select.Item value={String(value.id)} label={value.name} />
 						{/each}
 					</Select.Content>
 				</Select.Root>
@@ -74,42 +79,31 @@
 	</div>
 {/snippet}
 
-{#if full}
+{#if form}
 	{#if part !== 'characteristics'}
 		<div class="grid items-start gap-4 sm:grid-cols-2">
 			<Field.Field>
-				<HintedLabel for="variant-price" label={m.product_price()} hint={m.variant_price_hint()} />
+				<Field.Label for="variant-price" hint={m.variant_price_hint()}>
+					{m.product_price()}
+				</Field.Label>
 				<QuantityInput
 					id="variant-price"
-					bind:value={variant.price}
+					bind:value={form.price}
 					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 				/>
 			</Field.Field>
-			<Field.Field>
-				<Field.Label for="variant-labour" required>{m.variant_labour()}</Field.Label>
-				<QuantityInput
-					id="variant-labour"
-					required
-					bind:value={variant.labourMinutes}
-					preferred={display.duration_unit}
-					units={[
-						{ name: 'min', label: m.unit_minute(), factor: 1 },
-						{ name: 'h', label: m.unit_hour(), factor: 60 }
-					]}
-				/>
-			</Field.Field>
 		</div>
-		{#if version.options.length}{@render choices()}{/if}
+		{#if options.length}{@render choices()}{/if}
 	{/if}
 	{#if part !== 'main'}
 		<div class="grid items-start gap-4 sm:grid-cols-2">
-			{#each [m.variant_length(), m.variant_width(), m.variant_height()] as label, axis (axis)}
+			{#each sizes as size (size.field)}
 				<Field.Field>
-					<Field.Label for={`variant-size-${axis}`}>{label}</Field.Label>
+					<Field.Label for={`variant-${size.field}`}>{size.label()}</Field.Label>
 					<QuantityInput
-						id={`variant-size-${axis}`}
-						bind:value={variant.size[axis]}
-						units={millimetres}
+						id={`variant-${size.field}`}
+						bind:value={form[size.field]}
+						units={lengths}
 						preferred={display.length_unit}
 					/>
 				</Field.Field>
@@ -118,7 +112,7 @@
 				<Field.Label for="variant-weight">{m.variant_weight()}</Field.Label>
 				<QuantityInput
 					id="variant-weight"
-					bind:value={variant.weight}
+					bind:value={form.weight}
 					preferred={display.mass_unit}
 					units={[
 						{ name: 'g', label: 'g', factor: 1 },
@@ -128,6 +122,6 @@
 			</Field.Field>
 		</div>
 	{/if}
-{:else if version.options.length}
+{:else if options.length}
 	{@render choices()}
 {/if}

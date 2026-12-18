@@ -189,7 +189,11 @@
 			);
 		} else if (shown === 'models') {
 			const read = () =>
-				ApiError.unwrap(api.GET('/api/machine-models/{id}', { params: { path: { id } } }));
+				ApiError.unwrap(
+					api.GET('/api/machine-models/{machine_model_id}', {
+						params: { path: { machine_model_id: id } }
+					})
+				);
 
 			show(
 				settled(`/api/machine-models/${id}`).then(() => fresh(read)),
@@ -201,7 +205,11 @@
 			);
 		} else if (shown === 'environments') {
 			const read = () =>
-				ApiError.unwrap(api.GET('/api/environments/{id}', { params: { path: { id } } }));
+				ApiError.unwrap(
+					api.GET('/api/environments/{environment_id}', {
+						params: { path: { environment_id: id } }
+					})
+				);
 
 			show(
 				settled(`/api/environments/${id}`).then(() => fresh(read)),
@@ -217,7 +225,9 @@
 	}
 
 	function readMachine(id: number) {
-		return ApiError.unwrap(api.GET('/api/machines/{id}', { params: { path: { id } } }));
+		return ApiError.unwrap(
+			api.GET('/api/machines/{machine_id}', { params: { path: { machine_id: id } } })
+		);
 	}
 
 	/** Reads the figures of the machine `id` again, unless the page shows another one or reads them again meanwhile. */
@@ -282,8 +292,8 @@
 
 		if (Object.keys(body).length === 0) return;
 
-		const request = api.PATCH('/api/machine-models/{id}', {
-			params: { path: { id: current.id } },
+		const request = api.PATCH('/api/machine-models/{machine_model_id}', {
+			params: { path: { machine_model_id: current.id } },
 			body
 		});
 
@@ -304,8 +314,8 @@
 
 		if (Object.keys(body).length === 0) return;
 
-		const request = api.PATCH('/api/environments/{id}', {
-			params: { path: { id: current.id } },
+		const request = api.PATCH('/api/environments/{environment_id}', {
+			params: { path: { environment_id: current.id } },
 			body
 		});
 
@@ -326,7 +336,10 @@
 
 		if (Object.keys(body).length === 0) return;
 
-		const request = api.PATCH('/api/machines/{id}', { params: { path: { id: current.id } }, body });
+		const request = api.PATCH('/api/machines/{machine_id}', {
+			params: { path: { machine_id: current.id } },
+			body
+		});
 		const updated = await ApiError.unwrap(request);
 
 		savedMachines.set(current.id, { ...saved, ...body });

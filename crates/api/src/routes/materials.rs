@@ -1,7 +1,7 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Material, MaterialId, MaterialPatch, NewMaterial, NewOffer, Offer, OfferFilter, OfferId, OfferItem, OfferPatch,
     },
@@ -94,9 +94,9 @@ pub async fn create_material(
 /// Reads a material.
 #[utoipa::path(
     get,
-    path = "/api/materials/{id}",
+    path = "/api/materials/{material_id}",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     responses(
         (status = OK, description = "The material", body = MaterialResponse),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
@@ -105,9 +105,12 @@ pub async fn create_material(
 )]
 pub async fn get_material(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
-    let material = database.repository::<Expanded<Material>>().fetch_by_id(id).await?;
+    let material = database
+        .repository::<Expanded<Material>>()
+        .fetch_by_id(material_id)
+        .await?;
 
     Ok(Json(material.into()))
 }
@@ -117,50 +120,82 @@ pub async fn get_material(
 /// material as it is.
 #[utoipa::path(
     patch,
-    path = "/api/materials/{id}",
+    path = "/api/materials/{material_id}",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     request_body = MaterialPatch,
     responses(
         (status = OK, description = "The material as saved", body = MaterialResponse),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)", body = ErrorResponse),
-        (status = CONFLICT, description = "Another material has this name (`name_taken`), or the unit changes while the material has offers (`unit_in_use`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another material has this name (`name_taken`), or the unit changes while the material has offers or recipe lines (`unit_in_use`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn update_material(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
     Json(patch): Json<MaterialPatch>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
-    let material = database.repository::<Material>().update_then_expand(id, patch).await?;
+    let material = database
+        .repository::<Material>()
+        .update_then_expand(material_id, patch)
+        .await?;
 
     Ok(Json(material.into()))
 }
 
-/// Deletes a material for good, with its offers.
+/// Lists what deleting a material deletes with it: its offers, which are part of it, and the recipe lines using it,
+/// which name `material_id`, which a replacement of the same unit given to the deletion takes instead.
 #[utoipa::path(
-    delete,
-    path = "/api/materials/{id}",
+    get,
+    path = "/api/materials/{material_id}/deletion-impact",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The material is deleted"),
+        (status = OK, description = "What deleting the material deletes with it, by kind then label", body = Vec<DeletionImpact>),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn delete_material(database: State<Database>, id: Path<MaterialId>) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Material>(database, id).await
+pub async fn get_material_deletion_impact(
+    database: State<Database>,
+    material_id: Path<MaterialId>,
+) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
+    crud::deletion_impact::<Material>(database, material_id).await
+}
+
+/// Deletes a material for good, with its offers and the recipe lines using it, unless a replacement takes the lines.
+#[utoipa::path(
+    delete,
+    path = "/api/materials/{material_id}",
+    tag = "materials",
+    params(
+        ("material_id" = MaterialId, Path, description = "The material's identifier"),
+        ("replacement_id" = Option<MaterialId>, Query, description = "Another material, counted in the same unit, which the recipe lines using the deleted one take instead, keeping their quantities"),
+    ),
+    responses(
+        (status = NO_CONTENT, description = "The material is deleted with its offers and their price history, the recipe lines using it moved to the replacement or deleted"),
+        (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
+        (status = CONFLICT, description = "The variants of the listed recipe lines have a line of the replacement (`replacement_duplicates`); nothing changes", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The query is malformed, the replacement is not another material (`unknown_reference`), or it is counted in another unit than the listed recipe lines (`replacement_unit_mismatch`); nothing changes", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_material(
+    database: State<Database>,
+    material_id: Path<MaterialId>,
+    replacement: Query<crud::Replacement<MaterialId>>,
+) -> Result<StatusCode, ErrorResponse> {
+    crud::delete_or_replace::<Material>(database, material_id, replacement).await
 }
 
 /// Lists the offers of a material, from the oldest.
 #[utoipa::path(
     get,
-    path = "/api/materials/{id}/offers",
+    path = "/api/materials/{material_id}/offers",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     responses(
         (status = OK, description = "The material's offers, from the oldest", body = Vec<OfferResponse>),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
@@ -169,14 +204,14 @@ pub async fn delete_material(database: State<Database>, id: Path<MaterialId>) ->
 )]
 pub async fn list_material_offers(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
 ) -> Result<Json<Vec<OfferResponse>>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-    transaction.repository::<Material>().ensure_exists(id).await?;
+    transaction.repository::<Material>().ensure_exists(material_id).await?;
 
     let filter = OfferFilter {
-        material_id: Some(id),
+        material_id: Some(material_id),
         ..OfferFilter::default()
     };
 
@@ -190,9 +225,9 @@ pub async fn list_material_offers(
 /// Adds an offer to a material, starting its price history. Its quantity per lot is in the material's unit.
 #[utoipa::path(
     post,
-    path = "/api/materials/{id}/offers",
+    path = "/api/materials/{material_id}/offers",
     tag = "materials",
-    params(("id" = MaterialId, Path, description = "The material's identifier")),
+    params(("material_id" = MaterialId, Path, description = "The material's identifier")),
     request_body = NewOffer,
     responses(
         (status = CREATED, description = "The added offer", body = OfferResponse),
@@ -203,14 +238,14 @@ pub async fn list_material_offers(
 )]
 pub async fn add_material_offer(
     State(mut database): State<Database>,
-    Path(id): Path<MaterialId>,
+    Path(material_id): Path<MaterialId>,
     Json(new): Json<NewOffer>,
 ) -> Result<(StatusCode, Json<OfferResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    transaction.repository::<Material>().ensure_exists(id).await?;
+    transaction.repository::<Material>().ensure_exists(material_id).await?;
 
-    let offer = new.offer(OfferItem::Material(id)).validate()?;
+    let offer = new.offer(OfferItem::Material(material_id)).validate()?;
     let offer = transaction.repository::<Offer>().insert(&offer).await?;
 
     transaction.commit().await?;
@@ -223,10 +258,10 @@ pub async fn add_material_offer(
 /// it is.
 #[utoipa::path(
     patch,
-    path = "/api/materials/{id}/offers/{offer_id}",
+    path = "/api/materials/{material_id}/offers/{offer_id}",
     tag = "materials",
     params(
-        ("id" = MaterialId, Path, description = "The material's identifier"),
+        ("material_id" = MaterialId, Path, description = "The material's identifier"),
         ("offer_id" = OfferId, Path, description = "The offer's identifier"),
     ),
     request_body = OfferPatch,
@@ -239,14 +274,14 @@ pub async fn add_material_offer(
 )]
 pub async fn update_material_offer(
     State(mut database): State<Database>,
-    Path((id, offer_id)): Path<(MaterialId, OfferId)>,
+    Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<OfferResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
     let offer = transaction
         .repository::<Offer>()
-        .update_of(OfferItem::Material(id), offer_id, patch)
+        .update_of(OfferItem::Material(material_id), offer_id, patch)
         .await?;
 
     transaction.commit().await?;
@@ -257,10 +292,10 @@ pub async fn update_material_offer(
 /// Deletes an offer of a material and its price history for good.
 #[utoipa::path(
     delete,
-    path = "/api/materials/{id}/offers/{offer_id}",
+    path = "/api/materials/{material_id}/offers/{offer_id}",
     tag = "materials",
     params(
-        ("id" = MaterialId, Path, description = "The material's identifier"),
+        ("material_id" = MaterialId, Path, description = "The material's identifier"),
         ("offer_id" = OfferId, Path, description = "The offer's identifier"),
     ),
     responses(
@@ -271,11 +306,11 @@ pub async fn update_material_offer(
 )]
 pub async fn delete_material_offer(
     State(mut database): State<Database>,
-    Path((id, offer_id)): Path<(MaterialId, OfferId)>,
+    Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .delete_of(OfferItem::Material(id), offer_id)
+        .delete_of(OfferItem::Material(material_id), offer_id)
         .await?;
 
     Ok(StatusCode::NO_CONTENT)
@@ -445,19 +480,23 @@ mod tests {
             [(json!("Électricité"), json!(2)), (json!("Textile"), json!(1))]
         );
 
-        let (status, _) = app.delete(&electrique_uri).await;
+        let textile = moved["category_id"].clone();
+        let (status, _) = app.delete(&format!("{electrique_uri}?replacement_id={textile}")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
 
         let (_, socket) = app.get(&format!("/api/materials/{}", socket["id"])).await;
 
-        assert_eq!(socket["category_id"], Value::Null, "deleting a category empties it");
+        assert_eq!(
+            socket["category_id"], textile,
+            "deleting a category moves its materials to the replacement"
+        );
 
         let (status, cleared) = app.json("PATCH", &cable_uri, &json!({ "category": null })).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(cleared["category_id"], Value::Null);
-        assert_eq!(material_categories(&app).await, [(json!("Textile"), json!(0))]);
+        assert_eq!(material_categories(&app).await, [(json!("Textile"), json!(2))]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -698,6 +737,52 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_offer_link_is_a_web_address(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let cable = create(&app, json!({ "name": "Cable", "unit": "metre" })).await;
+        let (_, supplier) = app.json("POST", "/api/suppliers", &json!({ "name": "Example" })).await;
+        let offers_uri = format!("/api/materials/{}/offers", cable["id"]);
+        let offer = |link: &str| json!({ "supplier_id": supplier["id"], "link": link, "lot_price": "1", "quantity_per_lot": "1" });
+
+        for link in ["https://example.com/item", "http://example.com"] {
+            let (status, created) = app.json("POST", &offers_uri, &offer(link)).await;
+
+            assert_eq!(status, StatusCode::CREATED, "{created}");
+            assert_eq!(created["link"], link);
+        }
+
+        let (_, created) = app.json("POST", &offers_uri, &offer("https://example.com")).await;
+        let uri = format!("{offers_uri}/{}", created["id"]);
+
+        for link in ["javascript:alert(1)", "ftp://example.com", "example.com", ""] {
+            let (status, error) = app.json("POST", &offers_uri, &offer(link)).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{link}");
+            assert_eq!(error["code"], "invalid_input", "{link}");
+
+            let (status, error) = app.json("PATCH", &uri, &json!({ "link": link })).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{link}");
+            assert_eq!(error["code"], "invalid_input", "{link}");
+        }
+
+        let (_, listed) = app.get(&offers_uri).await;
+
+        assert_eq!(listed.as_array().unwrap().len(), 3, "a refused link stores nothing");
+        assert_eq!(listed[2], created, "a refused link changes nothing");
+
+        let (_, updated) = app
+            .json("PATCH", &uri, &json!({ "link": "http://example.com/item" }))
+            .await;
+
+        assert_eq!(updated["link"], "http://example.com/item");
+
+        let (_, cleared) = app.json("PATCH", &uri, &json!({ "link": null })).await;
+
+        assert_eq!(cleared["link"], Value::Null);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn offers_of_a_material_reject_invalid_values_and_other_materials(pool: PgPool) {
         let app = TestApp::new(pool);
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
@@ -764,5 +849,126 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");
         assert_eq!(app.get(&offers_uri).await.1, json!([created]));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn deleting_a_material_lists_its_offers_and_lines_and_gives_the_lines_a_replacement_of_its_unit(
+        pool: PgPool,
+    ) {
+        let app = TestApp::new(pool);
+        let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
+        let tape = create(
+            &app,
+            json!({ "name": "Ruban adhésif", "unit": "metre", "kind": "packaging" }),
+        )
+        .await;
+        let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
+        let supplier = app.create("/api/suppliers", &json!({ "name": "Leroy Merlin" })).await;
+        let cable_uri = format!("/api/materials/{}", cable["id"]);
+        let offer = json!({ "supplier_id": supplier["id"], "lot_price": "12.90", "quantity_per_lot": "10" });
+        let offer = app.create(&format!("{cable_uri}/offers"), &offer).await;
+        let (variant_uri, [product, version, variant]) = app.create_variant("Desk").await;
+        let lines_uri = format!("{variant_uri}/recipe-lines");
+        let line = json!({ "kind": "material", "material_id": cable["id"], "quantity": "1.5" });
+        let line = app.create(&lines_uri, &line).await;
+        let offer_impact = json!({
+            "kind": "offer",
+            "id": offer["id"],
+            "label": "Câble textile · Leroy Merlin",
+            "parents": [{ "kind": "material", "id": cable["id"] }],
+            "effect": "deleted",
+            "takes": [],
+        });
+
+        assert_eq!(
+            app.get(&format!("{cable_uri}/deletion-impact")).await,
+            (
+                StatusCode::OK,
+                json!([
+                    offer_impact,
+                    {
+                        "kind": "recipe_line",
+                        "id": line["id"],
+                        "label": format!("Lamp Ondra Desk v1 · {} · Câble textile", variant["sku"].as_str().unwrap()),
+                        "parents": [
+                            { "kind": "product", "id": product["id"] },
+                            { "kind": "product_version", "id": version["id"] },
+                            { "kind": "product_variant", "id": variant["id"] },
+                        ],
+                        "effect": "deleted",
+                        "field": "material_id",
+                        "takes": [],
+                    },
+                ])
+            )
+        );
+
+        let line_item = json!({
+            "kind": "recipe_line",
+            "id": line["id"],
+            "label": format!("Lamp Ondra Desk v1 · {} · Câble textile", variant["sku"].as_str().unwrap()),
+            "parents": [
+                { "kind": "product", "id": product["id"] },
+                { "kind": "product_version", "id": version["id"] },
+                { "kind": "product_variant", "id": variant["id"] },
+            ],
+        });
+
+        for (replacement_id, code, items) in [
+            (&socket["id"], "replacement_unit_mismatch", json!([line_item])),
+            (&json!(999), "unknown_reference", Value::Null),
+            (&cable["id"], "unknown_reference", Value::Null),
+        ] {
+            let uri = format!("{cable_uri}?replacement_id={replacement_id}");
+            let (status, error) = app.delete(&uri).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}: {error}");
+            assert_eq!((&error["code"], &error["items"]), (&json!(code), &items), "{uri}");
+        }
+
+        assert_eq!(
+            app.get(&format!("{cable_uri}/deletion-impact"))
+                .await
+                .1
+                .as_array()
+                .map(Vec::len),
+            Some(2),
+            "a refused replacement changes nothing"
+        );
+        assert_eq!(
+            app.delete(&format!("{cable_uri}?replacement_id={}", tape["id"]))
+                .await
+                .0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(app.get(&format!("{cable_uri}/offers")).await.0, StatusCode::NOT_FOUND);
+
+        let (status, lines) = app.get(&lines_uri).await;
+
+        assert_eq!(status, StatusCode::OK, "{lines}");
+        assert_eq!(lines.as_array().unwrap().len(), 1);
+        assert_eq!(
+            (
+                &lines[0]["id"],
+                &lines[0]["material_id"],
+                &lines[0]["quantity"],
+                &lines[0]["packaging"]
+            ),
+            (&line["id"], &tape["id"], &json!("1.5"), &json!(true)),
+            "the line takes the replacement, keeps its quantity and takes the replacement's kind"
+        );
+
+        let (status, offers) = app.get(&format!("/api/suppliers/{}/offers", supplier["id"])).await;
+
+        assert_eq!((status, offers), (StatusCode::OK, json!([])), "the offer is gone");
+        assert_eq!(
+            app.get(&format!("/api/materials/{}/deletion-impact", socket["id"]))
+                .await,
+            (StatusCode::OK, json!([]))
+        );
+        assert_eq!(
+            app.get(&format!("{cable_uri}/deletion-impact")).await.0,
+            StatusCode::NOT_FOUND
+        );
     }
 }

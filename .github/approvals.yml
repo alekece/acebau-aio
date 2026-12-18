@@ -1,0 +1,99 @@
+# The approval policy, read by the approvals skill from the default branch. Path rules settle their files; the files
+# no rule matches are application code, classified as a whole diff into the highest tier that fits.
+#
+# Observe mode: the approvals report says which pull requests would merge without a person, but nothing merges on
+# its own. Remove the `mode` line to merge them automatically once reviewed and green.
+mode: observe
+approvers: [alekece]
+rules:
+  - description: "Ordinary documentation, translations and static images need no review."
+    paths:
+      - "web/messages/*.json"
+      - "web/static/**/*.svg"
+      - "web/static/**/*.png"
+      - "web/static/**/*.txt"
+      - "docs/**/*.md"
+      - "README.md"
+      - "config.example.toml"
+      - "!**/AGENTS.md"
+      - "!**/CLAUDE.md"
+      - "!docs/SPECIFICATION.md"
+      - "!docs/ARCHITECTURE.md"
+    review: none
+
+  - description: "Exact arithmetic and the cost and price figures need the maintainer's review."
+    paths:
+      - "crates/unit/src/**"
+      - "crates/database/src/models/machine.rs"
+      - "crates/database/src/models/offer.rs"
+      - "crates/database/src/views/product_variant_cost.rs"
+      - "crates/database/src/views/product_variant_figures.rs"
+      - "crates/database/src/views/product_version_figures.rs"
+    review: required
+
+  - description: "Everything else, such as dependencies, settings and CI, needs the maintainer's review."
+    paths:
+      - "**"
+      - "!crates/*/src/**/*.rs"
+      - "!crates/*/tests/**/*.rs"
+      - "!crates/*/migrations/**/*.sql"
+      - "!crates/*/sql/**/*.sql"
+      - "!crates/*/src/tests/**/*.html"
+      - "!web/src/**/*.svelte"
+      - "!web/src/**/*.ts"
+      - "!web/src/**/*.css"
+      - "!web/src/**/*.html"
+      - "!web/src/lib/api/openapi.json"
+      - "!web/tests/**/*.ts"
+      - "!web/messages/*.json"
+      - "!web/static/**/*.svg"
+      - "!web/static/**/*.png"
+      - "!web/static/**/*.txt"
+      - "!docs/**/*.md"
+      - "!README.md"
+      - "!config.example.toml"
+      - "!Cargo.lock"
+      - "!deny.toml"
+    review: required
+
+  - description: "Build and tool configuration needs the maintainer's review."
+    paths: ["**/*.config.ts", "**/build.rs"]
+    review: required
+
+  - description: "The lockfile and dependency policy need the maintainer's review, unless a bot changes nothing else."
+    paths: ["Cargo.lock", "deny.toml"]
+    review: required
+    # The RustSec workflows' verified fixes and Dependabot's lockfile updates, but not a person's edit.
+    waived_for_bots: [github-actions, dependabot]
+
+  - description: "Changes to the specification, the architecture and agent instructions need the maintainer's review."
+    paths: ["docs/SPECIFICATION.md", "docs/ARCHITECTURE.md", "**/AGENTS.md", "**/CLAUDE.md"]
+    review: required
+
+tiers:
+  - name: Routine
+    description: >-
+      Ordinary documentation, translations, static images, or tests that add cases or assertions without removing or
+      loosening an existing one.
+    review: none
+
+  - name: Ordinary
+    description: >-
+      Screens, styles, or ordinary create, read, update and delete code, such as a new field, column, table or route, a
+      validation, a renamed item, or a refactor that keeps behavior.
+    review: none
+
+  - name: Money or destructive
+    description: >-
+      How a cost, price, margin, stock quantity or unit conversion is calculated or rounded, or money or a quantity held
+      in floating point; a migration or query that drops or rewrites a column or table, changes the type or a constraint
+      of existing rows, or deletes, cascades or clears more rows than before; a startup step or command that deletes
+      data; a test that is removed or whose assertions are loosened.
+    review: required
+
+  - name: Structural or policy
+    description: >-
+      The specification, the architecture, agent rules, dependencies, settings, CI or the review rules; a new or removed
+      crate; the transaction, error or request handling that every route shares; authentication or the build.
+    review: required
+

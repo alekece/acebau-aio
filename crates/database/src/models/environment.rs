@@ -5,10 +5,15 @@ use std::num::NonZeroUsize;
 use acebau_unit::{PricePerEnergy, PricePerPeriod, PricePerTime, Scalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, Item,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
+    handle::AsRepository,
+    impact::{IMPACT_ITEMS_SQL, ItemRow},
+    models::{ProductId, ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
 };
 
@@ -190,17 +195,140 @@ impl<C: Connection> Repository<Environment> for C {
         })
     }
 
+    /// Deletes the environment for good, with its machines and the product versions made there, each as deleting the
+    /// version does. Fails with [`ReplacementError::Required`] naming the versions made there that are the current
+    /// version of a product with versions made elsewhere: another version of each must become current first.
     async fn delete(&mut self, id: EnvironmentId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM environments WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
+        self.repository::<Environment>()
+            .delete_with_removed_file_keys(id)
             .await?;
 
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
+        Ok(())
+    }
+
+    /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
+    /// and its product when every version of the product is made there.
+    async fn deletion_impact(&mut self, id: EnvironmentId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Environment>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} , versions AS (SELECT id, product_id FROM product_versions WHERE environment_id = $1) \
+             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, \
+             'environment_id' AS field \
+             FROM impact_items AS items JOIN machines ON items.kind = 'machine' AND items.id = machines.id \
+             WHERE machines.environment_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'deleted', 'environment_id' \
+             FROM impact_items AS items JOIN versions ON items.kind = 'product_version' AND items.id = versions.id \
+             UNION ALL SELECT 'product_version', versions.id, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             JOIN versions ON versions.id = variants.product_version_id \
+             UNION ALL SELECT 'product_version', versions.id, items.*, 'deleted', NULL \
+             FROM impact_items AS items JOIN versions ON items.kind = 'product' AND items.id = versions.product_id \
+             WHERE NOT EXISTS ( \
+                 SELECT FROM product_versions AS others \
+                 WHERE others.product_id = versions.product_id AND others.environment_id IS DISTINCT FROM $1 \
+             ) \
+             ORDER BY kind, label, id",
+        )))
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
+    }
+
+    /// Gives its machines and the product versions made there the replacement environment, then deletes it.
+    async fn replace(&mut self, id: EnvironmentId, replacement_id: EnvironmentId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction
+            .repository::<Environment>()
+            .replacement(id, replacement_id)
+            .await?;
+
+        for query in [
+            "UPDATE machines SET environment_id = $2 WHERE environment_id = $1",
+            "UPDATE product_versions SET environment_id = $2 WHERE environment_id = $1",
+        ] {
+            sqlx::query(query)
+                .bind(id)
+                .bind(replacement_id)
+                .execute(transaction.executor())
+                .await?;
         }
 
+        transaction.repository::<Environment>().delete(id).await?;
+        transaction.commit().await?;
+
         Ok(())
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
+    /// Deletes the environment as [`Repository::delete`] does and returns the storage keys of the files it removes.
+    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(mut self, id: EnvironmentId) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
+
+        sqlx::query("SELECT FROM environments WHERE id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
+             JOIN products ON items.kind = 'product_version' AND items.id = products.current_version_id \
+             JOIN product_versions AS versions ON versions.id = products.current_version_id \
+             WHERE versions.environment_id = $1 AND EXISTS ( \
+                 SELECT FROM product_versions AS others \
+                 WHERE others.product_id = products.id AND others.environment_id IS DISTINCT FROM $1 \
+             ) \
+             ORDER BY label, id",
+        )))
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let current_versions: Vec<Item> = rows.into_iter().map(Item::from).collect();
+
+        if !current_versions.is_empty() {
+            return Err(ReplacementError::Required(current_versions).into());
+        }
+
+        // A current version goes last, so a product whose versions are all made here has no other left by then.
+        let versions: Vec<(ProductId, ProductVersionId)> = sqlx::query_as(
+            "SELECT versions.product_id, versions.id \
+             FROM product_versions AS versions JOIN products ON products.id = versions.product_id \
+             WHERE versions.environment_id = $1 ORDER BY versions.id = products.current_version_id, versions.id",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        let mut removed_file_keys = Vec::new();
+
+        for (product_id, version_id) in versions {
+            let version_file_keys = transaction
+                .repository::<ProductVersion>()
+                .delete_of(product_id, version_id, None)
+                .await?;
+
+            removed_file_keys.extend(version_file_keys);
+        }
+
+        sqlx::query("DELETE FROM environments WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
     }
 }
 
@@ -212,17 +340,22 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_repository_contract, name, validated},
+        Database, Effect, Item, ItemKind, Parent, ReferenceField,
+        models::{NewProductVariant, Product, ProductPatch, ProductVariant},
+        testing::{
+            assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, first_version,
+            name, product, store_catalogue, store_environment, validated,
+        },
+        types::Sku,
     };
 
     fn environment(usage: Decimal) -> Environment {
         Environment {
             name: NonBlank::new("Local").unwrap(),
-            electricity_price: NonNegative::new(PricePerEnergy::new(dec!(0.2016))).unwrap(),
-            usage: Percentage::new(Scalar::new(usage)).unwrap(),
+            electricity_price: NonNegative::new(PricePerEnergy::from_euros_per_kilowatt_hour(dec!(0.2016))).unwrap(),
+            usage: Percentage::new(Scalar::from_number(usage)).unwrap(),
             fixed_costs: None,
-            labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
+            labour_rate: NonNegative::new(PricePerTime::from_euros_per_hour(20)).unwrap(),
         }
     }
 
@@ -243,7 +376,7 @@ mod tests {
 
         assert_eq!(environment.name.as_str(), "Local");
         assert_eq!(environment.fixed_costs, None);
-        assert_eq!(*environment.labour_rate, PricePerTime::new(20));
+        assert_eq!(*environment.labour_rate, PricePerTime::from_euros_per_hour(20));
 
         for invalid in [
             r#"{"name": " ", "electricity_price": "0", "usage": "1", "labour_rate": "0"}"#,
@@ -274,7 +407,7 @@ mod tests {
         assert_eq!(
             patch,
             EnvironmentPatch {
-                labour_rate: Some(NonNegative::new(PricePerTime::new(25)).unwrap()),
+                labour_rate: Some(NonNegative::new(PricePerTime::from_euros_per_hour(25)).unwrap()),
                 ..EnvironmentPatch::default()
             }
         );
@@ -311,5 +444,215 @@ mod tests {
             |row| &row.name,
         )
         .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_an_environment_takes_its_machines_and_the_product_versions_made_there(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let mut environments = Vec::new();
+
+        for label in ["Atelier", "Annexe", "Vannes"] {
+            let (new, _) = validated(Environment {
+                name: name(label),
+                ..environment(dec!(0.35))
+            });
+
+            environments.push(database.repository::<Environment>().insert(&new).await.unwrap().id);
+        }
+
+        let [workshop, annex, unused] = environments[..] else {
+            unreachable!()
+        };
+
+        let machine_id: i64 = sqlx::query_scalar(
+            "WITH model AS (INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
+             VALUES ('Bambu Lab', 'P1S', 1, 1) RETURNING id) \
+             INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
+             printed_time) SELECT 'Bambi', id, $1, 0, 400, 0 FROM model RETURNING id",
+        )
+        .bind(workshop)
+        .fetch_one(database.executor())
+        .await
+        .unwrap();
+
+        let mut versions = Vec::new();
+
+        for (label, environment_ids) in [("Desk", [workshop, workshop]), ("Floor", [annex, workshop])] {
+            let product_id = database
+                .repository::<Product>()
+                .insert(&product(label))
+                .await
+                .unwrap()
+                .id;
+
+            for environment_id in environment_ids {
+                let version = database
+                    .repository::<ProductVersion>()
+                    .insert(&(product_id, first_version(environment_id)))
+                    .await
+                    .unwrap();
+
+                versions.push((product_id, version.id));
+            }
+        }
+
+        let [(desk, desk_v1), (_, desk_v2), (floor, floor_v1), (_, floor_v2)] = versions[..] else {
+            unreachable!()
+        };
+
+        let deleted_alone = sqlx::query("DELETE FROM environments WHERE id = $1")
+            .bind(workshop)
+            .execute(database.executor())
+            .await;
+
+        assert!(
+            deleted_alone.is_err(),
+            "an environment is never deleted before the versions made there"
+        );
+
+        let variant = database
+            .repository::<ProductVariant>()
+            .insert(&(
+                desk_v2,
+                NewProductVariant {
+                    values: Vec::new(),
+                    photo_file_id: None,
+                    price: None,
+                    length: None,
+                    width: None,
+                    height: None,
+                    weight: None,
+                    copy_recipe_from: None,
+                    sku: Some(Sku::new("DESK-A").unwrap()),
+                },
+            ))
+            .await
+            .unwrap();
+
+        let parent = |kind, id| Parent { kind, id };
+        let item = |kind, id, label: &str, parents| Item {
+            kind,
+            id,
+            label: label.to_owned(),
+            parents,
+        };
+        let referring = |kind, id, label: &str, parents, takes| DeletionImpact {
+            kind,
+            id,
+            label: label.to_owned(),
+            effect: Effect::Deleted,
+            field: Some(ReferenceField::EnvironmentId),
+            parents,
+            takes,
+        };
+        let desk_item = item(ItemKind::Product, desk.0, "Lamp Ondra Desk", vec![]);
+        let desk_parents = vec![parent(ItemKind::Product, desk.0)];
+        let impacts = database
+            .repository::<Environment>()
+            .deletion_impact(workshop)
+            .await
+            .unwrap();
+        let error = database.repository::<Environment>().delete(workshop).await.unwrap_err();
+
+        let Error::Replacement(ReplacementError::Required(versions)) = error else {
+            panic!("{error:?}")
+        };
+
+        assert_eq!(
+            versions,
+            [item(
+                ItemKind::ProductVersion,
+                floor_v2.0,
+                "Lamp Ondra Floor v2",
+                vec![parent(ItemKind::Product, floor.0)]
+            )],
+            "a current version with versions made elsewhere needs another current version first"
+        );
+        assert_eq!(
+            database
+                .repository::<Environment>()
+                .deletion_impact(workshop)
+                .await
+                .unwrap(),
+            impacts,
+            "a refused deletion changes nothing"
+        );
+
+        let patch = ProductPatch {
+            current_version_id: Some(floor_v1),
+            ..ProductPatch::default()
+        };
+
+        database.repository::<Product>().update(floor, patch).await.unwrap();
+
+        assert_deletion_impact_contract::<Environment>(
+            &mut database,
+            Some(unused),
+            workshop,
+            &[
+                referring(ItemKind::Machine, machine_id, "Bambi", vec![], vec![]),
+                referring(
+                    ItemKind::ProductVersion,
+                    desk_v1.0,
+                    "Lamp Ondra Desk v1",
+                    desk_parents.clone(),
+                    vec![desk_item.clone()],
+                ),
+                referring(
+                    ItemKind::ProductVersion,
+                    desk_v2.0,
+                    "Lamp Ondra Desk v2",
+                    desk_parents.clone(),
+                    vec![
+                        desk_item,
+                        item(
+                            ItemKind::ProductVariant,
+                            variant.id.0,
+                            "DESK-A",
+                            vec![
+                                parent(ItemKind::Product, desk.0),
+                                parent(ItemKind::ProductVersion, desk_v2.0),
+                            ],
+                        ),
+                    ],
+                ),
+                referring(
+                    ItemKind::ProductVersion,
+                    floor_v2.0,
+                    "Lamp Ondra Floor v2",
+                    vec![parent(ItemKind::Product, floor.0)],
+                    vec![],
+                ),
+            ],
+        )
+        .await;
+
+        let floor = database.repository::<Product>().fetch_by_id(floor).await.unwrap();
+
+        assert_eq!(
+            floor.current_version_id,
+            Some(floor_v1),
+            "a product keeps its versions made elsewhere"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_takes_the_machines_and_product_versions_of_a_deleted_environment(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store_catalogue(&mut database).await;
+
+        let annex = store_environment(&mut database, "Annexe").await;
+        let workshop = database
+            .repository::<Environment>()
+            .fetch_all()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|record| record.id != annex)
+            .unwrap()
+            .id;
+
+        assert_replacement_contract::<Environment>(&mut database, workshop, annex, EnvironmentId(999)).await;
     }
 }

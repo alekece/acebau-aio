@@ -2,9 +2,7 @@
 
 use std::num::{NonZeroU32, NonZeroUsize};
 
-use acebau_unit::{
-    Decimal, Exact, InexactError, Length, PeriodUnit, Price, PricePerTime, Scalar, Time, TimePerPeriod, TimeUnit,
-};
+use acebau_unit::{Decimal, Exact, InexactError, Length, Price, PricePerTime, Scalar, Time, TimePerPeriod};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
@@ -86,10 +84,9 @@ impl Expanded<Machine> {
     /// Its electricity is its machine model's power consumption at the environment's electricity price. Its
     /// amortization is its purchase price and additional parts over its machine model's average lifetime, plus the
     /// machine model's maintenance cost over its expected printing hours. A machine is expected to print the hours of
-    /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact,
-    /// carried to ten decimal places when a decimal cannot hold it; it fails when it is too large for a decimal or a
-    /// divisor is 0.
-    pub fn hourly_cost(&self, overhead_rate: NonNegative<Scalar>) -> Result<PricePerTime, InexactError> {
+    /// a year of 365 days times its environment's usage. A value left undefined counts as 0. The result is exact; it
+    /// fails when a divisor is 0.
+    pub fn hourly_cost(&self, overhead_rate: NonNegative<Scalar>) -> Result<Exact<PricePerTime>, InexactError> {
         let Self {
             entity: machine,
             metadata:
@@ -102,15 +99,11 @@ impl Expanded<Machine> {
 
         let hour = Exact::from(Time::from_hours(1));
 
-        let expected_hours = Exact::from(TimePerPeriod::with_units(
-            HOURS_PER_YEAR,
-            TimeUnit::Hour,
-            PeriodUnit::Year,
-        ))
-        .scaled(environment.usage.value());
+        let expected_hours =
+            Exact::from(TimePerPeriod::from_hours_per_year(HOURS_PER_YEAR)).scaled(environment.usage.value());
 
         let electricity = Exact::from(*environment.electricity_price)
-            .over(Exact::from(*machine_model.power_consumption).during(hour.clone()))
+            .times(Exact::from(*machine_model.power_consumption).during(hour.clone()))
             .checked_per(hour)?;
 
         let additional_parts = machine.additional_parts.map(|parts| *parts).unwrap_or_default();
@@ -126,7 +119,7 @@ impl Expanded<Machine> {
 
         let machine_costs = electricity + amortization;
 
-        (machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share).carried()
+        Ok(machine_costs.clone() + machine_costs.scaled(overhead_rate.value()) + fixed_share)
     }
 
     /// The share of its machine model's average lifetime it has printed, above 1 past it. Carried to ten decimal
@@ -468,7 +461,7 @@ impl<C: Connection> Repository<Machine> for C {
 
 #[cfg(test)]
 mod tests {
-    use acebau_unit::{Power, PricePerEnergy, PricePerPeriod, PriceUnit};
+    use acebau_unit::{PeriodUnit, Power, PricePerEnergy, PricePerPeriod, PriceUnit};
     use rust_decimal::dec;
     use sqlx::PgPool;
 
@@ -486,8 +479,8 @@ mod tests {
             nickname: NonBlank::new("Bambi").unwrap(),
             machine_model_id: MachineModelId(1),
             environment_id: EnvironmentId(1),
-            purchase_price: NonNegative::new(Price::new(price)).unwrap(),
-            additional_parts: Some(NonNegative::new(Price::new(parts)).unwrap()),
+            purchase_price: NonNegative::new(Price::from_euros(price)).unwrap(),
+            additional_parts: Some(NonNegative::new(Price::from_euros(parts)).unwrap()),
             nozzle_diameter: Positive::new(Length::from_micrometres(400)).unwrap(),
             purchase_date: None,
             printed_time: NonNegative::new(Time::from_hours(printed)).unwrap(),
@@ -502,7 +495,7 @@ mod tests {
             name: NonBlank::new("P1S").unwrap(),
             power_consumption: Positive::new(Power::from_watts(power)).unwrap(),
             average_lifetime: Positive::new(Time::from_hours(lifetime)).unwrap(),
-            maintenance_cost: Some(NonNegative::new(PricePerPeriod::new(maintenance)).unwrap()),
+            maintenance_cost: Some(NonNegative::new(PricePerPeriod::from_euros_per_year(maintenance)).unwrap()),
         }
     }
 
@@ -510,12 +503,12 @@ mod tests {
     fn environment(electricity: Decimal, usage: Decimal, fixed: u32) -> Environment {
         Environment {
             name: NonBlank::new("Local Lorient").unwrap(),
-            electricity_price: NonNegative::new(PricePerEnergy::new(electricity)).unwrap(),
-            usage: Percentage::new(Scalar::new(usage)).unwrap(),
+            electricity_price: NonNegative::new(PricePerEnergy::from_euros_per_kilowatt_hour(electricity)).unwrap(),
+            usage: Percentage::new(Scalar::from_number(usage)).unwrap(),
             fixed_costs: Some(
                 NonNegative::new(PricePerPeriod::with_units(fixed, PriceUnit::Euro, PeriodUnit::Month)).unwrap(),
             ),
-            labour_rate: NonNegative::new(PricePerTime::new(20)).unwrap(),
+            labour_rate: NonNegative::new(PricePerTime::from_euros_per_hour(20)).unwrap(),
         }
     }
 
@@ -545,19 +538,22 @@ mod tests {
 
         let shared = expanded(bambi.clone(), p1s.clone(), lorient.clone(), 2)
             .hourly_cost(overhead)
+            .and_then(|cost| cost.carried())
             .unwrap();
         let alone = expanded(bambi.clone(), p1s.clone(), lorient, 1)
             .hourly_cost(overhead)
+            .and_then(|cost| cost.carried())
             .unwrap();
 
         let machine_only = expanded(bambi, p1s, environment(dec!(0.21), dec!(0.35), 0), 2)
             .hourly_cost(overhead)
+            .and_then(|cost| cost.carried())
             .unwrap();
 
         // (0.11 kW × 0.21 + 594 / 21900 + 55 / 3066) × (1 + 0.3) + 5400 / (2 × 3066), exactly, then carried.
-        assert_eq!(shared, PricePerTime::new(dec!(0.9692367841)));
-        assert_eq!(alone, PricePerTime::new(dec!(1.8498630072)));
-        assert_eq!(machine_only, PricePerTime::new(dec!(0.0886105610)));
+        assert_eq!(shared, PricePerTime::from_euros_per_hour(dec!(0.9692367841)));
+        assert_eq!(alone, PricePerTime::from_euros_per_hour(dec!(1.8498630072)));
+        assert_eq!(machine_only, PricePerTime::from_euros_per_hour(dec!(0.0886105610)));
         assert_eq!(shared.value().round_dp(2), dec!(0.97));
         assert_eq!(alone.value().round_dp(2), dec!(1.85));
     }
@@ -565,7 +561,7 @@ mod tests {
     #[test]
     fn hourly_cost_applies_the_overhead_to_the_machine_but_not_the_fixed_costs() {
         let model = machine_model(100, 8760, 0);
-        let overhead = NonNegative::new(Scalar::new(1)).unwrap();
+        let overhead = NonNegative::new(Scalar::from_number(1)).unwrap();
 
         // 0.1 kW × 0.2 + 8760 / 8760 + 0, increased by 100 %.
         assert_eq!(
@@ -575,13 +571,16 @@ mod tests {
                 environment(dec!(0.2), dec!(1), 0),
                 1
             )
-            .hourly_cost(overhead),
-            Ok(PricePerTime::new(dec!(2.04)))
+            .hourly_cost(overhead)
+            .and_then(|cost| cost.carried()),
+            Ok(PricePerTime::from_euros_per_hour(dec!(2.04)))
         );
         // 8760 € a year over 8760 hours, not doubled.
         assert_eq!(
-            expanded(machine(0, 0, 0), model, environment(dec!(0), dec!(1), 730), 1).hourly_cost(overhead),
-            Ok(PricePerTime::new(1))
+            expanded(machine(0, 0, 0), model, environment(dec!(0), dec!(1), 730), 1)
+                .hourly_cost(overhead)
+                .and_then(|cost| cost.carried()),
+            Ok(PricePerTime::from_euros_per_hour(1))
         );
     }
 
@@ -590,28 +589,35 @@ mod tests {
         let mut bambi = machine(8760, 0, 0);
         let mut model = machine_model(100, 8760, 0);
         let mut place = environment(dec!(0.2), dec!(1), 0);
-        let overhead = NonNegative::new(Scalar::new(1)).unwrap();
+        let overhead = NonNegative::new(Scalar::from_number(1)).unwrap();
 
         bambi.additional_parts = None;
         model.maintenance_cost = None;
         place.fixed_costs = None;
 
         assert_eq!(
-            expanded(bambi, model, place, 1).hourly_cost(overhead),
-            Ok(PricePerTime::new(dec!(2.04)))
+            expanded(bambi, model, place, 1)
+                .hourly_cost(overhead)
+                .and_then(|cost| cost.carried()),
+            Ok(PricePerTime::from_euros_per_hour(dec!(2.04)))
         );
     }
 
     #[test]
-    fn hourly_cost_fails_when_too_large_for_a_decimal() {
+    fn hourly_cost_cannot_be_carried_when_too_large_for_a_decimal() {
         let mut costly = machine(0, 0, 0);
         let model = machine_model(110, 1, 0);
 
-        costly.purchase_price = NonNegative::new(Price::new(Decimal::MAX)).unwrap();
+        costly.purchase_price = NonNegative::new(Price::from_euros(Decimal::MAX)).unwrap();
 
         let costly = expanded(costly, model, environment(dec!(0.21), dec!(0.35), 450), 1);
 
-        assert_eq!(costly.hourly_cost(Settings::default().overhead_rate), Err(InexactError));
+        assert_eq!(
+            costly
+                .hourly_cost(Settings::default().overhead_rate)
+                .and_then(|cost| cost.carried()),
+            Err(InexactError)
+        );
         assert_eq!(costly.lifetime_used(), Ok(Scalar::default()));
     }
 
@@ -627,9 +633,18 @@ mod tests {
             )
         };
 
-        assert_eq!(printed(5_000, 20_000).lifetime_used(), Ok(Scalar::new(dec!(0.25))));
-        assert_eq!(printed(30_000, 20_000).lifetime_used(), Ok(Scalar::new(dec!(1.5))));
-        assert_eq!(printed(1, 3).lifetime_used(), Ok(Scalar::new(dec!(0.3333333333))));
+        assert_eq!(
+            printed(5_000, 20_000).lifetime_used(),
+            Ok(Scalar::from_number(dec!(0.25)))
+        );
+        assert_eq!(
+            printed(30_000, 20_000).lifetime_used(),
+            Ok(Scalar::from_number(dec!(1.5)))
+        );
+        assert_eq!(
+            printed(1, 3).lifetime_used(),
+            Ok(Scalar::from_number(dec!(0.3333333333)))
+        );
         assert_eq!(printed(15_999, 20_000).lifetime_status(warning), LifetimeStatus::Sound);
         assert_eq!(printed(16_000, 20_000).lifetime_status(warning), LifetimeStatus::Ageing);
         assert_eq!(printed(19_999, 20_000).lifetime_status(warning), LifetimeStatus::Ageing);
@@ -763,6 +778,37 @@ mod tests {
         assert_eq!(fetched, updated);
 
         transaction.commit().await.unwrap();
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_machine_touches_nothing(pool: PgPool) {
+        sqlx::raw_sql(
+            "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
+             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             INSERT INTO environments (name, electricity_price, usage, labour_rate) \
+             VALUES ('Lorient', 0.2, 0.5, 20)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let mut database = Database::from(pool);
+        let new = machine(549, 45, 0).validate().unwrap();
+
+        let inserted = database.repository::<Machine>().insert(&new).await.unwrap();
+
+        assert_eq!(
+            database
+                .repository::<Machine>()
+                .deletion_impact(inserted.id)
+                .await
+                .unwrap(),
+            []
+        );
+        assert!(matches!(
+            database.repository::<Machine>().deletion_impact(MachineId(0)).await,
+            Err(Error::NotFound)
+        ));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

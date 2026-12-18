@@ -16,7 +16,6 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import ColorInput from '#lib/components/ColorInput.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
@@ -37,14 +36,6 @@
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 
-	import { currentVersion, products, skuOf } from '../products/example.svelte.js';
-	import {
-		DEFAULT_SKU_PATTERN,
-		settings,
-		skuParts,
-		type ShownCost,
-		type SkuPart
-	} from './example.svelte.js';
 	import {
 		addEntry,
 		addReferential,
@@ -66,9 +57,22 @@
 		type UserReferential,
 		type UserShape
 	} from './referentials.js';
+	import {
+		changeSettings,
+		DEFAULT_SKU_PATTERN,
+		findSampleVariant,
+		previewSku,
+		readSettings,
+		skuParts,
+		type SampleVariant,
+		type Settings,
+		type SettingsPatch,
+		type ShownCost,
+		type SkuPart
+	} from './settings.js';
 
-	// Each change is sent as soon as it is made; outside the referentials, the example stands in for the API.
-	const autosave = new Autosave(() => new Promise((resolve) => setTimeout(resolve, 500)));
+	// Each change is sent as soon as it is made, by the field that makes it.
+	const autosave = new Autosave(() => Promise.resolve());
 
 	const partLabels: Record<SkuPart, () => string> = {
 		collection: m.product_collection,
@@ -77,10 +81,8 @@
 		options: m.product_options
 	};
 	const shownCosts: Record<ShownCost, () => string> = {
-		lowest: m.settings_cost_lowest,
-		median: m.settings_cost_median,
-		average: m.settings_cost_average,
-		highest: m.settings_cost_highest
+		best_price: m.settings_cost_best_price,
+		best_quality: m.settings_cost_best_quality
 	};
 	const preferred: Record<
 		'length_unit' | 'mass_unit' | 'power_unit' | 'duration_unit',
@@ -174,20 +176,20 @@
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
-		affected: string[];
+		kept?: { caption: string; names: string[] };
+		/** The terms that can replace the used term deleted, the one chosen, and why the API refused it. */
+		replacing?: { terms: Entry[]; chosen: string; error?: string };
 		remove: () => Promise<unknown>;
 	}>();
 	let deleting = $state(false);
 	let patternField = $state<HTMLInputElement | null>(null);
 
-	// A variant of the example, to show what the parts make.
-	const sample = $derived.by(() => {
-		const product = products[0];
-		const version = currentVersion(product);
-		const variant = version.variants[0];
-
-		return variant ? skuOf(product, version, variant.options) : '';
-	});
+	/** The settings of the products and machines, once read. */
+	let settings = $state<Settings>();
+	/** A catalogue variant to show what the pattern makes, none while the catalogue has no variant. */
+	let sampleVariant = $state<SampleVariant>();
+	/** The SKU the pattern makes for the sample variant; empty when the pattern is refused. */
+	let sample = $state('');
 
 	/** The count with its word, in the singular for one. */
 	function count(
@@ -198,8 +200,34 @@
 		return (number === 1 ? one : other)({ count: number });
 	}
 
-	function save() {
-		void autosave.save();
+	void readSettings()
+		.then((read) => (settings = read))
+		.catch(failed);
+	void findSampleVariant()
+		.then((variant) => (sampleVariant = variant))
+		.catch(failed);
+
+	// Shows what the pattern makes as it is typed; an answer to an older pattern is ignored.
+	$effect(() => {
+		const variant = sampleVariant;
+		const pattern = settings?.sku_pattern;
+
+		if (!variant || pattern === undefined) return;
+
+		let current = true;
+
+		previewSku(variant, pattern)
+			.then((sku) => current && (sample = sku))
+			.catch(() => current && (sample = ''));
+
+		return () => (current = false);
+	});
+
+	/** Saves a change to the settings of the products and machines, unless a field was left empty. */
+	function saveSettings(patch: SettingsPatch) {
+		if (Object.values(patch).some((value) => value === undefined)) return;
+
+		void autosave.save(() => changeSettings(patch), '/api/settings');
 	}
 
 	/** The page sizes as typed, saved when their field is left. */
@@ -317,16 +345,39 @@
 		newEntryError = undefined;
 	}
 
-	/** Deletes the value once confirmed; the items using it stay, with the field to fill in again. */
+	/** Deletes the term once confirmed; the items using it take the term chosen to replace it. */
 	async function askEntryDeletion(vocabulary: Builtin, value: Entry) {
-		const affected = await entryUses(vocabulary.id, value.id).catch(failed);
+		const uses = await entryUses(vocabulary.id, value.id).catch(failed);
+		const replacing =
+			uses.length > 0
+				? { terms: values.items.filter((term) => term.id !== value.id), chosen: '' }
+				: undefined;
 
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
-			description: m.settings_entry_delete_description(),
-			affected,
+			description: replacing
+				? m.settings_entry_replace_description()
+				: m.settings_entry_delete_description(),
+			kept: { caption: m.settings_entry_replace_uses(), names: uses.map((use) => use.name) },
+			replacing,
 			remove: async () => {
-				await deleteEntry(vocabulary.id, value.id).catch(failed);
+				// The dialog's state, which shows a refused replacement's reason.
+				const shown = deletion?.replacing;
+
+				if (shown) {
+					shown.error = undefined;
+					await deleteEntry(vocabulary.id, value.id, Number(shown.chosen)).catch(
+						(error: unknown) => {
+							shown.error =
+								error instanceof ApiError && error.code === 'replacement_duplicates'
+									? m.settings_entry_replacement_taken()
+									: ApiError.message(error);
+							throw error;
+						}
+					);
+				} else {
+					await deleteEntry(vocabulary.id, value.id).catch(failed);
+				}
 				values.deleted(value.id);
 				reloadReferentials();
 			}
@@ -335,10 +386,12 @@
 
 	/** Puts a part where the cursor stands in the pattern, or at its end. */
 	function insertPart(part: SkuPart) {
-		const at = patternField?.selectionStart ?? settings.skuPattern.length;
+		if (!settings) return;
 
-		settings.skuPattern = `${settings.skuPattern.slice(0, at)}{${part}}${settings.skuPattern.slice(at)}`;
-		save();
+		const at = patternField?.selectionStart ?? settings.sku_pattern.length;
+
+		settings.sku_pattern = `${settings.sku_pattern.slice(0, at)}{${part}}${settings.sku_pattern.slice(at)}`;
+		saveSettings({ sku_pattern: settings.sku_pattern });
 		patternField?.focus();
 	}
 
@@ -396,21 +449,21 @@
 		);
 	}
 
-	/** Deletes the attribute and its values once confirmed, listing the values and the options that keep without it. */
+	/** Deletes the attribute once confirmed, listing its values, the options using it and their variants. */
 	async function askAttributeDeletion(attribute: UserReferential) {
-		const [values, affected] = await Promise.all([
+		const [values, uses] = await Promise.all([
 			listEntries(attribute.id),
 			referentialUses(attribute.id)
 		]).catch(failed);
+		const alsoDeleted = [...values.map((value) => value.name), ...uses];
 
 		askDeletion({
 			title: m.delete_title({ name: attribute.name }),
 			description:
-				values.length > 0
-					? m.settings_option_delete_values()
+				alsoDeleted.length > 0
+					? m.settings_option_delete_listed()
 					: m.settings_option_delete_description(),
-			alsoDeleted: values.map((value) => value.name),
-			affected,
+			alsoDeleted,
 			remove: async () => {
 				await deleteReferential(attribute.id).catch(failed);
 				referentials.deleted(attribute.id);
@@ -420,14 +473,24 @@
 		});
 	}
 
-	/** Deletes the value once confirmed, listing the options it is removed from. */
+	/** Deletes the value once confirmed, listing the variants deleted with it and the options it is removed from. */
 	async function askAttributeValueDeletion(attribute: UserReferential, value: Entry) {
-		const affected = await entryUses(attribute.id, value.id).catch(failed);
+		const uses = await entryUses(attribute.id, value.id).catch(failed);
+		const namesOf = (item: string) =>
+			uses.filter((use) => use.item === item).map((use) => use.name);
+		const variants = namesOf('product_variant');
 
 		askDeletion({
 			title: m.delete_title({ name: value.name }),
-			description: m.settings_value_delete_description(),
-			affected,
+			description:
+				variants.length > 0
+					? m.settings_value_delete_variants()
+					: m.settings_value_delete_description(),
+			alsoDeleted: variants,
+			kept: {
+				caption: m.settings_value_delete_options(),
+				names: namesOf('product_version_option')
+			},
 			remove: async () => {
 				await deleteEntry(attribute.id, value.id).catch(failed);
 				attributeValues.deleted(value.id);
@@ -512,14 +575,7 @@
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. A row
 		being added saves once confirmed, and the vocabularies' terms save each field themselves. -->
-		<form
-			class="mt-4"
-			onchange={(event) =>
-				(event.target as Element).closest('[data-pending], [data-saved-alone]')
-					? undefined
-					: save()}
-			onsubmit={(event) => event.preventDefault()}
-		>
+		<form class="mt-4" onsubmit={(event) => event.preventDefault()}>
 			<Tabs.Content value="reference-data" class="flex flex-col gap-8">
 				<Section collapsible title={m.settings_vocabularies()}>
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
@@ -589,136 +645,149 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="products" class="flex flex-col gap-8">
-				<Section title={m.settings_sku_section()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field class="lg:col-span-2">
-							<HintedLabel
-								for="sku-pattern"
-								label={m.settings_sku_template()}
-								hint={m.settings_sku_pattern_hint()}
-							/>
-							<div class="flex gap-2">
-								<Input
-									id="sku-pattern"
-									class="font-mono"
-									bind:ref={patternField}
-									bind:value={settings.skuPattern}
-								/>
-								{#if settings.skuPattern !== DEFAULT_SKU_PATTERN}
-									<IconButton
-										label={m.settings_sku_reset()}
-										onclick={() => {
-											settings.skuPattern = DEFAULT_SKU_PATTERN;
-											save();
-										}}
-									>
-										<RotateCcwIcon />
-									</IconButton>
-								{/if}
-							</div>
-							<!-- Each part goes in where the cursor stands, written in braces. -->
-							<div class="flex flex-wrap gap-2">
-								{#each skuParts as part (part)}
-									<Button variant="outline" size="sm" onclick={() => insertPart(part)}>
-										<PlusIcon />{partLabels[part]()}
-									</Button>
-								{/each}
-							</div>
-						</Field.Field>
-						<Field.Field>
-							<Field.Label for="sku-example">{m.settings_sku_example()}</Field.Label>
-							<!-- What the pattern makes for a variant of the example; it is shown, not typed. -->
-							<ShownValue id="sku-example" class="font-mono" value={sample} />
-						</Field.Field>
-					</div>
-				</Section>
-				<Section title={m.settings_costs()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field>
-							<HintedLabel
-								for="shown-cost"
-								label={m.settings_shown_cost()}
-								hint={m.settings_shown_cost_hint()}
-							/>
-							<Select.Root
-								type="single"
-								value={settings.shownCost}
-								onValueChange={(value: string) => {
-									settings.shownCost = value as ShownCost;
-									save();
-								}}
+				{#if settings}
+					<Section title={m.settings_sku_section()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field
+								class="lg:col-span-2"
+								data-saved-alone
+								onchange={() => saveSettings({ sku_pattern: settings!.sku_pattern })}
 							>
-								<Select.Trigger id="shown-cost" class="w-full">
-									{shownCosts[settings.shownCost]()}
-								</Select.Trigger>
-								<Select.Content>
-									{#each Object.entries(shownCosts) as [value, label] (value)}
-										<Select.Item {value} label={label()} />
+								<Field.Label for="sku-pattern" hint={m.settings_sku_pattern_hint()}>
+									{m.settings_sku_template()}
+								</Field.Label>
+								<div class="flex gap-2">
+									<Input
+										id="sku-pattern"
+										class="font-mono"
+										bind:ref={patternField}
+										bind:value={settings.sku_pattern}
+									/>
+									{#if settings.sku_pattern !== DEFAULT_SKU_PATTERN}
+										<IconButton
+											label={m.settings_sku_reset()}
+											onclick={() => {
+												settings!.sku_pattern = DEFAULT_SKU_PATTERN;
+												saveSettings({ sku_pattern: DEFAULT_SKU_PATTERN });
+											}}
+										>
+											<RotateCcwIcon />
+										</IconButton>
+									{/if}
+								</div>
+								<!-- Each part goes in where the cursor stands, written in braces. -->
+								<div class="flex flex-wrap gap-2">
+									{#each skuParts as part (part)}
+										<Button variant="outline" size="sm" onclick={() => insertPart(part)}>
+											<PlusIcon />{partLabels[part]()}
+										</Button>
 									{/each}
-								</Select.Content>
-							</Select.Root>
-						</Field.Field>
-						{@render rate(
-							'loss-rate',
-							m.settings_loss_rate(),
-							m.settings_loss_rate_hint(),
-							'lossRate'
-						)}
-						{@render rate(
-							'overhead-rate',
-							m.settings_overhead_rate(),
-							m.settings_overhead_rate_hint(),
-							'overheadRate'
-						)}
-					</div>
-				</Section>
-				<Section title={m.settings_margins()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field>
-							<HintedLabel
-								for="margin-direct"
-								label={m.variant_margin_direct()}
-								hint={m.settings_margin_hint()}
-							/>
-							<QuantityInput
-								id="margin-direct"
-								bind:value={settings.targetMargins.direct}
-								units={[{ label: '%', factor: 1 }]}
-							/>
-						</Field.Field>
-						<Field.Field>
-							<HintedLabel
-								for="margin-reseller"
-								label={m.variant_margin_reseller()}
-								hint={m.settings_margin_hint()}
-							/>
-							<QuantityInput
-								id="margin-reseller"
-								bind:value={settings.targetMargins.reseller}
-								units={[{ label: '%', factor: 1 }]}
-							/>
-						</Field.Field>
-					</div>
-				</Section>
+								</div>
+							</Field.Field>
+							<Field.Field>
+								<Field.Label for="sku-example">{m.settings_sku_example()}</Field.Label>
+								<!-- What the pattern makes for a variant of the catalogue; it is shown, not typed. -->
+								<ShownValue
+									id="sku-example"
+									class="font-mono"
+									value={sampleVariant ? sample : ''}
+								/>
+							</Field.Field>
+						</div>
+					</Section>
+					<Section title={m.settings_costs()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field>
+								<Field.Label for="shown-cost" hint={m.settings_shown_cost_hint()}>
+									{m.settings_shown_cost()}
+								</Field.Label>
+								<Select.Root
+									type="single"
+									value={settings.shown_cost}
+									onValueChange={(value: string) => {
+										settings!.shown_cost = value as ShownCost;
+										saveSettings({ shown_cost: settings!.shown_cost });
+									}}
+								>
+									<Select.Trigger id="shown-cost" class="w-full">
+										{shownCosts[settings.shown_cost]()}
+									</Select.Trigger>
+									<Select.Content>
+										{#each Object.entries(shownCosts) as [value, label] (value)}
+											<Select.Item {value} label={label()} />
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</Field.Field>
+							{@render rate(
+								'loss-rate',
+								m.settings_loss_rate(),
+								m.settings_loss_rate_hint(),
+								'loss_rate'
+							)}
+							{@render rate(
+								'overhead-rate',
+								m.settings_overhead_rate(),
+								m.settings_overhead_rate_hint(),
+								'overhead_rate'
+							)}
+						</div>
+					</Section>
+					<Section title={m.settings_margins()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field
+								data-saved-alone
+								onchange={() =>
+									saveSettings({ direct_target_margin: settings!.direct_target_margin })}
+							>
+								<Field.Label for="margin-direct" hint={m.settings_margin_hint()}>
+									{m.variant_margin_direct()}
+								</Field.Label>
+								<QuantityInput
+									id="margin-direct"
+									bind:value={settings.direct_target_margin}
+									units={[{ label: '%', factor: 0.01 }]}
+								/>
+							</Field.Field>
+							<Field.Field
+								data-saved-alone
+								onchange={() =>
+									saveSettings({ reseller_target_margin: settings!.reseller_target_margin })}
+							>
+								<Field.Label for="margin-reseller" hint={m.settings_margin_hint()}>
+									{m.variant_margin_reseller()}
+								</Field.Label>
+								<QuantityInput
+									id="margin-reseller"
+									bind:value={settings.reseller_target_margin}
+									units={[{ label: '%', factor: 0.01 }]}
+								/>
+							</Field.Field>
+						</div>
+					</Section>
+				{/if}
 			</Tabs.Content>
 
 			<Tabs.Content value="machines" class="flex flex-col gap-8">
-				<Section title={m.settings_machines_wear()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field>
-							<HintedLabel
-								for="lifetime-warning"
-								label={m.settings_lifetime_warning()}
-								hint={m.settings_lifetime_warning_hint()}
-							/>
-							<QuantityInput
-								id="lifetime-warning"
-								bind:value={settings.lifetimeWarning}
-								units={[{ label: '%', factor: 1 }]}
-							/>
-						</Field.Field>
-					</div>
-				</Section>
+				{#if settings}
+					<Section title={m.settings_machines_wear()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							<Field.Field
+								data-saved-alone
+								onchange={() => saveSettings({ lifetime_warning: settings!.lifetime_warning })}
+							>
+								<Field.Label for="lifetime-warning" hint={m.settings_lifetime_warning_hint()}>
+									{m.settings_lifetime_warning()}
+								</Field.Label>
+								<QuantityInput
+									id="lifetime-warning"
+									bind:value={settings.lifetime_warning}
+									units={[{ label: '%', factor: 0.01 }]}
+								/>
+							</Field.Field>
+						</div>
+					</Section>
+				{/if}
 			</Tabs.Content>
 
 			<Tabs.Content value="display" class="flex flex-col gap-8">
@@ -772,11 +841,9 @@
 							/>
 						</Field.Field>
 						<Field.Field data-saved-alone onchange={() => savePageSize('table_rows_per_page')}>
-							<HintedLabel
-								for="nested-page-size"
-								label={m.settings_nested_page_size()}
-								hint={m.settings_nested_page_size_hint()}
-							/>
+							<Field.Label for="nested-page-size" hint={m.settings_nested_page_size_hint()}>
+								{m.settings_nested_page_size()}
+							</Field.Label>
 							<QuantityInput
 								id="nested-page-size"
 								bind:value={pageSizes.table_rows_per_page}
@@ -812,14 +879,12 @@
 			</Tabs.Content>
 		</form>
 	</Tabs.Root>
-
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
-{#snippet rate(id: string, label: string, hint: string, key: 'lossRate' | 'overheadRate')}
-	<Field.Field>
-		<HintedLabel for={id} {label} {hint} />
-		<QuantityInput {id} bind:value={settings[key]} units={[{ label: '%', factor: 1 }]} />
+{#snippet rate(id: string, label: string, hint: string, key: 'loss_rate' | 'overhead_rate')}
+	<Field.Field data-saved-alone onchange={() => saveSettings({ [key]: settings![key] })}>
+		<Field.Label for={id} {hint}>{label}</Field.Label>
+		<QuantityInput {id} bind:value={settings![key]} units={[{ label: '%', factor: 0.01 }]} />
 	</Field.Field>
 {/snippet}
 
@@ -1181,6 +1246,36 @@
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
 	alsoDeleted={deletion?.alsoDeleted}
-	affected={deletion?.affected}
+	kept={deletion?.kept}
+	disabled={deletion?.replacing?.chosen === ''}
 	action={remove}
-/>
+>
+	{#if deletion?.replacing}
+		{@const replacing = deletion.replacing}
+		{#if replacing.terms.length > 0}
+			<Field.Field>
+				<Field.Label for="entry-replacement" required>{m.settings_entry_replacement()}</Field.Label>
+				<Select.Root type="single" bind:value={replacing.chosen}>
+					<Select.Trigger
+						id="entry-replacement"
+						class="w-full"
+						aria-invalid={replacing.error !== undefined || undefined}
+					>
+						{replacing.terms.find((term) => String(term.id) === replacing.chosen)?.name ??
+							m.recipe_choose()}
+					</Select.Trigger>
+					<Select.Content>
+						{#each replacing.terms as term (term.id)}
+							<Select.Item value={String(term.id)} label={term.name} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+				{#if replacing.error}
+					<p class="text-sm text-destructive">{replacing.error}</p>
+				{/if}
+			</Field.Field>
+		{:else}
+			<p class="text-sm text-destructive">{m.settings_entry_no_replacement()}</p>
+		{/if}
+	{/if}
+</DeleteDialog>

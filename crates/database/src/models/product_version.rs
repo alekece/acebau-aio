@@ -2,17 +2,23 @@
 
 use std::{num::NonZeroUsize, str::FromStr};
 
-use acebau_unit::{Decimal, Price};
+use acebau_unit::{Decimal, Price, Time};
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    ReplacementError, Repository, SqlCompat,
     handle::AsRepository,
-    models::{File, FileId, Product, ProductId, ProductVersionFile, ProductVersionOption},
+    impact::{IMPACT_ITEMS_SQL, ItemRow},
+    models::{
+        Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
+        ProductVersionOption,
+    },
+    replacement::Replacement,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -22,15 +28,18 @@ pub enum ProductVersionError {
     /// A product's first version comes without a price to start from.
     #[error("a product's first version needs a price")]
     MissingPrice,
+    /// A product's first version comes without a labour time to start from.
+    #[error("a product's first version needs a labour time")]
+    MissingLabourTime,
+    /// A product's first version comes without an environment while there is not exactly one to take.
+    #[error("a product's first version needs an environment when there is not exactly one")]
+    MissingEnvironment,
     /// A reseller divider is not an exact decimal number of at least 1.
     #[error("a reseller divider is an exact decimal number of at least 1")]
     InvalidResellerDivider,
     /// A version's assembled 3D model is not a 3MF, STEP or STL file.
     #[error("an assembled 3D model is a 3MF, STEP or STL file")]
     InvalidModel,
-    /// The version on sale cannot be deleted while it is the product's current version.
-    #[error("the version on sale stays until another version of its product is chosen")]
-    OnSale,
 }
 
 /// The identifier of a product version.
@@ -51,25 +60,32 @@ pub struct ProductVersionId(pub i64);
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = acebau_unit::Scalar))]
 pub struct ResellerDivider(Decimal);
 
-/// A version of a product, with the price it sells at. The one on sale is the product's current version.
+/// A version of a product, with the price it sells at.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVersion {
     /// The product it is a version of; it never changes.
     pub product_id: ProductId,
-    /// Its number among the product's versions, from 1; it never changes.
+    /// Its number among the product's versions: 1 for the first, then one more than the last number the product
+    /// gave; it never changes and is never given again once the version is deleted.
     pub number: Positive<i32>,
     /// Its price excluding VAT.
     pub price: NonNegative<Price>,
     pub reseller_divider: ResellerDivider,
+    /// The working time its variants take to make, printing and packing included.
+    pub labour_time: NonNegative<Time>,
+    /// The environment its variants are made in, whose available machines print their pieces and whose labour rate
+    /// pays their labour time.
+    pub environment_id: EnvironmentId,
     pub description: Option<NonBlank>,
     /// Its assembled 3D model, a 3MF, STEP or STL file, when it has one.
     pub model_file_id: Option<FileId>,
 }
 
-/// A version to add to a product, which becomes its current version, the one on sale. A field left out takes the value
-/// of the version on sale until then, or for the product's first version, no description and a reseller divider of 2.2.
+/// A version to add to a product, which becomes its current version. A field left out takes the value of the current
+/// version until then, or for the product's first version, no description, a reseller divider of 2.2 and, when there
+/// is exactly one environment, that one.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -87,17 +103,35 @@ pub struct NewProductVersion {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
+    /// Its labour time, required for the product's first version.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub labour_time: Option<NonNegative<Time>>,
+    /// The environment its variants are made in, required for the product's first version unless there is exactly one.
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub environment_id: Option<EnvironmentId>,
     /// Its description; `null` gives it none.
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
-    /// Whether it starts with the files and the assembled 3D model of the version on sale, as copies sharing their
+    /// Whether it starts with the files and the assembled 3D model of the current version, as copies sharing their
     /// content that either version can replace without changing the other; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_files: bool,
-    /// Whether it starts with copies of the options of the version on sale, with their values; `false` by default.
+    /// Whether it starts with copies of the options of the current version, with their values; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_options: bool,
+    /// Whether it starts with copies of the variants of the current version, keeping their SKUs, along with copies of
+    /// its options whose values they take; `false` by default.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub copy_variants: bool,
 }
 
 /// The fields of a product version to change; a field left out keeps its value, and `null` clears the description or
@@ -118,6 +152,18 @@ pub struct ProductVersionPatch {
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
     pub reseller_divider: Option<ResellerDivider>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub labour_time: Option<NonNegative<Time>>,
+    #[cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )]
+    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
+    pub environment_id: Option<EnvironmentId>,
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
@@ -214,28 +260,19 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
             .ok_or(Error::NotFound)
     }
 
-    /// The version on sale of the product `product_id`; none when it has no version.
+    /// The current version of the product `product_id`, locked until the transaction ends so its variants stay as
+    /// they are; none when it has no version.
     async fn current_of(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
         let version = sqlx::query_as(
             "SELECT product_versions.* FROM product_versions \
-             JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1",
+             JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1 \
+             FOR UPDATE OF product_versions",
         )
         .bind(product_id)
         .fetch_optional(self.executor())
         .await?;
 
         Ok(version)
-    }
-
-    /// The number of the next version of the product `product_id`: 1, then one more than its highest.
-    async fn next_number_of(mut self, product_id: ProductId) -> Result<Positive<i32>, Error> {
-        let number: i32 =
-            sqlx::query_scalar("SELECT coalesce(max(number), 0) + 1 FROM product_versions WHERE product_id = $1")
-                .bind(product_id)
-                .fetch_one(self.executor())
-                .await?;
-
-        Ok(Positive::new(number)?)
     }
 }
 
@@ -281,25 +318,23 @@ impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
 }
 
 impl<C: Connection> Repository<ProductVersion> for C {
-    /// Adds a version to the product, numbered after its highest one and starting from the one on sale, and makes it
-    /// the product's current version.
-    /// Fails with [`Error::NotFound`] when the product does not exist, and with [`Error::InvalidValue`] when its
-    /// first version comes without a price.
+    /// Adds a version to the product, numbered after the last number it gave and starting from its current version,
+    /// and makes it current.
+    /// Fails with [`Error::NotFound`] when the product does not exist, with [`Error::InvalidValue`] when its first
+    /// version comes without a price, without a labour time, or without an environment while there is not exactly one,
+    /// and with [`Error::ForeignKeyViolation`] when the environment does not exist.
     async fn insert(
         &mut self,
         (product_id, new): &(ProductId, NewProductVersion),
     ) -> Result<Record<ProductVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        transaction.repository::<Product>().lock(*product_id).await?;
+        let product = transaction.repository::<Product>().lock(*product_id).await?;
+        let number = Positive::new(product.last_version_number.map_or(0, |number| *number) + 1)?;
 
         let source = transaction
             .repository::<ProductVersion>()
             .current_of(*product_id)
-            .await?;
-        let number = transaction
-            .repository::<ProductVersion>()
-            .next_number_of(*product_id)
             .await?;
 
         let copied = source.as_ref().filter(|_| new.copy_files);
@@ -320,6 +355,18 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .reseller_divider
                 .or(source.as_ref().map(|version| version.reseller_divider))
                 .unwrap_or(ResellerDivider::DEFAULT),
+            labour_time: new
+                .labour_time
+                .or(source.as_ref().map(|version| version.labour_time))
+                .ok_or(ProductVersionError::MissingLabourTime)?,
+            environment_id: match (new.environment_id, &source) {
+                (Some(environment_id), _) => environment_id,
+                (None, Some(source)) => source.environment_id,
+                (None, None) => match transaction.repository::<Environment>().find(()).await?.as_slice() {
+                    [only] => only.id,
+                    _ => return Err(ProductVersionError::MissingEnvironment.into()),
+                },
+            },
             description: new
                 .description
                 .clone()
@@ -328,13 +375,15 @@ impl<C: Connection> Repository<ProductVersion> for C {
         };
 
         let id = sqlx::query_scalar(
-            "INSERT INTO product_versions (product_id, number, price, reseller_divider, description, model_file_id) \
-             VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
+            "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
+             description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
         .bind(version.price)
         .bind(version.reseller_divider)
+        .bind(version.labour_time)
+        .bind(version.environment_id)
         .bind(&version.description)
         .bind(version.model_file_id)
         .fetch_one(transaction.executor())
@@ -347,16 +396,24 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .await?;
         }
 
-        if let Some(source) = source.filter(|_| new.copy_options) {
-            transaction
+        if let Some(source) = source.filter(|_| new.copy_options || new.copy_variants) {
+            let option_copies = transaction
                 .repository::<ProductVersionOption>()
                 .copy_all(source.id, id)
                 .await?;
+
+            if new.copy_variants {
+                transaction
+                    .repository::<ProductVariant>()
+                    .copy_all(source.id, id, &option_copies)
+                    .await?;
+            }
         }
 
-        sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
+        sqlx::query("UPDATE products SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
             .bind(product_id)
             .bind(id)
+            .bind(number)
             .execute(transaction.executor())
             .await?;
 
@@ -367,7 +424,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
 
     /// Changes the version as [`Repository::update`] does, deleting the 3D model it gives up unless something else
     /// holds it. Fails with [`Error::InvalidValue`] when the 3D model is not a 3MF, STEP or STL file, and with
-    /// [`Error::ForeignKeyViolation`] when it does not exist.
+    /// [`Error::ForeignKeyViolation`] when it or the environment does not exist.
     async fn update(
         &mut self,
         id: ProductVersionId,
@@ -383,12 +440,37 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(version)
     }
 
-    /// Deletes a version that is not on sale for good, with its files and its 3D model unless something else holds
-    /// them. Fails with [`Error::NotFound`] when it does not exist, and with [`Error::InvalidValue`] when it is its
-    /// product's current version.
+    /// Deletes the version for good, with its variants, and its files, its 3D model and its variants' photos unless
+    /// something else holds them; deleting the product's last version deletes the product. Fails with
+    /// [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
+    /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
+    /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
         self.repository::<ProductVersion>()
-            .delete_with_removed_file_keys(id)
+            .delete_of(product_id, id, None)
+            .await?;
+
+        Ok(())
+    }
+
+    /// Its variants, which are part of it, and its product when it is the product's last version.
+    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        self.repository::<ProductVersion>()
+            .deletion_impact_of(product_id, id)
+            .await
+    }
+
+    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
+    /// it with its variants.
+    async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
+        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
+
+        self.repository::<ProductVersion>()
+            .delete_of(product_id, id, Some(replacement_id))
             .await?;
 
         Ok(())
@@ -434,18 +516,22 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         let version = ProductVersion {
             price: patch.price.unwrap_or(stored.price),
             reseller_divider: patch.reseller_divider.unwrap_or(stored.reseller_divider),
+            labour_time: patch.labour_time.unwrap_or(stored.labour_time),
+            environment_id: patch.environment_id.unwrap_or(stored.environment_id),
             description: patch.description.unwrap_or(stored.description),
             model_file_id,
             ..stored
         };
 
         sqlx::query(
-            "UPDATE product_versions SET price = $2, reseller_divider = $3, description = $4, model_file_id = $5 \
-             WHERE id = $1",
+            "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, environment_id = $5, \
+             description = $6, model_file_id = $7 WHERE id = $1",
         )
         .bind(id)
         .bind(version.price)
         .bind(version.reseller_divider)
+        .bind(version.labour_time)
+        .bind(version.environment_id)
         .bind(&version.description)
         .bind(version.model_file_id)
         .execute(transaction.executor())
@@ -465,22 +551,67 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         Ok((Record { id, data: version }, removed_file_keys))
     }
 
-    /// Deletes the version as [`Repository::delete`] does and returns the storage keys of the files it removes.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: ProductVersionId) -> Result<Vec<String>, Error> {
+    /// Deletes the version `id` of the product `product_id` as [`Repository::delete`] does, or as
+    /// [`Repository::replace`] does when `replacement_id` is set, and returns the storage keys of the files it
+    /// removes. Fails with [`Error::NotFound`] when the product has no such version, and with
+    /// [`ReplacementError::Unknown`] when the replacement is no other version of the product. After the outermost
+    /// transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_of(
+        mut self,
+        product_id: ProductId,
+        id: ProductVersionId,
+        replacement_id: Option<ProductVersionId>,
+    ) -> Result<Vec<String>, Error> {
         let mut transaction = self.begin().await?;
+        let product = transaction.repository::<Product>().lock(product_id).await?;
 
-        let (is_current, model_file_id): (bool, Option<FileId>) = sqlx::query_as(
-            "SELECT EXISTS (SELECT FROM products WHERE current_version_id = $1), model_file_id \
-             FROM product_versions WHERE id = $1 FOR UPDATE",
+        let model_file_id: Option<FileId> = sqlx::query_scalar(
+            "SELECT model_file_id FROM product_versions WHERE id = $1 AND product_id = $2 FOR UPDATE",
         )
         .bind(id)
+        .bind(product_id)
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
 
-        if is_current {
-            return Err(ProductVersionError::OnSale.into());
+        let is_current = product.current_version_id == Some(id);
+
+        match replacement_id {
+            Some(replacement_id) => {
+                let found = transaction
+                    .repository::<ProductVersion>()
+                    .fetch_of(product_id, replacement_id);
+                Replacement::check(id, replacement_id, found).await?;
+
+                if is_current {
+                    sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
+                        .bind(product_id)
+                        .bind(replacement_id)
+                        .execute(transaction.executor())
+                        .await?;
+                }
+            }
+            None if is_current => {
+                let has_others: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT FROM product_versions WHERE product_id = $1 AND id <> $2)",
+                )
+                .bind(product_id)
+                .bind(id)
+                .fetch_one(transaction.executor())
+                .await?;
+
+                if has_others {
+                    let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
+                        "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
+                    )))
+                    .bind(id)
+                    .fetch_one(transaction.executor())
+                    .await?;
+
+                    return Err(ReplacementError::Required(vec![version.into()]).into());
+                }
+            }
+            None => {}
         }
 
         let mut file_ids: Vec<FileId> =
@@ -489,18 +620,65 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .fetch_all(transaction.executor())
                 .await?;
 
-        sqlx::query("DELETE FROM product_versions WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
+        let photo_file_ids: Vec<Option<FileId>> =
+            sqlx::query_scalar("DELETE FROM product_variants WHERE product_version_id = $1 RETURNING photo_file_id")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
 
-        file_ids.extend(model_file_id);
+        if is_current && replacement_id.is_none() {
+            sqlx::query("DELETE FROM products WHERE id = $1")
+                .bind(product_id)
+                .execute(transaction.executor())
+                .await?;
+        } else {
+            sqlx::query("DELETE FROM product_versions WHERE id = $1")
+                .bind(id)
+                .execute(transaction.executor())
+                .await?;
+        }
+
+        file_ids.extend(photo_file_ids.into_iter().flatten().chain(model_file_id));
 
         let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
 
         transaction.commit().await?;
 
         Ok(removed_file_keys)
+    }
+
+    /// What deleting the version `id` of the product `product_id` deletes with it, as
+    /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] when the product has no such version.
+    pub async fn deletion_impact_of(
+        mut self,
+        product_id: ProductId,
+        id: ProductVersionId,
+    ) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction
+            .repository::<ProductVersion>()
+            .fetch_of(product_id, id)
+            .await?;
+
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             WHERE variants.product_version_id = $2 \
+             UNION ALL SELECT items.*, 'deleted', NULL FROM impact_items AS items \
+             WHERE items.kind = 'product' AND items.id = $1 AND NOT EXISTS ( \
+                 SELECT FROM product_versions WHERE product_id = $1 AND id <> $2 \
+             ) \
+             ORDER BY kind, label, id",
+        )))
+        .bind(product_id)
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -511,9 +689,13 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        models::{NewProductVersionFile, ReferentialEntryRef},
-        testing::{assert_repository_contract, file, name, product},
+        Database, ItemKind,
+        models::{NewProductVariant, NewProductVersionFile, ProductVariant, ReferentialEntryRef},
+        testing::{
+            assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, file,
+            first_version, name, product, store_catalogue, store_environment, touched,
+        },
+        types::Sku,
     };
 
     #[test]
@@ -531,21 +713,18 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
-    async fn deleting_a_version_deletes_its_files_and_its_model(pool: PgPool) {
+    async fn deleting_a_version_deletes_its_files_its_model_and_its_variants_photos(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
-        let first = NewProductVersion {
-            price: Some(NonNegative::new(Price::new(50)).unwrap()),
-            ..Default::default()
-        };
+        let workshop = store_environment(&mut database, "Workshop").await;
         let v1 = database
             .repository::<ProductVersion>()
-            .insert(&(desk.id, first))
+            .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
         let mut file_ids = Vec::new();
 
-        for label in ["desk.stl", "notice.pdf"] {
+        for label in ["desk.stl", "notice.pdf", "desk.jpg"] {
             file_ids.push(database.repository::<File>().insert(&file(label)).await.unwrap().id);
         }
 
@@ -570,6 +749,25 @@ mod tests {
             ))
             .await
             .unwrap();
+
+        database
+            .repository::<ProductVariant>()
+            .insert(&(
+                v1.id,
+                NewProductVariant {
+                    values: Vec::new(),
+                    photo_file_id: Some(file_ids[2]),
+                    price: None,
+                    length: None,
+                    width: None,
+                    height: None,
+                    weight: None,
+                    copy_recipe_from: None,
+                    sku: Some(Sku::new("DESK").unwrap()),
+                },
+            ))
+            .await
+            .unwrap();
         database
             .repository::<ProductVersion>()
             .insert(&(desk.id, NewProductVersion::default()))
@@ -578,11 +776,11 @@ mod tests {
 
         let removed_file_keys = database
             .repository::<ProductVersion>()
-            .delete_with_removed_file_keys(v1.id)
+            .delete_of(desk.id, v1.id, None)
             .await
             .unwrap();
 
-        assert_eq!(removed_file_keys.len(), 2);
+        assert_eq!(removed_file_keys.len(), 3);
         assert!(
             database
                 .repository::<File>()
@@ -594,18 +792,96 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_first_version_needs_a_labour_time_and_takes_the_environment_only_when_there_is_one(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let refusal = |result: Result<Record<ProductVersion>, Error>| match result {
+            Err(Error::InvalidValue(error)) => Some(error.to_string()),
+            _ => None,
+        };
+        let unplaced = NewProductVersion {
+            environment_id: None,
+            ..first_version(EnvironmentId(0))
+        };
+
+        let without_environment = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, unplaced.clone()))
+            .await;
+
+        assert_eq!(
+            refusal(without_environment),
+            Some(ProductVersionError::MissingEnvironment.to_string())
+        );
+
+        let workshop = store_environment(&mut database, "Workshop").await;
+        let untimed = NewProductVersion {
+            labour_time: None,
+            ..first_version(workshop)
+        };
+
+        let without_labour_time = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, untimed))
+            .await;
+
+        assert_eq!(
+            refusal(without_labour_time),
+            Some(ProductVersionError::MissingLabourTime.to_string())
+        );
+
+        let v1 = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, unplaced.clone()))
+            .await
+            .unwrap();
+
+        assert_eq!(v1.environment_id, workshop, "the only environment");
+
+        store_environment(&mut database, "Annex").await;
+        let floor = database
+            .repository::<Product>()
+            .insert(&product("Floor"))
+            .await
+            .unwrap();
+
+        let among_two = database
+            .repository::<ProductVersion>()
+            .insert(&(floor.id, unplaced))
+            .await;
+
+        assert_eq!(
+            refusal(among_two),
+            Some(ProductVersionError::MissingEnvironment.to_string())
+        );
+
+        let v2 = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, NewProductVersion::default()))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            (v2.environment_id, v2.labour_time),
+            (workshop, v1.labour_time),
+            "a next version starts from the current one"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let workshop = store_environment(&mut database, "Workshop").await;
         let versions = [(1, 50), (2, 60), (3, 70)].map(|(number, price)| {
-            let price = NonNegative::new(Price::new(price)).unwrap();
+            let price = NonNegative::new(Price::from_euros(price)).unwrap();
 
             (
                 (
                     desk.id,
                     NewProductVersion {
                         price: Some(price),
-                        ..Default::default()
+                        ..first_version(workshop)
                     },
                 ),
                 ProductVersion {
@@ -613,6 +889,8 @@ mod tests {
                     number: Positive::new(number).unwrap(),
                     price,
                     reseller_divider: ResellerDivider::DEFAULT,
+                    labour_time: NonNegative::new(Time::from_hours(1)).unwrap(),
+                    environment_id: workshop,
                     description: None,
                     model_file_id: None,
                 },
@@ -631,5 +909,99 @@ mod tests {
             |row| &row.number,
         )
         .await;
+    }
+
+    /// Stores the product Lamp Ondra Floor with two versions, the second current, and returns the first.
+    async fn store_floor_versions(database: &mut Database) -> ProductVersionId {
+        let environment_id = store_environment(database, "Annexe").await;
+        let floor = database
+            .repository::<Product>()
+            .insert(&product("Floor"))
+            .await
+            .unwrap();
+
+        let first = database
+            .repository::<ProductVersion>()
+            .insert(&(floor.id, first_version(environment_id)))
+            .await
+            .unwrap();
+
+        database
+            .repository::<ProductVersion>()
+            .insert(&(floor.id, NewProductVersion::default()))
+            .await
+            .unwrap();
+
+        first.id
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_product_s_last_version_takes_its_variants_and_the_product(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let untouched = store_floor_versions(&mut database).await;
+
+        assert_deletion_impact_contract::<ProductVersion>(
+            &mut database,
+            Some(untouched),
+            ProductVersionId(catalogue.product_version),
+            &[
+                touched(ItemKind::Product, catalogue.product, "Lamp Ondra Desk", &[], None),
+                touched(
+                    ItemKind::ProductVariant,
+                    catalogue.product_variant,
+                    "DESK-A",
+                    &[
+                        (ItemKind::Product, catalogue.product),
+                        (ItemKind::ProductVersion, catalogue.product_version),
+                    ],
+                    None,
+                ),
+            ],
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_the_current_version_needs_another_version_which_becomes_current(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let desk = ProductId(catalogue.product);
+        let first = ProductVersionId(catalogue.product_version);
+
+        let new = NewProductVersion {
+            copy_variants: true,
+            ..NewProductVersion::default()
+        };
+        let current = database
+            .repository::<ProductVersion>()
+            .insert(&(desk, new))
+            .await
+            .unwrap();
+
+        let error = database
+            .repository::<ProductVersion>()
+            .delete(current.id)
+            .await
+            .unwrap_err();
+
+        let Error::Replacement(ReplacementError::Required(versions)) = error else {
+            panic!("{error:?}")
+        };
+
+        assert_eq!(versions.iter().map(|item| item.id).collect::<Vec<_>>(), [current.id.0]);
+
+        assert_replacement_contract::<ProductVersion>(&mut database, current.id, first, ProductVersionId(999)).await;
+        assert_eq!(
+            database
+                .repository::<Product>()
+                .fetch_by_id(desk)
+                .await
+                .unwrap()
+                .data
+                .current_version_id,
+            Some(first),
+            "the replacement becomes current"
+        );
     }
 }

@@ -7,21 +7,20 @@ use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, Error, Executor, Singleton,
-    types::{NonNegative, Percentage, Positive},
+    types::{NonNegative, Percentage, Positive, SkuPattern},
 };
 
-/// Which of a variant's manufacturing costs, one per machine able to print its pieces, is shown and gives its
-/// margins.
+/// Which of a variant's manufacturing costs is shown and gives its margins.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
-#[sqlx(type_name = "shown_cost", rename_all = "lowercase")]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "lowercase"))]
+#[sqlx(type_name = "shown_cost", rename_all = "snake_case")]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
 pub enum ShownCost {
-    Lowest,
+    /// Each printed piece on the profile and machine that print it for least.
+    BestPrice,
+    /// Each printed piece on its best rated profiles, on the one and the machine that print it for least.
     #[default]
-    Median,
-    Average,
-    Highest,
+    BestQuality,
 }
 
 /// The unit a length field opens in.
@@ -107,7 +106,9 @@ pub enum PreferredDurationUnit {
 #[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))))]
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 pub struct Settings {
-    /// Which of a variant's manufacturing costs is shown and gives its margins; the median by default.
+    /// The pattern new variants' SKUs are made from; `{collection}-{category}-{name}-{options}` by default.
+    pub sku_pattern: SkuPattern,
+    /// Which of a variant's manufacturing costs is shown and gives its margins; at best quality by default.
     pub shown_cost: ShownCost,
     /// The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %
     /// more by default.
@@ -139,12 +140,13 @@ pub struct Settings {
 impl Default for Settings {
     #[expect(clippy::expect_used, reason = "the defaults are within their bounds")]
     fn default() -> Self {
-        let percentage = |share| Percentage::new(Scalar::new(share)).expect("the share is from 0 to 1");
+        let percentage = |share| Percentage::new(Scalar::from_number(share)).expect("the share is from 0 to 1");
 
         Self {
+            sku_pattern: SkuPattern::default(),
             shown_cost: ShownCost::default(),
-            loss_rate: NonNegative::new(Scalar::new(Decimal::new(5, 2))).expect("0.05 is not negative"),
-            overhead_rate: NonNegative::new(Scalar::new(Decimal::new(3, 1))).expect("0.3 is not negative"),
+            loss_rate: NonNegative::new(Scalar::from_number(Decimal::new(5, 2))).expect("0.05 is not negative"),
+            overhead_rate: NonNegative::new(Scalar::from_number(Decimal::new(3, 1))).expect("0.3 is not negative"),
             direct_target_margin: percentage(Decimal::new(7, 1)),
             reseller_target_margin: percentage(Decimal::new(45, 2)),
             lifetime_warning: Positive::new(percentage(Decimal::new(8, 1))).expect("0.8 is positive"),
@@ -195,7 +197,8 @@ impl<C: Connection> Singleton<Settings> for C {
              length_unit = $9, \
              mass_unit = $10, \
              power_unit = $11, \
-             duration_unit = $12",
+             duration_unit = $12, \
+             sku_pattern = $13",
         )
         .bind(settings.shown_cost)
         .bind(settings.loss_rate)
@@ -209,6 +212,7 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.mass_unit)
         .bind(settings.power_unit)
         .bind(settings.duration_unit)
+        .bind(&settings.sku_pattern)
         .execute(transaction.executor())
         .await?;
         transaction.commit().await?;
@@ -220,8 +224,8 @@ impl<C: Connection> Singleton<Settings> for C {
         sqlx::query(
             "INSERT INTO settings (shown_cost, loss_rate, overhead_rate, direct_target_margin, \
              reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
-             power_unit, duration_unit) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12) \
+             power_unit, duration_unit, sku_pattern) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(settings.shown_cost)
@@ -236,6 +240,7 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.mass_unit)
         .bind(settings.power_unit)
         .bind(settings.duration_unit)
+        .bind(&settings.sku_pattern)
         .execute(self.executor())
         .await?;
 
@@ -260,7 +265,7 @@ mod tests {
         );
 
         let first = SettingsPatch {
-            overhead_rate: Some(NonNegative::new(Scalar::new(Decimal::new(5, 1))).unwrap()),
+            overhead_rate: Some(NonNegative::new(Scalar::from_number(Decimal::new(5, 1))).unwrap()),
             ..SettingsPatch::default()
         };
         let second = SettingsPatch {
@@ -275,7 +280,7 @@ mod tests {
         assert_eq!(
             changed,
             Settings {
-                overhead_rate: NonNegative::new(Scalar::new(Decimal::new(5, 1))).unwrap(),
+                overhead_rate: NonNegative::new(Scalar::from_number(Decimal::new(5, 1))).unwrap(),
                 mass_unit: PreferredMassUnit::Kilogram,
                 ..Settings::default()
             }
@@ -299,7 +304,7 @@ mod tests {
     async fn follows_the_singleton_contract(pool: PgPool) {
         let mut database = Database::from(pool);
         let initial = Settings {
-            shown_cost: ShownCost::Highest,
+            shown_cost: ShownCost::BestPrice,
             ..Default::default()
         };
         let patch = || SettingsPatch {

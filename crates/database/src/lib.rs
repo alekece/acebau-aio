@@ -9,11 +9,15 @@ mod entity;
 mod error;
 mod expand;
 pub mod handle;
+mod impact;
 mod isolation;
 pub mod models;
 mod page;
 mod record;
+mod replacement;
 mod repository;
+#[cfg(feature = "serde")]
+pub mod serde;
 mod singleton;
 mod sql;
 #[cfg(test)]
@@ -27,12 +31,14 @@ pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
     entity::{Apply, Entity, Identity, Validated},
-    error::Error,
+    error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,
+    impact::{DeletionImpact, Effect, Item, ItemKind, Parent, ReferenceField},
     isolation::IsolationLevel,
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
+    replacement::ReplacementError,
     repository::{ReadOnlyRepository, Repository},
     singleton::Singleton,
     sql::TryFromSql,

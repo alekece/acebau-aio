@@ -119,6 +119,37 @@ mod tests {
         assert_eq!(response.status(), axum::http::StatusCode::PAYLOAD_TOO_LARGE);
     }
 
+    #[tokio::test]
+    async fn only_the_first_named_file_field_is_received() {
+        let directory = TempDir::new().unwrap();
+        let storage = Storage::open(directory.path()).unwrap();
+        let options = MultipartOptions {
+            limit: DataSize::from_bytes(4),
+        };
+        let body = b"--acebau-test-boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n\
+                     a note larger than the file limit\r\n\
+                     --acebau-test-boundary\r\nContent-Disposition: form-data; name=\"file\"; \
+                     filename=\"socle.3mf\"\r\n\r\n123\r\n\
+                     --acebau-test-boundary\r\nContent-Disposition: form-data; name=\"file\"; \
+                     filename=\"pied.3mf\"\r\n\r\n12345\r\n--acebau-test-boundary--\r\n";
+        let multipart = Multipart::from_request(form(Body::from(&body[..])), &()).await.unwrap();
+
+        let received = multipart.receive(&storage, options).await.unwrap();
+
+        assert_eq!(received.name.as_str(), "socle.3mf");
+        assert_eq!(received.content.size(), 3);
+
+        let nameless = b"--acebau-test-boundary\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n\
+                         123\r\n--acebau-test-boundary--\r\n";
+        let multipart = Multipart::from_request(form(Body::from(&nameless[..])), &())
+            .await
+            .unwrap();
+
+        let response = multipart.receive(&storage, options).await.unwrap_err().into_response();
+
+        assert_eq!(response.status(), axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
     fn form(body: Body) -> Request<Body> {
         Request::post("/")
             .header(

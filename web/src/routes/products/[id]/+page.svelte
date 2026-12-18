@@ -1,10 +1,10 @@
 <script lang="ts">
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
+	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import { untrack } from 'svelte';
@@ -28,8 +28,6 @@
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
-	import Figure from '#lib/components/Figure.svelte';
-	import HintedLabel from '#lib/components/HintedLabel.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
@@ -54,7 +52,6 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { SHOWN_COST, spread } from '#lib/cost.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -62,47 +59,46 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { fileContent, readFile, replaceFile, type StoredFile } from '../../components/pieces.js';
-	import {
-		blankVariant,
-		currentVersion,
-		manufacturingOf,
-		marginsOf,
-		variantIncomplete,
-		optionLibrary,
-		resellerPrice,
-		distinctSku,
-		skuOf,
-		standIns,
-		suggestedValueCode,
-		syncStandIn,
-		uniqueCode,
-		type ProductOption,
-		type Variant
-	} from '../example.svelte.js';
+	import { addEntry, addReferential } from '../../settings/referentials.js';
 	import ProductFields from '../ProductFields.svelte';
 	import {
+		addOption,
+		addVariant,
 		addVersionFile,
 		attachModel,
+		changeOption,
+		copyVariant,
+		deleteOption,
+		deleteVariant,
 		entryName,
+		listAttributes,
+		listOptions,
+		listVariants,
 		listVersionFiles,
 		listVocabularies,
 		optional,
+		photoOf,
+		previewVariantSku,
 		productForm,
 		productName,
 		removeVersionFile,
+		valueNames,
+		variantOptions,
+		variantPage,
+		type Attribute,
 		type ProductForm,
 		type ProductRecord,
+		type ProductVariant,
+		type ProductVariantValue,
 		type ProductVersion,
+		type ProductVersionOption,
+		type SkuPreview,
 		type VersionFile,
 		type Vocabularies
 	} from '../products.js';
 	import VariantFields from '../VariantFields.svelte';
 
 	const euro = euros();
-	const percent = new Intl.NumberFormat(getLocale(), {
-		style: 'percent',
-		maximumFractionDigits: 1
-	});
 	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
 
 	/** The fields of the form, by the identifier of their input, with the part of the product each one changes. */
@@ -113,10 +109,13 @@
 		'product-description': 'description'
 	} as const satisfies Record<string, keyof ProductForm>;
 
-	// Each change is sent as soon as it is made; the options and variants stay on this page until the API serves them.
+	// Each change is sent as soon as it is made.
 	const autosave = new Autosave(() => Promise.resolve());
 
-	/** A product as its page shows it: its versions, and the version on sale with its 3D model and files. */
+	/**
+	 * A product as its page shows it: its versions, and the current version with its 3D model, files, options and
+	 * variants.
+	 */
 	type ShownProduct = {
 		id: number;
 		record: ProductRecord;
@@ -124,7 +123,14 @@
 		current: ProductVersion | null;
 		model?: StoredFile;
 		files: VersionFile[];
+		options: ProductVersionOption[];
+		variants: ProductVariant[];
 	};
+
+	/**
+	 * An option as its row edits it: its name, its attribute and its values by name, with its identifier once saved.
+	 */
+	type OptionRow = { id?: number; name: string; source: string; values: string[] };
 
 	const id = $derived(Number(page.params.id));
 	let shown = $state<ShownProduct>();
@@ -147,86 +153,48 @@
 	let saved: ProductForm | undefined;
 	let loadError = $state<unknown>();
 	let loads = 0;
+	let attributes = $state<Attribute[]>([]);
+	// The options of the current version as their rows edit them.
+	let options = $state<OptionRow[]>([]);
 
-	// The stand-in holds the options and variants of the version on sale until the API serves them.
-	const standIn = $derived(shown && standIns[shown.id]);
-	const version = $derived(standIn && currentVersion(standIn));
+	// The options a variant takes a value of, as saved.
+	const variantChoices = $derived(shown ? variantOptions(shown.options, attributes) : []);
 
-	const priceOf = (variant: Variant) => Number(variant.price || version?.price);
-
-	// What the API calculates for the version; each figure spans its variants, from the lowest to the highest.
-	const figures = $derived.by(() => {
-		return (
-			version && [
-				{ label: m.product_variants(), value: String(version.variants.length) },
-				{
-					label: m.product_price(),
-					value: version.variants.length
-						? spread(version.variants.map(priceOf), euro)
-						: euro.format(Number(version.price)),
-					detail: [
-						{
-							label: m.product_reseller_price(),
-							value: version.variants.length
-								? spread(
-										version.variants.map((variant) => resellerPrice(version, variant)),
-										euro
-									)
-								: euro.format(resellerPrice(version))
-						}
-					]
-				},
-				{
-					label: m.variant_manufacturing(),
-					value: spread(
-						version.variants.map((variant) => manufacturingOf(variant)[SHOWN_COST]),
-						euro
-					)
-				},
-				{
-					label: m.variant_margin_direct(),
-					value: spread(
-						version.variants.map((variant) => marginsOf(version, variant).direct),
-						percent
-					)
-				},
-				{
-					label: m.variant_margin_reseller(),
-					value: spread(
-						version.variants.map((variant) => marginsOf(version, variant).reseller),
-						percent
-					)
-				}
-			]
-		);
-	});
+	/** The variant's price, its version's when it has none of its own. */
+	const priceOf = (variant: ProductVariant) => variant.price ?? shown?.current?.price ?? '0';
+	const optionsOf = (variant: ProductVariant) => valueNames(variant, attributes).join(' · ');
 
 	const variantView = new TableView(
-		() => version?.variants ?? [],
+		() => shown?.variants ?? [],
 		{
 			sku: (variant) => variant.sku,
-			options: (variant) => Object.values(variant.options).join(' '),
-			price: (variant) => priceOf(variant),
-			manufacturing: (variant) => manufacturingOf(variant)[SHOWN_COST],
-			direct: (variant) => (version ? marginsOf(version, variant).direct : 0),
-			reseller: (variant) => (version ? marginsOf(version, variant).reseller : 0)
+			options: (variant) => optionsOf(variant),
+			price: (variant) => Number(priceOf(variant))
 		},
 		'table'
 	);
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
-	let newOption = $state<ProductOption | null>(null);
+	let newOption = $state<OptionRow | null>(null);
 	let modelInput = $state<HTMLInputElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
 	let replacing: VersionFile | null = null;
 	let previewing = $state(false);
-	// What the variant dialog creates: a new variant, possibly with another one's recipe, or a copy of one.
-	let creating = $state<{ copy: boolean } | null>(null);
-	let draft = $state<Variant | null>(null);
-	let duplicated: Variant | null = null;
-	let recipeFrom = $state('');
-	let copyAll = $state(true);
+	// What the variant dialog creates: a new variant, or a copy of its source.
+	let creating = $state<{ source?: ProductVariant } | null>(null);
+	let draftValues = $state<ProductVariantValue[]>([]);
+	// The SKU the draft's values make, unknown until the API tells it.
+	let skuPreview = $state<SkuPreview>();
+	let previews = 0;
+	let copyCharacteristics = $state(true);
+	let copyRecipe = $state(true);
+	// The variant whose recipe a new variant starts from, by identifier; empty for an empty recipe.
+	let recipeSource = $state('');
+
+	const valuesTaken = $derived(skuPreview?.status === 'values_taken');
+	// Adding a variant gives it the SKU its values make, so it needs values making one no other variant takes.
+	const creatable = $derived(skuPreview?.status === 'free' || skuPreview?.status === 'numbered');
 	let addingFile = $state(false);
 	let newFile = $state<File | null>(null);
 	let fileType = $state('');
@@ -239,15 +207,13 @@
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
+		/** The other versions, one of which becomes current in place of the deleted current version. */
+		replacing?: { versions: ProductVersion[]; chosen: string };
 		remove: () => unknown;
 	}>();
 	let deleting = $state(false);
 
 	const previewTitle = $derived(shown?.current ? `${title} · v${shown.current.number}` : '');
-	// A version's SKU is made of its options, so no two variants can share them.
-	const taken = $derived(
-		Boolean(draft && version?.variants.some((variant) => variant.sku === draft?.sku))
-	);
 
 	// A new page starts from what the API saved.
 	$effect.pre(() => {
@@ -260,22 +226,24 @@
 		return `/api/products/${id}`;
 	}
 
-	/** The product `id` with its versions, and the 3D model and files of its version on sale. */
+	/** The product `id` with its versions, and the 3D model, files and options of its current version. */
 	async function readProduct(id: number): Promise<ShownProduct> {
-		const params = { params: { path: { id } } };
+		const params = { params: { path: { product_id: id } } };
 		const [record, versions] = await Promise.all([
-			ApiError.unwrap(api.GET('/api/products/{id}', params)),
-			ApiError.unwrap(api.GET('/api/products/{id}/versions', params))
+			ApiError.unwrap(api.GET('/api/products/{product_id}', params)),
+			ApiError.unwrap(api.GET('/api/products/{product_id}/versions', params))
 		]);
 		const current = versions.find((item) => item.id === record.current_version_id) ?? null;
-		const [model, files] = current
+		const [model, files, options, variants] = current
 			? await Promise.all([
 					current.model_file_id ? readFile(current.model_file_id) : undefined,
-					listVersionFiles(id, current.id)
+					listVersionFiles(id, current.id),
+					listOptions(id, current.id),
+					listVariants(id, current.id)
 				])
-			: [undefined, []];
+			: [undefined, [], [], []];
 
-		return { id, record, versions, current, model, files };
+		return { id, record, versions, current, model, files, options, variants };
 	}
 
 	function showVocabularies(read: Vocabularies) {
@@ -294,12 +262,13 @@
 		shown = undefined;
 		loadError = undefined;
 		settled(resource(id))
-			.then(() => fresh(() => Promise.all([readProduct(id), listVocabularies()])))
+			.then(() => fresh(() => Promise.all([readProduct(id), listVocabularies(), listAttributes()])))
 			.then(
-				([product, read]) => {
+				([product, read, attributesRead]) => {
 					if (load !== loads) return;
 
 					showVocabularies(read);
+					attributes = attributesRead;
 					form = productForm(
 						product.record,
 						entryName(read.categories, product.record.category_id),
@@ -308,7 +277,8 @@
 					);
 					saved = $state.snapshot(form);
 					shown = product;
-					sync();
+					title = productName(saved);
+					showOptions(product.options);
 				},
 				(error: unknown) => {
 					if (load === loads) loadError = error;
@@ -316,46 +286,43 @@
 			);
 	}
 
-	/** Puts what the API saved in the title and the stand-in holding the options and variants. */
-	function sync() {
-		if (!shown || !saved) return;
-
-		title = productName(saved);
-		syncStandIn(
-			shown.id,
-			{
-				category: saved.category,
-				collection: saved.collection,
-				name: saved.name.trim(),
-				code: shown.record.code ?? '',
-				current: shown.current?.number ?? 0
-			},
-			shown.versions.map((item) => ({
-				number: item.number,
-				price: item.price,
-				divider: item.reseller_divider,
-				description: item.description ?? ''
-			}))
-		);
-	}
-
 	/**
-	 * Shows the product `id` again with its version on sale. The fields keep what is being typed, unless another version
-	 * went on sale: then its price, divider and description show.
+	 * Shows the product `id` again with its current version. The fields and options keep what is being edited, unless
+	 * another version became current: then its price, divider, description and options show.
 	 */
 	async function refresh(id: number) {
 		const read = await readProduct(id);
 
 		if (shown?.id !== id || !saved) return;
 
-		if (shown.current?.id !== read.current?.id) {
+		const switched = shown.current?.id !== read.current?.id;
+
+		if (switched) {
 			const { price, divider, description } = productForm(read.record, '', '', read.current);
 
 			Object.assign(form, { price, divider, description });
 			Object.assign(saved, { price, divider, description });
 		}
 		shown = read;
-		sync();
+		if (switched) showOptions(read.options);
+	}
+
+	/** Shows the options of the current version in their rows. */
+	function showOptions(records: ProductVersionOption[]) {
+		options = records.map((record) => {
+			const attribute = attributes.find((item) => item.id === record.referential_id);
+
+			return {
+				id: record.id,
+				source: attribute?.name ?? '',
+				name: record.name ?? attribute?.name ?? '',
+				values: record.value_ids.flatMap((id) => {
+					const value = attribute?.values.find((item) => item.id === id);
+
+					return value ? [value.name] : [];
+				})
+			};
+		});
 	}
 
 	/** Runs `change` of the product shown after its earlier saves, its status showing in the header; rejects as it does. */
@@ -368,12 +335,7 @@
 		return autosave.save(() => (outcome = run(id)), resource(id)).then(() => outcome);
 	}
 
-	/** Saves an edit of what only this page holds, the options and variants, its status showing in the header. */
-	function touch() {
-		void autosave.save();
-	}
-
-	/** Sends the field as it was when left: what names the product to it, the rest to its version on sale. */
+	/** Sends the field as it was when left: what names the product to it, the rest to its current version. */
 	async function saveField(
 		id: number,
 		version: number | undefined,
@@ -386,7 +348,7 @@
 			const body =
 				field === 'name' ? { name: optional(current.name) } : { [field]: { name: current[field] } };
 			const record = await ApiError.unwrap(
-				api.PATCH('/api/products/{id}', { params: { path: { id } }, body })
+				api.PATCH('/api/products/{product_id}', { params: { path: { product_id: id } }, body })
 			);
 
 			if (shown?.id === id) shown.record = record;
@@ -399,8 +361,8 @@
 				description: { description: optional(current.description) }
 			};
 			const updated = await ApiError.unwrap(
-				api.PATCH('/api/products/{id}/versions/{version_id}', {
-					params: { path: { id, version_id: version } },
+				api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+					params: { path: { product_id: id, product_version_id: version } },
 					body: values[field]
 				})
 			);
@@ -413,7 +375,7 @@
 
 		if (shown?.id === id) {
 			saved = { ...saved, [field]: current[field] };
-			sync();
+			title = productName(saved);
 		}
 	}
 
@@ -430,12 +392,10 @@
 
 		if (target.closest('[data-pending], [type=search], [type=file]')) return;
 
-		if (target.id in FIELDS) return save(FIELDS[target.id as keyof typeof FIELDS]);
-
-		touch();
+		if (target.id in FIELDS) save(FIELDS[target.id as keyof typeof FIELDS]);
 	}
 
-	/** Puts the version `number` on sale, then shows it. */
+	/** Makes the version `number` current, then shows it. */
 	function chooseVersion(number: number) {
 		const chosen = shown?.versions.find((item) => item.number === number);
 
@@ -443,8 +403,8 @@
 
 		change(async (id) => {
 			await ApiError.unwrap(
-				api.PATCH('/api/products/{id}', {
-					params: { path: { id } },
+				api.PATCH('/api/products/{product_id}', {
+					params: { path: { product_id: id } },
 					body: { current_version_id: chosen.id }
 				})
 			);
@@ -458,33 +418,72 @@
 	}
 
 	/**
-	 * Adds the product's next version, which goes on sale, starting from the price, description and files of the one on
-	 * sale until then when asked, and from its options and variants.
+	 * Adds the product's next version, which becomes current, starting from the price, description and files of the
+	 * current one when asked, and from its options and variants.
 	 */
 	async function addVersion() {
-		const previous = version && $state.snapshot(version);
 		const details = copyDetails;
 		const variants = copyVariants;
 		const price = newPrice;
 
 		await change(async (id) => {
-			const added = await ApiError.unwrap(
-				api.POST('/api/products/{id}/versions', {
-					params: { path: { id } },
-					body: details ? { copy_files: true } : { price, description: null }
+			await ApiError.unwrap(
+				api.POST('/api/products/{product_id}/versions', {
+					params: { path: { product_id: id } },
+					body: {
+						...(details ? { copy_files: true } : { price, description: null }),
+						copy_options: variants,
+						copy_variants: variants
+					}
 				})
 			);
-
 			await refresh(id);
-
-			const copy = standIns[id]?.versions.find((item) => item.number === added.number);
-
-			if (variants && previous && copy) {
-				copy.options = previous.options;
-				copy.variants = previous.variants;
-			}
 		}).catch(failed);
 		setTimeout(() => (addingVersion = false), 500);
+	}
+
+	/** Asks to delete the version shown; the confirmation deletes that version even if another became current since. */
+	function askVersionDeletion() {
+		const current = shown?.current;
+
+		if (!shown || !current) return;
+
+		const others = shown.versions.filter((item) => item.id !== current.id);
+		const replacing = others.length > 0 ? { versions: others, chosen: '' } : undefined;
+
+		askDeletion({
+			title: m.delete_title({ name: `${title} v${current.number}` }),
+			description: replacing
+				? m.product_version_delete_description()
+				: m.product_version_delete_last(),
+			alsoDeleted: shown.variants.map((variant) => variant.sku),
+			replacing,
+			remove: () => {
+				const replacement = deletion?.replacing?.chosen;
+
+				return change((id) =>
+					deleteVersion(id, current.id, replacement ? Number(replacement) : undefined)
+				).catch(failed);
+			}
+		});
+	}
+
+	/**
+	 * Deletes the version for good, the replacement becoming current; deleting the product's last one deletes the
+	 * product, so the list opens instead.
+	 */
+	async function deleteVersion(id: number, version: number, replacement: number | undefined) {
+		await ApiError.unwrap(
+			api.DELETE('/api/products/{product_id}/versions/{product_version_id}', {
+				params: {
+					path: { product_id: id, product_version_id: version },
+					query: { replacement_id: replacement }
+				}
+			})
+		);
+
+		if (replacement === undefined) await goto(resolve('/products'));
+		else await refresh(id);
 	}
 
 	/** Shows why a request failed, then rejects so the action that made it shows as failed. */
@@ -493,77 +492,142 @@
 		throw error;
 	}
 
-	function variantPage(variant: Variant) {
-		return resolve('/products/[id]/[sku]', { id: String(id), sku: variant.sku });
+	function openVariant(variant: ProductVariant) {
+		void goto(variantPage(id, variant));
 	}
 
-	function openVariant(variant: Variant) {
-		void goto(variantPage(variant));
+	/** Runs `run` on the current version after the earlier saves, its status showing in the header; rejects as it does. */
+	function changeVersion(run: (id: number, version: number) => Promise<unknown>) {
+		const current = shown?.current;
+
+		if (!current) return Promise.resolve();
+
+		return change((id) => run(id, current.id));
 	}
 
-	// A new option stays apart until it is confirmed; the existing variants then get it empty, to fill in.
+	function attributeNamed(name: string) {
+		return attributes.find((item) => item.name === name);
+	}
+
+	/** The variants of the current version taking a value of the option, or the value named `value`. */
+	async function variantsUsing(option: OptionRow, value?: string) {
+		const current = shown?.current;
+
+		if (!shown || !current || option.id === undefined) return [];
+
+		const values = attributeNamed(option.source)?.values ?? [];
+
+		return listVariants(shown.id, current.id, {
+			option: option.id,
+			value: value === undefined ? undefined : values.find((item) => item.name === value)?.id
+		});
+	}
+
+	/** The attribute `name` when a save runs, after the earlier saves that may have created it. */
+	function savedAttribute(name: string) {
+		const attribute = attributeNamed(name);
+
+		if (!attribute) throw new ApiError('unknown_reference');
+
+		return attribute;
+	}
+
+	/** The identifiers of the option's values, as its attribute holds them when the save runs. */
+	function valueIds(option: OptionRow) {
+		const values = attributeNamed(option.source)?.values ?? [];
+
+		return option.values.flatMap((name) => values.find((value) => value.name === name)?.id ?? []);
+	}
+
+	// A new option stays apart until it is confirmed; the existing variants then have no value for it.
 	function confirmOption() {
-		if (!version || !newOption) return;
+		if (!newOption) return;
 
 		const option = newOption;
 
-		version.options.push(option);
-		for (const variant of version.variants) variant.options[option.name] = '';
+		options.push(option);
 		newOption = null;
-		touch();
+		changeVersion(async (id, current) => {
+			const attribute = savedAttribute(option.source);
+			const added = await addOption(id, current, {
+				referential_id: attribute.id,
+				name: option.name.trim() === attribute.name ? null : optional(option.name),
+				value_ids: valueIds(option)
+			});
+
+			option.id = added.id;
+			await refresh(id);
+		}).catch(() => {});
 	}
 
-	/** Renames the option in every variant too, keeping the options' order. */
-	function renameOption(option: ProductOption, name: string) {
-		const previous = option.name;
+	/** Saves the option's name as it is when left; a blank one, or its attribute's, follows its attribute's name. */
+	function saveName(option: OptionRow) {
+		const name = option.name.trim();
 
-		option.name = name;
-		for (const variant of version?.variants ?? []) {
-			variant.options = Object.fromEntries(
-				Object.entries(variant.options).map(([key, value]) => [
-					key === previous ? name : key,
-					value
-				])
-			);
-		}
+		if (!name) option.name = option.source;
+		changeVersion(async (id, current) => {
+			await changeOption(id, current, option.id!, {
+				name: name && name !== option.source ? name : null
+			});
+			await refresh(id);
+		}).catch(() => {});
 	}
 
-	function libraryValues(option: ProductOption) {
-		return optionLibrary.find((item) => item.name === option.source)?.values ?? [];
-	}
-
-	/** Takes a library option for the new one, named after it until renamed. */
-	function chooseSource(option: ProductOption, source: string) {
-		if (option !== newOption) {
-			option.source = source;
-			touch();
-
-			return;
-		}
-
+	/** Takes an attribute for the new option, named after it until renamed. */
+	function chooseSource(option: OptionRow, source: string) {
 		if (!option.name || option.name === option.source) option.name = source;
 		option.source = source;
 		option.values = [];
 	}
 
+	/** Creates an attribute, whose values get a code for SKUs. */
+	function createAttribute(name: string) {
+		change(async () => {
+			const added = await addReferential({ name, shape: 'code' });
+
+			attributes.push({ id: added.id, name, values: [] });
+		}).catch(() => {});
+	}
+
+	/** Creates a value of the attribute `source`, with a code the API suggests from its name. */
+	function createValue(source: string, name: string) {
+		change(async () => {
+			const attribute = savedAttribute(source);
+
+			attribute.values.push(await addEntry(attribute.id, { name }));
+		}).catch(() => {});
+	}
+
+	/** Saves the option's values; the variants taking a value it stops using are deleted. */
+	function saveValues(option: OptionRow) {
+		return changeVersion(async (id, current) => {
+			await changeOption(id, current, option.id!, { value_ids: valueIds(option) });
+			await refresh(id);
+		});
+	}
+
 	/** Picks a value, or unpicks it once its variants are deleted, after asking. */
-	function toggleValue(option: ProductOption, value: string, picked: boolean, pending: boolean) {
-		const order = libraryValues(option).map((item) => item.name);
+	async function toggleValue(option: OptionRow, value: string, picked: boolean, pending: boolean) {
+		const order = (attributeNamed(option.source)?.values ?? []).map((item) => item.name);
+		// A value being created comes last until its attribute holds it.
+		const rank = (name: string) => {
+			const index = order.indexOf(name);
+
+			return index < 0 ? order.length : index;
+		};
 
 		if (picked) {
-			option.values = [...option.values, value].toSorted(
-				(left, right) => order.indexOf(left) - order.indexOf(right)
-			);
-			if (!pending) touch();
+			option.values = [...option.values, value].toSorted((left, right) => rank(left) - rank(right));
+			if (!pending) saveValues(option).catch(() => {});
 
 			return;
 		}
 
-		const using = version?.variants.filter((variant) => variant.options[option.name] === value);
+		const using = pending ? [] : await variantsUsing(option, value).catch(failed);
 
-		if (pending || !using?.length) {
+		if (!using.length) {
 			option.values = option.values.filter((item) => item !== value);
-			if (!pending) touch();
+			if (!pending) saveValues(option).catch(() => {});
 
 			return;
 		}
@@ -574,13 +638,30 @@
 			alsoDeleted: using.map((variant) => variant.sku),
 			remove: () => {
 				option.values = option.values.filter((item) => item !== value);
-				if (version) version.variants = version.variants.filter((item) => !using.includes(item));
-				touch();
+
+				return saveValues(option).catch(failed);
 			}
 		});
 	}
 
-	/** Takes the file as the 3D model of the version on sale, or in place of its model. */
+	/** Asks to delete the option, with the variants taking it. */
+	async function askOptionRemoval(option: OptionRow) {
+		const using = await variantsUsing(option).catch(failed);
+
+		askDeletion({
+			title: m.delete_title({ name: option.name }),
+			description: m.option_delete_description(),
+			alsoDeleted: using.map((variant) => variant.sku),
+			remove: () =>
+				changeVersion(async (id, current) => {
+					await deleteOption(id, current, option.id!);
+					options.splice(options.indexOf(option), 1);
+					await refresh(id);
+				}).catch(failed)
+		});
+	}
+
+	/** Takes the file as the 3D model of the current version, or in place of its model. */
 	function setModel(file: File) {
 		const current = shown?.current;
 		const model = shown?.model;
@@ -607,61 +688,64 @@
 		}).catch(() => {});
 	}
 
-	function startVariant() {
-		if (!standIn || !version) return;
-
-		draft = blankVariant(standIn, version);
-		recipeFrom = '';
-		creating = { copy: false };
+	/** Opens the dialog with the first value of each option, or the values of the variant to copy. */
+	function startVariant(source?: ProductVariant) {
+		draftValues = source
+			? $state.snapshot(source.values)
+			: variantChoices.map((option) => ({ option_id: option.id, value_id: option.values[0].id }));
+		copyCharacteristics = true;
+		copyRecipe = true;
+		recipeSource = '';
+		creating = { source };
+		void previewSku();
 	}
 
-	/** Prefills the dialog with the variant's options, to change before the copy exists. */
-	function startDuplicating(variant: Variant) {
-		duplicated = variant;
-		draft = structuredClone<Variant>($state.snapshot(variant));
-		copyAll = true;
-		creating = { copy: true };
+	/** Asks the API which SKU the draft's values make; an answer to older values is ignored. */
+	async function previewSku() {
+		const current = shown?.current;
+		const preview = ++previews;
+
+		skuPreview = undefined;
+		if (!shown || !current) return;
+
+		const answer = await previewVariantSku(shown.id, current.id, {
+			values: $state.snapshot(draftValues)
+		}).catch(failed);
+
+		if (preview === previews) skuPreview = answer;
 	}
 
-	function updateSku() {
-		if (standIn && version && draft) {
-			draft.sku = distinctSku(
-				skuOf(standIn, version, draft.options),
-				version.variants.map((variant) => variant.sku)
-			);
-		}
-	}
-
-	/** Creates the variant, then opens it to fill in the rest and its recipe. */
+	/** Creates the variant, or the copy of its source, then opens it to fill in the rest. */
 	async function createVariant() {
-		const copying = Boolean(creating?.copy);
-		const source = copying ? duplicated : version?.variants.find((item) => item.sku === recipeFrom);
-		const chosen = $state.snapshot(draft);
+		const current = shown?.current;
+		const source = creating?.source;
+		const values = $state.snapshot(draftValues);
+		const copied = { characteristics: copyCharacteristics, recipe: copyRecipe };
+		const startingRecipe = recipeSource === '' ? null : Number(recipeSource);
 
-		await new Promise((resolve) => setTimeout(resolve, 600));
+		if (!shown || !current) return;
 
-		if (!standIn || !version || !chosen) return;
+		const created = await (
+			source
+				? copyVariant(shown.id, current.id, source.id, values, copied)
+				: addVariant(shown.id, current.id, values, startingRecipe)
+		).catch(failed);
 
-		const variant = {
-			...blankVariant(standIn, version),
-			options: chosen.options,
-			sku: chosen.sku
-		};
+		creating = null;
+		openVariant(created);
+	}
 
-		// A copy takes everything of its source when asked, a new variant only the recipe; the API then
-		// calculates the costs, which the example takes from the source.
-		if (source && (!copying || copyAll)) {
-			const { recipe, price, weight, size, labourMinutes } = $state.snapshot(source);
-
-			Object.assign(variant, { recipe });
-			if (copying) Object.assign(variant, { price, weight, size, labourMinutes });
-		}
-
-		setTimeout(() => {
-			version.variants.push(variant);
-			openVariant(variant);
-			creating = null;
-		}, 500);
+	/** Asks to delete the variant for good. */
+	function askVariantDeletion(variant: ProductVariant) {
+		askDeletion({
+			title: m.delete_title({ name: variant.sku }),
+			description: m.variant_delete_description(),
+			remove: () =>
+				change(async (id) => {
+					await deleteVariant(id, variant.product_version_id, variant.id);
+					await refresh(id);
+				}).catch(failed)
+		});
 	}
 
 	function startFile() {
@@ -670,7 +754,7 @@
 		addingFile = true;
 	}
 
-	/** Adds the chosen file to the version on sale with its type. */
+	/** Adds the chosen file to the current version with its type. */
 	async function addFile() {
 		const file = newFile;
 		const type = fileType;
@@ -686,7 +770,7 @@
 		setTimeout(() => (addingFile = false), 500);
 	}
 
-	/** Asks to remove the file from the version on sale; removing it deletes it for good. */
+	/** Asks to remove the file from the current version; removing it deletes it for good. */
 	function askFileRemoval(file: VersionFile) {
 		const current = shown?.current;
 
@@ -710,13 +794,6 @@
 
 	async function remove() {
 		await deletion?.remove();
-	}
-
-	function removeFrom<Entry>(entries: Entry[], entry: Entry) {
-		return () => {
-			entries.splice(entries.indexOf(entry), 1);
-			touch();
-		};
 	}
 </script>
 
@@ -744,7 +821,7 @@
 	<main class="p-6">
 		<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
 	</main>
-{:else if shown && shown.current && version && figures}
+{:else if shown && shown.current}
 	{@const current = shown.current}
 	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
@@ -752,9 +829,17 @@
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
 				<VersionSelect
 					versions={shown.versions.map((item) => item.number)}
+					last={shown.record.last_version_number ?? current.number}
 					current={current.number}
 					onchange={chooseVersion}
 				/>
+				<IconButton
+					label={m.piece_version_delete()}
+					tone="destructive"
+					onclick={askVersionDeletion}
+				>
+					<Trash2Icon />
+				</IconButton>
 				<Button class="ml-auto" onclick={startVersion}>
 					<PlusIcon />{m.piece_version_add()}
 				</Button>
@@ -766,19 +851,13 @@
 			{/if}
 		</div>
 
-		<section class="grid gap-3 sm:grid-cols-3 lg:grid-cols-5">
-			{#each figures as figure (figure.label)}
-				<Figure {...figure} />
-			{/each}
-		</section>
-
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 		<form
 			class="flex flex-col gap-8"
 			onchange={fieldLeft}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<!-- All but the name, collection and category belongs to the chosen version, the one on sale. -->
+			<!-- All but the name, collection and category belongs to the chosen version, the current one. -->
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-3">
 				<Section title={m.section_price()} padded class="xl:col-span-2">
@@ -799,7 +878,7 @@
 					/>
 					{#if shown.model}
 						<ModelCard
-							thumbnail={version.variants[0]?.photo}
+							thumbnail={shown.variants[0] && photoOf(shown.variants[0])}
 							file={shown.model.name}
 							size={fileSize(Number(shown.model.size))}
 							added={day.format(new Date(shown.model.added_at))}
@@ -839,11 +918,9 @@
 									{m.option_source()}
 								</Table.Head>
 								<Table.Head class="w-56 min-w-56">
-									<HintedLabel
-										for="option-0-name"
-										label={m.option_name()}
-										hint={m.option_name_hint()}
-									/>
+									<Field.Label for="option-0-name" hint={m.option_name_hint()}>
+										{m.option_name()}
+									</Field.Label>
 								</Table.Head>
 								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
 								<Table.Head class="w-28 min-w-28">
@@ -852,7 +929,7 @@
 							</Table.Row>
 						</Table.Header>
 						<Table.Body>
-							{#each version.options as option, row (option)}
+							{#each options as option, row (option)}
 								{@render optionRow(option, `option-${row}`, false)}
 							{:else}
 								{#if !newOption}
@@ -891,8 +968,6 @@
 												<span class="flex items-center gap-2 text-xs text-muted-foreground">
 													{#if type}
 														<Badge variant="secondary">{type}</Badge>
-													{:else}
-														{@render toComplete()}
 													{/if}
 													{m.piece_file_details({
 														size: fileSize(Number(file.size)),
@@ -930,7 +1005,9 @@
 			<Section collapsible title={m.product_variants()}>
 				{#snippet actions()}
 					<SearchInput bind:value={variantView.search} />
-					<Button variant="outline" onclick={startVariant}><PlusIcon />{m.variant_add()}</Button>
+					<Button variant="outline" onclick={() => startVariant()}>
+						<PlusIcon />{m.variant_add()}
+					</Button>
 				{/snippet}
 				<Table.Root>
 					<Table.Header>
@@ -947,103 +1024,56 @@
 								class="w-28"
 								end
 							/>
-							<SortableHead
-								view={variantView}
-								column="manufacturing"
-								label={m.variant_manufacturing()}
-								class="w-32"
-								end
-							/>
-							<SortableHead
-								view={variantView}
-								column="direct"
-								label={m.variant_margin_direct()}
-								class="w-32"
-								end
-							/>
-							<SortableHead
-								view={variantView}
-								column="reseller"
-								label={m.variant_margin_reseller()}
-								class="w-36"
-								end
-							/>
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each variantView.rows as variant (variant)}
+						{#each variantView.rows as variant (variant.id)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
 							>
 								<Table.Cell>
-									<Thumbnail src={variant.photo} alt={variant.sku} />
+									<Thumbnail src={photoOf(variant)} alt={variant.sku} />
 								</Table.Cell>
 								<Table.Cell class="font-mono text-xs">
-									<RowLink href={variantPage(variant)}>{variant.sku}</RowLink>
+									<RowLink href={variantPage(id, variant)}>{variant.sku}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{Object.values(variant.options).join(' · ')}</Table.Cell>
+								<Table.Cell>{optionsOf(variant)}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(priceOf(variant))}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{euro.format(manufacturingOf(variant)[SHOWN_COST])}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{percent.format(marginsOf(version, variant).direct)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{percent.format(marginsOf(version, variant).reseller)}
+									{euro.format(Number(priceOf(variant)))}
 								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
-										warning={variantIncomplete(version, variant)
-											? { label: m.to_complete(), onclick: () => openVariant(variant) }
-											: undefined}
-										onduplicate={() => startDuplicating(variant)}
-										ondelete={() =>
-											askDeletion({
-												title: m.delete_title({ name: variant.sku }),
-												description: m.variant_delete_description(),
-												remove: removeFrom(version.variants, variant)
-											})}
+										onduplicate={() => startVariant(variant)}
+										ondelete={() => askVariantDeletion(variant)}
 									/>
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={8} icon={LayersIcon} label={m.product_no_variant()} />
+							<EmptyRow columns={5} icon={LayersIcon} label={m.product_no_variant()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
 				<TablePagination view={variantView} />
 			</Section>
 		</form>
-
-		<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 	</main>
 {/if}
 
-<!-- The icon carries the warning colour; the text stays dark enough to read. -->
-{#snippet toComplete()}
-	<span class="inline-flex items-center gap-1 text-foreground">
-		<TriangleAlertIcon class="size-3.5 text-warning" />{m.to_complete()}
-	</span>
-{/snippet}
-
-<!-- An option takes its values from the library, where their SKU codes are set once for every product. -->
-{#snippet optionRow(option: ProductOption, id: string, pending: boolean)}
+<!-- An option takes its values from its attribute, where their SKU codes are set once for every product. -->
+{#snippet optionRow(option: OptionRow, id: string, pending: boolean)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
-			<!-- A saved option keeps its library option, unless that one was deleted and another must be chosen. -->
-			{#if pending || !option.source}
+			<!-- A saved option keeps its attribute. -->
+			{#if pending}
 				<CreatableCombobox
 					id={`${id}-source`}
 					label={m.option_source()}
 					bind:value={() => option.source, (value) => chooseSource(option, value)}
-					options={optionLibrary.map((item) => item.name)}
+					options={attributes.map((item) => item.name)}
 					placeholder={m.recipe_choose()}
-					oncreate={(name: string) => optionLibrary.push({ name, kind: 'text', values: [] })}
+					oncreate={createAttribute}
 				/>
 			{:else}
 				<span class="px-1">{option.source}</span>
@@ -1053,7 +1083,8 @@
 			<Input
 				id={`${id}-name`}
 				aria-label={m.option_name()}
-				bind:value={() => option.name, (name) => renameOption(option, name)}
+				bind:value={option.name}
+				onchange={() => !pending && saveName(option)}
 			/>
 		</Table.Cell>
 		<Table.Cell class={requiredCell(pending)}>
@@ -1061,14 +1092,10 @@
 				id={`${id}-values`}
 				label={m.option_values()}
 				chosen={option.values}
-				options={libraryValues(option).map((item) => item.name)}
+				options={attributeNamed(option.source)?.values.map((item) => item.name) ?? []}
 				placeholder={m.recipe_choose()}
 				ontoggle={(value: string, picked: boolean) => toggleValue(option, value, picked, pending)}
-				oncreate={(name: string) =>
-					libraryValues(option).push({
-						name,
-						code: uniqueCode(libraryValues(option), suggestedValueCode(name))
-					})}
+				oncreate={(name: string) => createValue(option.source, name)}
 			/>
 		</Table.Cell>
 		<Table.Cell>
@@ -1077,18 +1104,7 @@
 				ready={Boolean(option.name.trim() && option.source && option.values.length)}
 				onconfirm={confirmOption}
 				oncancel={() => (newOption = null)}
-				onremove={() =>
-					version &&
-					askDeletion({
-						title: m.delete_title({ name: option.name }),
-						description: m.option_delete_description(),
-						alsoDeleted: version.variants.map((variant) => variant.sku),
-						remove: () => {
-							version.options.splice(version.options.indexOf(option), 1);
-							version.variants.length = 0;
-							touch();
-						}
-					})}
+				onremove={() => askOptionRemoval(option)}
 			/>
 		</Table.Cell>
 	</Table.Row>
@@ -1097,51 +1113,65 @@
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
 	<Dialog.Content class="sm:max-w-md">
 		<Dialog.Header>
-			<Dialog.Title>{creating?.copy ? m.duplicate() : m.variant_add()}</Dialog.Title>
+			<Dialog.Title>{creating?.source ? m.duplicate() : m.variant_add()}</Dialog.Title>
 			<Dialog.Description>
-				{creating?.copy ? m.duplicate_description() : m.create_essentials()}
+				{creating?.source ? m.duplicate_description() : m.create_essentials()}
 			</Dialog.Description>
 		</Dialog.Header>
-		{#if draft && version}
-			<Field.Group>
-				<VariantFields bind:variant={draft} {version} full={false} onchange={updateSku} />
-				<Field.Field>
-					<HintedLabel for="variant-sku" label={m.variant_sku()} hint={m.variant_sku_hint()} />
-					<ShownValue id="variant-sku" class="font-mono" value={draft.sku} invalid={taken} />
-					{#if taken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
+		<Field.Group>
+			<VariantFields bind:values={draftValues} options={variantChoices} onchange={previewSku} />
+			<Field.Field>
+				<Field.Label for="variant-sku" hint={m.variant_sku_hint()}>{m.variant_sku()}</Field.Label>
+				<ShownValue
+					id="variant-sku"
+					class="font-mono"
+					value={skuPreview && skuPreview.status !== 'none' ? skuPreview.sku : ''}
+					invalid={valuesTaken}
+				/>
+				{#if valuesTaken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
+			</Field.Field>
+			{#if creating?.source}
+				<Field.Field orientation="horizontal">
+					<Checkbox id="variant-copy-characteristics" bind:checked={copyCharacteristics} />
+					<Field.Label for="variant-copy-characteristics">
+						{m.variant_copy_characteristics()}
+					</Field.Label>
 				</Field.Field>
-				{#if creating?.copy}
-					<Field.Field orientation="horizontal">
-						<Checkbox id="variant-copy-all" bind:checked={copyAll} />
-						<Field.Label for="variant-copy-all">{m.variant_copy_all()}</Field.Label>
-					</Field.Field>
-				{:else if version.variants.length}
-					<Field.Field>
-						<HintedLabel for="variant-copy" label={m.variant_copy()} hint={m.variant_copy_hint()} />
-						<Select.Root type="single" bind:value={recipeFrom}>
-							<Select.Trigger id="variant-copy" class="w-full">
-								<span class={recipeFrom ? 'font-mono' : ''}>
-									{recipeFrom || m.variant_copy_none()}
-								</span>
-							</Select.Trigger>
-							<Select.Content>
-								<Select.Item value="" label={m.variant_copy_none()} />
-								{#each version.variants as variant (variant)}
-									<Select.Item value={variant.sku} label={variant.sku} class="font-mono" />
-								{/each}
-							</Select.Content>
-						</Select.Root>
-					</Field.Field>
-				{/if}
-			</Field.Group>
-		{/if}
+				<Field.Field orientation="horizontal">
+					<Checkbox id="variant-copy-recipe" bind:checked={copyRecipe} />
+					<Field.Label for="variant-copy-recipe">{m.variant_copy_recipe()}</Field.Label>
+				</Field.Field>
+			{:else if shown && shown.variants.length > 0}
+				{@const startingVariant = shown.variants.find(
+					(variant) => String(variant.id) === recipeSource
+				)}
+				<Field.Field>
+					<Field.Label for="variant-recipe-source">{m.variant_recipe_source()}</Field.Label>
+					<Select.Root type="single" bind:value={recipeSource}>
+						<Select.Trigger id="variant-recipe-source" class="w-full">
+							{#if startingVariant}
+								<span class="font-mono">{startingVariant.sku}</span>
+							{:else}
+								{m.variant_recipe_empty()}
+							{/if}
+						</Select.Trigger>
+						<Select.Content>
+							<Select.Item value="" label={m.variant_recipe_empty()} />
+							{#each shown.variants as variant (variant.id)}
+								<Select.Item value={String(variant.id)} label={variant.sku} class="font-mono" />
+							{/each}
+						</Select.Content>
+					</Select.Root>
+				</Field.Field>
+			{/if}
+		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={createVariant} disabled={taken}>{m.create()}</ActionButton>
+			<ActionButton action={createVariant} disabled={!creatable}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>
@@ -1256,5 +1286,26 @@
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
 	alsoDeleted={deletion?.alsoDeleted}
+	disabled={deletion?.replacing?.chosen === ''}
 	action={remove}
-/>
+>
+	{#if deletion?.replacing}
+		{@const replacing = deletion.replacing}
+		<Field.Field>
+			<Field.Label for="version-replacement" required>
+				{m.version_replacement()}
+			</Field.Label>
+			<Select.Root type="single" bind:value={replacing.chosen}>
+				<Select.Trigger id="version-replacement" class="w-full">
+					{@const chosen = replacing.versions.find((item) => String(item.id) === replacing.chosen)}
+					{chosen ? `v${chosen.number}` : m.recipe_choose()}
+				</Select.Trigger>
+				<Select.Content>
+					{#each replacing.versions as version (version.id)}
+						<Select.Item value={String(version.id)} label={`v${version.number}`} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
+		</Field.Field>
+	{/if}
+</DeleteDialog>

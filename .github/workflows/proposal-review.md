@@ -84,7 +84,7 @@ jobs:
             const models = { deep: 'gpt-6.2-sol', light: 'mai-code-2' };
             const fromReviewWorkflow = pr => pr.state === 'open' && pr.user.login === 'github-actions[bot]' &&
               pr.head.repo?.id === pr.base.repo.id &&
-              (pr.head.ref.startsWith('chore/architecture-review/') || pr.title.startsWith('chore: cover regression in '));
+              (pr.head.ref.startsWith('chore/architecture-review/') || pr.title.startsWith('chore: cover '));
 
             async function load(pull_number) {
               // GitHub computes mergeability in the background after a push.

@@ -69,7 +69,7 @@ mod tests {
         let offers = [offer(dec!(15), dec!(10)), offer(dec!(10), dec!(10))];
         let ids = store_offers(&mut database, &offers).await;
         let offer_id = ids[1];
-        let new_price = NonNegative::new(Price::new(12)).unwrap();
+        let new_price = NonNegative::new(Price::from_euros(12)).unwrap();
 
         database
             .repository::<Offer>()

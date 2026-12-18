@@ -31,8 +31,17 @@ export const lifetimeTones = {
 /** How many micrometres, the unit the API counts nozzle diameters in, make a millimetre. */
 export const MICROMETRES_PER_MILLIMETRE = 1000;
 
+/** How many seconds, the unit the API counts times in, make a minute. */
+export const SECONDS_PER_MINUTE = 60;
+
 /** How many seconds, the unit the API counts times in, make an hour. */
 export const SECONDS_PER_HOUR = 3600;
+
+/** The units a time is typed in, minutes and hours. */
+export const timeUnits = () => [
+	{ name: 'min', label: m.unit_minute(), factor: SECONDS_PER_MINUTE },
+	{ name: 'h', label: m.unit_hour(), factor: SECONDS_PER_HOUR }
+];
 
 /** The fields of a machine a change may hold: all but its identifier and its figures. */
 export const MACHINE_FIELDS = [
@@ -81,7 +90,7 @@ export function newMachine(machine: Machine): MachineDraft {
 /** Saves the fields of `patch` on the machine `id`; gives the machine as saved, with its figures. */
 export function patchMachine(id: number, patch: MachinePatch) {
 	return ApiError.unwrap(
-		api.PATCH('/api/machines/{id}', { params: { path: { id } }, body: patch })
+		api.PATCH('/api/machines/{machine_id}', { params: { path: { machine_id: id } }, body: patch })
 	);
 }
 

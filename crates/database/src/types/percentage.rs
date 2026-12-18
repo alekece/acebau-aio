@@ -20,7 +20,7 @@ pub struct Percentage(Scalar);
 
 impl Percentage {
     pub fn new(share: Scalar) -> Result<Self, PercentageError> {
-        if share < Scalar::default() || share > Scalar::new(Decimal::ONE) {
+        if share < Scalar::default() || share > Scalar::from_number(Decimal::ONE) {
             return Err(PercentageError::OutOfBounds);
         }
 
@@ -45,15 +45,18 @@ mod tests {
     #[test]
     fn percentages_are_between_0_and_1_inclusive() {
         for share in [dec!(0), dec!(0.001), dec!(1)] {
-            assert_eq!(*Percentage::new(Scalar::new(share)).unwrap(), Scalar::new(share));
+            assert_eq!(
+                *Percentage::new(Scalar::from_number(share)).unwrap(),
+                Scalar::from_number(share)
+            );
         }
 
         assert_eq!(
-            Percentage::new(Scalar::new(dec!(-0.001))),
+            Percentage::new(Scalar::from_number(dec!(-0.001))),
             Err(PercentageError::OutOfBounds)
         );
         assert_eq!(
-            Percentage::new(Scalar::new(dec!(1.01))),
+            Percentage::new(Scalar::from_number(dec!(1.01))),
             Err(PercentageError::OutOfBounds)
         );
     }

@@ -160,6 +160,7 @@ safe-outputs:
       - "crates/*/tests/*.rs"
       - "crates/*/tests/**/*.rs"
       - "crates/*/migrations/*.sql"
+      - "crates/*/sql/*.sql"
       - "web/src/lib/api/openapi.json"
       - "web/src/lib/api/schema.d.ts"
   create-issue:

@@ -15,6 +15,7 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -25,37 +26,45 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { floor } from '#lib/cost.js';
+	import { display } from '#lib/display.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import { marginsOf, standIns, type ProductVersion, type Variant } from './example.svelte.js';
+	import { timeUnits, type Environment } from '../machines/machines.js';
 	import ProductFields from './ProductFields.svelte';
 	import {
 		createProduct,
 		deleteProduct,
 		entryName,
+		listAttributes,
+		listEnvironments,
 		listProducts,
 		listVocabularies,
+		photoOf,
 		productForm,
 		productName,
+		valueNames,
+		variantPage,
+		type Attribute,
 		type ListedProduct,
-		type ProductForm,
+		type NewProductForm,
+		type ProductVariant,
 		type Vocabularies
 	} from './products.js';
 
 	const euro = euros();
-	const percent = new Intl.NumberFormat(getLocale(), {
-		style: 'percent',
-		maximumFractionDigits: 1
-	});
 
 	const products = new ApiList(listProducts);
 	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
+	// The attributes, which name the variants' values.
+	let attributes = $state<Attribute[]>([]);
+	// The environments a first version can be made in; the API takes the only one by itself.
+	let environments = $state<Environment[]>([]);
 
 	const categoryOf = (product: ListedProduct) =>
 		entryName(vocabularies.categories, product.category_id);
@@ -68,50 +77,24 @@
 			name: product.name ?? ''
 		});
 
-	/** The version on sale as its stand-in holds it, with the variants the API does not serve yet. */
-	function versionOf(product: ListedProduct): ProductVersion | undefined {
-		const number = product.current_version?.number;
-
-		return standIns[product.id]?.versions.find((version) => version.number === number);
-	}
-
-	function variantsOf(product: ListedProduct) {
-		return versionOf(product)?.variants ?? [];
-	}
-
-	// Figures the API calculates; a product shows the range of its variants'.
-	const priceOf = (product: ListedProduct, variant: Variant) =>
-		Number(variant.price || product.current_version?.price);
-	const figures = {
-		price: (product: ListedProduct) =>
-			variantsOf(product).length
-				? variantsOf(product).map((variant) => priceOf(product, variant))
-				: product.current_version
-					? [Number(product.current_version.price)]
-					: [],
-		direct: (product: ListedProduct) => {
-			const version = versionOf(product);
-
-			return version ? version.variants.map((variant) => marginsOf(version, variant).direct) : [];
-		},
-		reseller: (product: ListedProduct) => {
-			const version = versionOf(product);
-
-			return version ? version.variants.map((variant) => marginsOf(version, variant).reseller) : [];
-		}
-	};
-	// Shown on wide screens only, where the table has room for them.
-	const wide = 'hidden xl:table-cell';
+	/** The variant's price, its version's when it has none of its own. */
+	const priceOf = (product: ListedProduct, variant: ProductVariant) =>
+		Number(variant.price ?? product.current_version?.price);
+	// A product shows the prices of its variants, or its version's without variants.
+	const pricesOf = (product: ListedProduct) =>
+		product.variants.length
+			? product.variants.map((variant) => priceOf(product, variant))
+			: product.current_version
+				? [Number(product.current_version.price)]
+				: [];
 
 	const view = new TableView(() => products.items, {
 		name: (product) => nameOf(product),
 		version: (product) => product.current_version?.number ?? 0,
 		collection: (product) => collectionOf(product),
 		category: (product) => categoryOf(product),
-		variants: (product) => variantsOf(product).length,
-		price: (product) => Math.min(...figures.price(product)),
-		direct: (product) => Math.min(...figures.direct(product)),
-		reseller: (product) => Math.min(...figures.reseller(product))
+		variants: (product) => product.variants.length,
+		price: (product) => Math.min(...pricesOf(product))
 	});
 
 	// Products whose variants show under them.
@@ -119,7 +102,7 @@
 
 	// What the dialog creates: a new product from its essential fields, or a copy of an existing one.
 	let creating = $state<{ copy: boolean } | null>(null);
-	let draft = $state<ProductForm>(blank());
+	let draft = $state<NewProductForm>(blank());
 	// The names the dialog offers, which a name typed in it joins.
 	let names = $state<{ categories: string[]; collections: string[] }>({
 		categories: [],
@@ -128,18 +111,24 @@
 	let deletion = $state<ListedProduct | null>(null);
 	let deleting = $state(false);
 
+	const environment = $derived(environments.find((item) => item.id === draft.environment_id));
 	const ready = $derived(
-		Boolean(draft.category && draft.collection && draft.price && draft.divider)
+		Boolean(
+			draft.category && draft.collection && draft.price && draft.divider && draft.labour_time
+		) &&
+			(environments.length <= 1 || environment !== undefined)
 	);
 
-	function blank(): ProductForm {
+	function blank(): NewProductForm {
 		return {
 			category: vocabularies.categories[0]?.name ?? '',
 			collection: vocabularies.collections[0]?.name ?? '',
 			name: '',
 			price: '',
 			divider: '2.2',
-			description: ''
+			description: '',
+			labour_time: '',
+			environment_id: null
 		};
 	}
 
@@ -162,8 +151,12 @@
 		void savesEnded();
 		untrack(() => {
 			void reload(products);
-			listVocabularies().then(
-				(listed) => (vocabularies = listed),
+			Promise.all([listVocabularies(), listAttributes(), listEnvironments()]).then(
+				([listed, attributesListed, environmentsListed]) => {
+					vocabularies = listed;
+					attributes = attributesListed;
+					environments = environmentsListed;
+				},
 				(error: unknown) => toast.error(ApiError.message(error))
 			);
 		});
@@ -171,14 +164,12 @@
 
 	const productPage = (product: { id: number }) =>
 		resolve('/products/[id]', { id: String(product.id) });
-	const variantPage = (product: ListedProduct, variant: Variant) =>
-		resolve('/products/[id]/[sku]', { id: String(product.id), sku: variant.sku });
 
 	function openProduct(product: { id: number }) {
 		void goto(productPage(product));
 	}
 
-	function startDialog(form: ProductForm, copy: boolean) {
+	function startDialog(form: NewProductForm, copy: boolean) {
 		names = {
 			categories: vocabularies.categories.map((entry) => entry.name),
 			collections: vocabularies.collections.map((entry) => entry.name)
@@ -187,14 +178,13 @@
 		creating = { copy };
 	}
 
-	/** Prefills the dialog with the product and its version on sale, so the copy can be adjusted before it exists. */
+	/** Prefills the dialog with the product and its current version, so the copy can be adjusted before it exists. */
 	function startDuplicating(product: ListedProduct) {
-		const form = productForm(
-			product,
-			categoryOf(product),
-			collectionOf(product),
-			product.current_version
-		);
+		const form = {
+			...productForm(product, categoryOf(product), collectionOf(product), product.current_version),
+			labour_time: product.current_version?.labour_time ?? '',
+			environment_id: product.current_version?.environment_id ?? null
+		};
 
 		form.name = form.name ? m.copy_of({ name: form.name }) : m.copy();
 		startDialog(form, true);
@@ -246,27 +236,12 @@
 					<SortableHead {view} column="category" label={m.product_category()} />
 					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
 					<SortableHead {view} column="price" label={m.product_price()} class="w-40" end />
-					<SortableHead
-						{view}
-						column="direct"
-						label={m.variant_margin_direct()}
-						class="w-36 {wide}"
-						end
-					/>
-					<SortableHead
-						{view}
-						column="reseller"
-						label={m.variant_margin_reseller()}
-						class="w-36 {wide}"
-						end
-					/>
 					<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
 				{#each view.rows as product (product.id)}
-					{@const version = versionOf(product)}
-					{@const variants = version?.variants ?? []}
+					{@const variants = product.variants}
 					{@const open = expanded.has(product.id)}
 					<Table.Row
 						class="cursor-pointer"
@@ -295,19 +270,10 @@
 						<Table.Cell>{categoryOf(product)}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">{variants.length}</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">
-							{floor(figures.price(product), euro)}
-						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums {wide}">
-							{floor(figures.direct(product), percent)}
-						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums {wide}">
-							{floor(figures.reseller(product), percent)}
+							{floor(pricesOf(product), euro)}
 						</Table.Cell>
 						<Table.Cell>
 							<RowMenu
-								warning={product.category_id === null || product.collection_id === null
-									? { label: m.to_complete(), onclick: () => openProduct(product) }
-									: undefined}
 								onduplicate={() => startDuplicating(product)}
 								ondelete={() => {
 									deletion = product;
@@ -316,22 +282,22 @@
 							/>
 						</Table.Cell>
 					</Table.Row>
-					{#if open && version}
-						{#each variants as variant (variant)}
+					{#if open}
+						{#each variants as variant (variant.id)}
+							{@const page = variantPage(product.id, variant)}
 							<Table.Row
 								class="cursor-pointer"
-								onclick={(event: MouseEvent) =>
-									isRowClick(event) && goto(variantPage(product, variant))}
+								onclick={(event: MouseEvent) => isRowClick(event) && goto(page)}
 							>
 								<Table.Cell></Table.Cell>
 								<Table.Cell colspan={4}>
 									<span class="flex items-center gap-3">
-										<Thumbnail src={variant.photo} alt={variant.sku} class="size-7" />
+										<Thumbnail src={photoOf(variant)} alt={variant.sku} class="size-7" />
 										<span class="font-mono text-xs">
-											<RowLink href={variantPage(product, variant)}>{variant.sku}</RowLink>
+											<RowLink href={page}>{variant.sku}</RowLink>
 										</span>
 										<span class="text-muted-foreground">
-											{Object.values(variant.options).join(' · ')}
+											{valueNames(variant, attributes).join(' · ')}
 										</span>
 									</span>
 								</Table.Cell>
@@ -339,25 +305,17 @@
 								<Table.Cell class="text-right tabular-nums">
 									{euro.format(priceOf(product, variant))}
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums {wide}">
-									{percent.format(marginsOf(version, variant).direct)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums {wide}">
-									{percent.format(marginsOf(version, variant).reseller)}
-								</Table.Cell>
 								<Table.Cell></Table.Cell>
 							</Table.Row>
 						{/each}
 					{/if}
 				{:else}
-					<EmptyRow columns={10} icon={PackageIcon} label={m.product_none()} />
+					<EmptyRow columns={8} icon={PackageIcon} label={m.product_none()} />
 				{/each}
 			</Table.Body>
 		</Table.Root>
 		<TablePagination {view} />
 	</div>
-
-	<p class="text-xs text-muted-foreground">{m.example_data()}</p>
 </main>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
@@ -375,6 +333,42 @@
 				collections={names.collections}
 				onchange={() => {}}
 			/>
+			<!-- Where and how long the first version's variants take to make. -->
+			<div class="grid items-start gap-4 sm:grid-cols-3">
+				<Field.Field>
+					<Field.Label for="product-labour-time" required hint={m.product_labour_time_hint()}>
+						{m.product_labour_time()}
+					</Field.Label>
+					<QuantityInput
+						id="product-labour-time"
+						required
+						bind:value={draft.labour_time}
+						preferred={display.duration_unit}
+						units={timeUnits()}
+					/>
+				</Field.Field>
+				{#if environments.length > 1}
+					<Field.Field class="sm:col-span-2">
+						<Field.Label for="product-environment" required hint={m.product_environment_hint()}>
+							{m.product_environment()}
+						</Field.Label>
+						<Select.Root
+							type="single"
+							value={draft.environment_id === null ? '' : String(draft.environment_id)}
+							onValueChange={(picked) => (draft.environment_id = Number(picked))}
+						>
+							<Select.Trigger id="product-environment" aria-required="true" class="w-full">
+								{environment?.name ?? m.recipe_choose()}
+							</Select.Trigger>
+							<Select.Content>
+								{#each environments as item (item.id)}
+									<Select.Item value={String(item.id)} label={item.name} />
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					</Field.Field>
+				{/if}
+			</div>
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>

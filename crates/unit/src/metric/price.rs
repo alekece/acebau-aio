@@ -4,7 +4,7 @@ use crate::{Decimal, Metric, Unit};
 pub type Price = Metric<PriceUnit>;
 
 /// A unit of money.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum PriceUnit {
     #[default]
     Euro,
@@ -20,10 +20,6 @@ impl Unit for PriceUnit {
 
     fn symbol(self) -> Option<&'static str> {
         Some("€")
-    }
-
-    fn largest() -> Self {
-        Self::Euro
     }
 }
 

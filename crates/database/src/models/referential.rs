@@ -5,16 +5,17 @@ use std::num::NonZeroUsize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    FromRow, Postgres, Row,
+    AssertSqlSafe, FromRow, Postgres, Row,
     postgres::{PgArguments, PgRow},
     query::QueryAs,
 };
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
-    models::{BuiltinReferential, ProductVersionOption, ReferentialEntryUse},
+    impact::IMPACT_ITEMS_SQL,
+    models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
     types::{Abbreviation, NonBlank},
 };
 
@@ -206,17 +207,34 @@ impl<C: Connection> Handle<'_, C, Referential, AsRepository> {
             .ok_or(Error::NotFound)
     }
 
-    /// The items using the referential `id` as an attribute, the options of product versions, by name; none for an
-    /// unknown referential.
-    pub async fn uses(mut self, id: ReferentialId) -> Result<Vec<ReferentialEntryUse>, Error> {
-        let uses = sqlx::query_as(
-            "SELECT item, item_id, name FROM product_version_option_uses WHERE referential_id = $1 ORDER BY name",
-        )
-        .bind(id)
-        .fetch_all(self.executor())
-        .await?;
+    /// Deletes the referential `id` as [`Repository::delete`] does and returns the storage keys of the files it
+    /// removes. After the outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(mut self, id: ReferentialId) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
 
-        Ok(uses)
+        if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().lock(id).await?.kind {
+            return Err(ReferentialError::Builtin.into());
+        }
+
+        let value_ids: Vec<ReferentialEntryId> =
+            sqlx::query_scalar("SELECT id FROM referential_entries WHERE referential_id = $1")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
+
+        let removed_file_keys = transaction
+            .repository::<ProductVariant>()
+            .delete_taking(&value_ids)
+            .await?;
+
+        sqlx::query("DELETE FROM referentials WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
     }
 }
 
@@ -315,8 +333,8 @@ impl<C: Connection> Repository<Referential> for C {
     }
 
     /// Renames a referential the user created; its shape is kept. Fails with [`Error::NotFound`] when it does not
-    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::UniqueViolation`] when another referential
-    /// has the name.
+    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::UniqueViolation`] when another referential has the
+    /// name.
     async fn update(&mut self, id: ReferentialId, patch: ReferentialPatch) -> Result<Record<Referential>, Error> {
         let mut transaction = self.begin().await?;
         let referential = transaction.repository::<Referential>().lock(id).await?;
@@ -347,29 +365,48 @@ impl<C: Connection> Repository<Referential> for C {
         })
     }
 
-    /// Deletes a referential the user created and its entries for good. The options using it as their attribute stay,
-    /// without an attribute or values, under their name. Fails with [`Error::NotFound`] when it does not exist, and
-    /// [`Error::InvalidValue`] when it is built in.
+    /// Deletes a referential the user created for good, with its entries, the options using it as their attribute
+    /// and the variants taking one of its values, with their photos unless something else holds them. Fails with
+    /// [`Error::NotFound`] when it does not exist, and [`Error::InvalidValue`] when it is built in.
     async fn delete(&mut self, id: ReferentialId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
+        self.repository::<Referential>()
+            .delete_with_removed_file_keys(id)
+            .await?;
 
-        let ReferentialKind::Custom(name) = transaction.repository::<Referential>().lock(id).await?.kind else {
+        Ok(())
+    }
+
+    /// Its values, which are part of it, and the options using it, each taking the variants taking one of its values.
+    /// Fails with [`Error::InvalidValue`] when it is built in.
+    async fn deletion_impact(&mut self, id: ReferentialId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().fetch_by_id(id).await?.kind {
             return Err(ReferentialError::Builtin.into());
-        };
+        }
 
-        transaction
-            .repository::<ProductVersionOption>()
-            .keep_names_of(id, &name)
-            .await?;
-
-        sqlx::query("DELETE FROM referentials WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+             FROM impact_items AS items \
+             JOIN referential_entries AS entries ON items.kind = 'referential_entry' AND items.id = entries.id \
+             WHERE entries.referential_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_version_options AS options ON items.kind = 'product_version_option' AND items.id = options.id \
+             WHERE options.referential_id = $1 \
+             UNION ALL SELECT 'product_version_option', options.id, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_variant_values AS variant_values \
+             ON items.kind = 'product_variant' AND items.id = variant_values.variant_id \
+             JOIN product_version_options AS options ON options.id = variant_values.option_id \
+             WHERE options.referential_id = $1 \
+             ORDER BY kind, label, id",
+        )))
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
 
         transaction.commit().await?;
 
-        Ok(())
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -379,8 +416,11 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, name, referential},
+        Database, Item, ItemKind, Parent,
+        testing::{
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_repository_contract, name,
+            referential, store_colours, touched,
+        },
     };
 
     #[test]
@@ -433,5 +473,68 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_an_attribute_deletes_its_values_and_the_options_using_it_with_their_variants(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let taille = database
+            .repository::<Referential>()
+            .insert(&referential("Taille"))
+            .await
+            .unwrap();
+        let version_parents = [
+            (ItemKind::Product, colours.product),
+            (ItemKind::ProductVersion, colours.product_version),
+        ];
+        let value = |index: usize, label: &str| {
+            touched(
+                ItemKind::ReferentialEntry,
+                *colours.values[index],
+                label,
+                &[(ItemKind::Referential, colours.couleur)],
+                None,
+            )
+        };
+        let variant = |index: usize, label: &str| Item {
+            kind: ItemKind::ProductVariant,
+            id: colours.variants[index],
+            label: label.to_owned(),
+            parents: version_parents.map(|(kind, id)| Parent { kind, id }).to_vec(),
+        };
+
+        assert_deletion_impact_contract::<Referential>(
+            &mut database,
+            Some(taille.id),
+            ReferentialId(colours.couleur),
+            &[
+                DeletionImpact {
+                    takes: vec![variant(1, "FLOOR-BL"), variant(0, "FLOOR-CA")],
+                    ..touched(
+                        ItemKind::ProductVersionOption,
+                        colours.option,
+                        "Lamp Ondra Floor v1 · Couleur",
+                        &version_parents,
+                        None,
+                    )
+                },
+                value(1, "Blé"),
+                value(0, "Café"),
+                value(3, "Lin"),
+                value(2, "Noir"),
+            ],
+        )
+        .await;
+
+        let collections = sqlx::query_scalar("SELECT id FROM referentials WHERE builtin = 'collection'")
+            .fetch_one(database.executor())
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            database.repository::<Referential>().deletion_impact(collections).await,
+            Err(Error::InvalidValue(_))
+        ));
     }
 }

@@ -1,4 +1,5 @@
 import type { Page, Route } from '@playwright/test';
+import Big from 'big.js';
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 
 import type { components } from '../src/lib/api/schema.js';
@@ -15,6 +16,12 @@ type MachinePatch = components['schemas']['MachinePatch'];
 type Material = components['schemas']['MaterialResponse'];
 type NewMaterial = components['schemas']['NewMaterial'];
 type MaterialPatch = components['schemas']['MaterialPatch'];
+type Filament = components['schemas']['FilamentResponse'];
+type NewFilament = components['schemas']['NewFilament'];
+type FilamentPatch = components['schemas']['FilamentPatch'];
+type Offer = components['schemas']['OfferResponse'];
+type NewOffer = components['schemas']['NewOffer'];
+type OfferPatch = components['schemas']['OfferPatch'];
 type Supplier = components['schemas']['SupplierRecord'];
 type NewSupplier = components['schemas']['Supplier'];
 type SupplierPatch = components['schemas']['SupplierPatch'];
@@ -25,14 +32,29 @@ type PrintedPiecePatch = components['schemas']['PrintedPiecePatch'];
 type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
 type NewPrintedPieceVersion = components['schemas']['NewPrintedPieceVersion'];
 type PrintedPieceVersionPatch = components['schemas']['PrintedPieceVersionPatch'];
+type PrintProfile = components['schemas']['PrintProfileRecord'];
+type NewPrintProfile = components['schemas']['NewPrintProfile'];
+type PrintProfilePatch = components['schemas']['PrintProfilePatch'];
 type Product = components['schemas']['ProductRecord'];
 type NewProduct = components['schemas']['NewProduct'];
 type ProductPatch = components['schemas']['ProductPatch'];
 type ProductVersion = components['schemas']['ProductVersionRecord'];
 type NewProductVersion = components['schemas']['NewProductVersion'];
 type ProductVersionPatch = components['schemas']['ProductVersionPatch'];
+type ProductVariant = components['schemas']['ProductVariantRecord'];
+type NewProductVariant = components['schemas']['NewProductVariant'];
+type ProductVariantPatch = components['schemas']['ProductVariantPatch'];
+type ProductVariantCopy = components['schemas']['ProductVariantCopy'];
+type ProductVariantValue = components['schemas']['ProductVariantValue'];
+type SkuPreviewRequest = components['schemas']['SkuPreviewRequest'];
+type RecipeLine = components['schemas']['RecipeLineRecord'];
+type NewRecipeLine = components['schemas']['NewRecipeLine'];
+type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
 type ProductVersionFile = components['schemas']['ProductVersionFileRecord'];
 type NewProductVersionFile = components['schemas']['NewProductVersionFile'];
+type ProductVersionOption = components['schemas']['ProductVersionOptionRecord'];
+type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
+type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
 type EntryRef = components['schemas']['ReferentialEntryRef'];
 type ErrorCode = components['schemas']['ErrorCode'];
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
@@ -44,18 +66,11 @@ type EntryUse = components['schemas']['ReferentialEntryUse'];
 type Settings = components['schemas']['Settings'];
 type SettingsPatch = components['schemas']['SettingsPatch'];
 
-/** An entry to start with: its name, its code and shade as its referential's shape gives them, and the names of the
- * items using it. */
-export type EntrySeed = { name: string; code?: string; shade?: string; uses?: string[] };
+/** An entry to start with: its name, and its code and shade as its referential's shape gives them. */
+export type EntrySeed = { name: string; code?: string; shade?: string };
 
-/** A referential the user created to start with: its name, its shape, its entries, in order, and the names of the
- * options using it as their attribute. */
-export type ReferentialSeed = {
-	name: string;
-	shape: ReferentialShape;
-	entries?: EntrySeed[];
-	uses?: string[];
-};
+/** A referential the user created to start with: its name, its shape and its entries, in order. */
+export type ReferentialSeed = { name: string; shape: ReferentialShape; entries?: EntrySeed[] };
 
 /** An entry as the fake API stores it. */
 type StoredEntry = {
@@ -63,7 +78,6 @@ type StoredEntry = {
 	name: string;
 	code: string | null;
 	shade: string | null;
-	uses: string[];
 };
 
 /** A referential as the fake API stores it, with its entries in order. */
@@ -73,7 +87,6 @@ type StoredReferential = {
 	name?: string;
 	shape: ReferentialShape;
 	entries: StoredEntry[];
-	uses: string[];
 };
 
 const BUILTIN_SHAPES: Record<BuiltinReferential, ReferentialShape> = {
@@ -102,26 +115,41 @@ export type StoredPiece = {
 	id: number;
 	reference: string;
 	current_version_id: number;
+	last_version_number: number;
 	versions: PrintedPieceVersion[];
 };
 
 /**
- * A product to start with: the names of its category and collection, an absent one standing for a deleted entry, its
- * own name, and the price of each of its versions, from the first; the last one is on sale.
+ * A product to start with: the names of its category and collection, its own name, and the price of each of its
+ * versions, from the first; the last one is current. Its last version has the options given, each an attribute the
+ * referentials seed with the names of the values it uses, and the variants given, each by the names of its values in
+ * the order of the options.
  */
 export type ProductSeed = {
-	category?: string;
-	collection?: string;
+	category: string;
+	collection: string;
 	name?: string;
 	prices?: string[];
+	options?: Array<{ attribute: string; values: string[] }>;
+	variants?: string[][];
 };
 
-/** A product as the fake API stores it, with its versions, from the first, and their files. */
-export type StoredProduct = Product & { versions: ProductVersion[]; files: ProductVersionFile[] };
+/** A product as the fake API stores it, with its versions, from the first, and their files and options. */
+export type StoredProduct = Product & {
+	versions: ProductVersion[];
+	files: ProductVersionFile[];
+	options: ProductVersionOption[];
+};
+
+/** A variant of a product's version as the fake API stores it, with the product it belongs to. */
+export type StoredVariant = ProductVariant & { productId: number };
 
 /** A machine to start with: its fields, and optionally its state and the figures the API would send for it. */
 export type MachineSeed = Omit<NewMachine, 'state'> &
 	Partial<Pick<Machine, 'state' | 'hourly_cost' | 'lifetime_used' | 'lifetime'>>;
+
+/** The items offers sell, as their routes name them. */
+type OfferedKind = 'materials' | 'filaments';
 
 /** A material to start with: its fields, and optionally the figures of its offers the API would send for it. */
 export type MaterialSeed = NewMaterial & Partial<Pick<Material, 'best_price' | 'offer_count'>>;
@@ -215,7 +243,14 @@ export class FakeApi {
 		{ category_id: null, kind: 'component', note: null, best_price: null, offer_count: 0 },
 		['name', 'note'],
 		(material) => material.name,
-		FakeApi.#materialCategory
+		(fields) => this.#materialCategory(fields)
+	);
+	readonly #filaments = new Resource<Filament, NewFilament, FilamentPatch>(
+		'/api/filaments',
+		{ kind_id: null, note: null, best_price: null, offer_count: 0 },
+		['brand', 'colour', 'note'],
+		(filament) => `${filament.brand}\u0000${filament.kind_id}\u0000${filament.colour}`,
+		(fields) => this.#filamentKind(fields)
 	);
 	readonly #suppliers = new Resource<Supplier, NewSupplier, SupplierPatch>(
 		'/api/suppliers',
@@ -227,7 +262,8 @@ export class FakeApi {
 
 	/** The shared settings, the API's defaults until changed. */
 	readonly settings: Settings = {
-		shown_cost: 'median',
+		sku_pattern: '{collection}-{category}-{name}-{options}',
+		shown_cost: 'best_quality',
 		loss_rate: '0.05',
 		overhead_rate: '0.3',
 		direct_target_margin: '0.7',
@@ -243,7 +279,7 @@ export class FakeApi {
 
 	readonly #referentials: StoredReferential[] = (
 		Object.entries(BUILTIN_SHAPES) as Array<[BuiltinReferential, ReferentialShape]>
-	).map(([builtin, shape], index) => ({ id: index + 1, builtin, shape, entries: [], uses: [] }));
+	).map(([builtin, shape], index) => ({ id: index + 1, builtin, shape, entries: [] }));
 	#nextReferentialId = this.#referentials.length + 1;
 	// One sequence for every referential, as an identifier names an entry of one referential only.
 	#nextEntryId = 1;
@@ -252,18 +288,27 @@ export class FakeApi {
 	readonly files = new Map<number, FakeFile>();
 	readonly pieces: StoredPiece[] = [];
 	readonly products: StoredProduct[] = [];
-	/** The print profiles of the models, named by piece and version as the API lists them. */
-	readonly printProfiles: Array<{
-		id: number;
-		machine_model_id: number;
-		printed_piece_reference: string;
-		version_number: number;
-	}> = [];
+	readonly variants: StoredVariant[] = [];
+	/** The lines of the variants' recipes, from the oldest; whether one is packaging is told again as it is sent. */
+	readonly recipeLines: RecipeLine[] = [];
+	/** The print profiles of the piece versions, from the oldest. */
+	readonly printProfiles: PrintProfile[] = [];
+	/** Every request body sent to create or change a print profile, in order. */
+	readonly savedProfiles: Array<NewPrintProfile | PrintProfilePatch> = [];
+	/** The offers of the materials and filaments, from the oldest, with the unit price the API calculates. */
+	readonly offers: Offer[] = [];
+	/** Every request body sent to create or change an offer, in order. */
+	readonly savedOffers: Array<NewOffer | OfferPatch> = [];
+	#nextOfferId = 1;
+	#nextProfileId = 1;
 	#nextFileId = 1;
 	#nextPieceId = 1;
 	#nextVersionId = 1;
 	#nextProductId = 1;
 	#nextProductVersionId = 1;
+	#nextOptionId = 1;
+	#nextVariantId = 1;
+	#nextRecipeLineId = 1;
 
 	constructor(
 		environments: NewEnvironment[] = [],
@@ -274,7 +319,8 @@ export class FakeApi {
 		referentials: ReferentialSeed[] = [],
 		pieces: PieceSeed[] = [],
 		materials: MaterialSeed[] = [],
-		products: ProductSeed[] = []
+		products: ProductSeed[] = [],
+		filaments: NewFilament[] = []
 	) {
 		for (const body of environments) this.#environments.create(body);
 		for (const body of models) this.#models.create(body);
@@ -289,8 +335,9 @@ export class FakeApi {
 				seeds
 			);
 		}
-		for (const { name, shape, entries = [], uses = [] } of referentials) {
-			const referential = { id: this.#nextReferentialId++, name, shape, entries: [], uses };
+		for (const body of filaments) this.#filaments.create(body);
+		for (const { name, shape, entries = [] } of referentials) {
+			const referential = { id: this.#nextReferentialId++, name, shape, entries: [] };
 
 			this.#referentials.push(referential);
 			this.#seed(referential, entries);
@@ -303,27 +350,62 @@ export class FakeApi {
 
 			for (const file_id of fileIds.slice(1)) this.#addVersion(piece, { file_id });
 		}
-		for (const { category, collection, name, prices = [] } of products) {
+		for (const seed of products) {
+			const { category, collection, name, prices = [], options = [], variants = [] } = seed;
 			const product = this.#createProduct({
-				category: { name: category ?? '-' },
-				collection: { name: collection ?? '-' },
+				category: { name: category },
+				collection: { name: collection },
 				name
 			});
 
-			if (category === undefined) product.category_id = null;
-			if (collection === undefined) product.collection_id = null;
-			for (const price of prices) this.#addProductVersion(product, { price });
+			// Seeded versions take 30 minutes of labour in the first environment, or in one the list leaves out.
+			for (const price of prices)
+				this.#addProductVersion(product, {
+					price,
+					labour_time: '1800',
+					environment_id: this.#environments.items[0]?.id ?? 0
+				});
+
+			const version = product.versions.at(-1);
+
+			if (!version) continue;
+
+			const seeded = options.map(({ attribute, values }) => {
+				const referential = this.referentials.find((item) => item.name === attribute)!;
+				const entries = values.map((value) =>
+					referential.entries.find((entry) => entry.name === value)!
+				);
+				const option = this.#ordered({
+					id: this.#nextOptionId++,
+					product_version_id: version.id,
+					referential_id: referential.id,
+					name: null,
+					value_ids: entries.map((entry) => entry.id)
+				});
+
+				product.options.push(option);
+
+				return { option, entries };
+			});
+
+			for (const names of variants) {
+				const values = seeded.map(({ option, entries }, index) => ({
+					option_id: option.id,
+					value_id: entries.find((entry) => entry.name === names[index])!.id
+				}));
+
+				this.#addVariant(product, version, { values });
+			}
 		}
 	}
 
 	#seed(referential: StoredReferential, seeds: EntrySeed[]) {
-		for (const { name, code, shade, uses = [] } of seeds) {
+		for (const { name, code, shade } of seeds) {
 			referential.entries.push({
 				id: this.#nextEntryId++,
 				name,
 				code: code ?? FakeApi.#code(referential, name),
-				shade: shade ?? null,
-				uses
+				shade: shade ?? null
 			});
 		}
 	}
@@ -333,7 +415,7 @@ export class FakeApi {
 		return this.#referentials.filter((referential) => referential.builtin === undefined);
 	}
 
-	/** The entries of the built-in referential `builtin`, in order, with the names of the items using each one. */
+	/** The entries of the built-in referential `builtin`, in order. */
 	entries(builtin: BuiltinReferential) {
 		return this.#referentials.find((referential) => referential.builtin === builtin)!.entries;
 	}
@@ -374,6 +456,15 @@ export class FakeApi {
 		return this.#materials.saved;
 	}
 
+	get filaments() {
+		return this.#filaments.items;
+	}
+
+	/** Every request body sent to create or change a filament, in order. */
+	get savedFilaments() {
+		return this.#filaments.saved;
+	}
+
 	get suppliers() {
 		return this.#suppliers.items;
 	}
@@ -390,24 +481,80 @@ export class FakeApi {
 	#answer(route: Route) {
 		const path = new URL(route.request().url()).pathname;
 
-		if (route.request().method() === 'DELETE') this.#deleteMachinesOf(path);
+		if (route.request().method() === 'DELETE') {
+			this.#deleteMachinesOf(path);
+			this.#deleteOffersOf(path);
+			this.#deleteRecipeLinesOf(path);
+		}
 
+		const environmentImpact = /^\/api\/environments\/(\d+)\/deletion-impact$/.exec(path);
+
+		if (environmentImpact)
+			return this.#answerForEnvironmentImpact(route, Number(environmentImpact[1]));
+		const environment = /^\/api\/environments\/(\d+)$/.exec(path);
+
+		if (environment && route.request().method() === 'DELETE')
+			return this.#deleteEnvironment(route, Number(environment[1]));
 		if (this.#environments.serves(path)) return FakeApi.#answerFor(route, path, this.#environments);
 		const modelProfiles = /^\/api\/machine-models\/(\d+)\/print-profiles$/.exec(path);
 
 		if (modelProfiles) {
 			const id = Number(modelProfiles[1]);
 
-			return this.#models.items.some((model) => model.id === id)
-				? route.fulfill({
-						json: this.printProfiles.filter((profile) => profile.machine_model_id === id)
-					})
-				: FakeApi.#error(route, 404, 'not_found');
+			if (!this.#models.items.some((model) => model.id === id)) {
+				return FakeApi.#error(route, 404, 'not_found');
+			}
+
+			const json = this.printProfiles
+				.filter((profile) => profile.machine_model_id === id)
+				.map((profile) => {
+					const piece = this.pieces.find((item) =>
+						item.versions.some((version) => version.id === profile.printed_piece_version_id)
+					)!;
+					const version = piece.versions.find(
+						(item) => item.id === profile.printed_piece_version_id
+					)!;
+
+					return {
+						id: profile.id,
+						printed_piece_reference: piece.reference,
+						version_number: version.number
+					};
+				});
+
+			return route.fulfill({ json });
 		}
 
 		if (this.#models.serves(path)) return FakeApi.#answerFor(route, path, this.#models);
 		if (this.#machines.serves(path)) return this.#answerForMachines(route, path);
+		const itemOffers = /^\/api\/(materials|filaments)\/(\d+)\/offers(?:\/(\d+))?$/.exec(path);
+
+		if (itemOffers) {
+			const [, kind, item, offer] = itemOffers;
+
+			return this.#answerForOffers(route, kind as OfferedKind, Number(item), offer);
+		}
+
 		if (this.#materials.serves(path)) return FakeApi.#answerFor(route, path, this.#materials);
+		if (path === '/api/filaments/brands') {
+			const brands = [...new Set(this.filaments.map((filament) => filament.brand))].sort();
+
+			return route.fulfill({ json: brands.map((name) => ({ name })) });
+		}
+		if (path === '/api/filaments/colours') {
+			const colours = new Map(
+				this.filaments.map((filament) => [`${filament.colour}\u0000${filament.shade}`, filament])
+			);
+			const json = [...colours.values()]
+				.map((filament) => ({ name: filament.colour, shade: filament.shade }))
+				.toSorted((a, b) => a.name.localeCompare(b.name) || a.shade.localeCompare(b.shade));
+
+			return route.fulfill({ json });
+		}
+		if (this.#filaments.serves(path)) return FakeApi.#answerFor(route, path, this.#filaments);
+		const supplierOffers = /^\/api\/suppliers\/(\d+)\/offers$/.exec(path);
+
+		if (supplierOffers) return this.#answerForSupplierOffers(route, Number(supplierOffers[1]));
 		if (this.#suppliers.serves(path)) return FakeApi.#answerFor(route, path, this.#suppliers);
 		if (path === '/api/referentials' || path.startsWith('/api/referentials/'))
 			return this.#answerForReferentials(route, path);
@@ -417,6 +564,154 @@ export class FakeApi {
 		if (path === '/api/settings') return this.#answerForSettings(route);
 
 		return FakeApi.#error(route, 404, 'not_found');
+	}
+
+	/** The offer routes of the material or filament `itemId`; a change of its offers calculates its figures again. */
+	#answerForOffers(route: Route, kind: OfferedKind, itemId: number, offerId: string | undefined) {
+		const request = route.request();
+		const method = request.method();
+		const resource = kind === 'materials' ? this.#materials : this.#filaments;
+		const item = resource.items.find((existing) => existing.id === itemId);
+
+		if (!item) return FakeApi.#error(route, 404, 'not_found');
+
+		const offers = this.offers.filter((offer) => FakeApi.#offerItem(offer) === `${kind}/${itemId}`);
+
+		if (offerId === undefined && method === 'GET') return route.fulfill({ json: offers });
+
+		const offer = offers.find((item) => item.id === Number(offerId));
+
+		if (offerId !== undefined && !offer) return FakeApi.#error(route, 404, 'not_found');
+
+		if (offer && method === 'DELETE') {
+			this.offers.splice(this.offers.indexOf(offer), 1);
+			this.#price(kind, item);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		if (method !== (offer ? 'PATCH' : 'POST'))
+			return FakeApi.#error(route, 405, 'method_not_allowed');
+
+		const body = request.postDataJSON() as OfferPatch;
+		// A filament's lot is a spool of 1 kg, in grams.
+		const fields = { ...offer, ...(kind === 'filaments' && { quantity_per_lot: '1000' }), ...body };
+
+		if (!fields.supplier_id || !fields.lot_price || !fields.quantity_per_lot) {
+			return FakeApi.#error(route, 422, 'invalid_input');
+		}
+
+		if (!this.#suppliers.items.some((supplier) => supplier.id === fields.supplier_id)) {
+			return FakeApi.#error(route, 422, 'unknown_reference');
+		}
+
+		this.savedOffers.push(body);
+
+		if (!offer)
+			return route.fulfill({ status: 201, json: this.addOffer(itemId, fields as NewOffer, kind) });
+
+		Object.assign(offer, FakeApi.#storedOffer(offer.id, kind, itemId, fields as NewOffer));
+		this.#price(kind, item);
+
+		return route.fulfill({ json: offer });
+	}
+
+	/** The offers of the supplier `supplierId` with the name of their item, by item name, then from the oldest. */
+	#answerForSupplierOffers(route: Route, supplierId: number) {
+		if (!this.#suppliers.items.some((supplier) => supplier.id === supplierId)) {
+			return FakeApi.#error(route, 404, 'not_found');
+		}
+
+		const kinds = this.entries('filament_kind');
+		const itemName = (offer: Offer) => {
+			if (offer.material_id)
+				return this.materials.find((item) => item.id === offer.material_id)!.name;
+
+			const filament = this.filaments.find((item) => item.id === offer.filament_id)!;
+			const kind = kinds.find((entry) => entry.id === filament.kind_id)?.name;
+
+			return [filament.brand, kind, filament.colour].filter(Boolean).join(' ');
+		};
+		const json = this.offers
+			.filter((offer) => offer.supplier_id === supplierId)
+			.map((offer) => ({ ...offer, item_name: itemName(offer) }))
+			.toSorted((a, b) => a.item_name.localeCompare(b.item_name) || a.id - b.id);
+
+		return route.fulfill({ json });
+	}
+
+	/** Deletes the offers of a supplier deleted at `path`, then calculates their items' figures again. */
+	#deleteOffersOf(path: string) {
+		const [, id] = /^\/api\/suppliers\/(\d+)$/.exec(path) ?? [];
+
+		if (id === undefined) return;
+
+		const kept = this.offers.filter((offer) => offer.supplier_id !== Number(id));
+
+		this.offers.splice(0, this.offers.length, ...kept);
+		for (const material of this.materials) this.#price('materials', material);
+		for (const filament of this.filaments) this.#price('filaments', filament);
+	}
+
+	/** Deletes the recipe lines using the material or filament deleted at `path`. */
+	#deleteRecipeLinesOf(path: string) {
+		const [, kind, id] = /^\/api\/(materials|filaments)\/(\d+)$/.exec(path) ?? [];
+
+		if (id === undefined) return;
+
+		this.#deleteRecipeLines((line) =>
+			kind === 'materials'
+				? line.kind === 'material' && line.material_id === Number(id)
+				: line.kind === 'printed_piece' && line.filament_id === Number(id)
+		);
+	}
+
+	/** Adds an offer to the material, or the filament, `itemId` as the API stores it, and returns it. */
+	addOffer(itemId: number, fields: NewOffer, kind: OfferedKind = 'materials') {
+		const offer = FakeApi.#storedOffer(this.#nextOfferId++, kind, itemId, fields);
+		const resource = kind === 'materials' ? this.#materials : this.#filaments;
+
+		this.offers.push(offer);
+		this.#price(
+			kind,
+			resource.items.find((item) => item.id === itemId)!
+		);
+
+		return offer;
+	}
+
+	/** An offer of the material or filament `itemId` as the API stores it, with its unit price. */
+	static #storedOffer(id: number, kind: OfferedKind, itemId: number, fields: NewOffer): Offer {
+		return {
+			brand: null,
+			link: null,
+			...fields,
+			id,
+			material_id: kind === 'materials' ? itemId : null,
+			filament_id: kind === 'filaments' ? itemId : null,
+			unit_price: new Big(fields.lot_price).div(fields.quantity_per_lot).toString()
+		};
+	}
+
+	/** The item an offer sells, such as `materials/1`. */
+	static #offerItem(offer: Offer) {
+		return offer.material_id ? `materials/${offer.material_id}` : `filaments/${offer.filament_id}`;
+	}
+
+	/**
+	 * Sets the item's best price and number of offers from its offers, as the API calculates them: per unit of a
+	 * material, per kilogram of a filament.
+	 */
+	#price(kind: OfferedKind, item: Material | Filament) {
+		const prices = this.offers
+			.filter((offer) => FakeApi.#offerItem(offer) === `${kind}/${item.id}`)
+			.map((offer) => (kind === 'materials' ? offer.unit_price! : offer.lot_price));
+
+		item.offer_count = prices.length;
+		item.best_price = prices.reduce<string | null>(
+			(best, price) => (best === null || new Big(price).lt(best) ? price : best),
+			null
+		);
 	}
 
 	/** The file routes: storing a file from a multipart form, reading it, downloading and replacing its content. */
@@ -499,13 +794,22 @@ export class FakeApi {
 	#answerForPieces(route: Route, path: string) {
 		const request = route.request();
 		const method = request.method();
-		const shown = (piece: StoredPiece): PrintedPiece => ({
-			id: piece.id,
-			reference: piece.reference,
-			current_version: this.currentOf(piece),
-			profile_count: 0,
-			best_profile: null
-		});
+		const shown = (piece: StoredPiece): PrintedPiece => {
+			const profiles = this.#profilesOf(piece.current_version_id);
+			// The best rated profile, then the fastest, as the API picks it.
+			const best = profiles.toSorted(
+				(a, b) => b.quality - a.quality || Number(a.printing_time) - Number(b.printing_time)
+			)[0];
+
+			return {
+				id: piece.id,
+				reference: piece.reference,
+				current_version: this.currentOf(piece),
+				last_version_number: piece.last_version_number,
+				profile_count: profiles.length,
+				best_profile: best ?? null
+			};
+		};
 
 		if (path === '/api/printed-pieces') {
 			if (method === 'GET') {
@@ -527,18 +831,25 @@ export class FakeApi {
 			return route.fulfill({ status: 201, json: shown(this.#createPiece(body)) });
 		}
 
-		const [, id, versions, versionId] =
-			/^\/api\/printed-pieces\/(\d+)(\/versions(?:\/(\d+))?)?$/.exec(path) ?? [];
+		const [, id, versions, versionId, profiles, profileId] =
+			/^\/api\/printed-pieces\/(\d+)(\/versions(?:\/(\d+)(\/profiles(?:\/(\d+))?)?)?)?$/.exec(
+				path
+			) ?? [];
 		const piece = this.pieces.find((item) => item.id === Number(id));
 
 		if (!piece) return FakeApi.#error(route, 404, 'not_found');
+
+		if (profiles) {
+			return this.#answerForProfiles(route, piece, Number(versionId), profileId);
+		}
 
 		if (versionId) return this.#answerForVersion(route, piece, Number(versionId));
 
 		if (versions && method === 'GET') return route.fulfill({ json: piece.versions });
 
 		if (versions && method === 'POST') {
-			const { copy_from } = request.postDataJSON() as NewPrintedPieceVersion;
+			const { copy_from, copy_print_profiles = true } =
+				request.postDataJSON() as NewPrintedPieceVersion;
 			const source = piece.versions.find((version) => version.id === copy_from);
 
 			if (copy_from != null && !source) return FakeApi.#error(route, 404, 'not_found');
@@ -549,6 +860,16 @@ export class FakeApi {
 				description: source?.description ?? null,
 				file_id: copy?.id ?? null
 			});
+
+			if (source && copy_print_profiles) {
+				for (const profile of this.#profilesOf(source.id)) {
+					this.printProfiles.push({
+						...profile,
+						id: this.#nextProfileId++,
+						printed_piece_version_id: added.id
+					});
+				}
+			}
 
 			return route.fulfill({ status: 201, json: added });
 		}
@@ -578,7 +899,7 @@ export class FakeApi {
 		}
 
 		if (method === 'DELETE') {
-			for (const version of piece.versions) this.#deleteFileOf(version);
+			for (const version of piece.versions) this.#deleteVersionData(version);
 			this.pieces.splice(this.pieces.indexOf(piece), 1);
 
 			return route.fulfill({ status: 204 });
@@ -611,13 +932,59 @@ export class FakeApi {
 		}
 
 		if (request.method() === 'DELETE') {
-			this.#deleteFileOf(version);
+			const replacementId = new URL(request.url()).searchParams.get('replacement_id');
+			const replacement = piece.versions.find(
+				(item) => item !== version && item.id === Number(replacementId)
+			);
+
+			if (replacementId !== null && !replacement) {
+				return FakeApi.#error(route, 422, 'unknown_reference');
+			}
+			if (piece.current_version_id === id && piece.versions.length > 1) {
+				if (!replacement) return FakeApi.#error(route, 422, 'replacement_required');
+
+				piece.current_version_id = replacement.id;
+			}
+			if (replacement) {
+				const taken = this.recipeLines.filter(
+					(line) =>
+						line.kind === 'printed_piece' &&
+						line.printed_piece_version_id === id &&
+						this.recipeLines.some(
+							(other) =>
+								other.kind === 'printed_piece' &&
+								other.printed_piece_version_id === replacement.id &&
+								other.product_variant_id === line.product_variant_id &&
+								other.filament_id === line.filament_id
+						)
+				);
+
+				if (taken.length > 0) {
+					return route.fulfill({
+						status: 409,
+						json: {
+							code: 'replacement_duplicates',
+							items: taken.map((line) => ({
+								kind: 'recipe_line',
+								id: line.id,
+								label: piece.reference,
+								parents: [{ kind: 'product_variant', id: line.product_variant_id }]
+							}))
+						}
+					});
+				}
+
+				for (const line of this.recipeLines) {
+					if (line.kind === 'printed_piece' && line.printed_piece_version_id === id) {
+						line.printed_piece_version_id = replacement.id;
+					}
+				}
+			}
+
+			this.#deleteVersionData(version);
 			piece.versions.splice(piece.versions.indexOf(version), 1);
 
 			if (piece.versions.length === 0) this.pieces.splice(this.pieces.indexOf(piece), 1);
-			else if (piece.current_version_id === id) {
-				piece.current_version_id = piece.versions.toSorted((a, b) => b.number - a.number)[0].id;
-			}
 
 			return route.fulfill({ status: 204 });
 		}
@@ -631,6 +998,7 @@ export class FakeApi {
 			id: this.#nextPieceId++,
 			reference: reference.trim(),
 			current_version_id: 0,
+			last_version_number: 0,
 			versions: []
 		};
 
@@ -640,12 +1008,12 @@ export class FakeApi {
 		return piece;
 	}
 
-	/** Adds the piece's version numbered after its highest, which becomes current. */
+	/** Adds the piece's version numbered after the last number it gave, which becomes current. */
 	#addVersion(piece: StoredPiece, fields: PrintedPieceVersionPatch) {
 		const version = {
 			id: this.#nextVersionId++,
 			printed_piece_id: piece.id,
-			number: Math.max(0, ...piece.versions.map((item) => item.number)) + 1,
+			number: ++piece.last_version_number,
 			description: fields.description?.trim() || null,
 			file_id: fields.file_id ?? null
 		};
@@ -658,6 +1026,98 @@ export class FakeApi {
 
 	#deleteFileOf(version: PrintedPieceVersion) {
 		if (version.file_id) this.files.delete(version.file_id);
+	}
+
+	/** Deletes the file and print profiles of the version, as deleting it does. */
+	#deleteVersionData(version: PrintedPieceVersion) {
+		this.#deleteFileOf(version);
+
+		const kept = this.printProfiles.filter(
+			(profile) => profile.printed_piece_version_id !== version.id
+		);
+
+		this.printProfiles.splice(0, this.printProfiles.length, ...kept);
+		this.#deleteRecipeLines(
+			(line) => line.kind === 'printed_piece' && line.printed_piece_version_id === version.id
+		);
+	}
+
+	/** The print profiles of the version `version`, by machine model and nozzle diameter. */
+	#profilesOf(version: number) {
+		return this.printProfiles
+			.filter((profile) => profile.printed_piece_version_id === version)
+			.toSorted(
+				(a, b) =>
+					a.machine_model_id - b.machine_model_id ||
+					Number(a.nozzle_diameter) - Number(b.nozzle_diameter)
+			);
+	}
+
+	/** The print profile routes of the version `id` of the piece: listing, adding, changing and deleting them. */
+	#answerForProfiles(route: Route, piece: StoredPiece, id: number, profileId?: string) {
+		const request = route.request();
+		const method = request.method();
+
+		if (!piece.versions.some((version) => version.id === id)) {
+			return FakeApi.#error(route, 404, 'not_found');
+		}
+
+		if (!profileId && method === 'GET') return route.fulfill({ json: this.#profilesOf(id) });
+
+		const existing = profileId
+			? this.printProfiles.find(
+					(profile) => profile.id === Number(profileId) && profile.printed_piece_version_id === id
+				)
+			: undefined;
+
+		if (profileId && !existing) return FakeApi.#error(route, 404, 'not_found');
+
+		if (method === 'DELETE' && existing) {
+			this.printProfiles.splice(this.printProfiles.indexOf(existing), 1);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		if (!['POST', 'PATCH'].includes(method))
+			return FakeApi.#error(route, 405, 'method_not_allowed');
+
+		const body = request.postDataJSON() as NewPrintProfile | PrintProfilePatch;
+		const profile = {
+			id: existing?.id ?? this.#nextProfileId,
+			printed_piece_version_id: id,
+			pieces_per_plate: 1,
+			...existing,
+			...body
+		} as PrintProfile;
+
+		if (!this.#models.items.some((model) => model.id === profile.machine_model_id)) {
+			return FakeApi.#error(route, 422, 'unknown_reference');
+		}
+
+		if (
+			this.printProfiles.some(
+				(other) =>
+					other.id !== profile.id &&
+					other.printed_piece_version_id === id &&
+					other.machine_model_id === profile.machine_model_id &&
+					Number(other.nozzle_diameter) === Number(profile.nozzle_diameter)
+			)
+		) {
+			return FakeApi.#error(route, 409, 'profile_taken');
+		}
+
+		this.savedProfiles.push(body);
+
+		if (existing) {
+			Object.assign(existing, profile);
+
+			return route.fulfill({ json: existing });
+		}
+
+		this.#nextProfileId++;
+		this.printProfiles.push(profile);
+
+		return route.fulfill({ status: 201, json: profile });
 	}
 
 	/** Why the API refuses a piece's reference, if it does: blank, or another piece's. */
@@ -689,7 +1149,7 @@ export class FakeApi {
 		return undefined;
 	}
 
-	/** The version of `product` on sale. */
+	/** The current version of `product`. */
 	currentVersionOf(product: StoredProduct) {
 		return product.versions.find((version) => version.id === product.current_version_id);
 	}
@@ -704,7 +1164,24 @@ export class FakeApi {
 			}));
 	}
 
-	/** The product routes: the list, each product, its versions and their files. */
+	/** The options of the version `version`, each with the names of its attribute and values. */
+	optionsOf(product: StoredProduct, version: ProductVersion) {
+		return product.options
+			.filter((option) => option.product_version_id === version.id)
+			.map((option) => {
+				const attribute = this.referentials.find((item) => item.id === option.referential_id);
+
+				return {
+					name: option.name,
+					attribute: attribute?.name,
+					values: option.value_ids.map(
+						(id) => attribute?.entries.find((entry) => entry.id === id)?.name
+					)
+				};
+			});
+	}
+
+	/** The product routes: the list, each product, its versions and their files and options. */
 	#answerForProducts(route: Route, path: string) {
 		const request = route.request();
 		const method = request.method();
@@ -714,7 +1191,8 @@ export class FakeApi {
 			collection_id: product.collection_id,
 			name: product.name,
 			code: product.code,
-			current_version_id: product.current_version_id
+			current_version_id: product.current_version_id,
+			last_version_number: product.last_version_number
 		});
 
 		if (path === '/api/products') {
@@ -736,8 +1214,10 @@ export class FakeApi {
 			return route.fulfill({ status: 201, json: shown(product) });
 		}
 
-		const [, id, versionId, files, fileId] =
-			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(\/files(?:\/(\d+))?)?)?)?$/.exec(path) ?? [];
+		const [, id, versionId, part, partId, action, lineId] =
+			/^\/api\/products\/(\d+)(?:\/versions(?:\/(\d+)(?:\/(files|options|variants)(?:\/(\d+|sku)(?:\/(sku|copies|recipe-lines)(?:\/(\d+))?)?)?)?)?)?$/.exec(
+				path
+			) ?? [];
 		const product = this.products.find((item) => item.id === Number(id));
 
 		if (!product) return FakeApi.#error(route, 404, 'not_found');
@@ -748,26 +1228,66 @@ export class FakeApi {
 			const body = request.postDataJSON() as NewProductVersion;
 			const previous = this.currentVersionOf(product);
 
-			if (!previous && body.price === undefined) return FakeApi.#error(route, 422, 'invalid_input');
+			const environments = this.#environments.items;
+			const labourTime = body.labour_time ?? previous?.labour_time;
+			const environmentId =
+				body.environment_id ??
+				previous?.environment_id ??
+				(environments.length === 1 ? environments[0].id : undefined);
+
+			if (
+				(!previous && body.price === undefined) ||
+				labourTime === undefined ||
+				environmentId === undefined
+			)
+				return FakeApi.#error(route, 422, 'invalid_input');
 
 			const added = this.#addProductVersion(product, {
 				price: body.price ?? previous?.price,
 				reseller_divider: body.reseller_divider ?? previous?.reseller_divider,
+				labour_time: labourTime,
+				environment_id: environmentId,
 				description: body.description === undefined ? previous?.description : body.description
 			});
 
 			if (body.copy_files && previous) {
-				const copy = (fileId: number) => {
-					const file = this.files.get(fileId)!;
-
-					return this.#storeFile(file.record.name, file.content).id;
-				};
+				const copy = (fileId: number) => this.#copyFile(fileId);
 
 				if (previous.model_file_id) added.model_file_id = copy(previous.model_file_id);
 				for (const file of product.files.filter(
 					(item) => item.product_version_id === previous.id
 				)) {
 					product.files.push({ ...file, id: copy(file.id), product_version_id: added.id });
+				}
+			}
+			// Copying the variants copies every option too, rather than only those whose values they take.
+			if ((body.copy_options || body.copy_variants) && previous) {
+				const copies = new Map<number, number>();
+
+				for (const option of product.options.filter(
+					(item) => item.product_version_id === previous.id
+				)) {
+					copies.set(option.id, this.#nextOptionId);
+					product.options.push({
+						...option,
+						id: this.#nextOptionId++,
+						product_version_id: added.id
+					});
+				}
+				for (const variant of body.copy_variants
+					? this.variants.filter((item) => item.product_version_id === previous.id)
+					: []) {
+					this.#copyRecipe(variant.id, this.#nextVariantId);
+					this.variants.push({
+						...variant,
+						id: this.#nextVariantId++,
+						product_version_id: added.id,
+						photo_file_id: variant.photo_file_id && this.#copyFile(variant.photo_file_id),
+						values: variant.values.map((value) => ({
+							...value,
+							option_id: copies.get(value.option_id)!
+						}))
+					});
 				}
 			}
 
@@ -779,7 +1299,11 @@ export class FakeApi {
 
 			if (!version) return FakeApi.#error(route, 404, 'not_found');
 
-			if (files) return this.#answerForProductFiles(route, product, version, fileId);
+			if (part === 'files') return this.#answerForProductFiles(route, product, version, partId);
+			if (part === 'options') return this.#answerForOptions(route, product, version, partId);
+			if (part === 'variants') {
+				return this.#answerForVariants(route, product, version, partId, action, lineId);
+			}
 
 			if (method === 'GET') return route.fulfill({ json: version });
 
@@ -800,6 +1324,26 @@ export class FakeApi {
 					version.description = patch.description?.trim() || null;
 
 				return route.fulfill({ json: version });
+			}
+
+			if (method === 'DELETE') {
+				const replacementId = new URL(request.url()).searchParams.get('replacement_id');
+				const replacement = product.versions.find(
+					(item) => item !== version && item.id === Number(replacementId)
+				);
+
+				if (replacementId !== null && !replacement) {
+					return FakeApi.#error(route, 422, 'unknown_reference');
+				}
+				if (product.current_version_id === version.id && product.versions.length > 1) {
+					if (!replacement) return FakeApi.#error(route, 422, 'replacement_required');
+
+					product.current_version_id = replacement.id;
+				}
+
+				this.#deleteProductVersion(product, version);
+
+				return route.fulfill({ status: 204 });
 			}
 
 			return FakeApi.#error(route, 405, 'method_not_allowed');
@@ -837,11 +1381,7 @@ export class FakeApi {
 		}
 
 		if (method === 'DELETE') {
-			for (const version of product.versions) {
-				if (version.model_file_id) this.files.delete(version.model_file_id);
-			}
-			for (const file of product.files) this.files.delete(file.id);
-			this.products.splice(this.products.indexOf(product), 1);
+			this.#deleteProduct(product);
 
 			return route.fulfill({ status: 204 });
 		}
@@ -892,6 +1432,120 @@ export class FakeApi {
 		return FakeApi.#error(route, 405, 'method_not_allowed');
 	}
 
+	/**
+	 * The routes of a version's options: listing them from the first added, adding one, changing one, its
+	 * values kept in their attribute's order, and deleting one.
+	 */
+	#answerForOptions(
+		route: Route,
+		product: StoredProduct,
+		version: ProductVersion,
+		optionId: string | undefined
+	) {
+		const request = route.request();
+		const options = product.options.filter((option) => option.product_version_id === version.id);
+
+		if (optionId === undefined) {
+			if (request.method() === 'GET') {
+				return route.fulfill({ json: this.#optionsOf(product, version) });
+			}
+
+			const body = request.postDataJSON() as NewProductVersionOption;
+			const option: ProductVersionOption = {
+				id: 0,
+				product_version_id: version.id,
+				referential_id: body.referential_id,
+				name: body.name?.trim() || null,
+				value_ids: body.value_ids ?? []
+			};
+			const refusal = this.#optionRefusal(option);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			const added = this.#ordered({ ...option, id: this.#nextOptionId++ });
+
+			product.options.push(added);
+
+			return route.fulfill({ status: 201, json: added });
+		}
+
+		const option = options.find((item) => item.id === Number(optionId));
+
+		if (!option) return FakeApi.#error(route, 404, 'not_found');
+
+		if (request.method() === 'PATCH') {
+			const patch = request.postDataJSON() as ProductVersionOptionPatch;
+			const changed = {
+				...option,
+				referential_id: patch.referential_id ?? option.referential_id,
+				name: patch.name === undefined ? option.name : patch.name?.trim() || null,
+				value_ids:
+					patch.value_ids ??
+					(patch.referential_id === undefined || patch.referential_id === option.referential_id
+						? option.value_ids
+						: [])
+			};
+			const refusal = this.#optionRefusal(changed);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			Object.assign(option, this.#ordered(changed));
+			this.#deleteVariants((variant) =>
+				variant.values.some(
+					(value) => value.option_id === option.id && !option.value_ids.includes(value.value_id)
+				)
+			);
+
+			return route.fulfill({ json: option });
+		}
+
+		if (request.method() === 'DELETE') {
+			product.options.splice(product.options.indexOf(option), 1);
+			this.#deleteVariants((variant) =>
+				variant.values.some((value) => value.option_id === option.id)
+			);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/**
+	 * Why the API refuses an option, if it does: an attribute that does not exist or is built in, or a value that is
+	 * none of its attribute's or is repeated.
+	 */
+	#optionRefusal(option: ProductVersionOption) {
+		const attribute = this.#referentials.find((item) => item.id === option.referential_id);
+
+		if (!attribute) return { status: 422, code: 'unknown_reference' as const };
+
+		const known = option.value_ids.every((id) =>
+			attribute.entries.some((entry) => entry.id === id)
+		);
+
+		if (
+			attribute.builtin !== undefined ||
+			!known ||
+			new Set(option.value_ids).size !== option.value_ids.length
+		) {
+			return { status: 422, code: 'invalid_input' as const };
+		}
+
+		return undefined;
+	}
+
+	/** The option with its values in its attribute's order. */
+	#ordered(option: ProductVersionOption) {
+		const entries =
+			this.#referentials.find((item) => item.id === option.referential_id)?.entries ?? [];
+
+		return {
+			...option,
+			value_ids: entries.filter((entry) => option.value_ids.includes(entry.id)).map(({ id }) => id)
+		};
+	}
+
 	/** Creates the product, without a version, its category and collection joining their vocabularies by name. */
 	#createProduct({ category, collection, name }: NewProduct) {
 		const product: StoredProduct = {
@@ -901,8 +1555,10 @@ export class FakeApi {
 			name: name?.trim() || null,
 			code: name ? name.trim().slice(0, 3).toUpperCase() : null,
 			current_version_id: null,
+			last_version_number: null,
 			versions: [],
-			files: []
+			files: [],
+			options: []
 		};
 
 		this.products.push(product);
@@ -910,23 +1566,27 @@ export class FakeApi {
 		return product;
 	}
 
-	/** Adds the product's version numbered after its highest, which goes on sale. */
+	/** Adds the product's version numbered after the last number it gave, which becomes current. */
 	#addProductVersion(
 		product: StoredProduct,
-		fields: Pick<ProductVersionPatch, 'price' | 'reseller_divider' | 'description'>
+		fields: Pick<ProductVersionPatch, 'price' | 'reseller_divider' | 'description'> &
+			Pick<ProductVersion, 'labour_time' | 'environment_id'>
 	) {
 		const version: ProductVersion = {
 			id: this.#nextProductVersionId++,
 			product_id: product.id,
-			number: Math.max(0, ...product.versions.map((item) => item.number)) + 1,
+			number: (product.last_version_number ?? 0) + 1,
 			price: fields.price ?? '0',
 			reseller_divider: fields.reseller_divider ?? '2.2',
+			labour_time: fields.labour_time,
+			environment_id: fields.environment_id,
 			description: fields.description?.trim() || null,
 			model_file_id: null
 		};
 
 		product.versions.push(version);
 		product.current_version_id = version.id;
+		product.last_version_number = version.number;
 
 		return version;
 	}
@@ -955,6 +1615,493 @@ export class FakeApi {
 		this.#seed(referential, [{ name: ref.name.trim() }]);
 
 		return referential.entries.at(-1)!.id;
+	}
+
+	/**
+	 * The routes of a version's variants: listing them, those taking an option or value when asked, previewing the SKU
+	 * of values, adding one, reading, changing and deleting one, copying one, telling or regenerating its SKU, and the
+	 * lines of its recipe.
+	 */
+	#answerForVariants(
+		route: Route,
+		product: StoredProduct,
+		version: ProductVersion,
+		variantId: string | undefined,
+		action: string | undefined,
+		lineId: string | undefined
+	) {
+		const request = route.request();
+		const method = request.method();
+		const variants = this.variants.filter((item) => item.product_version_id === version.id);
+
+		if (variantId === undefined) {
+			if (method === 'GET') {
+				const query = new URL(request.url()).searchParams;
+				const option = query.get('option');
+				const value = query.get('value');
+				const kept = variants.filter(
+					(variant) =>
+						(option === null && value === null) ||
+						variant.values.some(
+							(item) =>
+								(option === null || item.option_id === Number(option)) &&
+								(value === null || item.value_id === Number(value))
+						)
+				);
+
+				return route.fulfill({
+					json: kept.toSorted(
+						(a, b) => Number(a.archived) - Number(b.archived) || (a.sku < b.sku ? -1 : 1)
+					)
+				});
+			}
+
+			const added = this.#addVariant(product, version, request.postDataJSON() as NewProductVariant);
+
+			return 'code' in added
+				? FakeApi.#error(route, added.status, added.code)
+				: route.fulfill({ status: 201, json: added });
+		}
+
+		if (variantId === 'sku') {
+			const { values, pattern, excluded_variant_id } = request.postDataJSON() as SkuPreviewRequest;
+			const others = variants.filter((item) => item.id !== excluded_variant_id);
+
+			if (this.#valuesRefusal(product, version, values, false))
+				return FakeApi.#error(route, 422, 'invalid_input');
+
+			const sku = this.#madeSku(product, version, values, pattern ?? undefined);
+
+			if (sku === undefined) return route.fulfill({ json: { status: 'none' } });
+
+			if (this.#valuesTaken(others, values)) {
+				return route.fulfill({ json: { status: 'values_taken', sku } });
+			}
+
+			const numbered = FakeApi.#numbered(others, sku);
+
+			return route.fulfill({
+				json: numbered === sku ? { status: 'free', sku } : { status: 'numbered', sku: numbered }
+			});
+		}
+
+		const variant = variants.find((item) => item.id === Number(variantId));
+
+		if (!variant) return FakeApi.#error(route, 404, 'not_found');
+
+		if (action === 'recipe-lines') return this.#answerForRecipeLines(route, variant, lineId);
+
+		if (action === 'copies') {
+			const copy = request.postDataJSON() as ProductVariantCopy;
+			const characteristics = copy.copy_characteristics ?? true;
+			const added = this.#addVariant(product, version, {
+				values: copy.values,
+				...((copy.copy_recipe ?? true) && { copy_recipe_from: variant.id }),
+				...((copy.copy_price ?? true) && { price: variant.price }),
+				...(characteristics && {
+					photo_file_id: variant.photo_file_id && this.#copyFile(variant.photo_file_id),
+					length: variant.length,
+					width: variant.width,
+					height: variant.height,
+					weight: variant.weight
+				})
+			});
+
+			return 'code' in added
+				? FakeApi.#error(route, added.status, added.code)
+				: route.fulfill({ status: 201, json: added });
+		}
+
+		if (action === 'sku') {
+			const sku = this.#madeSku(product, version, variant.values);
+
+			if (sku === undefined) return FakeApi.#error(route, 422, 'invalid_input');
+			if (variants.some((other) => other !== variant && other.sku === sku))
+				return FakeApi.#error(route, 409, 'sku_taken');
+
+			variant.sku = sku;
+
+			return route.fulfill({ json: variant });
+		}
+
+		if (method === 'GET') return route.fulfill({ json: variant });
+
+		if (method === 'PATCH') {
+			const patch = request.postDataJSON() as ProductVariantPatch;
+
+			if (patch.values) {
+				if (this.#valuesRefusal(product, version, patch.values, true))
+					return FakeApi.#error(route, 422, 'invalid_input');
+				if (this.#valuesTaken(variants, patch.values, variant))
+					return FakeApi.#error(route, 409, 'variant_taken');
+			}
+
+			const refusal = this.#fileRefusal(patch.photo_file_id);
+
+			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+			if (patch.photo_file_id !== undefined && variant.photo_file_id) {
+				this.files.delete(variant.photo_file_id);
+			}
+			Object.assign(
+				variant,
+				patch,
+				patch.values && { values: this.#inOrder(product, version, patch.values) }
+			);
+
+			return route.fulfill({ json: variant });
+		}
+
+		if (method === 'DELETE') {
+			this.#deleteVariants((item) => item === variant);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/**
+	 * Adds a variant to the version with the SKU its values make, numbered when another variant has it; answers why
+	 * the API refuses it instead, if it does.
+	 */
+	#addVariant(product: StoredProduct, version: ProductVersion, body: NewProductVariant) {
+		const variants = this.variants.filter((item) => item.product_version_id === version.id);
+		const sku = this.#madeSku(product, version, body.values);
+
+		if (this.#valuesRefusal(product, version, body.values, true) || sku === undefined) {
+			return { status: 422, code: 'invalid_input' as const };
+		}
+
+		if (this.#valuesTaken(variants, body.values)) {
+			return { status: 409, code: 'variant_taken' as const };
+		}
+
+		if (
+			body.copy_recipe_from != null &&
+			!this.variants.some((item) => item.id === body.copy_recipe_from)
+		) {
+			return { status: 422, code: 'unknown_reference' as const };
+		}
+
+		const variant: StoredVariant = {
+			id: this.#nextVariantId++,
+			productId: product.id,
+			product_version_id: version.id,
+			sku: FakeApi.#numbered(variants, sku),
+			archived: false,
+			values: this.#inOrder(product, version, body.values),
+			photo_file_id: body.photo_file_id ?? null,
+			price: body.price ?? null,
+			length: body.length ?? null,
+			width: body.width ?? null,
+			height: body.height ?? null,
+			weight: body.weight ?? null
+		};
+
+		this.variants.push(variant);
+		if (body.copy_recipe_from != null) this.#copyRecipe(body.copy_recipe_from, variant.id);
+
+		return variant;
+	}
+
+	/** Adds to the recipe of the variant `target` copies of the lines of the variant `source`. */
+	#copyRecipe(source: number, target: number) {
+		for (const line of this.recipeLines.filter((item) => item.product_variant_id === source)) {
+			this.recipeLines.push({ ...line, id: this.#nextRecipeLineId++, product_variant_id: target });
+		}
+	}
+
+	/** The recipe line as the API sends it, telling whether it uses a material of the packaging kind. */
+	#shownLine(line: RecipeLine): RecipeLine {
+		const packaging =
+			line.kind === 'material' &&
+			this.materials.find((material) => material.id === line.material_id)?.kind === 'packaging';
+
+		return { ...line, packaging };
+	}
+
+	/**
+	 * Adds the line to the variant's recipe, a printed piece without a version taking its current one; answers why the
+	 * API refuses it instead, if it does.
+	 */
+	addRecipeLine(variant: number, body: NewRecipeLine) {
+		const fields =
+			body.kind === 'printed_piece'
+				? {
+						...body,
+						printed_piece_version_id:
+							body.printed_piece_version_id ??
+							this.pieces.find((piece) => piece.id === body.printed_piece_id)?.current_version_id
+					}
+				: body;
+		const refusal = this.#recipeLineRefusal({
+			...fields,
+			product_variant_id: variant
+		} as RecipeLine);
+
+		if (refusal) return refusal;
+
+		const line = {
+			...fields,
+			id: this.#nextRecipeLineId++,
+			product_variant_id: variant,
+			packaging: false
+		} as RecipeLine;
+
+		this.recipeLines.push(line);
+
+		return this.#shownLine(line);
+	}
+
+	/**
+	 * Why the API refuses the fields of a line: a count or quantity that is not positive (`invalid_input`), a
+	 * piece, version, filament or material that does not exist (`unknown_reference`), or the element of another line
+	 * of its variant (`recipe_element_taken`).
+	 */
+	#recipeLineRefusal(line: RecipeLine) {
+		const taken = this.recipeLines.some(
+			(other) =>
+				other.id !== line.id &&
+				other.product_variant_id === line.product_variant_id &&
+				(other.kind === 'printed_piece' && line.kind === 'printed_piece'
+					? other.printed_piece_version_id === line.printed_piece_version_id &&
+						other.filament_id === line.filament_id
+					: other.kind === 'material' &&
+						line.kind === 'material' &&
+						other.material_id === line.material_id)
+		);
+
+		if (taken) return { status: 409, code: 'recipe_element_taken' as const };
+
+		if (line.kind === 'printed_piece') {
+			if (!Number.isInteger(line.count) || line.count <= 0) {
+				return { status: 422, code: 'invalid_input' as const };
+			}
+
+			const piece = this.pieces.find((item) => item.id === line.printed_piece_id);
+
+			if (
+				!piece?.versions.some((version) => version.id === line.printed_piece_version_id) ||
+				!this.filaments.some((filament) => filament.id === line.filament_id)
+			) {
+				return { status: 422, code: 'unknown_reference' as const };
+			}
+
+			return undefined;
+		}
+
+		if (!(Number(line.quantity) > 0)) return { status: 422, code: 'invalid_input' as const };
+		if (!this.materials.some((material) => material.id === line.material_id)) {
+			return { status: 422, code: 'unknown_reference' as const };
+		}
+
+		return undefined;
+	}
+
+	/**
+	 * The routes of a variant's recipe: listing its lines, its printed pieces, then its other materials, then its
+	 * packaging, each group from the oldest; adding one; changing and deleting one.
+	 */
+	#answerForRecipeLines(route: Route, variant: StoredVariant, lineId: string | undefined) {
+		const request = route.request();
+		const method = request.method();
+		const lines = this.recipeLines
+			.filter((line) => line.product_variant_id === variant.id)
+			.map((line) => this.#shownLine(line));
+
+		if (lineId === undefined) {
+			if (method === 'GET') {
+				const group = (line: RecipeLine) =>
+					line.kind === 'printed_piece' ? 0 : line.packaging ? 2 : 1;
+
+				return route.fulfill({
+					json: lines.toSorted((a, b) => group(a) - group(b) || a.id - b.id)
+				});
+			}
+
+			const added = this.addRecipeLine(variant.id, request.postDataJSON() as NewRecipeLine);
+
+			return 'code' in added
+				? FakeApi.#error(route, added.status, added.code)
+				: route.fulfill({ status: 201, json: added });
+		}
+
+		const line = this.recipeLines.find(
+			(item) => item.id === Number(lineId) && item.product_variant_id === variant.id
+		);
+
+		if (!line) return FakeApi.#error(route, 404, 'not_found');
+
+		if (method === 'DELETE') {
+			this.#deleteRecipeLines((item) => item === line);
+
+			return route.fulfill({ status: 204 });
+		}
+
+		if (method !== 'PATCH') return FakeApi.#error(route, 405, 'method_not_allowed');
+
+		const patch = request.postDataJSON() as RecipeLinePatch;
+
+		if (patch.kind !== line.kind) return FakeApi.#error(route, 422, 'recipe_line_kind_mismatch');
+
+		const changed = { ...line, ...patch } as RecipeLine;
+		const refusal = this.#recipeLineRefusal(changed);
+
+		if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
+
+		Object.assign(line, patch);
+
+		return route.fulfill({ json: this.#shownLine(line) });
+	}
+
+	/**
+	 * Deletes the version with its files, options and variants, and the product with its last version; the last
+	 * version left becomes current.
+	 */
+	#deleteProductVersion(product: StoredProduct, version: ProductVersion) {
+		const kept = (item: { product_version_id: number }) => item.product_version_id !== version.id;
+
+		if (version.model_file_id) this.files.delete(version.model_file_id);
+		for (const file of product.files.filter((item) => !kept(item))) this.files.delete(file.id);
+		product.files = product.files.filter(kept);
+		product.options = product.options.filter(kept);
+		this.#deleteVariants((variant) => !kept(variant));
+		product.versions.splice(product.versions.indexOf(version), 1);
+
+		if (product.versions.length === 0) this.products.splice(this.products.indexOf(product), 1);
+		else if (product.current_version_id === version.id) {
+			product.current_version_id = product.versions.toSorted((a, b) => b.number - a.number)[0].id;
+		}
+	}
+
+	/** Deletes the recipe lines `deleted` keeps. */
+	#deleteRecipeLines(deleted: (line: RecipeLine) => boolean) {
+		const kept = this.recipeLines.filter((line) => !deleted(line));
+
+		this.recipeLines.splice(0, this.recipeLines.length, ...kept);
+	}
+
+	/** Deletes the product with its versions, their variants and their files. */
+	#deleteProduct(product: StoredProduct) {
+		for (const version of product.versions) {
+			if (version.model_file_id) this.files.delete(version.model_file_id);
+		}
+		for (const file of product.files) this.files.delete(file.id);
+		this.#deleteVariants((variant) => variant.productId === product.id);
+		this.products.splice(this.products.indexOf(product), 1);
+	}
+
+	/** Deletes the variants `deleted` keeps, with their photos and recipes. */
+	#deleteVariants(deleted: (variant: StoredVariant) => boolean) {
+		for (const variant of this.variants.filter(deleted)) {
+			if (variant.photo_file_id) this.files.delete(variant.photo_file_id);
+			this.#deleteRecipeLines((line) => line.product_variant_id === variant.id);
+			this.variants.splice(this.variants.indexOf(variant), 1);
+		}
+	}
+
+	/** The options of the version, in the order the API lists them, from the first added. */
+	#optionsOf(product: StoredProduct, version: ProductVersion) {
+		return product.options
+			.filter((option) => option.product_version_id === version.id)
+			.toSorted((a, b) => a.id - b.id);
+	}
+
+	/** The values in the order of the version's options. */
+	#inOrder(product: StoredProduct, version: ProductVersion, values: ProductVariantValue[]) {
+		return this.#optionsOf(product, version).flatMap(
+			(option) => values.find((value) => value.option_id === option.id) ?? []
+		);
+	}
+
+	/**
+	 * Whether the API refuses the values: one of an option the version lacks or of a value the option does not use,
+	 * two of the same option, or, when `complete`, an option using values without one.
+	 */
+	#valuesRefusal(
+		product: StoredProduct,
+		version: ProductVersion,
+		values: ProductVariantValue[],
+		complete: boolean
+	) {
+		const options = this.#optionsOf(product, version).filter((option) => option.value_ids.length);
+		const unknown = values.some(
+			(value) =>
+				!options.some(
+					(option) => option.id === value.option_id && option.value_ids.includes(value.value_id)
+				)
+		);
+		const repeated = new Set(values.map((value) => value.option_id)).size !== values.length;
+
+		return unknown || repeated || (complete && values.length !== options.length);
+	}
+
+	/** Whether another variant than `except` takes these values. */
+	#valuesTaken(variants: StoredVariant[], values: ProductVariantValue[], except?: StoredVariant) {
+		const key = (list: ProductVariantValue[]) =>
+			list
+				.map((value) => `${value.option_id}:${value.value_id}`)
+				.toSorted()
+				.join(',');
+
+		return variants.some((other) => other !== except && key(other.values) === key(values));
+	}
+
+	/**
+	 * The SKU the pattern, the settings' by default, makes from the codes of the product and the values, an empty
+	 * part leaving out its separator; none when an option using values lacks its value.
+	 */
+	#madeSku(
+		product: StoredProduct,
+		version: ProductVersion,
+		values: ProductVariantValue[],
+		pattern = this.settings.sku_pattern
+	) {
+		const codeOf = (id: number | null | undefined) =>
+			this.#referentials.flatMap((item) => item.entries).find((entry) => entry.id === id)?.code ??
+			'';
+		const codes = [];
+
+		for (const option of this.#optionsOf(product, version)) {
+			if (!option.value_ids.length) continue;
+
+			const value = values.find((item) => item.option_id === option.id);
+
+			if (!value) return undefined;
+
+			codes.push(codeOf(value.value_id));
+		}
+
+		const parts: Record<string, string> = {
+			collection: codeOf(product.collection_id),
+			category: codeOf(product.category_id),
+			name: product.code ?? '',
+			options: codes.filter(Boolean).join('-')
+		};
+		const sku = pattern
+			.replace(/\{(\w+)\}/g, (_, part: string) => parts[part] ?? '')
+			.replace(/([^\p{L}\p{N}])[^\p{L}\p{N}]+/gu, '$1')
+			.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+
+		return sku || undefined;
+	}
+
+	/** The SKU, followed by the smallest number from 2 that keeps it unique among the variants. */
+	static #numbered(variants: StoredVariant[], sku: string) {
+		const taken = (candidate: string) => variants.some((variant) => variant.sku === candidate);
+		let numbered = sku;
+
+		for (let number = 2; taken(numbered); number++) numbered = `${sku}-${number}`;
+
+		return numbered;
+	}
+
+	/** Stores a copy of the file `id`, sharing its name and content; answers the copy's identifier. */
+	#copyFile(id: number) {
+		const file = this.files.get(id)!;
+
+		return this.#storeFile(file.record.name, file.content).id;
 	}
 
 	/** The settings route: the settings, and a change to some of them; a page size must be a whole number above 0. */
@@ -991,7 +2138,7 @@ export class FakeApi {
 			shape,
 			size: entries.length
 		});
-		const shownEntry = (entry: StoredEntry) => ({ ...entry, uses: entry.uses.length });
+		const shownEntry = (entry: StoredEntry) => ({ ...entry, uses: this.#entryUses(entry).length });
 		const [, id, entries, entryId, uses] =
 			/^\/api\/referentials(?:\/(\d+)(\/entries)?(?:\/(\d+))?(\/uses)?)?$/.exec(path) ?? [];
 
@@ -1006,7 +2153,7 @@ export class FakeApi {
 			}
 
 			const body = request.postDataJSON() as NewReferential;
-			const referential = { ...body, name: body.name.trim(), id: 0, entries: [], uses: [] };
+			const referential = { ...body, name: body.name.trim(), id: 0, entries: [] };
 			const refusal = this.#referentialRefusal(referential);
 
 			if (refusal) return FakeApi.#error(route, refusal.status, refusal.code);
@@ -1022,15 +2169,7 @@ export class FakeApi {
 		if (!referential) return FakeApi.#error(route, 404, 'not_found');
 
 		if (entries === undefined) {
-			if (uses !== undefined) {
-				const listed: EntryUse[] = referential.uses.map((name, index) => ({
-					item: 'product_version_option',
-					item_id: index + 1,
-					name
-				}));
-
-				return route.fulfill({ json: listed });
-			}
+			if (uses !== undefined) return route.fulfill({ json: this.#referentialUses(referential) });
 
 			if (method === 'GET') return route.fulfill({ json: shownReferential(referential) });
 
@@ -1049,6 +2188,16 @@ export class FakeApi {
 
 			if (method === 'DELETE') {
 				this.#referentials.splice(this.#referentials.indexOf(referential), 1);
+				this.#deleteVariants((variant) =>
+					variant.values.some((value) =>
+						referential.entries.some((entry) => entry.id === value.value_id)
+					)
+				);
+				for (const product of this.products) {
+					product.options = product.options.filter(
+						(option) => option.referential_id !== referential.id
+					);
+				}
 
 				return route.fulfill({ status: 204 });
 			}
@@ -1067,8 +2216,7 @@ export class FakeApi {
 				id: 0,
 				name,
 				code: body.code?.trim() ?? FakeApi.#code(referential, name),
-				shade: body.shade ?? null,
-				uses: []
+				shade: body.shade ?? null
 			};
 			const refusal = FakeApi.#entryRefusal(referential, entry);
 
@@ -1084,15 +2232,7 @@ export class FakeApi {
 
 		if (!entry) return FakeApi.#error(route, 404, 'not_found');
 
-		if (uses) {
-			const listed: EntryUse[] = entry.uses.map((name, index) => ({
-				item: 'product',
-				item_id: index + 1,
-				name
-			}));
-
-			return route.fulfill({ json: listed });
-		}
+		if (uses) return route.fulfill({ json: this.#entryUses(entry) });
 
 		if (method === 'GET') return route.fulfill({ json: shownEntry(entry) });
 
@@ -1114,12 +2254,203 @@ export class FakeApi {
 		}
 
 		if (method === 'DELETE') {
+			const replacementId = new URL(request.url()).searchParams.get('replacement_id');
+
+			if (replacementId === null) {
+				this.#clearUses(entry.id);
+			} else {
+				const replacement = stored.find(
+					(item) => item !== entry && item.id === Number(replacementId)
+				);
+
+				if (!replacement) return FakeApi.#error(route, 422, 'unknown_reference');
+
+				if (!this.#moveUses(entry.id, replacement.id)) {
+					return FakeApi.#error(route, 409, 'replacement_duplicates');
+				}
+			}
+
 			stored.splice(stored.indexOf(entry), 1);
 
 			return route.fulfill({ status: 204 });
 		}
 
 		return FakeApi.#error(route, 405, 'method_not_allowed');
+	}
+
+	/** The items using the entry, by kind then name, as the API lists them. */
+	#entryUses(entry: StoredEntry) {
+		const uses: EntryUse[] = [
+			...this.#materials.items
+				.filter((material) => material.category_id === entry.id)
+				.map((material) => ({ item: 'material', item_id: material.id, name: material.name })),
+			...this.#filaments.items
+				.filter((filament) => filament.kind_id === entry.id)
+				.map((filament) => ({
+					item: 'filament',
+					item_id: filament.id,
+					name: `${filament.brand} ${filament.colour}`
+				})),
+			...this.products
+				.filter((product) => [product.category_id, product.collection_id].includes(entry.id))
+				.map((product) => ({
+					item: 'product',
+					item_id: product.id,
+					name: this.#productNameOf(product)
+				})),
+			...this.products.flatMap((product) =>
+				product.files
+					.filter((file) => file.file_type_id === entry.id)
+					.map((file) => ({
+						item: 'product_version_file',
+						item_id: file.id,
+						name: this.files.get(file.id)?.record.name ?? ''
+					}))
+			),
+			...this.products.flatMap((product) =>
+				product.options
+					.filter((option) => option.value_ids.includes(entry.id))
+					.map((option) => this.#optionUse(product, option))
+			),
+			...this.variants
+				.filter((variant) => variant.values.some((value) => value.value_id === entry.id))
+				.map((variant) => this.#variantUse(variant))
+		];
+
+		return FakeApi.#byKindThenName(uses);
+	}
+
+	/** The items using the attribute `referential`, by kind then name: its options and the variants taking its values. */
+	#referentialUses(referential: StoredReferential) {
+		const uses: EntryUse[] = [
+			...this.products.flatMap((product) =>
+				product.options
+					.filter((option) => option.referential_id === referential.id)
+					.map((option) => this.#optionUse(product, option))
+			),
+			...this.variants
+				.filter((variant) =>
+					variant.values.some((value) =>
+						referential.entries.some((entry) => entry.id === value.value_id)
+					)
+				)
+				.map((variant) => this.#variantUse(variant))
+		];
+
+		return FakeApi.#byKindThenName(uses);
+	}
+
+	static #byKindThenName(uses: EntryUse[]) {
+		return uses.toSorted((a, b) => a.item.localeCompare(b.item) || a.name.localeCompare(b.name));
+	}
+
+	/** A product's name as the API writes it in a use: its category, its collection, then its own name. */
+	#productNameOf(product: StoredProduct) {
+		const nameOf = (builtin: BuiltinReferential, id: number) =>
+			this.entries(builtin).find((entry) => entry.id === id)?.name;
+
+		return [
+			nameOf('product_category', product.category_id),
+			nameOf('collection', product.collection_id),
+			product.name
+		]
+			.filter(Boolean)
+			.join(' ');
+	}
+
+	/** The use of an option: its product and version, then its name, its attribute's without one of its own. */
+	#optionUse(product: StoredProduct, option: ProductVersionOption): EntryUse {
+		const version = product.versions.find((item) => item.id === option.product_version_id)!;
+		const attribute = this.referentials.find((item) => item.id === option.referential_id);
+
+		return {
+			item: 'product_version_option',
+			item_id: option.id,
+			name: `${this.#productNameOf(product)} v${version.number} · ${option.name ?? attribute?.name}`
+		};
+	}
+
+	/** The use of a variant: its product and version, then its SKU. */
+	#variantUse(variant: StoredVariant): EntryUse {
+		const product = this.products.find((item) => item.id === variant.productId)!;
+		const version = product.versions.find((item) => item.id === variant.product_version_id)!;
+
+		return {
+			item: 'product_variant',
+			item_id: variant.id,
+			name: `${this.#productNameOf(product)} v${version.number} · ${variant.sku}`
+		};
+	}
+
+	/**
+	 * Moves every use of the entry `id` to the entry `replacementId`, unless that would make two products or two
+	 * filaments alike; returns whether it did.
+	 */
+	#moveUses(id: number, replacementId: number) {
+		const replaced = <Id extends number | null | undefined>(entryId: Id) =>
+			(entryId === id ? replacementId : entryId) as Id;
+		const productKeys = this.products.map((product) =>
+			[replaced(product.category_id), replaced(product.collection_id), product.name].join('\u0000')
+		);
+		const filamentKeys = this.#filaments.items.map((filament) =>
+			this.#filaments.key({ ...filament, kind_id: replaced(filament.kind_id) })
+		);
+		const variantKeys = this.variants.map((variant) =>
+			[variant.product_version_id, ...variant.values.map((value) => replaced(value.value_id))].join(
+				'\u0000'
+			)
+		);
+
+		if (
+			new Set(productKeys).size < productKeys.length ||
+			new Set(filamentKeys).size < filamentKeys.length ||
+			new Set(variantKeys).size < variantKeys.length
+		) {
+			return false;
+		}
+
+		for (const variant of this.variants) {
+			for (const value of variant.values) value.value_id = replaced(value.value_id);
+		}
+		for (const option of this.products.flatMap((product) => product.options)) {
+			option.value_ids = [...new Set(option.value_ids.map(replaced))];
+		}
+
+		for (const product of this.products) {
+			product.category_id = replaced(product.category_id);
+			product.collection_id = replaced(product.collection_id);
+			for (const file of product.files) file.file_type_id = replaced(file.file_type_id);
+		}
+		for (const material of this.#materials.items) {
+			material.category_id = replaced(material.category_id);
+		}
+		for (const filament of this.#filaments.items) filament.kind_id = replaced(filament.kind_id);
+
+		return true;
+	}
+
+	/** Deletes what needs the entry `id`, products and variants, and clears it from what only uses it. */
+	#clearUses(id: number) {
+		for (const product of this.products.filter((product) =>
+			[product.category_id, product.collection_id].includes(id)
+		)) {
+			this.#deleteProduct(product);
+		}
+		this.#deleteVariants((variant) => variant.values.some((value) => value.value_id === id));
+		for (const product of this.products) {
+			for (const option of product.options) {
+				option.value_ids = option.value_ids.filter((value) => value !== id);
+			}
+			for (const file of product.files) {
+				if (file.file_type_id === id) file.file_type_id = null;
+			}
+		}
+		for (const material of this.#materials.items) {
+			if (material.category_id === id) material.category_id = null;
+		}
+		for (const filament of this.#filaments.items) {
+			if (filament.kind_id === id) filament.kind_id = null;
+		}
 	}
 
 	/** Why the API refuses a referential, if it does: a blank name, the plain shape, or a name another one has. */
@@ -1197,22 +2528,116 @@ export class FakeApi {
 		return `${code}${number}`;
 	}
 
-	/** Deletes the machines, and a model's print profiles, of the model or environment deleted at `path`, as the database cascades. */
+	/** Deletes the machines and print profiles of the model deleted at `path`, as the database cascades. */
 	#deleteMachinesOf(path: string) {
-		const [, kind, id] = /^\/api\/(machine-models|environments)\/(\d+)$/.exec(path) ?? [];
+		const [, id] = /^\/api\/machine-models\/(\d+)$/.exec(path) ?? [];
 
-		if (kind === undefined) return;
+		if (id === undefined) return;
 
-		const field = kind === 'machine-models' ? 'machine_model_id' : 'environment_id';
+		const machines = this.#machines.items;
+		const profiles = this.printProfiles.filter((item) => item.machine_model_id !== Number(id));
+
+		machines.splice(
+			0,
+			machines.length,
+			...machines.filter((item) => item.machine_model_id !== Number(id))
+		);
+		this.printProfiles.splice(0, this.printProfiles.length, ...profiles);
+	}
+
+	/**
+	 * What deleting the environment `id` touches, by kind then label: its machines and the product versions made
+	 * there, a version taking its variants, and its product when every version of the product is made there.
+	 */
+	#answerForEnvironmentImpact(route: Route, id: number) {
+		if (!this.#environments.items.some((item) => item.id === id)) {
+			return FakeApi.#error(route, 404, 'not_found');
+		}
+
+		const byLabel = (a: { label: string }, b: { label: string }) => a.label.localeCompare(b.label);
+		const referring = { effect: 'deleted', field: 'environment_id' } as const;
+		const machines = this.#machines.items
+			.filter((machine) => machine.environment_id === id)
+			.map((machine) => ({
+				...referring,
+				kind: 'machine' as const,
+				id: machine.id,
+				label: machine.nickname,
+				parents: [],
+				takes: []
+			}));
+		const versions = this.products.flatMap((product) =>
+			product.versions
+				.filter((version) => version.environment_id === id)
+				.map((version) => {
+					const parents = [{ kind: 'product' as const, id: product.id }];
+					const variants = this.variants
+						.filter((variant) => variant.product_version_id === version.id)
+						.map((variant) => ({
+							kind: 'product_variant' as const,
+							id: variant.id,
+							label: variant.sku,
+							parents: [...parents, { kind: 'product_version' as const, id: version.id }]
+						}))
+						.toSorted(byLabel);
+					const whole = product.versions.every((other) => other.environment_id === id);
+					const name = this.#productNameOf(product);
+
+					return {
+						...referring,
+						kind: 'product_version' as const,
+						id: version.id,
+						label: `${name} v${version.number}`,
+						parents,
+						takes: [
+							...(whole
+								? [{ kind: 'product' as const, id: product.id, label: name, parents: [] }]
+								: []),
+							...variants
+						]
+					};
+				})
+		);
+
+		return route.fulfill({ json: [...machines.toSorted(byLabel), ...versions.toSorted(byLabel)] });
+	}
+
+	/**
+	 * Deletes the environment `id`; its machines and the product versions made there move to the environment
+	 * `replacement_id` names, or are deleted with it.
+	 */
+	#deleteEnvironment(route: Route, id: number) {
+		const environments = this.#environments.items;
+		const environment = environments.find((item) => item.id === id);
+
+		if (!environment) return FakeApi.#error(route, 404, 'not_found');
+
+		const replacementId = new URL(route.request().url()).searchParams.get('replacement_id');
+		const versions = this.products.flatMap((product) =>
+			product.versions
+				.filter((version) => version.environment_id === id)
+				.map((version) => ({ product, version }))
+		);
 		const machines = this.#machines.items;
 
-		machines.splice(0, machines.length, ...machines.filter((item) => item[field] !== Number(id)));
+		if (replacementId !== null) {
+			const replacement = environments.find(
+				(item) => item !== environment && item.id === Number(replacementId)
+			);
 
-		if (kind === 'machine-models') {
-			const profiles = this.printProfiles.filter((item) => item.machine_model_id !== Number(id));
+			if (!replacement) return FakeApi.#error(route, 422, 'unknown_reference');
 
-			this.printProfiles.splice(0, this.printProfiles.length, ...profiles);
+			for (const machine of machines.filter((item) => item.environment_id === id))
+				machine.environment_id = replacement.id;
+			for (const { version } of versions) version.environment_id = replacement.id;
+		} else {
+			machines.splice(0, machines.length, ...machines.filter((item) => item.environment_id !== id));
+			for (const { product, version } of versions) this.#deleteProductVersion(product, version);
 		}
+
+		environments.splice(environments.indexOf(environment), 1);
+
+		return route.fulfill({ status: 204 });
 	}
 
 	/** The machine routes: a list filtered by model or environment, and the shared record routes. */
@@ -1327,15 +2752,36 @@ export class FakeApi {
 		return phone?.isValid() ? { ...fields, phone: phone.number } : undefined;
 	}
 
-	/** A material's category given by its identifier, as the API stores it. */
-	static #materialCategory(fields: Partial<Material> & Pick<MaterialPatch, 'category'>) {
+	/** A material's category given by its identifier or its name, which adds the category if needed, as the API stores it. */
+	#materialCategory(fields: Partial<Material> & Pick<MaterialPatch, 'category'>) {
 		const { category, ...stored } = fields;
 
 		if (category === undefined) return stored;
 
 		if (category === null) return { ...stored, category_id: null };
 
-		return 'id' in category ? { ...stored, category_id: category.id } : undefined;
+		if ('id' in category) return { ...stored, category_id: category.id };
+
+		const entries = this.entries('material_category');
+		let entry = entries.find((existing) => existing.name === category.name);
+
+		if (!entry) {
+			entry = { id: this.#nextEntryId++, name: category.name, code: null, shade: null };
+			entries.push(entry);
+		}
+
+		return { ...stored, category_id: entry.id };
+	}
+
+	/** A filament's kind given by its identifier or its name, which adds the kind if needed, as the API stores it. */
+	#filamentKind(fields: Partial<Filament> & Pick<FilamentPatch, 'kind'>) {
+		const { kind, ...stored } = fields;
+
+		if (kind === undefined) return stored;
+
+		if ('name' in kind && kind.name.trim() === '') return undefined;
+
+		return { ...stored, kind_id: this.#entryId('filament_kind', kind) };
 	}
 
 	static #error(route: Route, status: number, code: ErrorCode) {

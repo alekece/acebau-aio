@@ -8,7 +8,7 @@ use derive_where::derive_where;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    Decode, Encode, FromRow, Postgres, Row, Type,
+    AssertSqlSafe, Decode, Encode, FromRow, Postgres, Row, Type,
     encode::IsNull,
     error::BoxDynError,
     postgres::{PgArgumentBuffer, PgArguments, PgHasArrayType, PgRow, PgTypeInfo, PgValueRef},
@@ -16,10 +16,14 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, ReadOnlyRepository, Record,
-    Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    ReadOnlyRepository, Record, Repository, SqlCompat,
     handle::AsRepository,
-    models::{Builtin, Referential, ReferentialId, ReferentialKind, ReferentialShape},
+    impact::IMPACT_ITEMS_SQL,
+    models::{
+        Builtin, Product, ProductId, ProductVariant, Referential, ReferentialId, ReferentialKind, ReferentialShape,
+    },
+    replacement::Replacement,
     types::{Code, NonBlank, Shade},
 };
 
@@ -264,25 +268,20 @@ impl ReferentialEntryFilter {
     }
 }
 
+/// What takes the place of an entry being deleted.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
+pub struct ReferentialEntryDeletionQuery {
+    /// Another entry of the same referential, which every item referring to the deleted entry takes instead.
+    pub replacement_id: Option<ReferentialEntryId>,
+}
+
 /// How many items use an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
 pub struct ReferentialEntryMetadata {
     #[sqlx(try_from = "i64")]
     pub uses: u64,
-}
-
-/// An item using an entry, such as a material of a material category, or using a referential, such as a product
-/// version's option of an attribute.
-#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct ReferentialEntryUse {
-    /// The kind of item, such as `material`.
-    pub item: String,
-    /// The item's identifier among the items of its kind.
-    pub item_id: i64,
-    /// The item's name.
-    pub name: String,
 }
 
 impl ReferentialEntry {
@@ -321,7 +320,8 @@ impl Expanded<ReferentialEntry> {
              + (SELECT count(*) FROM products \
                 WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) \
              + (SELECT count(*) FROM product_version_files WHERE file_type_id = referential_entries.id) \
-             + (SELECT count(*) FROM product_version_option_values WHERE entry_id = referential_entries.id) AS uses \
+             + (SELECT count(*) FROM product_version_option_values WHERE entry_id = referential_entries.id) \
+             + (SELECT count(*) FROM product_variant_values WHERE entry_id = referential_entries.id) AS uses \
              FROM referential_entries \
              WHERE ($1::bigint IS NULL OR referential_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              ORDER BY referential_id, position, id LIMIT $3 OFFSET $4",
@@ -403,30 +403,6 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         Ok(id)
     }
 
-    /// The items using the entry `id`; none for an unknown entry.
-    pub async fn uses(mut self, id: ReferentialEntryId) -> Result<Vec<ReferentialEntryUse>, Error> {
-        let uses = sqlx::query_as(concat!(
-            "SELECT 'material' AS item, id AS item_id, name FROM materials WHERE category_id = $1 \
-             UNION ALL SELECT 'filament', id, brand || ' ' || colour FROM filaments WHERE kind_id = $1 \
-             UNION ALL SELECT 'product', products.id, concat_ws(' ', category.name, collection.name, products.name) \
-             FROM products \
-             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
-             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
-             WHERE products.category_id = $1 OR products.collection_id = $1 \
-             UNION ALL SELECT 'product_version_file', product_version_files.file_id, files.name FROM product_version_files \
-             JOIN files ON files.id = product_version_files.file_id WHERE product_version_files.file_type_id = $1 \
-             UNION ALL ",
-            "SELECT item, item_id, name FROM product_version_option_uses \
-             WHERE item_id IN (SELECT option_id FROM product_version_option_values WHERE entry_id = $1) \
-             ORDER BY item, name",
-        ))
-        .bind(id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(uses)
-    }
-
     /// Fails with [`Error::NotFound`] when the referential `referential_id` has no entry `id`.
     pub async fn ensure_of(mut self, referential_id: ReferentialId, id: ReferentialEntryId) -> Result<(), Error> {
         let exists =
@@ -437,6 +413,203 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                 .await?;
 
         if exists { Ok(()) } else { Err(Error::NotFound) }
+    }
+
+    /// Deletes the entry `id` for good, as [`Repository::delete`] does without a replacement and
+    /// [`Repository::replace`] with one, and returns the storage keys of the files it removes. After the
+    /// outermost transaction commits, check which keys are still kept before discarding contents.
+    pub async fn delete_with_removed_file_keys(
+        mut self,
+        id: ReferentialEntryId,
+        replacement_id: Option<ReferentialEntryId>,
+    ) -> Result<Vec<String>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let referential_id: ReferentialId =
+            sqlx::query_scalar("SELECT referential_id FROM referential_entries WHERE id = $1 FOR UPDATE")
+                .bind(id)
+                .fetch_optional(transaction.executor())
+                .await?
+                .ok_or(Error::NotFound)?;
+
+        let removed_file_keys = match replacement_id {
+            Some(replacement_id) => {
+                transaction
+                    .repository::<ReferentialEntry>()
+                    .move_uses(referential_id, id, replacement_id)
+                    .await?;
+
+                Vec::new()
+            }
+            None => {
+                transaction
+                    .repository::<ReferentialEntry>()
+                    .delete_dependents(id)
+                    .await?
+            }
+        };
+
+        sqlx::query("DELETE FROM referential_entries WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(removed_file_keys)
+    }
+
+    /// Deletes the products taking the entry `id` as their category or collection and the variants taking it as a
+    /// value, with their files, 3D models and photos unless something else holds them, and returns the storage keys
+    /// of the files it removes.
+    async fn delete_dependents(mut self, id: ReferentialEntryId) -> Result<Vec<String>, Error> {
+        let product_ids: Vec<ProductId> =
+            sqlx::query_scalar("SELECT id FROM products WHERE $1 IN (category_id, collection_id)")
+                .bind(id)
+                .fetch_all(self.executor())
+                .await?;
+
+        let mut removed_file_keys = self.repository::<ProductVariant>().delete_taking(&[id]).await?;
+
+        for product_id in product_ids {
+            let product_file_keys = self
+                .repository::<Product>()
+                .delete_with_removed_file_keys(product_id)
+                .await?;
+
+            removed_file_keys.extend(product_file_keys);
+        }
+
+        Ok(removed_file_keys)
+    }
+
+    /// Gives every item referring to the entry `id` of the referential `referential_id` the entry `replacement_id`
+    /// instead; an option picking both keeps the replacement once. Fails with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the
+    /// replacement is not another entry of the referential, and with [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming the
+    /// products, filaments and variants that would then be alike another one of theirs.
+    async fn move_uses(
+        mut self,
+        referential_id: ReferentialId,
+        id: ReferentialEntryId,
+        replacement_id: ReferentialEntryId,
+    ) -> Result<(), Error> {
+        let found = self
+            .repository::<ReferentialEntry>()
+            .ensure_of(referential_id, replacement_id);
+        let replacement = Replacement::check(id, replacement_id, found).await?;
+
+        // Products and filaments are told apart by their other fields, variants by the values they take.
+        replacement
+            .refuse_duplicates(
+                self.executor(),
+                AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} , variant_values AS ( \
+                         SELECT variants.id, variants.product_version_id, bool_or(entry_id = $1) AS takes_entry, \
+                         array_agg(option_id ORDER BY option_id) AS options, \
+                         array_agg(CASE entry_id WHEN $1 THEN $2 ELSE entry_id END ORDER BY option_id) AS entries \
+                         FROM product_variants AS variants \
+                         JOIN product_variant_values AS variant_values ON variant_values.variant_id = variants.id \
+                         GROUP BY variants.id \
+                     ) \
+                     SELECT items.* FROM impact_items AS items JOIN products AS moved \
+                     ON items.kind = 'product' AND items.id = moved.id \
+                     WHERE $1 IN (moved.category_id, moved.collection_id) AND EXISTS ( \
+                         SELECT FROM products AS kept WHERE kept.name IS NOT DISTINCT FROM moved.name \
+                         AND kept.category_id = CASE moved.category_id WHEN $1 THEN $2 ELSE moved.category_id END \
+                         AND kept.collection_id = \
+                         CASE moved.collection_id WHEN $1 THEN $2 ELSE moved.collection_id END \
+                     ) \
+                     UNION ALL SELECT items.* FROM impact_items AS items JOIN filaments AS moved \
+                     ON items.kind = 'filament' AND items.id = moved.id \
+                     WHERE moved.kind_id = $1 AND EXISTS ( \
+                         SELECT FROM filaments AS kept \
+                         WHERE kept.kind_id = $2 AND kept.brand = moved.brand AND kept.colour = moved.colour \
+                     ) \
+                     UNION ALL SELECT items.* FROM impact_items AS items JOIN variant_values AS moved \
+                     ON items.kind = 'product_variant' AND items.id = moved.id \
+                     WHERE moved.takes_entry AND EXISTS ( \
+                         SELECT FROM variant_values AS kept WHERE kept.product_version_id = moved.product_version_id \
+                         AND kept.id <> moved.id AND kept.options = moved.options AND kept.entries = moved.entries \
+                     ) \
+                     ORDER BY kind, label, id",
+                )),
+            )
+            .await?;
+
+        for query in [
+            "UPDATE materials SET category_id = $2 WHERE category_id = $1",
+            "UPDATE filaments SET kind_id = $2 WHERE kind_id = $1",
+            "UPDATE products SET category_id = $2 WHERE category_id = $1",
+            "UPDATE products SET collection_id = $2 WHERE collection_id = $1",
+            "UPDATE product_version_files SET file_type_id = $2 WHERE file_type_id = $1",
+            "INSERT INTO product_version_option_values (option_id, entry_id) \
+             SELECT option_id, $2 FROM product_version_option_values WHERE entry_id = $1 ON CONFLICT DO NOTHING",
+            "UPDATE product_variant_values SET entry_id = $2 WHERE entry_id = $1",
+        ] {
+            sqlx::query(query)
+                .bind(id)
+                .bind(replacement_id)
+                .execute(self.executor())
+                .await?;
+        }
+
+        Ok(())
+    }
+
+    /// What deleting the entry `id` of the referential `referential_id` touches, as [`Repository::deletion_impact`]
+    /// lists it. Fails with [`Error::NotFound`] when the referential has no such entry.
+    pub async fn deletion_impact_of(
+        mut self,
+        referential_id: ReferentialId,
+        id: ReferentialEntryId,
+    ) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction
+            .repository::<ReferentialEntry>()
+            .ensure_of(referential_id, id)
+            .await?;
+
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} , touched_products AS ( \
+                 SELECT id, CASE category_id WHEN $1 THEN 'category_id' ELSE 'collection_id' END AS field \
+                 FROM products WHERE $1 IN (category_id, collection_id) \
+             ) \
+             SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, \
+             touched_products.field \
+             FROM impact_items AS items JOIN touched_products ON items.kind = 'product' AND items.id = touched_products.id \
+             UNION ALL SELECT 'product', versions.product_id, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_versions AS versions ON items.kind = 'product_version' AND items.id = versions.id \
+             JOIN touched_products ON touched_products.id = versions.product_id \
+             UNION ALL SELECT 'product', versions.product_id, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             JOIN product_versions AS versions ON versions.id = variants.product_version_id \
+             JOIN touched_products ON touched_products.id = versions.product_id \
+             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'category_id' FROM impact_items AS items \
+             JOIN materials ON items.kind = 'material' AND items.id = materials.id WHERE materials.category_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'kind_id' FROM impact_items AS items \
+             JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id WHERE filaments.kind_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'file_type_id' FROM impact_items AS items \
+             JOIN product_version_files AS version_files \
+             ON items.kind = 'product_version_file' AND items.id = version_files.file_id \
+             WHERE version_files.file_type_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'value_ids' FROM impact_items AS items \
+             JOIN product_version_option_values AS option_values \
+             ON items.kind = 'product_version_option' AND items.id = option_values.option_id \
+             WHERE option_values.entry_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'deleted', 'value_id' FROM impact_items AS items \
+             WHERE items.kind = 'product_variant' AND EXISTS ( \
+                 SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = $1 \
+             ) \
+             ORDER BY kind, label, id",
+        )))
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -646,17 +819,41 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         Ok(Record { id, data: entry })
     }
 
-    /// Deletes the entry `id` for good; the items using it keep the field it filled, emptied. Fails with
-    /// [`Error::NotFound`] when it does not exist.
+    /// Deletes the entry for good, with the products taking it as their category or collection and the variants
+    /// taking it as a value, and their files, 3D models and photos unless something else holds them; the materials,
+    /// filaments and version files using it lose their category, kind or file type, and the options picking it lose
+    /// that value.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM referential_entries WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
+        self.repository::<ReferentialEntry>()
+            .delete_with_removed_file_keys(id, None)
             .await?;
 
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
+        Ok(())
+    }
+
+    /// The products taking it as their category or collection, naming `category_id` or `collection_id`, each taking
+    /// its versions and their variants; the materials, filaments and version files it is cleared from, naming
+    /// `category_id`, `kind_id` or `file_type_id`; the options picking it, cleared of it in `value_ids`; and the
+    /// variants taking it, naming `value_id`.
+    async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<DeletionImpact>, Error> {
+        let referential_id = self
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(id)
+            .await?
+            .referential_id;
+
+        self.repository::<ReferentialEntry>()
+            .deletion_impact_of(referential_id, id)
+            .await
+    }
+
+    /// Gives the items referring to it the replacement, another entry of its referential, then deletes it; an option
+    /// picking both keeps the replacement once. Fails with [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming the products,
+    /// filaments and variants that would then be alike another one of theirs.
+    async fn replace(&mut self, id: ReferentialEntryId, replacement_id: ReferentialEntryId) -> Result<(), Error> {
+        self.repository::<ReferentialEntry>()
+            .delete_with_removed_file_keys(id, Some(replacement_id))
+            .await?;
 
         Ok(())
     }
@@ -668,8 +865,12 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_expanded_repository_contract, assert_repository_contract, name, referential},
+        Database, Item, ItemKind, Parent, ReferenceField, ReplacementError,
+        models::ProductVersionOption,
+        testing::{
+            assert_deletion_impact_contract, assert_expanded_repository_contract, assert_replacement_contract,
+            assert_repository_contract, cleared, name, referential, store_catalogue, store_colours, touched,
+        },
     };
 
     fn code(text: &str) -> Code {
@@ -678,6 +879,39 @@ mod tests {
 
     fn shade() -> Shade {
         Shade::new("#6f4e37").unwrap()
+    }
+
+    /// Stores the term `label` of the built-in referential `builtin`, coded `code`.
+    async fn store_term(database: &mut Database, builtin: &str, label: &str, code: Option<&str>) -> ReferentialEntryId {
+        sqlx::query_scalar(
+            "INSERT INTO referential_entries (referential_id, shape, builtin, position, name, code) \
+             SELECT id, shape, builtin, 100, $2, $3 FROM referentials WHERE builtin = $1::builtin_referential \
+             RETURNING id",
+        )
+        .bind(builtin)
+        .bind(label)
+        .bind(code)
+        .fetch_one(database.executor())
+        .await
+        .unwrap()
+    }
+
+    /// The collection of the product `product_id`.
+    async fn collection_of(database: &mut Database, product_id: i64) -> ReferentialEntryId {
+        sqlx::query_scalar("SELECT collection_id FROM products WHERE id = $1")
+            .bind(product_id)
+            .fetch_one(database.executor())
+            .await
+            .unwrap()
+    }
+
+    /// The duplicates a refused replacement names.
+    fn duplicates(error: Error) -> Vec<Item> {
+        let Error::Replacement(ReplacementError::Duplicates(items)) = error else {
+            panic!("{error:?}")
+        };
+
+        items
     }
 
     #[test]
@@ -765,10 +999,7 @@ mod tests {
         .await;
 
         assert!(
-            matches!(
-                Error::from(foreign_category.unwrap_err()),
-                Error::ForeignKeyViolation { .. }
-            ),
+            matches!(Error::from(foreign_category.unwrap_err()), Error::ForeignKeyViolation),
             "a material's category is a material category"
         );
     }
@@ -813,5 +1044,337 @@ mod tests {
         .await;
 
         assert_expanded_repository_contract(&mut database, rows).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_term_deletes_the_products_taking_it_and_clears_it_from_other_items(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let unused = store_term(&mut database, "collection", "Lumen", Some("LUM")).await;
+        let notice = store_term(&mut database, "file_type", "Notice", None).await;
+        let electrique = store_term(&mut database, "material_category", "Électrique", None).await;
+        let pla: ReferentialEntryId = sqlx::query_scalar("SELECT kind_id FROM filaments WHERE id = 1")
+            .fetch_one(database.executor())
+            .await
+            .unwrap();
+        let version_parents = [
+            (ItemKind::Product, catalogue.product),
+            (ItemKind::ProductVersion, catalogue.product_version),
+        ];
+
+        let file_id: i64 = sqlx::query_scalar(
+            "WITH file AS ( \
+                 INSERT INTO files (name, size, added_at, storage_key) VALUES ('notice.pdf', 1, now(), 'notice') \
+                 RETURNING id \
+             ) \
+             INSERT INTO product_version_files (file_id, product_version_id, file_type_id) \
+             SELECT id, $1, $2 FROM file RETURNING file_id",
+        )
+        .bind(catalogue.product_version)
+        .bind(notice)
+        .fetch_one(database.executor())
+        .await
+        .unwrap();
+
+        sqlx::query("UPDATE materials SET category_id = $1 WHERE id = 1")
+            .bind(electrique)
+            .execute(database.executor())
+            .await
+            .unwrap();
+
+        assert_deletion_impact_contract::<ReferentialEntry>(
+            &mut database,
+            Some(unused),
+            notice,
+            &[cleared(
+                ItemKind::ProductVersionFile,
+                file_id,
+                "notice.pdf",
+                &version_parents,
+                ReferenceField::FileTypeId,
+            )],
+        )
+        .await;
+        assert_deletion_impact_contract::<ReferentialEntry>(
+            &mut database,
+            None,
+            electrique,
+            &[cleared(
+                ItemKind::Material,
+                1,
+                "Câble textile",
+                &[],
+                ReferenceField::CategoryId,
+            )],
+        )
+        .await;
+        assert_deletion_impact_contract::<ReferentialEntry>(
+            &mut database,
+            None,
+            pla,
+            &[
+                cleared(ItemKind::Filament, 2, "Elegoo PLA Pearl", &[], ReferenceField::KindId),
+                cleared(
+                    ItemKind::Filament,
+                    1,
+                    "Polymaker PLA Silver",
+                    &[],
+                    ReferenceField::KindId,
+                ),
+            ],
+        )
+        .await;
+
+        let cleared_fields: (Option<i64>, Option<i64>, Option<i64>) = sqlx::query_as(
+            "SELECT (SELECT file_type_id FROM product_version_files WHERE file_id = $1), \
+             (SELECT category_id FROM materials WHERE id = 1), (SELECT kind_id FROM filaments WHERE id = 1)",
+        )
+        .bind(file_id)
+        .fetch_one(database.executor())
+        .await
+        .unwrap();
+
+        assert_eq!(cleared_fields, (None, None, None));
+
+        let ondra = collection_of(&mut database, catalogue.product).await;
+
+        assert_deletion_impact_contract::<ReferentialEntry>(
+            &mut database,
+            None,
+            ondra,
+            &[DeletionImpact {
+                takes: vec![
+                    Item {
+                        kind: ItemKind::ProductVariant,
+                        id: catalogue.product_variant,
+                        label: "DESK-A".to_owned(),
+                        parents: version_parents.map(|(kind, id)| Parent { kind, id }).to_vec(),
+                    },
+                    Item {
+                        kind: ItemKind::ProductVersion,
+                        id: catalogue.product_version,
+                        label: "Lamp Ondra Desk v1".to_owned(),
+                        parents: vec![Parent {
+                            kind: ItemKind::Product,
+                            id: catalogue.product,
+                        }],
+                    },
+                ],
+                ..touched(
+                    ItemKind::Product,
+                    catalogue.product,
+                    "Lamp Ondra Desk",
+                    &[],
+                    Some(ReferenceField::CollectionId),
+                )
+            }],
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_takes_a_term_s_place_unless_it_makes_two_items_alike(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let ondra = collection_of(&mut database, catalogue.product).await;
+        let lumen = store_term(&mut database, "collection", "Lumen", Some("LUM")).await;
+        let mira = store_term(&mut database, "collection", "Mira", Some("MIR")).await;
+        let petg = store_term(&mut database, "filament_kind", "PETG+", None).await;
+
+        sqlx::query(
+            "INSERT INTO products (category_id, collection_id, name) \
+             SELECT category_id, $2, name FROM products WHERE id = $1",
+        )
+        .bind(catalogue.product)
+        .bind(lumen)
+        .execute(database.executor())
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO filaments (brand, kind_id, colour, shade) VALUES ('Polymaker', $1, 'Silver', '#cccccc')",
+        )
+        .bind(petg)
+        .execute(database.executor())
+        .await
+        .unwrap();
+
+        let pla: ReferentialEntryId = sqlx::query_scalar("SELECT kind_id FROM filaments WHERE id = 1")
+            .fetch_one(database.executor())
+            .await
+            .unwrap();
+
+        for (id, replacement_id, expected) in [
+            (ondra, lumen, (ItemKind::Product, catalogue.product, "Lamp Ondra Desk")),
+            (petg, pla, (ItemKind::Filament, 3, "Polymaker PETG+ Silver")),
+        ] {
+            let error = database
+                .repository::<ReferentialEntry>()
+                .replace(id, replacement_id)
+                .await
+                .unwrap_err();
+
+            assert_eq!(
+                duplicates(error),
+                [Item {
+                    kind: expected.0,
+                    id: expected.1,
+                    label: expected.2.to_owned(),
+                    parents: Vec::new(),
+                }]
+            );
+        }
+
+        assert_replacement_contract::<ReferentialEntry>(&mut database, ondra, mira, ReferentialEntryId::new(999)).await;
+        assert_eq!(collection_of(&mut database, catalogue.product).await, mira);
+
+        let error = database
+            .repository::<ReferentialEntry>()
+            .replace(mira, pla)
+            .await
+            .unwrap_err();
+
+        assert!(
+            matches!(&error, Error::Replacement(ReplacementError::Unknown)),
+            "a term of another vocabulary cannot replace it: {error:?}"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_an_attribute_value_deletes_its_variants_and_clears_it_from_options(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let [cafe, ble, noir, lin] = colours.values;
+        let version_parents = [
+            (ItemKind::Product, colours.product),
+            (ItemKind::ProductVersion, colours.product_version),
+        ];
+
+        assert_deletion_impact_contract::<ReferentialEntry>(
+            &mut database,
+            Some(lin),
+            cafe,
+            &[
+                touched(
+                    ItemKind::ProductVariant,
+                    colours.variants[0],
+                    "FLOOR-CA",
+                    &version_parents,
+                    Some(ReferenceField::ValueId),
+                ),
+                cleared(
+                    ItemKind::ProductVersionOption,
+                    colours.option,
+                    "Lamp Ondra Floor v1 · Couleur",
+                    &version_parents,
+                    ReferenceField::ValueIds,
+                ),
+            ],
+        )
+        .await;
+
+        let option = database
+            .repository::<ProductVersionOption>()
+            .fetch_by_id(crate::models::ProductVersionOptionId(colours.option))
+            .await
+            .unwrap();
+
+        assert_eq!(option.data.value_ids, [ble, noir], "the option keeps its other values");
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_takes_an_attribute_value_s_place_unless_it_makes_two_variants_alike(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let [cafe, ble, noir, _] = colours.values;
+
+        let error = database
+            .repository::<ReferentialEntry>()
+            .replace(cafe, ble)
+            .await
+            .unwrap_err();
+
+        assert_eq!(
+            duplicates(error),
+            [Item {
+                kind: ItemKind::ProductVariant,
+                id: colours.variants[0],
+                label: "FLOOR-CA".to_owned(),
+                parents: vec![
+                    Parent {
+                        kind: ItemKind::Product,
+                        id: colours.product,
+                    },
+                    Parent {
+                        kind: ItemKind::ProductVersion,
+                        id: colours.product_version,
+                    },
+                ],
+            }],
+            "FLOOR-CA would take Blé like FLOOR-BL"
+        );
+
+        assert_replacement_contract::<ReferentialEntry>(&mut database, cafe, noir, ReferentialEntryId::new(999)).await;
+
+        let option = database
+            .repository::<ProductVersionOption>()
+            .fetch_by_id(crate::models::ProductVersionOptionId(colours.option))
+            .await
+            .unwrap();
+        let variant = database
+            .repository::<ProductVariant>()
+            .fetch_by_id(crate::models::ProductVariantId(colours.variants[0]))
+            .await
+            .unwrap();
+
+        assert_eq!(
+            option.data.value_ids,
+            [ble, noir],
+            "the option picks the replacement once"
+        );
+        assert_eq!(variant.data.values[0].value_id, noir);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_ignores_a_variant_taking_an_option_the_moved_one_predates(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let [cafe, ble, ..] = colours.values;
+
+        let taille = database
+            .repository::<Referential>()
+            .insert(&referential("Taille"))
+            .await
+            .unwrap();
+        let small = database
+            .repository::<ReferentialEntry>()
+            .insert(&NewReferentialEntry {
+                referential_id: taille.id,
+                name: name("S"),
+                code: None,
+                shade: None,
+            })
+            .await
+            .unwrap();
+
+        sqlx::query(
+            "WITH option AS (INSERT INTO product_version_options (product_version_id, referential_id) \
+                 VALUES ($1, $2) RETURNING id), \
+             option_value AS (INSERT INTO product_version_option_values (option_id, entry_id) \
+                 SELECT id, $3 FROM option) \
+             INSERT INTO product_variant_values (variant_id, option_id, entry_id) SELECT $4, id, $3 FROM option",
+        )
+        .bind(colours.product_version)
+        .bind(taille.id)
+        .bind(small.id)
+        .bind(colours.variants[1])
+        .execute(database.executor())
+        .await
+        .unwrap();
+
+        database
+            .repository::<ReferentialEntry>()
+            .replace(cafe, ble)
+            .await
+            .unwrap();
     }
 }

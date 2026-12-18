@@ -13,8 +13,13 @@ Reviewers read this file from the base branch, never from the pull request under
 - An unmet acceptance criterion from the issue, or evidence that doesn't show the requested behavior.
 - For docs and agent instructions: they lie or contradict another rule. For CI and config: a check is skipped,
   weakened or misrouted.
+- An API's shape: an operation every kind of record can have that is not part of the generic repository
+  operations, with a default where most kinds share it; or a public name that is not a term of the domain, or that
+  names its mechanism instead of what it does.
+- Documentation that names the current users or callers of what it documents instead of its contract, such as a
+  generic error variant that lists the kinds raising it today.
 
-Style and naming are Nit at most.
+Other style and naming are Nit at most.
 
 ## Always check
 
@@ -25,8 +30,8 @@ Style and naming are Nit at most.
   [Rust](crates/AGENTS.md#principles) or [web](web/AGENTS.md#conventions): rules on the server, units in types,
   exact storage, transactions.
 - A screen matches its section of the specification.
-- Documentation follows the [repository's rule](AGENTS.md#principles): a comment that describes its implementation,
-  its callers or the issue that produced it, instead of the caller's contract, is a Nit.
+- Documentation follows the [repository's rule](AGENTS.md#principles): a comment that describes its implementation
+  or the issue that produced it, instead of the caller's contract, is a Nit.
 
 ## Keep it quiet
 

@@ -5,8 +5,8 @@ use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 use derive_more::{Deref, DerefMut};
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository, Record, Repository,
-    Singleton, Transaction, View,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository,
+    Record, Repository, Singleton, Transaction, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -108,6 +108,25 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
     /// See [`Repository::delete`].
     pub fn delete(self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send {
         self.connection.delete(id)
+    }
+
+    /// See [`Repository::deletion_impact`].
+    pub fn deletion_impact(self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
+    where
+        C: Send,
+        E::Id: Send,
+    {
+        self.connection.deletion_impact(id)
+    }
+
+    /// See [`Repository::replace`].
+    pub fn replace(self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
+    where
+        C: Connection,
+        E::Id: Copy + PartialEq + Send,
+        for<'t> Transaction<'t>: Repository<E>,
+    {
+        self.connection.replace(id, replacement_id)
     }
 
     /// See [`Repository::insert_then_expand`].

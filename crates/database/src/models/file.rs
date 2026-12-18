@@ -209,7 +209,8 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         Ok((updated, previous_key))
     }
 
-    /// Deletes the files that no version of a printed piece or of a product holds and returns their storage keys.
+    /// Deletes the files that no version of a printed piece or of a product, nor any variant, holds and returns their
+    /// storage keys.
     pub(super) async fn delete_unheld(mut self, file_ids: &[FileId]) -> Result<Vec<String>, Error> {
         if file_ids.is_empty() {
             return Ok(Vec::new());
@@ -219,7 +220,8 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
             "DELETE FROM files WHERE id = ANY($1) \
              AND NOT EXISTS (SELECT FROM printed_piece_versions WHERE file_id = files.id) \
              AND NOT EXISTS (SELECT FROM product_versions WHERE model_file_id = files.id) \
-             AND NOT EXISTS (SELECT FROM product_version_files WHERE file_id = files.id) RETURNING storage_key",
+             AND NOT EXISTS (SELECT FROM product_version_files WHERE file_id = files.id) \
+             AND NOT EXISTS (SELECT FROM product_variants WHERE photo_file_id = files.id) RETURNING storage_key",
         )
         .bind(file_ids)
         .fetch_all(self.executor())

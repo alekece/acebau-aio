@@ -1,7 +1,8 @@
 use std::{future::Future, num::NonZeroUsize};
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, Page, PageQuery, Record,
+    Transaction,
 };
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
@@ -80,8 +81,8 @@ pub trait ReadOnlyRepository<T: Identity> {
 
 /// The stored records of type `E`, read and written.
 pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
-    /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would duplicate a unique value, such as a
-    /// name, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
+    /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would
+    /// duplicate a unique value, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
     fn insert(&mut self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates
@@ -91,6 +92,41 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
+
+    /// What deleting the record `id` deletes with it, each item with what it takes along, by kind then label: by
+    /// default nothing, so a type whose deletion touches no other record need not implement it. Fails with
+    /// [`Error::NotFound`] when it does not exist, and may fail with [`Error::IsolationLevel`] inside a transaction
+    /// weaker than repeatable read.
+    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
+    where
+        Self: Send,
+        E::Id: Send,
+    {
+        async move {
+            self.ensure_exists(id).await?;
+
+            Ok(Vec::new())
+        }
+    }
+
+    /// Gives every item referring to the record `id` the record `replacement_id` instead, then deletes the record for
+    /// good as [`Repository::delete`] does, in one transaction: nothing changes when it fails. By default nothing
+    /// refers to it, so a type whose records nothing refers to need not implement it. Fails with [`Error::NotFound`]
+    /// when the record does not exist, and with [`Error::Replacement`] when the replacement cannot take its place.
+    fn replace(&mut self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
+    where
+        Self: Connection,
+        E::Id: Copy + PartialEq + Send,
+        for<'t> Transaction<'t>: Repository<E>,
+    {
+        async move {
+            let mut transaction = self.begin().await?;
+
+            transaction.repository::<E>().replacement(id, replacement_id).await?;
+            transaction.repository::<E>().delete(id).await?;
+            transaction.commit().await
+        }
+    }
 
     /// Stores a new record and reads it back expanded; nothing is stored when it cannot be read. Fails as
     /// [`Repository::insert`] does.

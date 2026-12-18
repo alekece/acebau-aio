@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import { expect, test } from './coverage.js';
-import { FakeApi, type MachineSeed } from './fake-api.js';
+import { FakeApi, type MachineSeed, type PieceSeed, type ProductSeed } from './fake-api.js';
 
 const LIST = '/machines?tab=machines';
 
@@ -36,12 +36,22 @@ function machine(nickname: string, fields: Partial<MachineSeed> = {}): MachineSe
 	};
 }
 
-/** A fake API with two environments, two models and `machines`. */
-function fakeApi(machines: MachineSeed[] = []) {
+/** A fake API with two environments, two models, `machines`, `pieces` and `products`. */
+function fakeApi(
+	machines: MachineSeed[] = [],
+	pieces: PieceSeed[] = [],
+	products: ProductSeed[] = []
+) {
 	return new FakeApi(
 		[environment, { ...environment, name: 'Atelier maison', fixed_costs: '0' }],
 		[model, { ...model, name: 'H2D', power_consumption: '200' }],
-		machines
+		machines,
+		[],
+		{},
+		[],
+		pieces,
+		[],
+		products
 	);
 }
 
@@ -237,12 +247,14 @@ test('model and environment pages list their machines, and their lists count the
 	await expect(content(page)).toContainText('En panne');
 });
 
-test('deleting an environment lists the machines deleted with it', async ({ page }) => {
-	const api = fakeApi([
-		machine('Bambi'),
-		machine('Krakken'),
-		machine('Ailleurs', { environment_id: 2 })
-	]);
+test('deleting an environment without a replacement deletes its machines and product versions', async ({
+	page
+}) => {
+	const api = fakeApi(
+		[machine('Bambi'), machine('Krakken'), machine('Ailleurs', { environment_id: 2 })],
+		[],
+		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }]
+	);
 
 	await open(page, api, '/machines?tab=environments');
 	await rows(page)
@@ -251,27 +263,144 @@ test('deleting an environment lists the machines deleted with it', async ({ page
 		.click();
 
 	const confirmation = page.getByRole('alertdialog');
+	const listed = confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') });
 
-	await expect(confirmation).toContainText(
-		"L'environnement est supprimé définitivement, avec les machines qui s'y trouvent :"
+	await expect(listed).toHaveText([
+		'Machine Bambi',
+		'Machine Krakken',
+		'Version de produit Lampe Ondra Mira v1 1 élément lié'
+	]);
+	await expect(confirmation.getByRole('link', { name: 'Bambi' })).toHaveAttribute(
+		'href',
+		'/machines/machines/1'
 	);
-	await expect(confirmation).toContainText('Bambi');
-	await expect(confirmation).toContainText('Krakken');
-	await expect(confirmation).not.toContainText('Ailleurs');
+	await expect(confirmation.getByRole('link', { name: 'Bambi' })).toHaveAttribute(
+		'target',
+		'_blank'
+	);
+	await expect(confirmation.getByRole('link', { name: 'Lampe Ondra Mira v1' })).toHaveAttribute(
+		'href',
+		'/products/1?version=1'
+	);
+	await expect(confirmation.getByRole('link', { name: 'Bambi' })).toHaveCSS(
+		'text-decoration-line',
+		'line-through'
+	);
+
+	await confirmation
+		.getByRole('button', { name: 'Voir ce que Lampe Ondra Mira v1 emporte' })
+		.click();
+	await expect(listed.nth(3)).toHaveText('Produit Lampe Ondra Mira');
+
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	expect(api.products).toHaveLength(0);
 	await page.getByRole('tab', { name: 'Machines' }).click();
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('Ailleurs');
 });
 
+test('deleting an environment with a replacement moves its machines and product versions there', async ({
+	page
+}) => {
+	const api = fakeApi(
+		[machine('Bambi')],
+		[],
+		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }]
+	);
+
+	await open(page, api, '/machines?tab=environments');
+	await rows(page)
+		.filter({ hasText: 'Local Lorient' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+	const listed = confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') });
+
+	await expect(listed).toHaveCount(2);
+	await confirmation.getByLabel('Remplacer par').click();
+	await page.getByRole('option', { name: 'Atelier maison' }).click();
+
+	await expect(listed).toHaveText([
+		'Machine Bambi → Atelier maison',
+		'Version de produit Lampe Ondra Mira v1 → Atelier maison'
+	]);
+	await expect(confirmation.getByRole('link', { name: 'Bambi' })).not.toHaveCSS(
+		'text-decoration-line',
+		'line-through'
+	);
+
+	const deletion = page.waitForRequest((request) => request.method() === 'DELETE');
+
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	expect(new URL((await deletion).url()).searchParams.get('replacement_id')).toBe('2');
+
+	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	expect(api.environments.map((item) => item.name)).toEqual(['Atelier maison']);
+	expect(api.machines.map((item) => item.environment_id)).toEqual([2]);
+	expect(api.products[0].versions.map((version) => version.environment_id)).toEqual([2]);
+});
+
+test('a replacement deleted meanwhile changes nothing and the confirmation reads its lists again', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi')]);
+
+	await open(page, api, '/machines?tab=environments');
+	await rows(page)
+		.filter({ hasText: 'Local Lorient' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+
+	const confirmation = page.getByRole('alertdialog');
+	const replacement = confirmation.getByLabel('Remplacer par');
+
+	await replacement.click();
+	await page.getByRole('option', { name: 'Atelier maison' }).click();
+	await expect(confirmation).toContainText('→ Atelier maison');
+	// Another tab deletes the replacement while the confirmation is open.
+	await page.evaluate(() => fetch('/api/environments/2', { method: 'DELETE' }));
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+
+	await expect(confirmation).toContainText("Ce remplacement n'existe plus");
+	await expect(replacement).toHaveCount(0);
+	await expect(confirmation).not.toContainText('→ Atelier maison');
+	expect(api.environments.map((item) => item.name)).toEqual(['Local Lorient']);
+	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
+
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(confirmation).toBeHidden();
+	expect(api.environments).toHaveLength(0);
+	expect(api.machines).toHaveLength(0);
+});
+
 test('deleting a model lists the machines and print profiles deleted with it', async ({ page }) => {
-	const api = fakeApi([machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })]);
+	const api = fakeApi(
+		[machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })],
+		[
+			{
+				reference: 'ONDRA-SOCLE-M',
+				files: [
+					{ name: 'socle-v1.3mf', content: 'v1' },
+					{ name: 'socle-v2.3mf', content: 'v2' }
+				]
+			},
+			{ reference: 'AUTRE-PIECE' }
+		]
+	);
+	const profile = {
+		nozzle_diameter: '400',
+		printing_time: '5040',
+		filament_mass: '70',
+		pieces_per_plate: 1,
+		quality: 5
+	};
 
 	api.printProfiles.push(
-		{ id: 1, machine_model_id: 1, printed_piece_reference: 'ONDRA-SOCLE-M', version_number: 2 },
-		{ id: 2, machine_model_id: 2, printed_piece_reference: 'AUTRE-PIECE', version_number: 1 }
+		{ ...profile, id: 1, machine_model_id: 1, printed_piece_version_id: 2 },
+		{ ...profile, id: 2, machine_model_id: 2, printed_piece_version_id: 3 }
 	);
 
 	await open(page, api, '/machines?tab=models');
@@ -476,49 +605,50 @@ test('shows exact amounts rounded only for display', async ({ page }) => {
 	await expect(rows(page).first()).toContainText(/20,01\s€\/h/);
 });
 
-test('a late list of machines never opens a deletion asked before another', async ({ page }) => {
-	const api = fakeApi([machine('Bambi')]);
+test('a late list of what a deletion touches never shows in a deletion asked after it', async ({
+	page
+}) => {
+	const api = fakeApi([machine('Bambi', { environment_id: 2 })]);
 	let release!: () => void;
 	let started!: () => void;
 	const released = new Promise<void>((resolve) => (release = resolve));
 	const held = new Promise<void>((resolve) => (started = resolve));
 
 	await open(page, api, '/machines?tab=environments');
-	await page.route(
-		(url) => url.pathname === '/api/machines' && url.searchParams.get('environment') === '1',
-		async (route) => {
-			started();
-			await released;
+	await page.route('**/api/environments/2/deletion-impact', async (route) => {
+		started();
+		await released;
 
-			return route.fallback();
-		}
-	);
-	await rows(page)
-		.filter({ hasText: 'Local Lorient' })
-		.getByRole('button', { name: 'Supprimer' })
-		.click();
-	await held;
+		return route.fallback();
+	});
 	await rows(page)
 		.filter({ hasText: 'Atelier maison' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
+	await held;
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Supprimer Atelier maison ?');
+	await confirmation.getByRole('button', { name: 'Annuler' }).click();
+	await rows(page)
+		.filter({ hasText: 'Local Lorient' })
+		.getByRole('button', { name: 'Supprimer' })
+		.click();
+	await expect(confirmation).toContainText('Supprimer Local Lorient ?');
+	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeEnabled();
 
-	const listed = page.waitForResponse(
-		(response) => new URL(response.url()).searchParams.get('environment') === '1'
+	const listed = page.waitForResponse((response) =>
+		response.url().endsWith('/environments/2/deletion-impact')
 	);
 
 	release();
 	await listed;
-	await expect(confirmation).toContainText('Supprimer Atelier maison ?');
+	await expect(confirmation).toContainText('Supprimer Local Lorient ?');
 	await expect(confirmation).not.toContainText('Bambi');
 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
-	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toHaveCount(0);
-	expect(api.environments.map((item) => item.name)).toEqual(['Local Lorient']);
+	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	expect(api.environments.map((item) => item.name)).toEqual(['Atelier maison']);
 	expect(api.machines.map((item) => item.nickname)).toEqual(['Bambi']);
 });
 
@@ -663,7 +793,7 @@ test('moving a machine updates the counts and the costs of the machines it leave
 	await expect(page.getByText(/0,97\s€\/h/)).toHaveCount(0);
 });
 
-test('lists reconcile with the API after a deletion, keeping a machine that moved away', async ({
+test('a deletion reads its list again when the window regains focus, keeping a machine that moved away', async ({
 	page
 }) => {
 	const api = fakeApi([machine('Bambi'), machine('Krakken')]);
@@ -681,14 +811,17 @@ test('lists reconcile with the API after a deletion, keeping a machine that move
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText('Bambi');
-	// Another tab moves Bambi away while the confirmation is open.
+	// Another tab moves Bambi away while the confirmation is open, then the user comes back.
 	await page.evaluate(async () => {
 		await fetch('/api/machines/1', {
 			method: 'PATCH',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify({ environment_id: 2 })
 		});
+		window.dispatchEvent(new Event('focus'));
 	});
+	await expect(confirmation).not.toContainText('Bambi');
+	await expect(confirmation).toContainText('Krakken');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);

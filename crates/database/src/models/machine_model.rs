@@ -5,10 +5,13 @@ use std::num::NonZeroUsize;
 use acebau_unit::{Power, PricePerPeriod, Time};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Validated,
+    impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -183,6 +186,74 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         Ok(())
     }
+
+    /// Its machines and the print profiles for it, each naming `machine_model_id`.
+    async fn deletion_impact(&mut self, id: MachineModelId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<MachineModel>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, 'machine_model_id' AS field \
+             FROM impact_items AS items JOIN machines ON items.kind = 'machine' AND items.id = machines.id \
+             WHERE machines.machine_model_id = $1 \
+             UNION ALL SELECT items.*, 'deleted', 'machine_model_id' FROM impact_items AS items \
+             JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
+             WHERE profiles.machine_model_id = $1 \
+             ORDER BY kind, label, id",
+        )))
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
+    }
+
+    /// Gives its machines and the print profiles for it the replacement model, then deletes it. Fails with
+    /// [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming its print profiles for a piece version and nozzle diameter the
+    /// replacement already has a profile for.
+    async fn replace(&mut self, id: MachineModelId, replacement_id: MachineModelId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        let replacement = transaction
+            .repository::<MachineModel>()
+            .replacement(id, replacement_id)
+            .await?;
+
+        replacement
+            .refuse_duplicates(
+                transaction.executor(),
+                AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
+                     JOIN print_profiles AS profiles ON items.kind = 'print_profile' AND items.id = profiles.id \
+                     WHERE profiles.machine_model_id = $1 AND EXISTS ( \
+                         SELECT FROM print_profiles AS kept WHERE kept.machine_model_id = $2 \
+                         AND kept.printed_piece_version_id = profiles.printed_piece_version_id \
+                         AND kept.nozzle_diameter = profiles.nozzle_diameter \
+                     ) \
+                     ORDER BY label, id",
+                )),
+            )
+            .await?;
+
+        for query in [
+            "UPDATE machines SET machine_model_id = $2 WHERE machine_model_id = $1",
+            "UPDATE print_profiles SET machine_model_id = $2 WHERE machine_model_id = $1",
+        ] {
+            sqlx::query(query)
+                .bind(id)
+                .bind(replacement_id)
+                .execute(transaction.executor())
+                .await?;
+        }
+
+        transaction.repository::<MachineModel>().delete(id).await?;
+        transaction.commit().await?;
+
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -193,8 +264,11 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_repository_contract, name, validated},
+        Database, ItemKind, ReferenceField, ReplacementError,
+        testing::{
+            assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, name,
+            store_catalogue, touched, validated,
+        },
     };
 
     #[cfg(feature = "serde")]
@@ -229,7 +303,9 @@ mod tests {
         assert_eq!(
             patch,
             MachineModelPatch {
-                maintenance_cost: Some(Some(NonNegative::new(PricePerPeriod::new(165)).unwrap())),
+                maintenance_cost: Some(Some(
+                    NonNegative::new(PricePerPeriod::from_euros_per_year(165)).unwrap()
+                )),
                 ..MachineModelPatch::default()
             }
         );
@@ -267,5 +343,91 @@ mod tests {
             |row| &row.name,
         )
         .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_model_takes_its_machines_and_print_profiles(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        assert_deletion_impact_contract::<MachineModel>(
+            &mut database,
+            Some(MachineModelId(2)),
+            MachineModelId(1),
+            &[
+                touched(
+                    ItemKind::Machine,
+                    catalogue.machine,
+                    "Bambi",
+                    &[],
+                    Some(ReferenceField::MachineModelId),
+                ),
+                touched(
+                    ItemKind::PrintProfile,
+                    catalogue.print_profile,
+                    "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+                    &[
+                        (ItemKind::PrintedPiece, catalogue.printed_piece),
+                        (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),
+                    ],
+                    Some(ReferenceField::MachineModelId),
+                ),
+            ],
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_takes_the_machines_and_print_profiles_of_a_deleted_model(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store_catalogue(&mut database).await;
+        assert_replacement_contract::<MachineModel>(
+            &mut database,
+            MachineModelId(1),
+            MachineModelId(2),
+            MachineModelId(999),
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_with_a_profile_for_the_same_piece_version_and_nozzle_is_refused(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+
+        sqlx::query(
+            "INSERT INTO print_profiles (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, \
+             filament_mass, pieces_per_plate, quality) VALUES ($1, 2, 400, 1, 1, 1, 1)",
+        )
+        .bind(catalogue.printed_piece_version)
+        .execute(database.executor())
+        .await
+        .unwrap();
+
+        let error = database
+            .repository::<MachineModel>()
+            .replace(MachineModelId(1), MachineModelId(2))
+            .await
+            .unwrap_err();
+
+        let Error::Replacement(ReplacementError::Duplicates(duplicates)) = error else {
+            panic!("{error:?}")
+        };
+
+        assert_eq!(
+            duplicates.iter().map(|item| (item.kind, item.id)).collect::<Vec<_>>(),
+            [(ItemKind::PrintProfile, catalogue.print_profile)]
+        );
+        assert_eq!(
+            database
+                .repository::<MachineModel>()
+                .deletion_impact(MachineModelId(1))
+                .await
+                .unwrap()
+                .len(),
+            2,
+            "a refused replacement changes nothing"
+        );
     }
 }

@@ -15,13 +15,14 @@ pub mod referentials;
 pub mod settings;
 pub mod suppliers;
 
-use axum::{Router, extract::DefaultBodyLimit, routing::get};
+use axum::{Router, extract::DefaultBodyLimit, middleware, routing::get};
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
 use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     api::{ApiDoc, ApiState},
+    cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
 };
@@ -43,6 +44,7 @@ impl Default for Routes {
                     environments::update_environment,
                     environments::delete_environment
                 ))
+                .routes(routes!(environments::get_environment_deletion_impact))
                 .routes(routes!(filaments::list_filaments, filaments::create_filament))
                 .routes(routes!(filaments::list_filament_brands))
                 .routes(routes!(filaments::list_filament_colours))
@@ -51,6 +53,7 @@ impl Default for Routes {
                     filaments::update_filament,
                     filaments::delete_filament
                 ))
+                .routes(routes!(filaments::get_filament_deletion_impact))
                 .routes(routes!(filaments::list_filament_offers, filaments::add_filament_offer))
                 .routes(routes!(
                     filaments::update_filament_offer,
@@ -65,6 +68,7 @@ impl Default for Routes {
                     machine_models::update_machine_model,
                     machine_models::delete_machine_model
                 ))
+                .routes(routes!(machine_models::get_machine_model_deletion_impact))
                 .routes(routes!(machine_models::list_machine_model_print_profiles))
                 .routes(routes!(machines::list_machines, machines::create_machine))
                 .routes(routes!(
@@ -78,6 +82,7 @@ impl Default for Routes {
                     materials::update_material,
                     materials::delete_material
                 ))
+                .routes(routes!(materials::get_material_deletion_impact))
                 .routes(routes!(materials::list_material_offers, materials::add_material_offer))
                 .routes(routes!(
                     materials::update_material_offer,
@@ -89,11 +94,18 @@ impl Default for Routes {
                     products::update_product,
                     products::delete_product
                 ))
+                .routes(routes!(products::get_product_deletion_impact))
                 .routes(routes!(
                     products::list_product_versions,
                     products::create_product_version
                 ))
-                .routes(routes!(products::get_product_version, products::update_product_version))
+                .routes(routes!(
+                    products::get_product_version,
+                    products::update_product_version,
+                    products::delete_product_version
+                ))
+                .routes(routes!(products::get_product_version_deletion_impact))
+                .routes(routes!(products::get_product_version_figures))
                 .routes(routes!(
                     products::list_product_version_files,
                     products::add_product_version_file
@@ -110,6 +122,19 @@ impl Default for Routes {
                     products::update_product_version_option,
                     products::delete_product_version_option
                 ))
+                .routes(routes!(products::list_product_variants, products::add_product_variant))
+                .routes(routes!(
+                    products::get_product_variant,
+                    products::update_product_variant,
+                    products::delete_product_variant
+                ))
+                .routes(routes!(products::preview_product_variant_sku))
+                .routes(routes!(products::copy_product_variant))
+                .routes(routes!(products::regenerate_product_variant_sku))
+                .routes(routes!(products::get_product_variant_cost))
+                .routes(routes!(products::get_product_variant_figures))
+                .routes(routes!(products::list_recipe_lines, products::add_recipe_line))
+                .routes(routes!(products::update_recipe_line, products::delete_recipe_line))
                 .routes(routes!(
                     printed_pieces::list_printed_pieces,
                     printed_pieces::create_printed_piece
@@ -119,6 +144,7 @@ impl Default for Routes {
                     printed_pieces::update_printed_piece,
                     printed_pieces::delete_printed_piece
                 ))
+                .routes(routes!(printed_pieces::get_printed_piece_deletion_impact))
                 .routes(routes!(
                     printed_pieces::list_printed_piece_versions,
                     printed_pieces::add_printed_piece_version
@@ -127,6 +153,7 @@ impl Default for Routes {
                     printed_pieces::update_printed_piece_version,
                     printed_pieces::delete_printed_piece_version
                 ))
+                .routes(routes!(printed_pieces::get_printed_piece_version_deletion_impact))
                 .routes(routes!(
                     printed_pieces::list_print_profiles,
                     printed_pieces::add_print_profile
@@ -144,12 +171,14 @@ impl Default for Routes {
                     referentials::update_referential,
                     referentials::delete_referential
                 ))
+                .routes(routes!(referentials::get_referential_deletion_impact))
                 .routes(routes!(referentials::list_entries, referentials::create_entry))
                 .routes(routes!(
                     referentials::get_entry,
                     referentials::update_entry,
                     referentials::delete_entry
                 ))
+                .routes(routes!(referentials::get_entry_deletion_impact))
                 .routes(routes!(referentials::list_entry_uses))
                 .routes(routes!(referentials::list_referential_uses))
                 .routes(routes!(settings::get_settings, settings::update_settings))
@@ -159,6 +188,7 @@ impl Default for Routes {
                     suppliers::update_supplier,
                     suppliers::delete_supplier
                 ))
+                .routes(routes!(suppliers::get_supplier_deletion_impact))
                 .routes(routes!(suppliers::list_supplier_offers))
                 .routes(routes!(files::get_file))
                 .routes(routes!(files::download_file))
@@ -187,6 +217,7 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
+            .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)
     }

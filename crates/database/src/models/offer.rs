@@ -14,7 +14,7 @@ use crate::{
     Transaction, Validated,
     handle::AsRepository,
     models::{FilamentId, MaterialId, MaterialUnit, SupplierId},
-    types::{NonBlank, NonNegative, Positive},
+    types::{NonBlank, NonNegative, Positive, WebAddress},
 };
 
 /// The identifier of an offer.
@@ -76,7 +76,7 @@ pub struct Offer {
     pub supplier_id: SupplierId,
     pub brand: Option<NonBlank>,
     /// The address of its page on the supplier's website.
-    pub link: Option<NonBlank>,
+    pub link: Option<WebAddress>,
     /// The price of one lot.
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
@@ -96,7 +96,7 @@ pub struct NewOffer {
     pub brand: Option<NonBlank>,
     /// The address of its page on the supplier's website.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub link: Option<NonBlank>,
+    pub link: Option<WebAddress>,
     /// The price of one lot.
     pub lot_price: NonNegative<Price>,
     /// How much of the item one lot holds, in the item's unit.
@@ -120,7 +120,7 @@ pub struct NewFilamentOffer {
     pub supplier_id: SupplierId,
     /// The address of its page on the supplier's website.
     #[cfg_attr(feature = "serde", serde(default))]
-    pub link: Option<NonBlank>,
+    pub link: Option<WebAddress>,
     /// The price of one spool of 1 kg.
     pub lot_price: NonNegative<Price>,
 }
@@ -191,7 +191,7 @@ impl Entity for Offer {
     fn validate(self) -> Result<Validated<Self>, Error> {
         // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
         if let Some(fixed) = self.item.fixed_quantity_per_lot()
-            && Mass::new(self.quantity_per_lot.value()) != fixed
+            && Mass::from_grams(self.quantity_per_lot.value()) != fixed
         {
             return Err(OfferError::InvalidQuantityPerLot.into());
         }
@@ -244,7 +244,7 @@ impl NewFilamentOffer {
             brand: None,
             link: self.link,
             lot_price: self.lot_price,
-            quantity_per_lot: Positive::new(Scalar::new(spool.value()))?,
+            quantity_per_lot: Positive::new(Scalar::from_number(spool.value()))?,
         })
     }
 }
@@ -268,8 +268,8 @@ impl FromRow<'_, PgRow> for ItemOffers {
             .zip(quantities)
             .map(|(lot_price, quantity_per_lot)| {
                 Some(UnitPrice {
-                    lot_price: NonNegative::new(Price::new(lot_price)).ok()?,
-                    quantity_per_lot: Positive::new(Scalar::new(quantity_per_lot)).ok()?,
+                    lot_price: NonNegative::new(Price::from_euros(lot_price)).ok()?,
+                    quantity_per_lot: Positive::new(Scalar::from_number(quantity_per_lot)).ok()?,
                 })
             })
             .collect::<Option<_>>()
@@ -292,7 +292,7 @@ impl UnitPrice {
     /// places when a decimal cannot hold it. Fails only when it is too large for a decimal.
     pub fn price_per_mass(self) -> Result<PricePerMass, InexactError> {
         Exact::from(*self.lot_price)
-            .checked_per(Exact::from(Mass::new(self.quantity_per_lot.value())))?
+            .checked_per(Exact::from(Mass::from_grams(self.quantity_per_lot.value())))?
             .carried()
     }
 }
@@ -442,9 +442,7 @@ impl<C: Connection> Repository<Offer> for C {
                     .bind(material_id)
                     .fetch_optional(transaction.executor())
                     .await?
-                    .ok_or(Error::ForeignKeyViolation {
-                        constraint: "offers_material_id_fkey".to_owned(),
-                    })?,
+                    .ok_or(Error::ForeignKeyViolation)?,
             ),
             OfferItem::Filament(_) => None,
         };
@@ -587,7 +585,7 @@ mod tests {
             ..offer(dec!(19.99), dec!(1000))
         };
         let short_spool = Offer {
-            quantity_per_lot: Positive::new(Scalar::new(dec!(500))).unwrap(),
+            quantity_per_lot: Positive::new(Scalar::from_number(dec!(500))).unwrap(),
             ..spool.clone()
         };
 
@@ -606,7 +604,7 @@ mod tests {
         .await;
 
         let lot_price = OfferPatch {
-            lot_price: Some(NonNegative::new(Price::new(dec!(11.90))).unwrap()),
+            lot_price: Some(NonNegative::new(Price::from_euros(dec!(11.90))).unwrap()),
             ..OfferPatch::default()
         };
 
@@ -619,7 +617,7 @@ mod tests {
         database.repository::<Offer>().update(ids[1], brand).await.unwrap();
 
         let quantity = OfferPatch {
-            quantity_per_lot: Some(Positive::new(Scalar::new(dec!(12))).unwrap()),
+            quantity_per_lot: Some(Positive::new(Scalar::from_number(dec!(12))).unwrap()),
             ..OfferPatch::default()
         };
 
@@ -650,7 +648,7 @@ mod tests {
                 .repository::<crate::models::Material>()
                 .update(MaterialId(1), patch)
                 .await,
-            Err(Error::ForeignKeyViolation { .. })
+            Err(Error::UnitInUse)
         ));
         assert_eq!(
             database.repository::<Offer>().fetch_by_id(ids[0]).await.unwrap().data,
@@ -702,7 +700,7 @@ mod tests {
             .id;
 
         let short_lot = OfferPatch {
-            quantity_per_lot: Some(Positive::new(Scalar::new(dec!(500))).unwrap()),
+            quantity_per_lot: Some(Positive::new(Scalar::from_number(dec!(500))).unwrap()),
             ..OfferPatch::default()
         };
 

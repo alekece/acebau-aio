@@ -1,6 +1,6 @@
--- The files of a product version, such as a notice, a visual or a label, each with a type, an entry of the file types;
--- deleting the entry empties the type of its files. A file belongs to at most one version's list. Deleting a version
--- deletes the list of its files.
+-- The files of a product version, such as a notice, a visual or a label, each with a type, an entry of the file types.
+-- A file belongs to at most one version's list. Deleting a version deletes the list of its files; deleting a file type
+-- clears it.
 CREATE TABLE product_version_files (
     file_id bigint PRIMARY KEY REFERENCES files,
     product_version_id bigint NOT NULL REFERENCES product_versions ON DELETE CASCADE,

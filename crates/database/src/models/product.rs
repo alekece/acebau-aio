@@ -4,18 +4,20 @@ use std::{collections::HashSet, num::NonZeroUsize};
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, SqlCompat,
     handle::AsRepository,
+    impact::IMPACT_ITEMS_SQL,
     models::{
         Collections, File, FileId, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId,
         ReferentialEntryRef,
     },
-    types::{Abbreviation, Code, NonBlank},
+    types::{Abbreviation, Code, NonBlank, Positive},
 };
 
 /// The identifier of a product.
@@ -32,18 +34,22 @@ pub struct ProductId(pub i64);
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Product {
-    /// An entry of the product categories, such as Lampe; deleting the entry empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
-    pub category_id: Option<ReferentialEntryId<ProductCategories>>,
-    /// An entry of the collections, such as Ondra; deleting the entry empties it.
-    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
-    pub collection_id: Option<ReferentialEntryId<Collections>>,
+    /// An entry of the product categories, such as Lampe.
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryId))]
+    pub category_id: ReferentialEntryId<ProductCategories>,
+    /// An entry of the collections, such as Ondra.
+    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryId))]
+    pub collection_id: ReferentialEntryId<Collections>,
     /// What tells the product apart from the others of its category and collection, such as Mira.
     pub name: Option<NonBlank>,
     /// The code SKUs use for the name, unique among products; present exactly when the name is.
     pub code: Option<Code>,
-    /// The version on sale, one of the product's own; none until the product has a version.
+    /// Its current version, one of its own; none until the product has a version.
     pub current_version_id: Option<ProductVersionId>,
+    /// The number given to the product's latest version, none until it has one; a deleted version's number is never
+    /// given again.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<i32>, minimum = 1))]
+    pub last_version_number: Option<Positive<i32>>,
 }
 
 /// A product to create.
@@ -91,7 +97,7 @@ pub struct ProductPatch {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub name: Option<Option<NonBlank>>,
-    /// One of the product's versions, which becomes the one on sale.
+    /// One of the product's versions, which becomes current.
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -119,10 +125,10 @@ impl Product {
     ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
             "SELECT products.id, products.category_id, products.collection_id, products.name, products.code, \
-             products.current_version_id \
+             products.current_version_id, products.last_version_number \
              FROM products \
-             LEFT JOIN referential_entries AS category ON category.id = products.category_id \
-             LEFT JOIN referential_entries AS collection ON collection.id = products.collection_id \
+             JOIN referential_entries AS category ON category.id = products.category_id \
+             JOIN referential_entries AS collection ON collection.id = products.collection_id \
              WHERE ($1::bigint[] IS NULL OR products.id = ANY($1)) \
              ORDER BY category.name, collection.name, products.name NULLS FIRST, products.id \
              LIMIT $2 OFFSET $3",
@@ -212,11 +218,12 @@ impl<C: Connection> Repository<Product> for C {
         };
 
         let product = Product {
-            category_id: Some(category_id),
-            collection_id: Some(collection_id),
+            category_id,
+            collection_id,
             name: new.name.clone(),
             code,
             current_version_id: None,
+            last_version_number: None,
         }
         .validate()?;
 
@@ -252,11 +259,11 @@ impl<C: Connection> Repository<Product> for C {
         let stored = transaction.repository::<Product>().lock(id).await?;
 
         let category_id = match &patch.category {
-            Some(category) => Some(transaction.repository::<ReferentialEntry>().resolve(category).await?),
+            Some(category) => transaction.repository::<ReferentialEntry>().resolve(category).await?,
             None => stored.category_id,
         };
         let collection_id = match &patch.collection {
-            Some(collection) => Some(transaction.repository::<ReferentialEntry>().resolve(collection).await?),
+            Some(collection) => transaction.repository::<ReferentialEntry>().resolve(collection).await?,
             None => stored.collection_id,
         };
 
@@ -273,6 +280,7 @@ impl<C: Connection> Repository<Product> for C {
             name,
             code,
             current_version_id: patch.current_version_id.or(stored.current_version_id),
+            last_version_number: stored.last_version_number,
         }
         .validate()?;
 
@@ -301,12 +309,38 @@ impl<C: Connection> Repository<Product> for C {
         })
     }
 
-    /// Deletes the product for good, with its versions, their files and their 3D models unless something else holds
-    /// them.
+    /// Deletes the product for good, with its versions and their variants, and their files, 3D models and photos
+    /// unless something else holds them.
     async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
         self.repository::<Product>().delete_with_removed_file_keys(id).await?;
 
         Ok(())
+    }
+
+    /// Its versions, which are part of it, each taking its variants.
+    async fn deletion_impact(&mut self, id: ProductId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Product>().ensure_exists(id).await?;
+
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT NULL::text AS taker_kind, NULL::bigint AS taker_id, items.*, 'deleted' AS effect, NULL AS field \
+             FROM impact_items AS items \
+             JOIN product_versions AS versions ON items.kind = 'product_version' AND items.id = versions.id \
+             WHERE versions.product_id = $1 \
+             UNION ALL SELECT 'product_version', versions.id, items.*, 'deleted', NULL FROM impact_items AS items \
+             JOIN product_variants AS variants ON items.kind = 'product_variant' AND items.id = variants.id \
+             JOIN product_versions AS versions ON versions.id = variants.product_version_id \
+             WHERE versions.product_id = $1 \
+             ORDER BY kind, label, id",
+        )))
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
     }
 }
 
@@ -322,7 +356,10 @@ impl<C: Connection> Handle<'_, C, Product, AsRepository> {
             "SELECT model_file_id FROM product_versions WHERE product_id = $1 AND model_file_id IS NOT NULL \
              UNION ALL SELECT file_id FROM product_version_files \
              JOIN product_versions ON product_versions.id = product_version_files.product_version_id \
-             WHERE product_versions.product_id = $1",
+             WHERE product_versions.product_id = $1 \
+             UNION ALL SELECT photo_file_id FROM product_variants \
+             JOIN product_versions ON product_versions.id = product_variants.product_version_id \
+             WHERE product_versions.product_id = $1 AND photo_file_id IS NOT NULL",
         )
         .bind(id)
         .fetch_all(transaction.executor())
@@ -347,8 +384,10 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        testing::{assert_repository_contract, name, product},
+        Database, Item, ItemKind,
+        testing::{
+            assert_deletion_impact_contract, assert_repository_contract, name, product, store_catalogue, touched,
+        },
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -372,11 +411,12 @@ mod tests {
                 (
                     product(label),
                     Product {
-                        category_id: Some(category_id),
-                        collection_id: Some(collection_id),
+                        category_id,
+                        collection_id,
                         name: Some(name(label)),
                         code: Some(Code::new(code).unwrap()),
                         current_version_id: None,
+                        last_version_number: None,
                     },
                 )
             }),
@@ -387,6 +427,49 @@ mod tests {
             },
             |row| row.name = Some(name("Wall")),
             |row| &row.name,
+        )
+        .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_a_product_takes_its_versions_with_their_variants(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let floor = database
+            .repository::<Product>()
+            .insert(&product("Floor"))
+            .await
+            .unwrap();
+        let variant = touched(
+            ItemKind::ProductVariant,
+            catalogue.product_variant,
+            "DESK-A",
+            &[
+                (ItemKind::Product, catalogue.product),
+                (ItemKind::ProductVersion, catalogue.product_version),
+            ],
+            None,
+        );
+
+        assert_deletion_impact_contract::<Product>(
+            &mut database,
+            Some(floor.id),
+            ProductId(catalogue.product),
+            &[DeletionImpact {
+                takes: vec![Item {
+                    kind: variant.kind,
+                    id: variant.id,
+                    label: variant.label,
+                    parents: variant.parents,
+                }],
+                ..touched(
+                    ItemKind::ProductVersion,
+                    catalogue.product_version,
+                    "Lamp Ondra Desk v1",
+                    &[(ItemKind::Product, catalogue.product)],
+                    None,
+                )
+            }],
         )
         .await;
     }

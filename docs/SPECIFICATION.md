@@ -20,15 +20,15 @@ agreed its design; until then, this document only records the product's directio
 
 ## Screens
 
-Planned in this order, each one building on the previous ones:
+The first release is made of these screens, planned in this order, each one building on the previous ones:
 
 1. **Machines and environments.** Printer models, the physical machines bought, and the environments they run in.
 2. **Components.** The printed pieces, materials and filaments a product is made of, and the suppliers selling them.
 3. **Products.** Products, their versions, options, variants and recipes, and the calculated cost, prices and margins.
 4. **Settings.** What every screen shares: the vocabularies and attributes with their codes, the SKU pattern, the cost
    shown and the target margins, the theme, language, page sizes and preferred units.
-
-Later: sales (carriers and channels), stock, production, orders, resellers and finance.
+5. **Stock.** What is in stock of each material and filament, and its movements.
+6. **Sales.** The receipts book, entered as it is at first, then linked to its invoices.
 
 ## Interface
 
@@ -46,11 +46,17 @@ Every screen follows the same rules, so what is learnt on one works on the other
 - **Creating.** A button at the top right of a list or section opens a dialog asking for the essential fields,
   then the new item's page opens to fill in the rest. Duplicating opens the same dialog filled with a copy, named
   with « (copie) »; nothing exists until it is confirmed.
-- **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and lists what
-  goes with it. It is permanent.
-- **To complete.** Deleting a value that other items use, such as a collection or an attribute value, keeps those
-  items: their field is emptied and they show a warning among their row's actions until it is filled in again.
-  The confirmation lists them.
+- **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and is permanent.
+  What is part of the item, such as a version's variants or a material's offers, is deleted with it. What needs
+  it, such as a machine its environment or a product its collection, is deleted too, and what only uses it, such
+  as a material its category, loses the value. Records, such as sales, invoices or stock movements, keep their own
+  copy of the name, SKU, price and quantities and lose only the link; an issued one is never deleted but cancelled
+  by another, such as a credit note. The confirmation lists what is deleted and what loses a value, grouped by kind,
+  a deleted row unfolding what it takes; each row opens its item's page in a new tab, and the list is read again
+  when the window regains focus. When items refer to the deleted one, « Remplacer par… » names another item of its
+  kind: they move to it, then the item is deleted with its parts. A replacement its rules refuse, such as a material
+  of another unit or one making two products alike, changes nothing, and the confirmation shows the conflicting
+  items in red with the reason. What links to an item never prevents its deletion.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
   as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
   hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a
@@ -71,8 +77,10 @@ Every screen follows the same rules, so what is learnt on one works on the other
   replace it. A missing model leaves the card a drop zone.
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
   machine states (available, in maintenance, broken).
-- **Costs.** A cost calculated on each machine able to make the item shows one value: the median by default, or
-  the cheapest, the average or the dearest, as set in the settings.
+- **Costs.** A manufacturing cost shows one value: at best quality by default, or at best price, as set in the
+  settings. Its split shows as a chart.
+- **Margins.** A margin is coloured against its target.
+- **Pictures.** A product shows the picture of its 3D model next to its name.
 - **Hints.** A hint is one plain sentence a user understands at a glance.
 
 ## Cost model
@@ -103,17 +111,26 @@ Each screen's design refines these rules.
 
 - A **printed piece** takes a mass of filament and a printing time, both depending on the machine that prints it.
   Its cost is the filament's mass, increased by the loss rate for failed prints and purges, times its price per
-  kilogram, plus the printing time times the machine's hourly cost.
+  kilogram, plus the printing time times the machine's hourly cost. Each piece is costed on its own, on every
+  available machine of the environment its product version is made in with a profile for its model and nozzle, so
+  the pieces of a variant may print on different machines. A piece that no machine there can print has no cost.
 - Each printed piece of a recipe is printed in the filament chosen for it on that line.
 - A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
   among the places selling it. The stock will later record what each purchase actually cost.
 - The **manufacturing cost** of a variant is its whole cost: its printed pieces (filament and machine time
-  included), its materials, its packaging and its manual labour at the labour rate of the environment it is made
-  in. It is calculated on each machine able to print its pieces, giving the cheapest, the median, the average and
-  the dearest.
+  included), its materials, its packaging and its labour. It has two values: at **best price**, each piece on the
+  profile and machine that print it for least, and at **best quality**, each piece on its best rated profile, then
+  for least. When a line of its recipe has no cost, such as a material without an offer or a piece no machine of its
+  environment can print, the line tells why and the variant's cost adds up its other lines and its labour: it is a
+  minimum, and its margins are maximums, which warn only when under their target. A figure over several variants
+  counts such a variant at its minimum cost and maximum margins, and says it does.
+- The **labour** is one all-in time required on the product version, from starting the machines to packing, at the
+  labour rate of the environment the version is made in.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
 - The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
   that price divided by a divider, 2.2 by default and set per version.
+- A variant's **margin** is its price less its manufacturing cost, the one the settings show, over its price: at its
+  price for direct sales, at its reseller price for resellers.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
 - The loss rate and the overhead rate are global settings.
 
@@ -139,8 +156,6 @@ describes.
 - Columns: brand, name, average power, lifetime and number of machines.
 - Fields: brand, name, average power (W or kW), lifetime in printing hours and yearly maintenance.
 - Its page lists its machines: nickname, environment, nozzle and state.
-- Deleting a model deletes the machines and the print profiles that use it; the confirmation says so and lists them,
-  the profiles by printed piece and version.
 
 ### Environments
 
@@ -148,7 +163,9 @@ describes.
 - Fields: name, electricity price per kWh, utilization rate, labour rate per hour and fixed costs (per month or per
   year). Fixed costs default to zero.
 - Its page lists its machines: nickname, model, nozzle and state.
-- Deleting an environment deletes the machines in it; the confirmation says so and lists them.
+- Deleting an environment without a replacement deletes the product versions made there; while one of them is the
+  current version of a product with versions made elsewhere, the deletion is refused until another version is made
+  current.
 
 ### Acceptance
 
@@ -178,17 +195,18 @@ as the interface describes.
   has one, and its own profiles. The piece's page shows the current version first: choosing another version makes it
   current at once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for
   instance a small printing defect; a real change is a new version.
-- **New version** adds the version numbered after the piece's highest and makes it current. It starts blank, or
-  « Copier à partir de » copies a chosen version but for its number: its description, file and profiles. A copied
-  file is not uploaded again, and replacing it leaves the version it came from unchanged.
+- **New version** adds the version numbered after the last number the piece gave and makes it current. It starts
+  blank, or « Copier à partir de » copies a chosen version but for its number: its description, file and profiles. A
+  copied file is not uploaded again, and replacing it leaves the version it came from unchanged.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
   profile for its model and nozzle; among available machines, the best rated profile wins. The profiles are a table
   edited in place.
-- Deleting a version, after a confirmation, deletes its file and profiles; when it was current, the highest remaining
-  version becomes current, and deleting the last version deletes the piece. Deleting a piece deletes its versions,
-  their files and their profiles.
+- A piece always has a version: deleting its last one deletes the piece. Deleting the current version asks for the
+  version that becomes current in its place, which also takes the recipe lines using the deleted one.
+- A version number is never given again nor shifted: once v3 is deleted, the next version is still v4. The version
+  picker lists every number up to the last one given, the deleted ones greyed out and not selectable.
 
 ### Materials
 
@@ -205,13 +223,13 @@ as the interface describes.
   edited in place.
 - The same material from two brands is one material with two offers when they are interchangeable, and two
   materials when they are not.
-- Deleting a material deletes its offers. Once products exist, the confirmation also lists the products using it.
 
 ### Filaments
 
 - A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
-  cost differently. Fields: brand, kind, colour, the shade, shown as a dot before the colour, and an optional
-  one-line note. The brand and the colour are picked from those already used or typed anew. Kinds form a vocabulary,
+  cost differently. Fields: brand, kind, colour and an optional one-line note. The colour is a value of a colour
+  attribute, picked or added there by typing, so its shade is that value's. The brand is picked from those already
+  used or typed anew. Kinds form a vocabulary,
   seeded with the common ones (PLA, PLA Matte, PLA Silk, PETG, ABS, ASA, TPU, …), that grows by typing a new term.
 - Columns: brand, kind, colour, best price per kilogram and number of offers.
 - An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
@@ -223,14 +241,12 @@ as the interface describes.
 - An offer can create a supplier by typing a new name.
 - Its page lists the offers it makes, materials and filaments together: the item, its brand and its price.
   Clicking one opens the item; offers are edited there.
-- Deleting a supplier deletes its offers; the confirmation lists the materials and filaments they belonged to.
 
 ### Acceptance
 
 - A piece's file is the 3MF model exported from the modelling software and keeps its name; a new version never
   replaces an older one's file.
 - Sorting, searching and pagination work on every list and every table inside a page.
-- Removing a profile or an offer asks for confirmation.
 
 ## Products screen
 
@@ -242,17 +258,26 @@ its own page under it.
 - A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
   of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
-  unique together: a category and a collection hold one product without a name. A product whose category or
-  collection was deleted is to complete, and is no longer compared, so that deleting never fails because two products
-  have become alike.
+  unique together: a category and a collection hold one product without a name.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
-  reseller divider, the description, the files, the assembled 3D model, the options and the variants. The chosen
-  version is the one on sale, whose variants are listed and costed. A new version becomes the one on sale and can
-  start from the price, description and files of the version on sale until then, and from its options and variants.
-- Creating asks for the category, collection, name, price, divider (2.2 by default) and description.
+  reseller divider, the labour time of its variants and the environment they are made in, the description, the
+  files, the assembled 3D model, the options and the variants. The product shows its current version, whose
+  variants are listed and costed; choosing another version makes it current at once. **New version** adds the
+  version numbered after the last number the product gave and makes it current; it can start from the price, labour
+  time, environment, description and files of the current version until then, and from its options and variants. A
+  product's first version is made in the only environment when there is just one.
+- A product always has a version: deleting its last one deletes the product, and deleting the current version asks
+  for the version that becomes current in its place. A version's archived variants go with it like the others. Past
+  sales never block a deletion: a sale keeps its own copy of the name, SKU and price.
+- Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
+  the version picker.
+- Creating asks for the category, collection, name, price, divider (2.2 by default), labour time and description,
+  and for the environment when there is more than one. A copy starts from the labour time and environment of its
+  source's current version.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
-  price (the reseller price on hover), the manufacturing cost and both margins. Then the version with its assembled
-  3D model, the fields, the options, the variants and the files (a notice, a visual, a label…, each with a type).
+  price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
+  the version with its assembled 3D model, the fields, the options, the variants and the files (a notice, a visual, a
+  label…, each with a type).
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.
@@ -261,19 +286,17 @@ its own page under it.
 
 - Options come from **attributes**, defined once for every product: an attribute, such as Couleur, and its values,
   each with a short code for SKUs, such as Café `CA`. The settings manage the attributes; a product can add an
-  attribute or a value on the way, with a code suggested from its name. Deleting an attribute deletes its values;
-  its confirmation lists the options using it.
+  attribute or a value on the way, with a code suggested from its name.
 - A product takes an attribute as an option, under a name of its own, and picks the values it uses: a lamp in two
   colours has the options « Couleur du socle » and « Couleur de l'abat-jour », both from Couleur. Unpicking a value
-  used by variants deletes them, after a confirmation listing them.
+  used by variants deletes them, confirmed as any deletion.
 - An edition of a product, such as « Origine », is an option, not a part of the product's name: each variant of the
   edition has its own recipe.
 
 ### Variants
 
 - A variant is one combination of the version's options, with a **SKU**, a photo, its price when it differs from
-  the version's, its labour time, its own length, width, height and weight, all optional but the labour time,
-  and its recipe.
+  the version's, its own length, width, height and weight, all optional, and its recipe.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
   changed in the settings. Each part is replaced by a code and empty parts are left out with their separator;
   `{options}` puts the code of each option value, in the order of the options, with a dash between them:
@@ -302,7 +325,6 @@ its own page under it.
 - Every cost, price and margin comes from the API; the web app only shows them.
 - A variant created from a version's options gets the SKU of the pattern; changing its options never changes its
   SKU by itself.
-- Deleting a product deletes its versions, variants and recipes; deleting a variant deletes its recipe.
 
 ## Settings screen
 
@@ -325,8 +347,7 @@ Products, Machines and Display.
   also has its colour, picked with a colour picker. A new attribute is created in a dialog asking for its name and
   type.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
-  included. Any of them can be deleted: what uses a term or a value stays, to complete, as the interface describes.
-  Deleting an attribute deletes its values; once products exist, its confirmation lists the options using it.
+  included. Any of them can be deleted.
 
 ### Products
 
@@ -334,7 +355,7 @@ Products, Machines and Display.
   code; the text around them stays, so a prefix or another separator can be set. A button per part inserts it
   where the cursor stands, another restores the default pattern, and the SKU it makes for a variant of the
   catalogue shows beside it.
-- **Costs:** the cost shown, and the loss and overhead rates, in percent added.
+- **Costs:** the cost shown, at best price or best quality, and the loss and overhead rates, in percent added.
 - **Target margins:** the direct and reseller margins, in percent, under which a margin shows as a warning.
 
 ### Machines
@@ -353,18 +374,26 @@ Products, Machines and Display.
 - The API stores every setting and applies it for the web app and the MCP server alike; the theme and the language
   belong to the browser.
 - Changing the SKU pattern or a code never changes an existing SKU.
-- Deleting a term, an attribute or an attribute value never deletes what used it.
 
-## Not planned yet
+## V2
+
+Kept for after the first release:
 
 - Authentication: added when the application is hosted outside the local network.
 - Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
   machine with its maintenance history and planning.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
-- Marketplace integrations.
+- Production, orders, resellers and finance, and the carriers and channels of sales.
+- Importing invoices from the invoicing tool, Indy, so that they make the entries of the receipts book.
 - Technical documents of materials and filaments (technical and safety data sheets, declarations of conformity),
   per brand for a material, gathered later into a product's technical file for EU compliance.
-- A quick view of an item in a side panel, opened from its row without leaving the list.
-- Linking a value of the colour attribute to its filaments, so a variant's recipe suggests its filament.
-- A visual pass: a manufacturing cost split shown as a stacked bar, margins coloured against their target, the
-  product's picture next to its name (the thumbnail of its 3MF model), and motion on interactions.
+- An item's activity, such as when a filament was bought again, how fast it is used and how much is in stock.
+- Motion on interactions.
+
+## Non-goals
+
+- Several users, roles or accounts: the brand's owner is the only user.
+- An online shop or marketplace integrations: the application is a back office, not a sales channel.
+- Accounting or legal invoicing, which stay in their own tools.
+- A mobile application.
+- Controlling the printers, such as sending them print jobs or reading their state.

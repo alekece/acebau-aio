@@ -1,5 +1,5 @@
 -- Filaments pieces are printed in, each one colour of a brand's range, such as Elegoo PLA Matte Café, unique by
--- brand, kind and colour. The kind is an entry of the filament kinds; deleting it empties the kind of its filaments.
+-- brand, kind and colour. The kind is an entry of the filament kinds; deleting it clears it.
 -- The shade is the colour it shows, written #rrggbb.
 CREATE TABLE filaments (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

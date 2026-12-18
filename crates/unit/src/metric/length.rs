@@ -4,7 +4,7 @@ use crate::{Decimal, Metric, Unit};
 pub type Length = Metric<LengthUnit>;
 
 /// A unit of length.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum LengthUnit {
     #[default]
     Micrometre,
@@ -27,10 +27,6 @@ impl Unit for LengthUnit {
             Self::Micrometre => "µm",
             Self::Millimetre => "mm",
         })
-    }
-
-    fn largest() -> Self {
-        Self::Millimetre
     }
 }
 

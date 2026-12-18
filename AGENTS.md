@@ -19,8 +19,8 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 - After changing an API route or type, run `pnpm --dir web openapi` and commit the regenerated `openapi.json` and
   `schema.d.ts`; a test and CI reject stale ones.
 
-CI's `Required checks` runs the Rust and web checks on changes outside Markdown and `docs/`, and a whitespace check on
-docs. The Rust checks include `cargo deny check licenses bans sources`, configured in `deny.toml`.
+CI's `Required checks` runs the Rust, web and Docker image checks that the changed paths need, and a whitespace check
+on docs. The Rust checks include `cargo deny check licenses bans sources`, configured in `deny.toml`.
 
 ## Principles
 
@@ -28,8 +28,8 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
   operations; the web app displays costs, prices and stock, it never computes them.
 - Numbers are exact: money and quantities never use floating point, and are rounded only for display.
 - Never lose data implicitly: no destructive migration, startup step or command without explicit intent.
-- A deletion shows its impact: it cascades only to what cannot exist without the deleted item, and its confirmation
-  lists those items. Items that only refer to it, such as through a list value, stay and lose the reference.
+- What links to an item never blocks its deletion: its parts are deleted with it, and what needs it is deleted too
+  and what only uses it loses the value, unless they move to one replacement; records keep their own copy.
 - Weigh each edge case by its likelihood and what it breaks. Handle the nominal path and the errors it can meet;
   for unlikely situations, such as edits from two tabs at once, guard only what could corrupt stored data and
   accept a display that catches up later.
@@ -41,6 +41,8 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
   each error with when it happens. It stays true while the implementation changes, so it leaves out how the item
   works, what the code already says, where it is used and why it was written; the issue and the review belong in
   the PR.
+- The maintainer's latest decision, an issue or the code win over a design document that disagrees with them: flag
+  the stale document instead of following it, and fix a stale sentence by removing it rather than rewriting it.
 
 ## Pull requests
 
@@ -49,7 +51,7 @@ docs. The Rust checks include `cargo deny check licenses bans sources`, configur
 - Title a PR as a conventional commit, such as `feat: add the machines screen`, with the type `feat`, `fix`,
   `docs`, `chore` or `refactor`. The squash merge makes the title the commit on `main`, from which the changelog
   is generated. Issue titles are plain sentences.
-- [The approval policy](.claude/approvals.yml) decides which pull requests merge without the maintainer; the
+- [The approval policy](.github/approvals.yml) decides which pull requests merge without the maintainer; the
   maintainer squash-merges the others. Merging `main` into a branch dismisses an approval, so do it only to resolve
   a conflict.
 - The Rust CI jobs take several minutes; wait for `Required checks` instead of pushing again.

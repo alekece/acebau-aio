@@ -5,7 +5,7 @@ CREATE TYPE material_unit AS ENUM ('piece', 'metre', 'gram');
 CREATE TYPE material_kind AS ENUM ('component', 'packaging');
 
 -- Supplies that go into products, such as an E14 socket or a shipping box. The category is an entry of the material
--- categories; deleting it empties the category of its materials.
+-- categories; deleting it clears it.
 CREATE TABLE materials (
     id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
     name text NOT NULL UNIQUE,

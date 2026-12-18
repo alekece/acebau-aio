@@ -24,7 +24,7 @@ use crate::{
 pub struct ProductVersionFile {
     /// The version it belongs to; it never changes.
     pub product_version_id: ProductVersionId,
-    /// An entry of the file types, such as Notice; deleting the entry empties it.
+    /// An entry of the file types, such as Notice.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
     pub file_type_id: Option<ReferentialEntryId<FileTypes>>,
 }
@@ -352,15 +352,13 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
 mod tests {
     use std::cell::Cell;
 
-    use acebau_unit::Price;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database,
-        models::{NewProductVersion, Product, ProductVersion},
-        testing::{assert_repository_contract, file, name, product},
-        types::NonNegative,
+        models::{Product, ProductVersion},
+        testing::{assert_repository_contract, file, first_version, name, product, store_environment},
     };
 
     thread_local! {
@@ -371,17 +369,12 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+        let workshop = store_environment(&mut database, "Workshop").await;
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
 
         let version = database
             .repository::<ProductVersion>()
-            .insert(&(
-                desk.id,
-                NewProductVersion {
-                    price: Some(NonNegative::new(Price::new(50)).unwrap()),
-                    ..Default::default()
-                },
-            ))
+            .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
 
