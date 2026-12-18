@@ -1,11 +1,14 @@
 import type { Page } from '@playwright/test';
 
-import { expect, test } from './coverage.js';
-import { FakeApi } from './fake-api.js';
+import type { components } from '../src/lib/api/schema.js';
+import { created, type Client } from './seed.js';
+import { expect, test } from './services.js';
+
+type NewMachineModel = components['schemas']['MachineModel'];
 
 const LIST = '/machines?tab=models';
 
-const p1s = {
+const p1s: NewMachineModel = {
 	brand: 'Bambu Lab',
 	name: 'P1S',
 	power_consumption: '110',
@@ -13,9 +16,37 @@ const p1s = {
 	maintenance_cost: '55'
 };
 
-async function open(page: Page, api: FakeApi, path = LIST) {
-	await api.install(page);
-	await page.goto(path);
+/** Adds `list` in order, so the first gets the identifier 1. */
+async function addModels(api: Client, list: NewMachineModel[]) {
+	for (const body of list) created(await api.POST('/api/machine-models', { body }));
+}
+
+async function model(api: Client, id: number) {
+	return created(
+		await api.GET('/api/machine-models/{machine_model_id}', {
+			params: { path: { machine_model_id: id } }
+		})
+	);
+}
+
+async function models(api: Client) {
+	return created(await api.GET('/api/machine-models')).records;
+}
+
+/** The bodies the page sends from now on to create or change a machine model, in order. */
+function savedModels(page: Page) {
+	const bodies: unknown[] = [];
+
+	page.on('request', (request) => {
+		if (
+			['POST', 'PATCH'].includes(request.method()) &&
+			/^\/api\/machine-models(\/\d+)?$/.test(new URL(request.url()).pathname)
+		) {
+			bodies.push(request.postDataJSON());
+		}
+	});
+
+	return bodies;
 }
 
 function rows(page: Page) {
@@ -25,28 +56,25 @@ function rows(page: Page) {
 		.filter({ hasNot: page.getByRole('columnheader') });
 }
 
-test('lists models with sorting, search and pages of 15 rows', async ({ page }) => {
-	const api = new FakeApi(
-		[],
-		[
-			p1s,
-			{
-				brand: 'Prusa',
-				name: 'MK3S+',
-				power_consumption: '80',
-				average_lifetime: '108000000',
-				maintenance_cost: '80'
-			},
-			...Array.from({ length: 15 }, (_, index) => ({
-				...p1s,
-				brand: 'Creality',
-				name: `K${String(index + 1).padStart(2, '0')}`,
-				power_consumption: String(200 + index)
-			}))
-		]
-	);
+test('lists models with sorting, search and pages of 15 rows', async ({ page, api }) => {
+	await addModels(api, [
+		p1s,
+		{
+			brand: 'Prusa',
+			name: 'MK3S+',
+			power_consumption: '80',
+			average_lifetime: '108000000',
+			maintenance_cost: '80'
+		},
+		...Array.from({ length: 15 }, (_, index) => ({
+			...p1s,
+			brand: 'Creality',
+			name: `K${String(index + 1).padStart(2, '0')}`,
+			power_consumption: String(200 + index)
+		}))
+	]);
 
-	await open(page, api);
+	await page.goto(LIST);
 
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toContainText('Bambu Lab');
@@ -67,23 +95,21 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page }) 
 });
 
 test('searches models in the units they are shown in and sorts close decimals exactly', async ({
-	page
+	page,
+	api
 }) => {
-	const api = new FakeApi(
-		[],
-		[
-			{ ...p1s, brand: 'Anker', name: 'Higher', power_consumption: '200.000000000000001' },
-			{
-				...p1s,
-				brand: 'Bambu Lab',
-				name: 'H2D',
-				power_consumption: '200',
-				average_lifetime: '78840000'
-			}
-		]
-	);
+	await addModels(api, [
+		{ ...p1s, brand: 'Anker', name: 'Higher', power_consumption: '200.000000000000001' },
+		{
+			...p1s,
+			brand: 'Bambu Lab',
+			name: 'H2D',
+			power_consumption: '200',
+			average_lifetime: '78840000'
+		}
+	]);
 
-	await open(page, api);
+	await page.goto(LIST);
 
 	for (const shown of ['21900', '21 900', '21 900 h']) {
 		await page.getByPlaceholder('Rechercher…').fill(shown);
@@ -98,16 +124,16 @@ test('searches models in the units they are shown in and sorts close decimals ex
 	await expect(rows(page).first()).toContainText('Higher');
 });
 
-test('shows the last page left when deleting the only row of a page', async ({ page }) => {
-	const api = new FakeApi(
-		[],
+test('shows the last page left when deleting the only row of a page', async ({ page, api }) => {
+	await addModels(
+		api,
 		Array.from({ length: 16 }, (_, index) => ({
 			...p1s,
 			name: `K${String(index + 1).padStart(2, '0')}`
 		}))
 	);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await page.getByRole('button', { name: /page suivante/i }).click();
 	await expect(rows(page)).toHaveCount(1);
 	await rows(page).first().getByRole('button', { name: 'Supprimer' }).click();
@@ -118,16 +144,19 @@ test('shows the last page left when deleting the only row of a page', async ({ p
 });
 
 test('reopening a model waits for its save from the page left, so no save undoes another', async ({
-	page
+	page,
+	api
 }) => {
-	const api = new FakeApi([], [p1s]);
+	await addModels(api, [p1s]);
+
+	const saved = savedModels(page);
 	let startRename!: () => void;
 	let finishRename!: () => void;
 	const renameStarted = new Promise<void>((resolve) => (startRename = resolve));
 	const renameFinished = new Promise<void>((resolve) => (finishRename = resolve));
 	let patches = 0;
 
-	await open(page, api, '/machines/models/1');
+	await page.goto('/machines/models/1');
 	await page.route('**/api/machine-models/1', async (route) => {
 		if (route.request().method() !== 'PATCH' || patches++ > 0) return route.fallback();
 
@@ -151,17 +180,20 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	await page.locator('#model-maintenance').fill('70');
 	await page.locator('#model-maintenance').press('Tab');
 
-	await expect.poll(() => api.savedModels.length).toBe(2);
-	expect(api.savedModels).toEqual([{ name: 'P1S Combo' }, { maintenance_cost: '70' }]);
-	expect(api.models[0]).toMatchObject({ name: 'P1S Combo', maintenance_cost: '70' });
+	await expect.poll(() => saved.length).toBe(2);
+	expect(saved).toEqual([{ name: 'P1S Combo' }, { maintenance_cost: '70' }]);
+	await expect
+		.poll(async () => model(api, 1))
+		.toMatchObject({ name: 'P1S Combo', maintenance_cost: '70' });
 });
 
 test('adds a model in kilowatts, edits it on its page and deletes it from the list', async ({
-	page
+	page,
+	api
 }) => {
-	const api = new FakeApi();
+	const saved = savedModels(page);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await expect(rows(page)).toContainText(["Aucun modèle pour l'instant"]);
 
 	await page.getByRole('button', { name: 'Nouveau modèle' }).click();
@@ -180,7 +212,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
 	await expect(page.getByRole('heading', { name: 'Bambu Lab H2D' })).toBeVisible();
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
-	expect(api.savedModels[0]).toMatchObject({
+	expect(saved[0]).toMatchObject({
 		power_consumption: '200',
 		average_lifetime: '78840000',
 		maintenance_cost: '165'
@@ -188,8 +220,8 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 
 	await page.locator('#model-maintenance').fill('180');
 	await page.locator('#model-maintenance').press('Tab');
-	await expect.poll(() => api.models[0].maintenance_cost).toBe('180');
-	expect(api.savedModels.at(-1)).toEqual({ maintenance_cost: '180' });
+	await expect.poll(async () => (await model(api, 1)).maintenance_cost).toBe('180');
+	expect(saved.at(-1)).toEqual({ maintenance_cost: '180' });
 
 	await page.reload();
 	await expect(page.locator('#model-maintenance')).toHaveValue('180');
@@ -210,13 +242,13 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(h2d).toHaveCount(0);
-	expect(api.models).toHaveLength(0);
+	expect(await models(api)).toHaveLength(0);
 });
 
-test('saves a cleared maintenance as null on creation and on the page', async ({ page }) => {
-	const api = new FakeApi();
+test('saves a cleared maintenance as null on creation and on the page', async ({ page, api }) => {
+	const saved = savedModels(page);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await page.getByRole('button', { name: 'Nouveau modèle' }).click();
 
 	const dialog = page.getByRole('dialog');
@@ -229,26 +261,26 @@ test('saves a cleared maintenance as null on creation and on the page', async ({
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
-	expect(api.savedModels[0]).not.toHaveProperty('maintenance_cost');
-	expect(api.models[0].maintenance_cost).toBeNull();
+	expect(saved[0]).not.toHaveProperty('maintenance_cost');
+	expect((await model(api, 1)).maintenance_cost).toBeNull();
 
 	const maintenance = page.locator('#model-maintenance');
 
 	await maintenance.fill('165');
 	await maintenance.press('Tab');
-	await expect.poll(() => api.models[0].maintenance_cost).toBe('165');
+	await expect.poll(async () => (await model(api, 1)).maintenance_cost).toBe('165');
 
 	await maintenance.fill('');
 	await maintenance.press('Tab');
-	await expect.poll(() => api.models[0].maintenance_cost).toBeNull();
-	expect(api.savedModels.at(-1)).toEqual({ maintenance_cost: null });
+	await expect.poll(async () => (await model(api, 1)).maintenance_cost).toBeNull();
+	expect(saved.at(-1)).toEqual({ maintenance_cost: null });
 	await expect(page.getByText("Échec de l'enregistrement")).toHaveCount(0);
 });
 
-test('duplicates a model through the dialog, then opens the copy', async ({ page }) => {
-	const api = new FakeApi([], [p1s]);
+test('duplicates a model through the dialog, then opens the copy', async ({ page, api }) => {
+	await addModels(api, [p1s]);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 
 	const dialog = page.getByRole('dialog');
@@ -260,20 +292,20 @@ test('duplicates a model through the dialog, then opens the copy', async ({ page
 
 	await expect(page).toHaveURL(/\/machines\/models\/2$/);
 	await expect(page.getByRole('heading', { name: 'Bambu Lab P1S (copie)' })).toBeVisible();
-	expect(api.models[1]).toMatchObject({ ...p1s, name: 'P1S (copie)' });
+	expect(await model(api, 2)).toMatchObject({ ...p1s, name: 'P1S (copie)' });
 });
 
-test('says why a model request failed from its error code', async ({ page }) => {
-	const api = new FakeApi([], [p1s, { ...p1s, name: 'H2D' }]);
+test('says why a model request failed from its error code', async ({ page, api }) => {
+	await addModels(api, [p1s, { ...p1s, name: 'H2D' }]);
 
-	await open(page, api);
+	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 	await page.getByRole('dialog').locator('#model-name').fill('P1S');
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
 	await expect(page.getByRole('dialog')).toBeVisible();
-	expect(api.models).toHaveLength(2);
+	expect(await models(api)).toHaveLength(2);
 
 	await page.goto('/machines/models/2');
 	await page.locator('#model-name').fill('P1S');

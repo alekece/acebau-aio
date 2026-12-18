@@ -12,6 +12,25 @@ export function created<T>(result: { data?: T; error?: unknown }): T {
 	return result.data;
 }
 
+/** Uploads `content` as `name` through the file route and returns its stored identifier. */
+export async function upload(api: Client, name: string, content: Buffer | string): Promise<number> {
+	const data = typeof content === 'string' ? Buffer.from(content) : content;
+	const file = new File([new Uint8Array(data)], name);
+
+	return created(
+		await api.POST('/api/files', {
+			body: { file: file as unknown as string },
+			bodySerializer: () => {
+				const form = new FormData();
+
+				form.append('file', file);
+
+				return form;
+			}
+		})
+	).id;
+}
+
 /**
  * Fills the API at `baseUrl` with a small synthetic workshop through its routes: suppliers, an environment, machines,
  * materials and a filament with their offers, and a product. Does nothing when the API already has a supplier.
