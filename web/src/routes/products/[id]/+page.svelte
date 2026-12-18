@@ -34,6 +34,7 @@
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import FileDrop from '#lib/components/FileDrop.svelte';
+	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
@@ -193,6 +194,8 @@
 	let newOption = $state<OptionRow | null>(null);
 	let modelInput = $state<HTMLInputElement | null>(null);
 	let fileInput = $state<HTMLInputElement | null>(null);
+	let pickingModel = $state(false);
+	let pickingFile = $state(false);
 	let replacing: VersionFile | null = null;
 	let previewing = $state(false);
 	// What the variant dialog creates: a new variant, or a copy of its source.
@@ -912,7 +915,19 @@
 						/>
 					</Field.Group>
 				</Section>
-				<Section title={m.section_model()} framed={Boolean(shown.model)} class="xl:row-span-2">
+				<Section
+					title={m.section_model()}
+					framed={import.meta.env.DEV || Boolean(shown.model)}
+					class="xl:row-span-2"
+				>
+					{#snippet actions()}
+						{#if import.meta.env.DEV}
+							<Button variant="outline" onclick={() => (pickingModel = true)}>
+								{#if shown?.model}<FileUpIcon />{m.replace()}{:else}<PlusIcon
+									/>{m.product_file_add()}{/if}
+							</Button>
+						{/if}
+					{/snippet}
 					<FilePicker
 						bind:input={modelInput}
 						accept=".3mf,.step,.stp,.stl"
@@ -927,8 +942,10 @@
 							added={day.format(new Date(shown.model.added_at))}
 							download={fileContent(shown.model.id)}
 							onpreview={() => (previewing = true)}
-							onreplace={() => modelInput?.click()}
+							onreplace={import.meta.env.DEV ? undefined : () => modelInput?.click()}
 						/>
+					{:else if import.meta.env.DEV}
+						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
 					{:else}
 						<div class="flex flex-1">
 							<FileDrop
@@ -939,6 +956,9 @@
 								onfile={setModel}
 							/>
 						</div>
+					{/if}
+					{#if import.meta.env.DEV}
+						<LibraryPicker bind:open={pickingModel} field="model" />
 					{/if}
 				</Section>
 				<Section title={m.section_information()} padded class="xl:col-span-2">
@@ -994,11 +1014,17 @@
 				</Section>
 				<Section title={m.product_files()}>
 					{#snippet actions()}
-						<Button variant="outline" onclick={startFile}>
+						<Button
+							variant="outline"
+							onclick={() => (import.meta.env.DEV ? (pickingFile = true) : startFile())}
+						>
 							<PlusIcon />{m.product_file_add()}
 						</Button>
 					{/snippet}
 					<FilePicker bind:input={fileInput} label={m.replace()} onfile={replaceVersionFile} />
+					{#if import.meta.env.DEV}
+						<LibraryPicker bind:open={pickingFile} field="attachment" multiple />
+					{/if}
 					{#if shown.files.length}
 						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
 						<Table.Root>

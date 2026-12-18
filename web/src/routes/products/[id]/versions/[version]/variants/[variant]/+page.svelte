@@ -11,6 +11,7 @@
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import FilePicker from '#lib/components/FilePicker.svelte';
+	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
@@ -181,6 +182,7 @@
 	let deletion = $state<{ title: string; remove: () => Promise<unknown> }>();
 	let deleting = $state(false);
 	let photoInput = $state<HTMLInputElement | null>(null);
+	let pickingPhoto = $state(false);
 
 	// A new page starts from what the API saved.
 	$effect.pre(() => {
@@ -689,7 +691,7 @@
 					class="h-auto p-0 hover:opacity-80"
 					aria-label={m.variant_photo_choose()}
 					title={m.variant_photo_choose()}
-					onclick={() => photoInput?.click()}
+					onclick={() => (import.meta.env.DEV ? (pickingPhoto = true) : photoInput?.click())}
 				>
 					<Thumbnail src={photoOf(variant)} alt={variant.sku} class="size-12" />
 				</Button>
@@ -699,6 +701,9 @@
 					label={m.variant_photo_choose()}
 					onfile={choosePhoto}
 				/>
+				{#if import.meta.env.DEV}
+					<LibraryPicker bind:open={pickingPhoto} field="photo" description={variant.sku} />
+				{/if}
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{variant.sku}</h1>
 				{#if shown.pricing?.figures.complete === false}<Hint
 						problem
