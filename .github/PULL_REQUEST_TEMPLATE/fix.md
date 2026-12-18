@@ -8,9 +8,11 @@ Fixes #
 
 ## Verification
 
-<!-- How you reproduced the bug and saw it fixed, such as the regression test that failed before the fix.
-Add what you could not verify, and what a simplify or security pass changed or found. Leave out the checks CI
-runs on this PR. -->
+<!-- How you reproduced the bug and saw it fixed, such as the regression test that failed before the fix, and
+the revision you tested. For a visual or interaction bug, link the evidence artifact recorded for that revision;
+for a calculation bug, give the business examples you measured. Add what you could not verify, and what a
+simplify or security pass changed or found. Leave out the checks CI runs on this PR. After each push, update the
+revision and link, or mark the evidence as stale. -->
 
 ## Risk
 
