@@ -51,7 +51,7 @@ on docs. The Rust checks include `cargo deny check licenses bans sources`, confi
 - Title a PR as a conventional commit, such as `feat: add the machines screen`, with the type `feat`, `fix`,
   `docs`, `chore` or `refactor`. The squash merge makes the title the commit on `main`, from which the changelog
   is generated. Issue titles are plain sentences.
-- [The approval policy](.claude/approvals.yml) decides which pull requests merge without the maintainer; the
+- [The approval policy](.github/approvals.yml) decides which pull requests merge without the maintainer; the
   maintainer squash-merges the others. Merging `main` into a branch dismisses an approval, so do it only to resolve
   a conflict.
 - The Rust CI jobs take several minutes; wait for `Required checks` instead of pushing again.
