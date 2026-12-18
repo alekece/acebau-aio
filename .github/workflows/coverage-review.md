@@ -124,6 +124,7 @@ safe-outputs:
   report-failure-as-issue: false
   create-pull-request:
     title-prefix: "chore: cover "
+    branch-prefix: "chore/coverage-review/"
     draft: false
     fallback-as-issue: false
     max: 1
