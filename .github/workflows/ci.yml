@@ -57,7 +57,7 @@ jobs:
           while IFS= read -r file; do
             case "$file" in
               '' | *.md | docs/*) ;;
-              crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) rust=true image=true ;;
+              crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) rust=true web=true image=true ;;
               rustfmt.toml | clippy.toml | deny.toml) rust=true ;;
               # A Rust test compares the committed API contract with the one the code generates.
               web/src/lib/api/openapi.json) rust=true web=true image=true ;;
@@ -177,6 +177,9 @@ jobs:
         with:
           # diff-cover compares with the base branch
           fetch-depth: 0
+      # Use the toolchain pinned in rust-toolchain.toml for the browser tests' API.
+      - run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json

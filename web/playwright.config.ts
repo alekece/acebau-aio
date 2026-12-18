@@ -7,10 +7,10 @@ const PORT = process.env.CI ? 4173 : checkoutPort(process.cwd());
 // `PLAYWRIGHT_EVIDENCE` records a screenshot, a video and a trace of every test.
 const EVIDENCE = !!process.env.PLAYWRIGHT_EVIDENCE;
 
-// Headless browser tests of the built app; each test fakes the API with `page.route` and records its coverage.
+// Headless browser tests of the built app, recording coverage against the real or faked API.
 export default defineConfig({
 	testDir: 'tests',
-	globalSetup: './tests/coverage-setup.ts',
+	globalSetup: ['./tests/coverage-setup.ts', './tests/services-setup.ts'],
 	globalTeardown: './tests/coverage-teardown.ts',
 	fullyParallel: true,
 	forbidOnly: !!process.env.CI,
