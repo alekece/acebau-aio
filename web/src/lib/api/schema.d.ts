@@ -1888,10 +1888,17 @@ export interface components {
 			/** @description Unique among pieces. */
 			reference: components['schemas']['NonBlank'];
 		};
-		/** @description A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number. */
+		/** @description A version to add to a printed piece: blank, or starting from parts of one of the piece's versions. */
 		NewPrintedPieceVersion: {
+			/** @description Whether a copy starts with the description of the version it copies; `true` by default. */
+			copy_description?: boolean;
+			/**
+			 * @description Whether a copy starts with the file of the version it copies, as a copy sharing its content; `true` by
+			 *     default.
+			 */
+			copy_file?: boolean;
 			copy_from?: components['schemas']['PrintedPieceVersionId'] | null;
-			/** @description Whether a copy also starts with copies of the print profiles of the version it copies; `true` by default. */
+			/** @description Whether a copy starts with copies of the print profiles of the version it copies; `true` by default. */
 			copy_print_profiles?: boolean;
 		};
 		/** @description A product to create. */

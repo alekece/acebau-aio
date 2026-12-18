@@ -39,13 +39,16 @@ pub struct PrintedPieceVersion {
     pub file_id: Option<FileId>,
 }
 
-/// A version to add to a printed piece: blank, or a copy of one of the piece's versions but for its number.
+/// A version to add to a printed piece: blank, or starting from parts of one of the piece's versions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NewPrintedPieceVersion {
-    /// The version of the same piece to copy: its description, and its file as a copy sharing its content. Without
-    /// it, the version starts blank.
+    /// The version of the same piece to copy the parts asked for from. Without it, the version starts blank.
     pub copy_from: Option<PrintedPieceVersionId>,
-    /// Whether a copy also starts with copies of the print profiles of the version it copies.
+    /// Whether a copy starts with the description of the version it copies.
+    pub copy_description: bool,
+    /// Whether a copy starts with the file of the version it copies, as a copy sharing its content.
+    pub copy_file: bool,
+    /// Whether a copy starts with copies of the print profiles of the version it copies.
     pub copy_print_profiles: bool,
 }
 
@@ -258,7 +261,11 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             None => None,
         };
 
-        let file_id = match source.as_ref().and_then(|source| source.file_id) {
+        let file_id = match source
+            .as_ref()
+            .filter(|_| new.copy_file)
+            .and_then(|source| source.file_id)
+        {
             Some(source_file_id) => Some(transaction.repository::<File>().copy(source_file_id).await?.id),
             None => None,
         };
@@ -271,7 +278,12 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         )
         .bind(*printed_piece_id)
         .bind(number)
-        .bind(source.as_ref().and_then(|source| source.description.clone()))
+        .bind(
+            source
+                .as_ref()
+                .filter(|_| new.copy_description)
+                .and_then(|source| source.description.clone()),
+        )
         .bind(file_id)
         .bind(new.copy_from)
         .fetch_optional(transaction.executor())
@@ -549,6 +561,8 @@ mod tests {
             printed_piece_id,
             NewPrintedPieceVersion {
                 copy_from: None,
+                copy_description: false,
+                copy_file: false,
                 copy_print_profiles: false,
             },
         );
@@ -578,6 +592,8 @@ mod tests {
                         base.id,
                         NewPrintedPieceVersion {
                             copy_from: None,
+                            copy_description: false,
+                            copy_file: false,
                             copy_print_profiles: false,
                         },
                     ),

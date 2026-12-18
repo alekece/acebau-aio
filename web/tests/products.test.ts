@@ -211,16 +211,17 @@ async function addFile(page: Page, content: ReturnType<typeof file>, type: strin
 	await expect(dialog).toBeHidden();
 }
 
-/** Adds a version to the product shown, starting from the price, description and files of the current one or not. */
+/**
+ * Adds a version to the product shown at `price`, or the current price without, starting from the description and
+ * files of the current one or not.
+ */
 async function addVersion(page: Page, copyDetails = true, price?: string) {
 	await page.getByRole('button', { name: 'Nouvelle version' }).click();
 
 	const dialog = page.getByRole('dialog', { name: 'Nouvelle version' });
 
-	if (!copyDetails) {
-		await dialog.getByLabel('Reprendre le prix, la description et les fichiers').click();
-		await dialog.locator('#version-price').fill(price ?? '');
-	}
+	if (price) await dialog.locator('#version-price').fill(price);
+	if (!copyDetails) await dialog.getByLabel('Reprendre la description et les fichiers').click();
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(dialog).toBeHidden();
 }
@@ -516,6 +517,28 @@ test('a new version can start from another price, without the files', async ({ p
 	await expect(page.locator('#product-description')).toHaveValue('');
 	await expect(page.getByText('Aucun fichier')).toBeVisible();
 	expect(await currentVersionOf(api, 1)).toMatchObject({ price: '139', description: null });
+});
+
+test('a new version can change the price and keep the description and files', async ({
+	page,
+	api
+}) => {
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+
+	await page.goto('/products/1');
+	await page.locator('#product-description').fill('Première version.');
+	await page.locator('#product-name').click();
+	await addFile(page, file('notice.pdf', 'v1'), 'Notice');
+
+	await addVersion(page, true, '139');
+	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
+	await expect(page.locator('#product-price')).toHaveValue('139');
+	await expect(page.locator('#product-description')).toHaveValue('Première version.');
+	await expect(page.getByText('notice.pdf')).toBeVisible();
+	expect(await currentVersionOf(api, 1)).toMatchObject({
+		price: '139',
+		description: 'Première version.'
+	});
 });
 
 test('deletes versions down to the product, a replacement becoming current, the picker greying out the deleted numbers', async ({
