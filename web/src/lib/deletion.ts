@@ -17,6 +17,8 @@ export type Deletion = {
 	impact: () => Promise<DeletionImpact[]>;
 	/** Absent when the item's kind offers no replacement. */
 	replacements?: () => Promise<Replacement[]>;
+	/** Adds a replacement named `name`; absent when the kind offers no new replacement. */
+	create?: (name: string) => Promise<Replacement>;
 	action: (replacementId: number | undefined) => Promise<unknown>;
 };
 

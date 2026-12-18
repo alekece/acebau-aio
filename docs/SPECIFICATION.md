@@ -358,9 +358,8 @@ Products, Machines and Display.
   deleted with their value, and the materials, filaments, version files and options losing their category, kind, file
   type or value. « Remplacer par… » offers the other entries of the same referential. A collection or product category
   that products take lists them as requiring a replacement: « Remplacer par… » then offers no « Aucun remplacement »,
-  and the deletion waits until one is picked; with no other term in the vocabulary, the deletion is refused and the
-  confirmation says why. An attribute lists its values and its options, each taking the variants taking one of its
-  values, without a replacement.
+  and the deletion waits until one is picked or a new term is typed, added when the deletion is confirmed. An attribute
+  lists its values and its options, each taking the variants taking one of its values, without a replacement.
 
 ### Products
 

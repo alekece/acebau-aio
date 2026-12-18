@@ -354,6 +354,11 @@
 				(await listEntries(referential.id))
 					.filter((entry) => entry.id !== value.id)
 					.map((entry) => ({ id: entry.id, label: entry.name })),
+			create: async (name) => {
+				const entry = await addEntry(referential.id, { name });
+
+				return { id: entry.id, label: entry.name };
+			},
 			action: async (replacementId) => {
 				await deleteEntry(referential.id, value.id, replacementId);
 				list.deleted(value.id);

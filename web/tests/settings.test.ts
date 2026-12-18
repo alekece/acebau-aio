@@ -384,17 +384,21 @@ test('refuses a value replacement making two variants alike, and a collection de
 	await confirmation.getByRole('button', { name: 'Annuler' }).click();
 	expect(api.products).toHaveLength(1);
 
-	// With Vela gone, nothing can take Borea's place in the product.
+	// With Vela gone, a new collection typed in the field takes Borea's place in the product.
 	await row(page, 1).getByRole('button', { name: 'Retirer' }).click();
 	await remove.click();
 	await expect(confirmation).toBeHidden();
 	await row(page, 0).getByRole('button', { name: 'Retirer' }).click();
-	await expect(confirmation.getByRole('alert')).toHaveText(
-		"Suppression impossible : des produits utilisent ce terme et aucun autre terme ne peut le remplacer. Ajoutez-en un ou changez-les de terme d'abord."
-	);
-	await expect(confirmation.getByLabel('Remplacer par')).toHaveCount(0);
 	await expect(remove).toBeDisabled();
-	expect(api.entries('collection').map((entry) => entry.name)).toEqual(['Borea']);
+	await confirmation.getByLabel('Remplacer par').click();
+	await page.getByPlaceholder('Rechercher').fill('Nova');
+	await page.getByRole('option', { name: 'Créer « Nova »' }).click();
+	await expect(confirmation.getByRole('row', { name: /Lampe Borea/ })).toContainText('Remplacé');
+	await remove.click();
+	await expect(confirmation).toBeHidden();
+	const nova = api.entries('collection').find((entry) => entry.name === 'Nova')!;
+	expect(api.entries('collection').map((entry) => entry.name)).toEqual(['Nova']);
+	expect(api.products[0].collection_id).toBe(nova.id);
 });
 
 test('shows why an attribute change is refused', async ({ page }) => {
