@@ -208,14 +208,15 @@ jobs:
           cache-to: type=gha,scope=web,mode=max
 
   required-checks:
-    # A description edit leaves the verdict of the run it follows in place: under another name, its skipped job
-    # cannot pass for that verdict.
+    # A description edit leaves the verdict of the run it follows in place: under another name, this job cannot pass
+    # for that verdict. It runs anyway, since GitHub names a skipped job after the unevaluated expression.
     name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Description edit' || 'Required checks' }}
-    if: always() && !inputs.coverage_only && (github.event.action != 'edited' || github.event.changes.base)
+    if: always() && !inputs.coverage_only
     needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
     steps:
       - name: Require the expected CI results
+        if: github.event.action != 'edited' || github.event.changes.base
         env:
           CHANGES: ${{ needs.changes.result }}
           RUST: ${{ needs.changes.outputs.rust }}
