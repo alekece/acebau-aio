@@ -1,0 +1,115 @@
+import createClient from 'openapi-fetch';
+
+import type { paths } from '../src/lib/api/schema.js';
+
+type Client = ReturnType<typeof createClient<paths>>;
+
+/** The data of a request that succeeded; throws the API's error otherwise. */
+function created<T>(result: { data?: T; error?: unknown }): T {
+	if (result.data === undefined) throw new Error(`Seeding failed: ${JSON.stringify(result.error)}`);
+
+	return result.data;
+}
+
+/**
+ * Fills the API at `baseUrl` with a small synthetic workshop through its routes: suppliers, an environment, machines,
+ * materials and a filament with their offers, and a product. Does nothing when the API already has a supplier.
+ */
+export async function seed(baseUrl: string): Promise<void> {
+	const api: Client = createClient<paths>({ baseUrl });
+	const suppliers = created(await api.GET('/api/suppliers'));
+	if (suppliers.total > 0) return;
+
+	const plastics = created(
+		await api.POST('/api/suppliers', {
+			body: {
+				name: 'Plastiques Bretons',
+				email: 'contact@example.com',
+				website: 'https://example.com'
+			}
+		})
+	);
+	const packaging = created(
+		await api.POST('/api/suppliers', { body: { name: 'Cartonnerie du Port' } })
+	);
+	const workshop = created(
+		await api.POST('/api/environments', {
+			body: {
+				name: 'Atelier',
+				electricity_price: '0.25',
+				labour_rate: '30',
+				usage: '0.5',
+				fixed_costs: '1200'
+			}
+		})
+	);
+	const model = created(
+		await api.POST('/api/machine-models', {
+			body: {
+				brand: 'Bambu Lab',
+				name: 'X1 Carbon',
+				power_consumption: '350',
+				average_lifetime: '18000000',
+				maintenance_cost: '150'
+			}
+		})
+	);
+
+	for (const nickname of ['Gauche', 'Droite']) {
+		created(
+			await api.POST('/api/machines', {
+				body: {
+					nickname,
+					machine_model_id: model.id,
+					environment_id: workshop.id,
+					nozzle_diameter: '400',
+					printed_time: '0',
+					purchase_price: '1500',
+					state: 'available'
+				}
+			})
+		);
+	}
+
+	const socket = created(
+		await api.POST('/api/materials', {
+			body: { name: 'Douille E27', unit: 'piece', category: { name: 'Électricité' } }
+		})
+	);
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: socket.id } },
+			body: { supplier_id: plastics.id, lot_price: '12', quantity_per_lot: '10' }
+		})
+	);
+
+	const box = created(
+		await api.POST('/api/materials', {
+			body: { name: 'Carton 30 cm', unit: 'piece', kind: 'packaging' }
+		})
+	);
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: box.id } },
+			body: { supplier_id: packaging.id, lot_price: '45', quantity_per_lot: '50' }
+		})
+	);
+
+	const filament = created(
+		await api.POST('/api/filaments', {
+			body: { brand: 'Polymaker', colour: 'Blanc coton', shade: '#f4f1ea', kind: { name: 'PLA' } }
+		})
+	);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: filament.id } },
+			body: { supplier_id: plastics.id, lot_price: '25', quantity_per_lot: '1000' }
+		})
+	);
+
+	created(
+		await api.POST('/api/products', {
+			body: { name: 'Lampe Galet', category: { name: 'Lampe' }, collection: { name: 'Littoral' } }
+		})
+	);
+}
