@@ -426,8 +426,6 @@
 	"file_library_no_model": "Aucun modèle 3D",
 	"file_library_delete_one": "Supprimer le fichier ?",
 	"file_library_delete_description": "La suppression est définitive. Les entités listées perdent leur lien.",
-	"file_library_bad_format": "Le format du fichier ne convient pas à ce champ.",
-	"file_library_import_failed": "L’importation a échoué.",
 	"file_library_select": "Sélectionner {name}",
 	"file_library_view": "Voir {name}",
 	"file_library_imported": "{name} importé.",

@@ -78,8 +78,8 @@ Every screen follows the same rules, so what is learnt on one works on the other
   cancelled; removing a row asks first.
 - **Files.** Adding or changing a file opens one dialog, the library picker, which also imports a new file. A 3D
   model shows as a card with the picture saved in its file. Clicking its picture opens the model in 3D, to rotate,
-  zoom and pan. The card's actions download it, change the file linked to the item or detach it. A block of files
-  has its action at the right of its title: « Ajouter un fichier », or « Remplacer » once its single file is set.
+  zoom and pan. The card's actions download it or detach it. A block of files has its action at the right of its
+  title: « Ajouter un fichier », or « Remplacer » once its single file is set.
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
   machine states (available, in maintenance, broken).
 - **Costs.** A manufacturing cost shows one value: at best quality by default, or at best price, as set in the
@@ -382,7 +382,7 @@ product or variant leaves the file in the library.
   first in the table, checked. A picked file keeps its type.
 - Only files with content compatible with the field appear. A printed piece version takes 3MF, an assembled
   product model takes 3MF, STEP, STP or STL, and a variant photo takes an image. Attachments accept any format.
-- In the picker and the preview, only the table scrolls. The title, preview image and actions stay visible.
+- In the picker, only the table scrolls. The title, search, type filter, import and actions stay visible.
 
 ### Deleting files
 

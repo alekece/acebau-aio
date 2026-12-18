@@ -426,8 +426,6 @@
 	"file_library_no_model": "No 3D model",
 	"file_library_delete_one": "Delete this file?",
 	"file_library_delete_description": "Deletion is permanent. The listed entities lose their link.",
-	"file_library_bad_format": "This file format is incompatible with the field.",
-	"file_library_import_failed": "Import failed.",
 	"file_library_select": "Select {name}",
 	"file_library_view": "View {name}",
 	"file_library_imported": "{name} imported.",
