@@ -271,10 +271,11 @@ test('lists products with their current version and its price, and opens one', a
 });
 
 test('a failed figures refresh does not lose a later edit back to the original price', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([['M', 'Café']]);
-	await open(page, api, '/products/1');
+	await seedLamp(api, [['M', 'Café']]);
+	await page.goto('/products/1');
 	const product = page.locator('#product-price');
 	await expect(product).toHaveValue('157.5');
 	await page.route(
@@ -284,10 +285,10 @@ test('a failed figures refresh does not lose a later edit back to the original p
 	);
 	await product.fill('170');
 	await product.press('Tab');
-	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('170');
+	await expect.poll(async () => (await currentVersionOf(api, 1))?.price).toBe('170');
 	await product.fill('157.5');
 	await product.press('Tab');
-	await expect.poll(() => api.currentVersionOf(api.products[0])?.price).toBe('157.5');
+	await expect.poll(async () => (await currentVersionOf(api, 1))?.price).toBe('157.5');
 
 	await page.getByRole('link', { name: 'NUV-LAM-M-CA' }).click();
 	const variant = page.locator('#variant-price');
@@ -299,11 +300,11 @@ test('a failed figures refresh does not lose a later edit back to the original p
 	);
 	await variant.fill('170');
 	await variant.press('Tab');
-	await expect.poll(() => api.variants[0].price).toBe('170');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBe('170');
 	await expect(page.getByText('Coût de fabrication', { exact: true })).toHaveCount(0);
 	await variant.fill('');
 	await variant.press('Tab');
-	await expect.poll(() => api.variants[0].price).toBeNull();
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBeNull();
 	await expect(page.getByText('Coût de fabrication', { exact: true })).toBeVisible();
 });
 
@@ -989,45 +990,115 @@ function variantRow(page: Page, sku: string) {
 }
 
 test('shows API figures, explains incomplete costs and warns only for flagged margins', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([
+	await seedLamp(api, [
 		['M', 'Café'],
 		['L', 'Lin']
 	]);
-	api.addRecipeLine(1, { kind: 'material', material_id: 1, quantity: '1' });
-	api.addRecipeLine(1, { kind: 'material', material_id: 2, quantity: '1' });
-	api.variantCosts.set(1, {
-		product_variant_id: 1,
-		complete: false,
-		labour_cost: '4',
-		manufacturing_cost: { best_price: '12.4', best_quality: '12.4' },
-		recipe_lines: [
-			{ recipe_line_id: api.recipeLines[0].id, cost: null, missing: 'material_without_offer' },
-			{
-				recipe_line_id: api.recipeLines[1].id,
-				cost: { best_price: '0.3', best_quality: '0.4' },
-				missing: null
+	const supplier = created(await api.POST('/api/suppliers', { body: { name: 'Filéo' } }));
+	const machineModel = created(
+		await api.POST('/api/machine-models', {
+			body: {
+				brand: 'Bambu Lab',
+				name: 'P1S',
+				power_consumption: '1000',
+				average_lifetime: '36000000',
+				maintenance_cost: '0'
 			}
-		]
-	});
-	api.variantFigures.set(1, {
-		product_variant_id: 1,
-		price: '120',
-		reseller_price: '54',
-		complete: false,
-		unpriced_lines: 1,
-		manufacturing_cost: {
-			printing: '6',
-			materials: '2',
-			packaging: '0.4',
-			labour: '4',
-			total: '12.4'
-		},
-		direct_margin: { rate: '0.38', under_target: true },
-		reseller_margin: { rate: '0.49', under_target: null }
-	});
-	await open(page, api, '/products/1/versions/2/variants/1');
+		})
+	);
+	created(
+		await api.POST('/api/machines', {
+			body: {
+				nickname: 'Bambi',
+				machine_model_id: machineModel.id,
+				environment_id: 1,
+				purchase_price: '0',
+				additional_parts: '0',
+				nozzle_diameter: '400',
+				purchase_date: null,
+				printed_time: '0',
+				state: 'available'
+			}
+		})
+	);
+	created(
+		await api.POST(
+			'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+			{
+				params: { path: { printed_piece_id: 1, printed_piece_version_id: 2 } },
+				body: {
+					machine_model_id: machineModel.id,
+					nozzle_diameter: '400',
+					printing_time: '3600',
+					filament_mass: '100',
+					pieces_per_plate: 1,
+					quality: 5
+				}
+			}
+		)
+	);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: 1 } },
+			body: { supplier_id: supplier.id, lot_price: '20', quantity_per_lot: '1000' }
+		})
+	);
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: 2 } },
+			body: { supplier_id: supplier.id, lot_price: '4', quantity_per_lot: '10' }
+		})
+	);
+	created(
+		await api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { labour_time: '5400' }
+		})
+	);
+	created(
+		await api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } },
+				body: { price: '120' }
+			}
+		)
+	);
+	const recipePath = {
+		params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } }
+	};
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ ...recipePath, body: { kind: 'material', material_id: 1, quantity: '1' } }
+		)
+	);
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{ ...recipePath, body: { kind: 'material', material_id: 2, quantity: '1' } }
+		)
+	);
+	created(
+		await api.POST(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines',
+			{
+				...recipePath,
+				body: {
+					kind: 'printed_piece',
+					printed_piece_id: 1,
+					printed_piece_version_id: 2,
+					filament_id: 1,
+					count: 1
+				}
+			}
+		)
+	);
+
+	await page.goto('/products/1/versions/2/variants/1');
 	const block = (label: string) => page.getByText(label, { exact: true }).first().locator('../..');
 	const labelHint = (label: string) =>
 		page.getByText(label, { exact: true }).first().locator('..').getByRole('button');
@@ -1039,46 +1110,46 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 		await expect(tooltip).toHaveText('Coût incomplet');
 	}
 	const cost = block('Coût de fabrication');
-	await expect(cost).toContainText('≥ 12,40 €');
+	await expect(cost).toContainText('≥ 32,76 €');
 	await expect(cost.getByRole('button')).toHaveCount(1);
 	await labelHint('Coût de fabrication').hover();
 	await expect(tooltip).toContainText('Impression');
-	await expect(tooltip).toContainText('6,00 €');
+	await expect(tooltip).toContainText('2,36 €');
 	await incompleteHint(
 		page
 			.getByRole('heading', { name: 'NUV-LAM-M-CA' })
 			.locator('..')
 			.getByRole('button', { name: "Plus d'informations" })
 	);
-	const direct = block('Marge directe');
-	await expect(direct).toContainText('≤ 38 %');
-	await expect(direct.locator('span.text-warning')).toHaveText('≤ 38 %');
-	await expect(direct.getByRole('button')).toHaveCount(1);
-	await expect(labelHint('Marge directe').locator('svg.lucide-info')).toBeVisible();
-	await labelHint('Marge directe').hover();
-	await expect(tooltip).toHaveText('Objectif : 70 %');
-	await expect(block('Marge revendeur').locator('.text-warning')).toHaveCount(0);
+	const reseller = block('Marge revendeur');
+	await expect(reseller).toContainText('≤ 39,9 %');
+	await expect(reseller.locator('span.text-warning')).toHaveText('≤ 39,9 %');
+	await expect(reseller.getByRole('button')).toHaveCount(1);
+	await expect(labelHint('Marge revendeur').locator('svg.lucide-info')).toBeVisible();
 	await labelHint('Marge revendeur').hover();
 	await expect(tooltip).toHaveText('Objectif : 45 %');
+	await expect(block('Marge directe').locator('.text-warning')).toHaveCount(0);
+	await labelHint('Marge directe').hover();
+	await expect(tooltip).toHaveText('Objectif : 70 %');
 	await block('Prix HT').getByRole('button').hover();
-	await expect(tooltip).toContainText('54,00 €');
+	await expect(tooltip).toContainText('54,55 €');
 	await page.getByRole('cell').getByRole('button', { name: 'Coût', exact: true }).hover();
 	await expect(tooltip).toContainText('aucune offre');
 	await expect(page.getByRole('row').filter({ hasText: 'Boîte kraft' })).toContainText('0,40 €');
 	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
 	await page.getByRole('columnheader', { name: 'Coût' }).getByRole('button').click();
-	await expect(recipeElements(page)).toHaveText(['Boîte kraft', 'Câble textile']);
+	await expect(recipeElements(page)).toHaveText(['NUV-SOCLE-M', 'Boîte kraft', 'Câble textile']);
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
 	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
 	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
-	await expect(incomplete).toContainText('≥ 12,40 €');
+	await expect(incomplete).toContainText('≥ 32,76 €');
 	await incompleteHint(
 		incomplete.getByRole('cell').filter({ hasText: 'NUV-LAM-M-CA' }).getByRole('button')
 	);
 	await expect(
-		incomplete.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+		incomplete.getByRole('cell').filter({ hasText: '≤ 39,9 %' }).getByRole('button')
 	).toHaveCount(0);
 	await expect(
 		variantRow(page, 'NUV-LAM-L-LI')
@@ -1099,9 +1170,9 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	await breadcrumb(page).click();
 	const product = rows(page).first();
 	await expect(product).toContainText('≥ 120,00 €');
-	await expect(product).toContainText('≤ 38 %');
+	await expect(product).toContainText('≤ 39,9 %');
 	await expect(
-		product.getByRole('cell').filter({ hasText: '≤ 38 %' }).getByRole('button')
+		product.getByRole('cell').filter({ hasText: '≤ 39,9 %' }).getByRole('button')
 	).toHaveCount(0);
 	await incompleteHint(
 		product.getByRole('cell').filter({ hasText: 'Lampe Nuvo' }).getByRole('button')
@@ -1116,26 +1187,26 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 });
 
 test('a negative margin uses the error colour, but zero below target only warns', async ({
-	page
+	page,
+	api
 }) => {
-	const api = withLamp([['M', 'Café']]);
-	api.variantFigures.set(1, {
-		product_variant_id: 1,
-		price: '20',
-		reseller_price: '16',
-		complete: true,
-		unpriced_lines: 0,
-		manufacturing_cost: {
-			printing: '0',
-			materials: '0',
-			packaging: '0',
-			labour: '20',
-			total: '20'
-		},
-		direct_margin: { rate: '0', under_target: true },
-		reseller_margin: { rate: '-0.25', under_target: true }
-	});
-	await open(page, api, '/products/1/versions/2/variants/1');
+	await seedLamp(api, [['M', 'Café']]);
+	created(
+		await api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { labour_time: '3600', reseller_divider: '1.25' }
+		})
+	);
+	created(
+		await api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: 1 } },
+				body: { price: '20' }
+			}
+		)
+	);
+	await page.goto('/products/1/versions/2/variants/1');
 	const negative = page.getByText('-25 %', { exact: true });
 	await expect(negative).toHaveClass(/text-destructive/);
 	await expect(negative).not.toHaveClass(/text-warning/);
@@ -1420,10 +1491,16 @@ async function addRecipeLine(page: Page, element: string, quantity: string, fila
 	await expect(page.locator('#line-new-element')).toHaveCount(0);
 }
 
-test('previews the cost of a complete recipe line without saving it', async ({ page }) => {
-	const api = withLamp([['M', 'Café']]);
-	api.recipeCostPreview = { cost: { best_price: '1.21', best_quality: '1.98' } };
-	await open(page, api, '/products/1/versions/2/variants/1');
+test('previews the cost of a complete recipe line without saving it', async ({ page, api }) => {
+	await seedLamp(api, [['M', 'Café']]);
+	const supplier = created(await api.POST('/api/suppliers', { body: { name: 'Filéo' } }));
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: 1 } },
+			body: { supplier_id: supplier.id, lot_price: '13.2', quantity_per_lot: '10' }
+		})
+	);
+	await page.goto('/products/1/versions/2/variants/1');
 	await page.getByRole('button', { name: 'Nouvel élément' }).click();
 	await page.locator('#line-new-element').click();
 	await page.getByRole('option', { name: 'Câble textile', exact: true }).click();
@@ -1431,7 +1508,7 @@ test('previews the cost of a complete recipe line without saving it', async ({ p
 	await expect(
 		page.getByRole('row').filter({ has: page.locator('#line-new-element') })
 	).toContainText('1,98 €');
-	expect(api.recipeLines).toHaveLength(0);
+	expect(await recipeOf(api, 1)).toHaveLength(0);
 });
 
 /** The elements of the recipe shown, in the order of its rows. */
