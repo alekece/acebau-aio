@@ -15,7 +15,13 @@
 	import { page } from '$app/state';
 	import { ApiError } from '#lib/api/errors.js';
 	import { api } from '#lib/api/client.js';
-	import { euros, fileSize } from '#lib/format.js';
+	import { fileSize } from '#lib/format.js';
+	import Big from 'big.js';
+	import FigureValue from '../FigureValue.svelte';
+	import ProductFigures from '../ProductFigures.svelte';
+	import MarginCells from '../MarginCells.svelte';
+	import Hint from '#lib/components/Hint.svelte';
+	import type { VersionFigures } from '../products.js';
 	import { modelFormat } from '#lib/model-format.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import ShownValue from '#lib/components/ShownValue.svelte';
@@ -83,7 +89,8 @@
 		previewVariantSku,
 		productForm,
 		productName,
-		readLabourCost,
+		readVersionFigures,
+		marginTarget,
 		removeVersionFile,
 		valueNames,
 		variantOptions,
@@ -101,7 +108,6 @@
 	} from '../products.js';
 	import VariantFields from '../VariantFields.svelte';
 
-	const euro = euros();
 	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
 
 	/** The fields of the form, by the identifier of their input, with the part of the product each one changes. */
@@ -125,7 +131,7 @@
 		record: ProductRecord;
 		versions: ProductVersion[];
 		current: ProductVersion | null;
-		labourCost: string | null;
+		figures: VersionFigures | null;
 		model?: StoredFile;
 		files: VersionFile[];
 		options: ProductVersionOption[];
@@ -168,8 +174,8 @@
 	// The options a variant takes a value of, as saved.
 	const variantChoices = $derived(shown ? variantOptions(shown.options, attributes) : []);
 
-	/** The variant's price, its version's when it has none of its own. */
-	const priceOf = (variant: ProductVariant) => variant.price ?? shown?.current?.price ?? '0';
+	const figuresOf = (variant: ProductVariant) =>
+		shown?.figures?.variants.find((item) => item.product_variant_id === variant.id);
 	const optionsOf = (variant: ProductVariant) => valueNames(variant, attributes).join(' · ');
 
 	const variantView = new TableView(
@@ -177,7 +183,7 @@
 		{
 			sku: (variant) => variant.sku,
 			options: (variant) => optionsOf(variant),
-			price: (variant) => Number(priceOf(variant))
+			price: (variant) => new Big(figuresOf(variant)?.price ?? '0')
 		},
 		'table'
 	);
@@ -242,9 +248,9 @@
 			ApiError.unwrap(api.GET('/api/products/{product_id}/versions', params))
 		]);
 		const current = versions.find((item) => item.id === record.current_version_id) ?? null;
-		const [labourCost, model, files, options, variants] = current
+		const [figures, model, files, options, variants] = current
 			? await Promise.all([
-					readLabourCost(id, current.id),
+					readVersionFigures(id, current.id),
 					current.model_file_id ? readFile(current.model_file_id) : undefined,
 					listVersionFiles(id, current.id),
 					listOptions(id, current.id),
@@ -252,7 +258,7 @@
 				])
 			: [null, undefined, [], [], []];
 
-		return { id, record, versions, current, labourCost, model, files, options, variants };
+		return { id, record, versions, current, figures, model, files, options, variants };
 	}
 
 	function showVocabularies(read: Vocabularies) {
@@ -389,17 +395,16 @@
 				})
 			);
 
-			// The labour time and the environment change what the labour costs.
-			const labourCost =
-				field === 'labour_time' || field === 'environment_id'
-					? await readLabourCost(id, updated.id)
-					: undefined;
+			const figures = await readVersionFigures(id, updated.id).catch((error: unknown) => {
+				toast.error(ApiError.message(error));
+				return null;
+			});
 
 			if (shown?.id === id) {
 				shown.versions = shown.versions.map((item) => (item.id === updated.id ? updated : item));
 				if (shown.current?.id === updated.id) {
 					shown.current = updated;
-					if (labourCost !== undefined) shown.labourCost = labourCost;
+					shown.figures = figures;
 				}
 			}
 		}
@@ -883,6 +888,7 @@
 		</div>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
+		{#if shown.figures}<ProductFigures figures={shown.figures} />{/if}
 		<form
 			class="flex flex-col gap-8"
 			onchange={fieldLeft}
@@ -898,7 +904,8 @@
 							categories={names.categories}
 							collections={names.collections}
 							{environments}
-							labourCost={shown.labourCost}
+							labourCost={shown.figures?.labour_cost}
+							resellerPrice={shown.figures?.version_reseller_price}
 							onchange={save}
 							part="price"
 						/>
@@ -1060,11 +1067,19 @@
 								class="w-28"
 								end
 							/>
+							<Table.Head class="text-right">{m.figure_cost()}</Table.Head>
+							<Table.Head class="text-right" hint={marginTarget('direct')}>
+								{m.variant_margin_direct()}
+							</Table.Head>
+							<Table.Head class="text-right" hint={marginTarget('reseller')}>
+								{m.variant_margin_reseller()}
+							</Table.Head>
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
 						{#each variantView.rows as variant (variant.id)}
+							{@const figures = figuresOf(variant)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
@@ -1073,12 +1088,25 @@
 									<Thumbnail src={photoOf(variant)} alt={variant.sku} />
 								</Table.Cell>
 								<Table.Cell class="font-mono text-xs">
-									<RowLink href={variantPage(id, variant)}>{variant.sku}</RowLink>
+									<span class="inline-flex items-center gap-1.5">
+										<RowLink href={variantPage(id, variant)}>{variant.sku}</RowLink>
+										{#if figures?.complete === false}<Hint
+												problem
+												hint={m.figure_incomplete()}
+											/>{/if}
+									</span>
 								</Table.Cell>
 								<Table.Cell>{optionsOf(variant)}</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									{euro.format(Number(priceOf(variant)))}
+									<FigureValue value={figures?.price} />
 								</Table.Cell>
+								<Table.Cell class="text-right">
+									<FigureValue
+										value={figures?.manufacturing_cost?.total}
+										incomplete={figures?.complete === false}
+									/>
+								</Table.Cell>
+								<MarginCells {figures} />
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startVariant(variant)}
@@ -1087,7 +1115,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={5} icon={LayersIcon} label={m.product_no_variant()} />
+							<EmptyRow columns={8} icon={LayersIcon} label={m.product_no_variant()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>

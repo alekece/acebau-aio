@@ -1,13 +1,15 @@
 <script lang="ts">
 	import { cn, type WithElementRef } from '#lib/utils.js';
 	import type { HTMLThAttributes } from 'svelte/elements';
+	import Hint from '#lib/components/Hint.svelte';
 
 	let {
 		ref = $bindable(null),
 		class: className,
 		children,
+		hint,
 		...restProps
-	}: WithElementRef<HTMLThAttributes> = $props();
+	}: WithElementRef<HTMLThAttributes> & { hint?: string } = $props();
 </script>
 
 <th
@@ -19,5 +21,7 @@
 	)}
 	{...restProps}
 >
-	{@render children?.()}
+	{#if hint}<span class="inline-flex items-center gap-1.5">
+			{@render children?.()}<Hint {hint} />
+		</span>{:else}{@render children?.()}{/if}
 </th>

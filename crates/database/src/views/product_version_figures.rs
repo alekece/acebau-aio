@@ -28,6 +28,12 @@ pub struct Span<T> {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVersionFigures {
     pub product_version_id: ProductVersionId,
+    /// The reseller price before any variant price override.
+    pub version_reseller_price: Price,
+    /// How many recipe lines of active variants have no cost.
+    pub unpriced_lines: usize,
+    /// How many active variants contribute to the figures.
+    pub active_variants: usize,
     /// The version's labour time at the labour rate of its environment; none when too large to be calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub labour_cost: Option<Price>,
@@ -83,6 +89,7 @@ impl<T: Copy + Ord> Span<T> {
 
 impl ProductVersionFigures {
     /// The figures of the version `version`, whose variants are `variants`, each with its figures.
+    #[expect(clippy::expect_used, reason = "a reseller price is at most its price")]
     fn new(
         version: &Record<Expanded<ProductVersion>>,
         variants: Vec<(&Record<ProductVariant>, ProductVariantFigures)>,
@@ -95,6 +102,13 @@ impl ProductVersionFigures {
 
         Self {
             product_version_id: version.id,
+            version_reseller_price: version
+                .entity
+                .reseller_price(*version.entity.price)
+                .carried()
+                .expect("a reseller price is at most its price"),
+            active_variants: active.len(),
+            unpriced_lines: active.iter().map(|figures| figures.unpriced_lines).sum(),
             labour_cost: version.labour_cost().carried().ok(),
             price: Span::new(active.iter().map(|figures| figures.price)),
             reseller_price: Span::new(active.iter().map(|figures| figures.reseller_price)),
@@ -138,31 +152,32 @@ impl<C: Connection> View<ProductVersionFigures> for C {
     async fn find(&mut self, filter: ProductVersionFiguresFilter) -> Result<Vec<ProductVersionFigures>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
-        let versions = match filter.product_version {
-            Some(id) => {
-                transaction
-                    .repository::<Expanded<ProductVersion>>()
-                    .fetch_many(&[id])
-                    .await?
-            }
-            None => transaction.repository::<Expanded<ProductVersion>>().fetch_all().await?,
-        };
-
-        let current_version_ids: Vec<ProductVersionId> = if filter.current {
-            transaction
+        let versions = if filter.current {
+            let ids: Vec<_> = transaction
                 .repository::<Product>()
                 .fetch_all()
                 .await?
                 .into_iter()
                 .filter_map(|product| product.current_version_id)
-                .collect()
+                .filter(|id| filter.product_version.is_none_or(|selected| selected == *id))
+                .collect();
+            transaction
+                .repository::<Expanded<ProductVersion>>()
+                .fetch_many(&ids)
+                .await?
+        } else if let Some(id) = filter.product_version {
+            transaction
+                .repository::<Expanded<ProductVersion>>()
+                .fetch_many(&[id])
+                .await?
         } else {
-            Vec::new()
+            transaction.repository::<Expanded<ProductVersion>>().fetch_all().await?
         };
 
         let variants = transaction
             .repository::<ProductVariant>()
             .find(ProductVariantFilter {
+                current: filter.current,
                 product_version: filter.product_version,
                 ..ProductVariantFilter::default()
             })
@@ -171,6 +186,7 @@ impl<C: Connection> View<ProductVersionFigures> for C {
         let mut figures_by_variant: HashMap<ProductVariantId, ProductVariantFigures> = transaction
             .view::<ProductVariantFigures>()
             .find(ProductVariantFiguresFilter {
+                current: filter.current,
                 product_version: filter.product_version,
                 ..ProductVariantFiguresFilter::default()
             })
@@ -195,7 +211,6 @@ impl<C: Connection> View<ProductVersionFigures> for C {
 
         Ok(versions
             .iter()
-            .filter(|version| !filter.current || current_version_ids.contains(&version.id))
             .map(|version| {
                 ProductVersionFigures::new(version, variants_by_version.remove(&version.id).unwrap_or_default())
             })

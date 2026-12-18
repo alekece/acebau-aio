@@ -695,6 +695,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/products/current-version-figures': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the figures of each product's current version. Products without a version are omitted. */
+		get: operations['list_current_product_version_figures'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/products/{product_id}': {
 		parameters: {
 			query?: never;
@@ -913,6 +930,23 @@ export interface paths {
 		 *     that option and value tells which beforehand.
 		 */
 		patch: operations['update_product_version_option'];
+		trace?: never;
+	};
+	'/api/products/{product_id}/versions/{product_version_id}/recipe-cost-preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Prices a proposed recipe element in the version's environment without saving it. */
+		post: operations['preview_recipe_cost'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
 		trace?: never;
 	};
 	'/api/products/{product_id}/versions/{product_version_id}/variants': {
@@ -2299,6 +2333,8 @@ export interface components {
 			reseller_margin: components['schemas']['Margin'] | null;
 			/** @description Its price over its version's reseller divider. */
 			reseller_price: components['schemas']['Price'];
+			/** @description How many recipe lines have no cost. */
+			unpriced_lines: number;
 		};
 		/**
 		 * Format: int64
@@ -2356,6 +2392,8 @@ export interface components {
 		 *     their span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.
 		 */
 		ProductVersionFigures: {
+			/** @description How many active variants contribute to the figures. */
+			active_variants: number;
 			/**
 			 * @description Whether each active variant's recipe lines all have a cost; when not, the span of the manufacturing costs counts
 			 *     some as minimums and the spans of the margins some as maximums.
@@ -2368,8 +2406,12 @@ export interface components {
 			product_version_id: components['schemas']['ProductVersionId'];
 			reseller_margin: components['schemas']['Span_Margin'] | null;
 			reseller_price: components['schemas']['Span_Price'] | null;
+			/** @description How many recipe lines of active variants have no cost. */
+			unpriced_lines: number;
 			/** @description The figures of each variant, the active ones then the archived ones, each by SKU. */
 			variants: components['schemas']['ProductVariantFigures'][];
+			/** @description The reseller price before any variant price override. */
+			version_reseller_price: components['schemas']['Price'];
 		};
 		/** @description The fields of a product version's file to change; a field left out keeps its value. */
 		ProductVersionFilePatch: {
@@ -2454,6 +2496,14 @@ export interface components {
 		 * @description A quality rating from 1 to 5 stars.
 		 */
 		Rating: number;
+		/** @description What a proposed recipe element would cost, without adding it to a recipe. */
+		RecipeCostPreview:
+			| {
+					cost: components['schemas']['ManufacturingCost'];
+			  }
+			| {
+					missing: components['schemas']['MissingCost'];
+			  };
 		/** @description What a recipe line uses, and how much of it. */
 		RecipeElement:
 			| {
@@ -5794,6 +5844,35 @@ export interface operations {
 			};
 		};
 	};
+	list_current_product_version_figures: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The figures of current versions, in product order */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ProductVersionFigures'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	get_product: {
 		parameters: {
 			query?: never;
@@ -6701,6 +6780,62 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, the attribute is built in, a value is none of the attribute's or is repeated, or the attribute does not exist (`unknown_reference`) */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_recipe_cost: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['RecipeElement'];
+			};
+		};
+		responses: {
+			/** @description What the element costs or why it has no cost */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['RecipeCostPreview'];
+				};
+			};
+			/** @description The version does not belong to this product or a referenced element does not exist */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The recipe element is malformed or its quantity is not positive */
 			422: {
 				headers: {
 					[name: string]: unknown;

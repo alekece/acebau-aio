@@ -2,6 +2,10 @@ import { resolve } from '$app/paths';
 import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
+import { display } from '#lib/display.svelte.js';
+import { exactly } from '#lib/format.js';
+import { m } from '#lib/paraglide/messages.js';
+import { getLocale } from '#lib/paraglide/runtime.js';
 
 import { fileContent, readFile, uploadFile, type StoredFile } from '../components/pieces.js';
 import type { Environment } from '../machines/machines.js';
@@ -18,6 +22,19 @@ export type SkuPreview = components['schemas']['SkuPreview'];
 export type SkuPreviewRequest = components['schemas']['SkuPreviewRequest'];
 export type RecipeLine = components['schemas']['RecipeLineRecord'];
 export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
+export type VersionFigures = components['schemas']['ProductVersionFigures'];
+export type VariantFigures = components['schemas']['ProductVariantFigures'];
+
+/** The sales channel's margin target as a label hint, once the settings have loaded. */
+export function marginTarget(channel: 'direct' | 'reseller') {
+	const target = display[`${channel}_target_margin`];
+	if (target === undefined) return undefined;
+	const format = new Intl.NumberFormat(getLocale(), {
+		style: 'percent',
+		maximumFractionDigits: 10
+	});
+	return m.figure_target({ target: exactly(format, target) });
+}
 type NewRecipeLine = components['schemas']['NewRecipeLine'];
 type NewProductVersionOption = components['schemas']['NewProductVersionOption'];
 type ProductVersionOptionPatch = components['schemas']['ProductVersionOptionPatch'];
@@ -25,6 +42,7 @@ type BuiltinReferential = components['schemas']['BuiltinReferential'];
 
 /** A product with its current version, none until it has a version, and that version's variants. */
 export type ListedProduct = ProductRecord & {
+	figures?: VersionFigures;
 	current_version: ProductVersion | null;
 	variants: ProductVariant[];
 };
@@ -65,7 +83,10 @@ export type VersionFile = StoredFile & { typeId: number | null };
 
 /** Every product, ordered by category, collection then name, each with its current version and its variants. */
 export async function listProducts(): Promise<ListedProduct[]> {
-	const { records } = await ApiError.unwrap(api.GET('/api/products'));
+	const [{ records }, figures] = await Promise.all([
+		ApiError.unwrap(api.GET('/api/products')),
+		ApiError.unwrap(api.GET('/api/products/current-version-figures'))
+	]);
 
 	return Promise.all(
 		records.map(async (product) => {
@@ -74,7 +95,12 @@ export async function listProducts(): Promise<ListedProduct[]> {
 				? await Promise.all([readVersion(product.id, version), listVariants(product.id, version)])
 				: [null, []];
 
-			return { ...product, current_version, variants };
+			return {
+				...product,
+				current_version,
+				variants,
+				figures: figures.find((item) => item.product_version_id === version)
+			};
 		})
 	);
 }
@@ -161,15 +187,13 @@ export function listEnvironments(): Promise<Environment[]> {
 	return ApiError.unwrap(api.GET('/api/environments')).then((page) => page.records);
 }
 
-/** What the labour of the version `version` of the product `product` costs; null when too large to be calculated. */
-export async function readLabourCost(product: number, version: number) {
-	const figures = await ApiError.unwrap(
+/** The version's figures and those of each of its variants. */
+export function readVersionFigures(product: number, version: number) {
+	return ApiError.unwrap(
 		api.GET('/api/products/{product_id}/versions/{product_version_id}/figures', {
 			params: { path: { product_id: product, product_version_id: version } }
 		})
 	);
-
-	return figures.labour_cost;
 }
 
 /**
@@ -566,6 +590,22 @@ function recipeLineBody(form: RecipeLineForm): NewRecipeLine {
 				count: Number(form.quantity)
 			}
 		: { kind: form.kind, material_id: form.elementId!, quantity: form.quantity };
+}
+
+/** What a complete draft line would cost in this version, without saving it. */
+export async function previewRecipeCost(id: number, version: number, form: RecipeLineForm) {
+	const line = recipeLineBody(form);
+	if (line.kind === 'printed_piece' && !line.printed_piece_version_id) return;
+	const body: components['schemas']['RecipeElement'] =
+		line.kind === 'material'
+			? line
+			: { ...line, printed_piece_version_id: line.printed_piece_version_id! };
+	return ApiError.unwrap(
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/recipe-cost-preview', {
+			params: { path: { product_id: id, product_version_id: version } },
+			body
+		})
+	);
 }
 
 /** The path of the recipe line `line` of the variant `variant` of the version `version` of the product `id`. */

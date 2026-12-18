@@ -13,9 +13,8 @@ export type Display = Pick<
 	| 'mass_unit'
 	| 'power_unit'
 	| 'duration_unit'
->;
-
-export type DisplayPatch = Partial<Display>;
+> &
+	Partial<Pick<Settings, 'direct_target_margin' | 'reseller_target_margin' | 'shown_cost'>>;
 
 /** How lists, tables and quantity fields show, as the API stores it; the API's defaults until it is read. */
 export const display = $state<Display>({
@@ -35,6 +34,9 @@ function keep(settings: Settings) {
 	display.mass_unit = settings.mass_unit;
 	display.power_unit = settings.power_unit;
 	display.duration_unit = settings.duration_unit;
+	display.direct_target_margin = settings.direct_target_margin;
+	display.reseller_target_margin = settings.reseller_target_margin;
+	display.shown_cost = settings.shown_cost;
 }
 
 /** Reads the display settings from the API. */
@@ -43,6 +45,6 @@ export async function loadDisplay() {
 }
 
 /** Saves `patch` through the API, then shows what it saved. */
-export async function changeDisplay(patch: DisplayPatch) {
+export async function changeSettings(patch: components['schemas']['SettingsPatch']) {
 	keep(await ApiError.unwrap(api.PATCH('/api/settings', { body: patch })));
 }
