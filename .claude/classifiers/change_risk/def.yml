@@ -1,0 +1,5 @@
+version: 1
+description: "Which risk tier does this change fall in?"
+model: opus
+outputs:
+  tier: { type: ordinal, values: [routine, ordinary, sensitive, structural] }
