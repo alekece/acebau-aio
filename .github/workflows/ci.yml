@@ -16,8 +16,11 @@ on:
 permissions:
   contents: read
 
+# A description edit runs nothing, so it keeps its own group rather than cancel the run of the same commit.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: >-
+    ci-${{ github.workflow }}-${{ github.ref }}${{
+    github.event.action == 'edited' && !github.event.changes.base && format('-edit-{0}', github.run_id) || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -26,32 +29,49 @@ env:
 jobs:
   changes:
     name: Inspect changes
+    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     outputs:
-      code: ${{ steps.scope.outputs.code }}
+      rust: ${{ steps.scope.outputs.rust }}
+      web: ${{ steps.scope.outputs.web }}
+      image: ${{ steps.scope.outputs.image }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - name: Check documentation and decide whether code checks apply
+      - name: Check documentation and decide which checks apply
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
           COVERAGE_ONLY: ${{ inputs.coverage_only }}
         run: |
           if [[ "$COVERAGE_ONLY" == true ]]; then
-            echo 'code=true' >> "$GITHUB_OUTPUT"
+            printf '%s\n' rust=true web=true image=false >> "$GITHUB_OUTPUT"
             exit 0
           fi
           git diff --check "$BASE" HEAD -- '*.md' docs/
           # Count both sides of renames: moving code under docs/ is still a code change.
-          code_files=$(git diff --no-renames --name-only "$BASE" HEAD -- . ':(exclude)*.md' ':(exclude)docs/')
-          echo "code=$([[ -n "$code_files" ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+          files=$(git diff --no-renames --name-only "$BASE" HEAD)
+          rust=false web=false image=false
+          while IFS= read -r file; do
+            case "$file" in
+              '' | *.md | docs/*) ;;
+              crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) rust=true image=true ;;
+              rustfmt.toml | clippy.toml | deny.toml) rust=true ;;
+              # A Rust test compares the committed API contract with the one the code generates.
+              web/src/lib/api/openapi.json) rust=true web=true image=true ;;
+              web/*) web=true image=true ;;
+              Dockerfile | .dockerignore) image=true ;;
+              # Shared or unknown files, such as the workflows, run every check.
+              *) rust=true web=true image=true ;;
+            esac
+          done <<< "$files"
+          printf '%s\n' "rust=$rust" "web=$web" "image=$image" | tee -a "$GITHUB_OUTPUT"
 
   fmt:
     name: Rust format
     needs: changes
-    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -64,7 +84,7 @@ jobs:
   clippy:
     name: Rust clippy
     needs: changes
-    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -74,7 +94,7 @@ jobs:
   deny:
     name: Rust dependencies
     needs: changes
-    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.rust == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -86,7 +106,7 @@ jobs:
   test:
     name: Rust tests
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -133,7 +153,7 @@ jobs:
   web:
     name: Web checks
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.web == 'true'
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -171,7 +191,7 @@ jobs:
   image:
     name: Docker images
     needs: changes
-    if: ${{ !inputs.coverage_only && needs.changes.outputs.code == 'true' }}
+    if: ${{ !inputs.coverage_only && needs.changes.outputs.image == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -188,24 +208,34 @@ jobs:
           cache-to: type=gha,scope=web,mode=max
 
   required-checks:
-    name: Required checks
-    if: always() && !inputs.coverage_only
+    # A description edit leaves the verdict of the run it follows in place: under another name, its skipped job
+    # cannot pass for that verdict.
+    name: ${{ github.event.action == 'edited' && !github.event.changes.base && 'Description edit' || 'Required checks' }}
+    if: always() && !inputs.coverage_only && (github.event.action != 'edited' || github.event.changes.base)
     needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
     steps:
       - name: Require the expected CI results
         env:
           CHANGES: ${{ needs.changes.result }}
-          RUN_CODE: ${{ needs.changes.outputs.code }}
+          RUST: ${{ needs.changes.outputs.rust }}
+          WEB: ${{ needs.changes.outputs.web }}
+          IMAGE: ${{ needs.changes.outputs.image }}
           RESULTS: >-
             ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.deny.result }} ${{ needs.test.result }}
             ${{ needs.web.result }} ${{ needs.image.result }}
         run: |
-          echo "Scope: $CHANGES; code checks required: $RUN_CODE"
+          echo "Scope: $CHANGES; Rust/web/image checks required: $RUST/$WEB/$IMAGE"
           echo "format/clippy/deny/test/web/image: $RESULTS"
           test "$CHANGES" = success
-          case "$RUN_CODE" in
-            true)  test "$RESULTS" = 'success success success success success success' ;;
-            false) test "$RESULTS" = 'skipped skipped skipped skipped skipped skipped' ;;
-            *) exit 1 ;;
-          esac
+          expected() {
+            case "$1" in
+              true) echo success ;;
+              false) echo skipped ;;
+              *) exit 1 ;;
+            esac
+          }
+          rust=$(expected "$RUST")
+          web=$(expected "$WEB")
+          image=$(expected "$IMAGE")
+          test "$RESULTS" = "$rust $rust $rust $rust $web $image"
