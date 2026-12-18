@@ -142,9 +142,11 @@ test('a failed figures refresh does not lose a later edit back to the original p
 	await variant.fill('170');
 	await variant.press('Tab');
 	await expect.poll(() => api.variants[0].price).toBe('170');
+	await expect(page.getByText('Coût de fabrication', { exact: true })).toHaveCount(0);
 	await variant.fill('');
 	await variant.press('Tab');
 	await expect.poll(() => api.variants[0].price).toBeNull();
+	await expect(page.getByText('Coût de fabrication', { exact: true })).toBeVisible();
 });
 
 test('creates Lampe Ondra with its model and notice, adds a version keeping them, then makes v1 current again', async ({

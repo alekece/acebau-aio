@@ -110,7 +110,7 @@
 	 * recipe can use and the versions of the printed pieces it uses, by piece.
 	 */
 	type ShownVariant = {
-		pricing: Awaited<ReturnType<typeof readPricing>>;
+		pricing: Awaited<ReturnType<typeof readPricing>> | null;
 		productName: string;
 		options: VariantOption[];
 		variant: ProductVariant;
@@ -218,6 +218,7 @@
 			const pricing = await readPricing(target);
 			if (shown && resource(target) === resource(address)) shown.pricing = pricing;
 		} catch (error) {
+			if (shown && resource(target) === resource(address)) shown.pricing = null;
 			toast.error(ApiError.message(error));
 		}
 	}
@@ -486,7 +487,7 @@
 		groups.flatMap(({ group }) => shown?.recipe.filter((line) => groupOf(line) === group) ?? [])
 	);
 	const costOf = (id: number) =>
-		shown?.pricing.cost.recipe_lines.find((line) => line.recipe_line_id === id);
+		shown?.pricing?.cost.recipe_lines.find((line) => line.recipe_line_id === id);
 
 	// Sorted on demand, otherwise in the order of its groups; a recipe is short enough for a single page.
 	const recipeView = new TableView(
@@ -713,7 +714,9 @@
 		</div>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked. -->
-		<ProductFigures figures={shown.pricing.figures} />
+		{#if shown.pricing}
+			<ProductFigures figures={shown.pricing.figures} />
+		{/if}
 		<form
 			class="flex flex-col gap-8"
 			onchange={fieldLeft}
