@@ -221,6 +221,7 @@
 	"product_version_add_description": "La nouvelle version devient la version courante, avec ses propres options et variantes.",
 	"product_version_copy": "Reprendre les options et variantes de la version précédente",
 	"version_replacement": "Version qui devient courante",
+	"piece_version_replacement": "Version qui devient courante et reprend les lignes de recette",
 	"version_deleted": "Version supprimée",
 	"option_add": "Nouvelle option",
 	"option_name": "Nom",

@@ -43,6 +43,10 @@ function componentPage(kind: 'pieces' | 'materials' | 'filaments', id: string) {
 	return resolve('/components/[kind]/[index]', { kind, index: id });
 }
 
+function pieceVersionPage(piece: string, version: string) {
+	return `${componentPage('pieces', piece)}?version=${version}`;
+}
+
 function versionPage(product: string, version: string) {
 	return `${resolve('/products/[id]', { id: product })}?version=${version}`;
 }
@@ -78,7 +82,8 @@ const kinds: Record<ItemKind, { label: () => string; page: (item: Item) => strin
 	},
 	print_profile: {
 		label: m.item_kind_print_profile,
-		page: (item) => componentPage('pieces', parent(item, 'printed_piece'))
+		page: (item) =>
+			pieceVersionPage(parent(item, 'printed_piece'), parent(item, 'printed_piece_version'))
 	},
 	printed_piece: {
 		label: m.item_kind_printed_piece,
@@ -86,7 +91,7 @@ const kinds: Record<ItemKind, { label: () => string; page: (item: Item) => strin
 	},
 	printed_piece_version: {
 		label: m.item_kind_printed_piece_version,
-		page: (item) => componentPage('pieces', parent(item, 'printed_piece'))
+		page: (item) => pieceVersionPage(parent(item, 'printed_piece'), String(item.id))
 	},
 	product: {
 		label: m.item_kind_product,

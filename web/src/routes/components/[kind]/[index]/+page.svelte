@@ -274,12 +274,13 @@
 	$effect.pre(() => {
 		const shown = kind;
 		const id = index;
+		const requestedVersion = Number(page.url.searchParams.get('version')) || undefined;
 
 		untrack(() => {
 			title = '';
 			piece = material = filament = supplier = undefined;
 			loadError = undefined;
-			if (shown === 'pieces') openPiece(id);
+			if (shown === 'pieces') openPiece(id, requestedVersion);
 			if (shown === 'materials') openMaterial(id);
 			if (shown === 'filaments') openFilament(id);
 			if (shown === 'suppliers') openSupplier(id);
@@ -298,14 +299,14 @@
 		profiles: SavedProfile[];
 	};
 
-	/** The piece `id` with its versions, and the file and profiles of its current version. */
-	async function readPiece(id: number): Promise<ShownPiece> {
+	/** The piece `id` with its versions, and the file and profiles of `versionId` or its current version. */
+	async function readPiece(id: number, versionId?: number): Promise<ShownPiece> {
 		const params = { params: { path: { printed_piece_id: id } } };
 		const [record, versions] = await Promise.all([
 			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}', params)),
 			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}/versions', params))
 		]);
-		const current = record.current_version;
+		const current = versions.find((item) => item.id === versionId) ?? record.current_version;
 		const [file, profiles] = await Promise.all([
 			current.file_id ? readFile(current.file_id) : undefined,
 			listProfiles(id, current.id)
@@ -323,12 +324,14 @@
 	}
 
 	/** Shows the piece `id` once no save of it is in flight, by this page or one left since. */
-	function openPiece(id: number) {
+	function openPiece(id: number, versionId?: number) {
 		const load = ++loads;
 
 		settled(pieceResource(id))
 			.then(() =>
-				fresh(() => Promise.all([readPiece(id), ApiError.unwrap(api.GET('/api/machine-models'))]))
+				fresh(() =>
+					Promise.all([readPiece(id, versionId), ApiError.unwrap(api.GET('/api/machine-models'))])
+				)
 			)
 			.then(
 				([loaded, models]) => {
@@ -350,8 +353,8 @@
 	 * Shows the versions of the piece `id` again with its current one. The fields keep what is being typed, unless
 	 * another version became current: then its description and profiles show.
 	 */
-	async function refreshPiece(id: number) {
-		const { versions, lastNumber, current, file, form, profiles } = await readPiece(id);
+	async function refreshPiece(id: number, versionId?: number) {
+		const { versions, lastNumber, current, file, form, profiles } = await readPiece(id, versionId);
 		const saved = savedPieces.get(id);
 
 		if (piece?.id !== id) return;
@@ -495,7 +498,7 @@
 					.map((other) => ({ id: other.id, label: `v${other.number}` }));
 			},
 			successor: {
-				label: m.version_replacement(),
+				label: m.piece_version_replacement(),
 				default: (others) => others.at(-1)
 			},
 			action: (replacementId) =>
@@ -1102,7 +1105,7 @@
 	function linkShownFile(version: number, fileId: number) {
 		changePiece(async (id) => {
 			await linkPieceFile(id, version, fileId);
-			await refreshPiece(id);
+			await refreshPiece(id, version);
 		});
 	}
 </script>

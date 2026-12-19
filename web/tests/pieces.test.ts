@@ -134,7 +134,9 @@ async function addVersion(page: Page, copied: { details?: boolean; profiles?: bo
 /** Deletes the current version, the version `replacement` becoming current in its place. */
 async function deleteVersion(page: Page, replacement: string, preselected?: string) {
 	const confirmation = page.getByRole('alertdialog');
-	const picker = confirmation.getByRole('combobox', { name: 'Version qui devient courante' });
+	const picker = confirmation.getByRole('combobox', {
+		name: 'Version qui devient courante et reprend les lignes de recette'
+	});
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
 	if (preselected) await expect(picker).toHaveText(preselected);
@@ -833,11 +835,25 @@ test('deletes a piece and its versions but keeps their files downloadable', asyn
 	await expect(confirmation).toContainText('Supprimer ONDRA-SOCLE-M ?');
 	await expect(confirmation.getByRole('link', { name: 'v1' })).toHaveAttribute(
 		'href',
-		'/components/pieces/1'
+		'/components/pieces/1?version=1'
 	);
 	await expect(confirmation.getByRole('combobox')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Voir ce que v1 emporte' }).click();
-	await expect(confirmation.getByRole('link', { name: 'Kubo K2 · 0,4 mm' })).toBeVisible();
+	await expect(confirmation.getByRole('link', { name: 'Kubo K2 · 0,4 mm' })).toHaveAttribute(
+		'href',
+		'/components/pieces/1?version=1'
+	);
+
+	// Opening v1 from the dialog shows v1 in a new tab even while v2 is current.
+	const [opened] = await Promise.all([
+		page.context().waitForEvent('page'),
+		confirmation.getByRole('link', { name: 'v1' }).click()
+	]);
+
+	await expect(opened.getByRole('combobox', { name: 'Version', exact: true })).toHaveText('v1');
+	await expect(opened.getByText('socle-v1.3mf')).toBeVisible();
+	await opened.close();
+
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);

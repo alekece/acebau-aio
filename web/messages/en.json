@@ -221,6 +221,7 @@
 	"product_version_add_description": "The new version becomes the current one, with its own options and variants.",
 	"product_version_copy": "Start from the previous version's options and variants",
 	"version_replacement": "Version that becomes current",
+	"piece_version_replacement": "Version that becomes current and takes the recipe lines",
 	"version_deleted": "Version deleted",
 	"option_add": "New option",
 	"option_name": "Name",
