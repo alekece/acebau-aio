@@ -63,7 +63,7 @@ impl McpServer {
     /// allow or sent from a browser page, which carries an `Origin`. Fails when the HTTP address cannot be listened on.
     pub async fn serve(self, transport: Transport) -> eyre::Result<()> {
         match transport {
-            Transport::Http(config) => config.serve(self.0).await?,
+            Transport::Http(config) => self.serve_http(config).await?,
             Transport::Stdio => {
                 self.0.serve(join(stdin(), stdout())).await?.waiting().await?;
             }
@@ -71,23 +71,21 @@ impl McpServer {
 
         Ok(())
     }
-}
 
-impl HttpConfig {
     /// Serves MCP at `/mcp` until the process receives SIGINT or SIGTERM.
-    async fn serve(self, server: Server) -> eyre::Result<()> {
-        let listener = TcpListener::bind(SocketAddr::new(self.host, self.port)).await?;
+    async fn serve_http(self, config: HttpConfig) -> eyre::Result<()> {
+        let listener = TcpListener::bind(SocketAddr::new(config.host, config.port)).await?;
         let mut terminate = signal(SignalKind::terminate())?;
 
         let transport = StreamableHttpServerConfig::default()
-            .with_allowed_hosts(&self.allowed_hosts)
+            .with_allowed_hosts(&config.allowed_hosts)
             .enforce_origin_validation();
 
         // Ends the open event streams too, which would otherwise keep the server from stopping.
         let cancellation = transport.cancellation_token.clone();
 
         let service = StreamableHttpService::new(
-            move || Ok(server.clone()),
+            move || Ok(self.0.clone()),
             LocalSessionManager::default().into(),
             transport,
         );
