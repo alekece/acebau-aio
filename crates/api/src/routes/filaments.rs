@@ -1,15 +1,17 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferId, OfferItem, OfferPatch,
+        Filament, FilamentId, FilamentKinds, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId,
+        OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema,
     },
+    types::{NonBlank, Shade},
     views::{FilamentBrand, FilamentColour, OfferPrice, OfferPriceFilter},
 };
 use acebau_unit::PricePerMass;
 use axum::{extract::State, http::StatusCode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     json::Json,
@@ -42,6 +44,28 @@ pub struct FilamentOfferResponse {
     pub offer: OfferResponse,
     /// Every lot price it has had, from its first, each with the day it took it.
     pub price_history: Vec<OfferPrice>,
+}
+
+/// The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[schema(as = FilamentPatch)]
+pub struct FilamentPatchRequest {
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub brand: Option<NonBlank>,
+    /// Its kind, as [`NewFilament::kind`] gives it.
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)]
+    pub kind: Option<ReferentialEntryRef<FilamentKinds>>,
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub colour: Option<NonBlank>,
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub shade: Option<Shade>,
+    #[serde(default, with = "serde_with::rust::double_option")]
+    #[schema(nullable = true)]
+    pub note: Option<Option<NonBlank>>,
 }
 
 impl From<Record<Expanded<Filament>>> for FilamentResponse {
@@ -99,7 +123,7 @@ pub async fn list_filaments(
     State(mut database): State<Database>,
     Query(query): Query<PageQuery>,
 ) -> Result<Json<FilamentPage>, ErrorResponse> {
-    let filaments = database.repository::<Expanded<Filament>>().fetch_page(query).await?;
+    let filaments = database.repository::<Filament>().expand().fetch_page(query).await?;
 
     Ok(Json(filaments.map(FilamentResponse::from)))
 }
@@ -121,7 +145,7 @@ pub async fn create_filament(
     State(mut database): State<Database>,
     Json(new): Json<NewFilament>,
 ) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
-    let filament = database.repository::<Filament>().insert_then_expand(&new).await?;
+    let filament = database.repository::<Filament>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(filament.into())))
 }
@@ -171,7 +195,8 @@ pub async fn get_filament(
     Path(filament_id): Path<FilamentId>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
     let filament = database
-        .repository::<Expanded<Filament>>()
+        .repository::<Filament>()
+        .expand()
         .fetch_by_id(filament_id)
         .await?;
 
@@ -185,7 +210,7 @@ pub async fn get_filament(
     path = "/api/filaments/{filament_id}",
     tag = "filaments",
     params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
-    request_body = FilamentPatch,
+    request_body = FilamentPatchRequest,
     responses(
         (status = OK, description = "The filament as saved", body = FilamentResponse),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
@@ -197,14 +222,34 @@ pub async fn get_filament(
 pub async fn update_filament(
     State(mut database): State<Database>,
     Path(filament_id): Path<FilamentId>,
-    Json(patch): Json<FilamentPatch>,
+    Json(patch): Json<FilamentPatchRequest>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
-    let filament = database
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Filament>().ensure_exists(filament_id).await?;
+
+    let kind_id = match patch.kind {
+        Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
+        None => None,
+    };
+
+    let patch = FilamentPatch {
+        kind_id,
+        brand: patch.brand,
+        colour: patch.colour,
+        shade: patch.shade,
+        note: patch.note,
+    };
+
+    let record = transaction
         .repository::<Filament>()
-        .update_then_expand(filament_id, patch)
+        .expand()
+        .patch(filament_id, patch)
         .await?;
 
-    Ok(Json(filament.into()))
+    transaction.commit().await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Lists what deleting a filament deletes with it: its offers, which are part of it, and the recipe lines using it,
@@ -279,8 +324,10 @@ pub async fn list_filament_offers(
 
     let offers = transaction
         .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
-        .find()
+        .find(OfferFilter {
+            filament_id: Some(filament_id),
+            ..OfferFilter::default()
+        })
         .await?;
     let prices = transaction.view::<OfferPrice>().find(prices).await?;
 
@@ -313,14 +360,15 @@ pub async fn add_filament_offer(
     Path(filament_id): Path<FilamentId>,
     Json(new): Json<NewFilamentOffer>,
 ) -> Result<(StatusCode, Json<FilamentOfferResponse>), ErrorResponse> {
+    let offer = new
+        .into_new_offer()?
+        .offer(OfferItem::Filament(filament_id))
+        .validate(&Default::default())?;
     let mut transaction = database.begin().await?;
 
-    let new = new.into_new_offer()?;
-    let offer = transaction
-        .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
-        .insert(&new)
-        .await?;
+    transaction.repository::<Filament>().lock(filament_id).await?;
+
+    let offer = transaction.repository::<Offer>().insert(&offer).await?;
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
     transaction.commit().await?;
@@ -356,9 +404,10 @@ pub async fn update_filament_offer(
 
     let offer = transaction
         .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
-        .update(offer_id, patch)
+        .child::<Filament>(filament_id)
+        .patch(offer_id, patch)
         .await?;
+
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
     transaction.commit().await?;
@@ -387,7 +436,7 @@ pub async fn delete_filament_offer(
 ) -> Result<StatusCode, ErrorResponse> {
     database
         .repository::<Offer>()
-        .of(OfferItem::Filament(filament_id))
+        .child::<Filament>(filament_id)
         .delete(offer_id)
         .await?;
 

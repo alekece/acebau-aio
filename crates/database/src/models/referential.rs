@@ -11,9 +11,8 @@ use sqlx::{
 };
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
-    handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
     types::{Abbreviation, NonBlank},
@@ -175,6 +174,35 @@ impl FromRow<'_, PgRow> for Referential {
     }
 }
 
+impl struct_patch::Patch<ReferentialPatch> for Referential {
+    fn apply(&mut self, patch: ReferentialPatch) {
+        if let (ReferentialKind::Custom(name), Some(new)) = (&mut self.kind, patch.name) {
+            *name = new;
+        }
+    }
+
+    fn into_patch(self) -> ReferentialPatch {
+        ReferentialPatch {
+            name: match self.kind {
+                ReferentialKind::Custom(name) => Some(name),
+                _ => None,
+            },
+        }
+    }
+
+    fn into_patch_by_diff(self, previous: Self) -> ReferentialPatch {
+        if self == previous {
+            Self::new_empty_patch()
+        } else {
+            self.into_patch()
+        }
+    }
+
+    fn new_empty_patch() -> ReferentialPatch {
+        Default::default()
+    }
+}
+
 impl Identity for Referential {
     type Id = ReferentialId;
 }
@@ -184,57 +212,24 @@ impl Expandable for Referential {
 }
 
 impl Entity for Referential {
+    const TABLE: &'static str = "referentials";
+
+    type Context = ();
     type New = NewReferential;
     type Patch = ReferentialPatch;
 
-    /// Rejects a plain referential the user created.
-    fn validate(self) -> Result<Validated<Self>, Error> {
-        if matches!(self.kind, ReferentialKind::Custom(_)) && self.shape == ReferentialShape::Plain {
-            return Err(ReferentialError::Plain.into());
+    /// Fails with [`ReferentialError::Builtin`] for a built-in referential, which never changes, and with
+    /// [`ReferentialError::Plain`] for a plain referential the user created.
+    fn validate(self, _: &Self::Context) -> Result<Validated<Self>, Error> {
+        match self.kind {
+            ReferentialKind::Builtin(_) => return Err(ReferentialError::Builtin.into()),
+            ReferentialKind::Custom(_) if self.shape == ReferentialShape::Plain => {
+                return Err(ReferentialError::Plain.into());
+            }
+            ReferentialKind::Custom(_) => {}
         }
 
         Ok(Validated::new(self))
-    }
-}
-
-impl<C: Connection> Handle<'_, C, Referential, AsRepository> {
-    /// The referential `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
-    pub(super) async fn lock(mut self, id: ReferentialId) -> Result<Referential, Error> {
-        sqlx::query_as("SELECT builtin, name, shape FROM referentials WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    /// Deletes the referential `id` as [`Repository::delete`] does and returns the storage keys of the files it
-    /// removes. After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: ReferentialId) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().lock(id).await?.kind {
-            return Err(ReferentialError::Builtin.into());
-        }
-
-        let value_ids: Vec<ReferentialEntryId> =
-            sqlx::query_scalar("SELECT id FROM referential_entries WHERE referential_id = $1")
-                .bind(id)
-                .fetch_all(transaction.executor())
-                .await?;
-
-        let removed_file_keys = transaction
-            .repository::<ProductVariant>()
-            .delete_taking(&value_ids)
-            .await?;
-
-        sqlx::query("DELETE FROM referentials WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
     }
 }
 
@@ -318,7 +313,7 @@ impl<C: Connection> Repository<Referential> for C {
             kind: ReferentialKind::Custom(new.name.clone()),
             shape: new.shape,
         }
-        .validate()?;
+        .validate(&Default::default())?;
 
         let id = sqlx::query_scalar("INSERT INTO referentials (name, shape) VALUES ($1, $2) RETURNING id")
             .bind(&new.name)
@@ -333,45 +328,48 @@ impl<C: Connection> Repository<Referential> for C {
     }
 
     /// Renames a referential the user created; its shape is kept. Fails with [`Error::NotFound`] when it does not
-    /// exist, [`Error::InvalidValue`] when it is built in, and [`Error::UniqueViolation`] when another referential has the
-    /// name.
-    async fn update(&mut self, id: ReferentialId, patch: ReferentialPatch) -> Result<Record<Referential>, Error> {
-        let mut transaction = self.begin().await?;
-        let referential = transaction.repository::<Referential>().lock(id).await?;
-
-        let ReferentialKind::Custom(name) = referential.kind else {
-            return Err(ReferentialError::Builtin.into());
+    /// exist, and [`Error::UniqueViolation`] when another referential has the name.
+    async fn update(&mut self, id: ReferentialId, row: Validated<Referential>) -> Result<Record<Referential>, Error> {
+        let name = match &row.kind {
+            ReferentialKind::Custom(name) => Some(name),
+            ReferentialKind::Builtin(_) => None,
         };
 
-        let name = patch.name.unwrap_or(name);
-
-        let referential = Referential {
-            kind: ReferentialKind::Custom(name.clone()),
-            shape: referential.shape,
-        }
-        .validate()?;
-
-        sqlx::query("UPDATE referentials SET name = $2 WHERE id = $1")
+        sqlx::query_as("UPDATE referentials SET name = $2 WHERE id = $1 RETURNING *")
             .bind(id)
-            .bind(&name)
+            .bind(name)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    /// Deletes a referential the user created for good, with its entries, the options using it as their attribute and
+    /// the variants taking one of its values. Fails with [`Error::NotFound`] when it does not exist, and
+    /// [`Error::InvalidValue`] when it is built in.
+    async fn delete(&mut self, id: ReferentialId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        if let ReferentialKind::Builtin(_) = transaction.repository::<Referential>().lock(id).await?.kind {
+            return Err(ReferentialError::Builtin.into());
+        }
+
+        let value_ids: Vec<ReferentialEntryId> =
+            sqlx::query_scalar("SELECT id FROM referential_entries WHERE referential_id = $1")
+                .bind(id)
+                .fetch_all(transaction.executor())
+                .await?;
+
+        transaction
+            .repository::<ProductVariant>()
+            .delete_taking(&value_ids)
+            .await?;
+
+        sqlx::query("DELETE FROM referentials WHERE id = $1")
+            .bind(id)
             .execute(transaction.executor())
             .await?;
 
         transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: referential.into_inner(),
-        })
-    }
-
-    /// Deletes a referential the user created for good, with its entries, the options using it as their attribute
-    /// and the variants taking one of its values, with their photos unless something else holds them. Fails with
-    /// [`Error::NotFound`] when it does not exist, and [`Error::InvalidValue`] when it is built in.
-    async fn delete(&mut self, id: ReferentialId) -> Result<(), Error> {
-        self.repository::<Referential>()
-            .delete_with_removed_file_keys(id)
-            .await?;
 
         Ok(())
     }
@@ -424,26 +422,26 @@ mod tests {
     };
 
     #[test]
-    fn only_built_in_referentials_are_plain() {
+    fn a_referential_the_user_created_is_not_plain_and_a_built_in_one_never_changes() {
         let couleur = |shape| Referential {
             kind: ReferentialKind::Custom(NonBlank::new("Couleur").unwrap()),
             shape,
         };
 
-        assert!(couleur(ReferentialShape::Colour).validate().is_ok());
-        assert!(couleur(ReferentialShape::Code).validate().is_ok());
+        assert!(couleur(ReferentialShape::Colour).validate(&Default::default()).is_ok());
+        assert!(couleur(ReferentialShape::Code).validate(&Default::default()).is_ok());
         assert!(matches!(
-            couleur(ReferentialShape::Plain).validate(),
+            couleur(ReferentialShape::Plain).validate(&Default::default()),
             Err(Error::InvalidValue(_))
         ));
-        assert!(
+        assert!(matches!(
             Referential {
                 kind: ReferentialKind::Builtin(BuiltinReferential::MaterialCategory),
                 shape: ReferentialShape::Plain,
             }
-            .validate()
-            .is_ok()
-        );
+            .validate(&Default::default()),
+            Err(Error::InvalidValue(_))
+        ));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

@@ -5,17 +5,17 @@ use std::{collections::HashSet, num::NonZeroUsize};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
+use struct_patch::Patch;
 
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat,
+    Repository, SqlCompat, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{
-        Collections, File, FileId, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId,
-        ReferentialEntryRef,
+        Collections, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
     },
     types::{Abbreviation, Code, NonBlank, Positive},
 };
@@ -33,6 +33,8 @@ pub struct ProductId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(Patch)]
+#[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct Product {
     /// An entry of the product categories, such as Lampe.
     #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryId))]
@@ -43,12 +45,15 @@ pub struct Product {
     /// What tells the product apart from the others of its category and collection, such as Mira.
     pub name: Option<NonBlank>,
     /// The code SKUs use for the name, unique among products; present exactly when the name is.
+    #[patch(skip)]
     pub code: Option<Code>,
     /// Its current version, one of its own; none until the product has a version.
+    #[patch(skip_wrap)]
     pub current_version_id: Option<ProductVersionId>,
     /// The number given to the product's latest version, none until it has one; a deleted version's number is never
     /// given again.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<i32>, minimum = 1))]
+    #[patch(skip)]
     pub last_version_number: Option<Positive<i32>>,
 }
 
@@ -68,51 +73,22 @@ pub struct NewProduct {
     pub name: Option<NonBlank>,
 }
 
-/// The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct ProductPatch {
-    /// Its category, as [`NewProduct::category`] gives it.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(
-        feature = "utoipa",
-        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
-    )]
-    pub category: Option<ReferentialEntryRef<ProductCategories>>,
-    /// Its collection, as [`NewProduct::collection`] gives it.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(
-        feature = "utoipa",
-        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
-    )]
-    pub collection: Option<ReferentialEntryRef<Collections>>,
-    /// Its own name. A renamed product keeps its code; a product given its first name gets one.
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub name: Option<Option<NonBlank>>,
-    /// One of the product's versions, which becomes current.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub current_version_id: Option<ProductVersionId>,
-}
-
 impl Identity for Product {
     type Id = ProductId;
 }
 
 impl Entity for Product {
+    const TABLE: &'static str = "products";
+
+    type Context = Option<Code>;
     type New = NewProduct;
     type Patch = ProductPatch;
+
+    fn validate(mut self, code: &Self::Context) -> Result<Validated<Self>, Error> {
+        self.code = self.name.as_ref().and(code.clone());
+
+        Ok(Validated::new(self))
+    }
 }
 
 impl Product {
@@ -142,7 +118,7 @@ impl Product {
 impl<C: Connection> Handle<'_, C, Product, AsRepository> {
     /// The code of a product newly named `name`: its abbreviation, numbered when another product has it. Fails with
     /// [`Error::InvalidValue`] when `name` has no letter to make a code from.
-    async fn code_of(mut self, name: &NonBlank) -> Result<Code, Error> {
+    async fn code(mut self, name: &NonBlank) -> Result<Code, Error> {
         let taken: HashSet<Code> = sqlx::query_scalar("SELECT code FROM products WHERE code IS NOT NULL")
             .fetch_all(self.executor())
             .await?
@@ -150,15 +126,6 @@ impl<C: Connection> Handle<'_, C, Product, AsRepository> {
             .collect();
 
         Ok(Code::abbreviate(name, &taken, Abbreviation::Letters)?)
-    }
-
-    /// The product `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
-    pub(super) async fn lock(mut self, id: ProductId) -> Result<Product, Error> {
-        sqlx::query_as("SELECT * FROM products WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
     }
 }
 
@@ -212,20 +179,17 @@ impl<C: Connection> Repository<Product> for C {
             .resolve(&new.collection)
             .await?;
 
-        let code = match &new.name {
-            Some(name) => Some(transaction.repository::<Product>().code_of(name).await?),
-            None => None,
-        };
-
         let product = Product {
             category_id,
             collection_id,
             name: new.name.clone(),
-            code,
+            code: None,
             current_version_id: None,
             last_version_number: None,
-        }
-        .validate()?;
+        };
+
+        let context = transaction.repository::<Product>().context(None, &product).await?;
+        let product = product.validate(&context)?;
 
         let id = sqlx::query_scalar(
             "INSERT INTO products (category_id, collection_id, name, code) VALUES ($1, $2, $3, $4) RETURNING id",
@@ -245,74 +209,52 @@ impl<C: Connection> Repository<Product> for C {
         })
     }
 
-    /// Changes the product as [`Repository::update`] does, adding a category or a collection given by name to its
-    /// referential when it lacks it. Clearing the name clears its code. Fails as [`Repository::insert`] does too, and
-    /// with [`Error::ForeignKeyViolation`] when the current version is none of its own.
-    async fn update(&mut self, id: ProductId, patch: ProductPatch) -> Result<Record<Product>, Error> {
-        let mut transaction = self.begin().await?;
-
-        // The current version is checked at once, so one that is none of the product's is refused as such.
-        sqlx::query("SET CONSTRAINTS products_current_version_fkey IMMEDIATE")
-            .execute(transaction.executor())
-            .await?;
-
-        let stored = transaction.repository::<Product>().lock(id).await?;
-
-        let category_id = match &patch.category {
-            Some(category) => transaction.repository::<ReferentialEntry>().resolve(category).await?,
-            None => stored.category_id,
-        };
-        let collection_id = match &patch.collection {
-            Some(collection) => transaction.repository::<ReferentialEntry>().resolve(collection).await?,
-            None => stored.collection_id,
-        };
-
-        let name = patch.name.unwrap_or(stored.name);
-        let code = match (&name, stored.code) {
-            (None, _) => None,
-            (Some(_), Some(code)) => Some(code),
-            (Some(name), None) => Some(transaction.repository::<Product>().code_of(name).await?),
-        };
-
-        let product = Product {
-            category_id,
-            collection_id,
-            name,
-            code,
-            current_version_id: patch.current_version_id.or(stored.current_version_id),
-            last_version_number: stored.last_version_number,
+    /// The code of the product's name, a new one when it gets its first name. Fails with
+    /// [`Error::ForeignKeyViolation`] when the current version of the product `id` is none of its own, and
+    /// [`Error::InvalidValue`] when its first name has no letter to make a code from.
+    async fn context(&mut self, id: Option<ProductId>, row: &Product) -> Result<Option<Code>, Error> {
+        if let (Some(product_id), Some(version_id)) = (id, row.current_version_id) {
+            sqlx::query("SELECT FROM product_versions WHERE product_id = $1 AND id = $2 FOR KEY SHARE")
+                .bind(product_id)
+                .bind(version_id)
+                .fetch_optional(self.executor())
+                .await?
+                .ok_or(Error::ForeignKeyViolation)?;
         }
-        .validate()?;
 
-        sqlx::query(
-            "UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5, current_version_id = $6 \
-             WHERE id = $1",
-        )
-        .bind(id)
-        .bind(product.category_id)
-        .bind(product.collection_id)
-        .bind(&product.name)
-        .bind(&product.code)
-        .bind(product.current_version_id)
-        .execute(transaction.executor())
-        .await?;
-
-        sqlx::query("SET CONSTRAINTS products_current_version_fkey DEFERRED")
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: product.into_inner(),
-        })
+        match (&row.name, &row.code) {
+            (Some(name), None) => Ok(Some(self.repository::<Product>().code(name).await?)),
+            _ => Ok(row.code.clone()),
+        }
     }
 
-    /// Deletes the product for good, with its versions and their variants, and their files, 3D models and photos
-    /// unless something else holds them.
+    async fn update(&mut self, id: ProductId, row: Validated<Product>) -> Result<Record<Product>, Error> {
+        sqlx::query_as(
+            "UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5, current_version_id = \
+             $6, last_version_number = $7 WHERE id = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(row.category_id)
+        .bind(row.collection_id)
+        .bind(&row.name)
+        .bind(&row.code)
+        .bind(row.current_version_id)
+        .bind(row.last_version_number)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
+    }
+
+    /// Deletes the product for good, with its versions, variants and recipes.
     async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
-        self.repository::<Product>().delete_with_removed_file_keys(id).await?;
+        let result = sqlx::query("DELETE FROM products WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
 
         Ok(())
     }
@@ -341,40 +283,6 @@ impl<C: Connection> Repository<Product> for C {
         transaction.commit().await?;
 
         Ok(DeletionImpact::from_rows(rows))
-    }
-}
-
-impl<C: Connection> Handle<'_, C, Product, AsRepository> {
-    /// Deletes the product as [`Repository::delete`] does and returns the storage keys of the files it removes.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: ProductId) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction.repository::<Product>().lock(id).await?;
-
-        let file_ids: Vec<FileId> = sqlx::query_scalar(
-            "SELECT model_file_id FROM product_versions WHERE product_id = $1 AND model_file_id IS NOT NULL \
-             UNION ALL SELECT file_id FROM product_version_files \
-             JOIN product_versions ON product_versions.id = product_version_files.product_version_id \
-             WHERE product_versions.product_id = $1 \
-             UNION ALL SELECT photo_file_id FROM product_variants \
-             JOIN product_versions ON product_versions.id = product_variants.product_version_id \
-             WHERE product_versions.product_id = $1 AND photo_file_id IS NOT NULL",
-        )
-        .bind(id)
-        .fetch_all(transaction.executor())
-        .await?;
-
-        sqlx::query("DELETE FROM products WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
     }
 }
 

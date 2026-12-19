@@ -63,6 +63,9 @@ pub enum ErrorCode {
     ReplacementUnitMismatch,
     /// The listed items, which refer to a deleted item, would duplicate items of its replacement.
     ReplacementDuplicates,
+    /// Another request changed the same records at the same time, and this one was undone without changing anything;
+    /// sending it again may succeed.
+    ConflictRetry,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
     /// The browser says a page of another origin sent this request, and the API refuses such requests when they
@@ -202,6 +205,10 @@ impl ErrorResponse {
         }
     }
 
+    pub fn conflict_retry() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::ConflictRetry)
+    }
+
     pub fn file_too_large() -> Self {
         Self::new(StatusCode::PAYLOAD_TOO_LARGE, ErrorCode::FileTooLarge)
     }
@@ -247,6 +254,7 @@ impl From<DatabaseError> for ErrorResponse {
                 };
             }
             DatabaseError::InvalidValue(_) => return Self::invalid_input(),
+            DatabaseError::Deadlock => return Self::conflict_retry(),
             _ => {}
         }
 
@@ -324,5 +332,13 @@ mod tests {
 
             assert!(described["description"].as_str().is_some_and(|text| !text.is_empty()));
         }
+    }
+
+    #[test]
+    fn a_deadlock_asks_the_client_to_retry() {
+        let response = ErrorResponse::from(DatabaseError::Deadlock);
+
+        assert_eq!(response.status, StatusCode::CONFLICT);
+        assert_eq!(serde_json::to_value(&response).unwrap()["code"], "conflict_retry");
     }
 }

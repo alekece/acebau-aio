@@ -162,16 +162,18 @@ impl<C: Connection> View<ProductVersionFigures> for C {
                 .filter(|id| filter.product_version.is_none_or(|selected| selected == *id))
                 .collect();
             transaction
-                .repository::<Expanded<ProductVersion>>()
+                .repository::<ProductVersion>()
+                .expand()
                 .fetch_many(&ids)
                 .await?
         } else if let Some(id) = filter.product_version {
             transaction
-                .repository::<Expanded<ProductVersion>>()
+                .repository::<ProductVersion>()
+                .expand()
                 .fetch_many(&[id])
                 .await?
         } else {
-            transaction.repository::<Expanded<ProductVersion>>().fetch_all().await?
+            transaction.repository::<ProductVersion>().expand().fetch_all().await?
         };
 
         let variants = transaction
