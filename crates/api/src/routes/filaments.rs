@@ -3,7 +3,8 @@
 use acebau_database::{
     ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        Filament, FilamentId, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferId, OfferItem, OfferPatch,
+        Filament, FilamentId, FilamentPatch, FilamentPatchRequest, NewFilament, NewFilamentOffer, Offer, OfferId,
+        OfferItem, OfferPatch, ReferentialEntry,
     },
     views::{FilamentBrand, FilamentColour, OfferPrice, OfferPriceFilter},
 };
@@ -121,7 +122,11 @@ pub async fn create_filament(
     State(mut database): State<Database>,
     Json(new): Json<NewFilament>,
 ) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
-    let filament = database.repository::<Filament>().insert_then_expand(&new).await?;
+    let mut transaction = database.begin().await?;
+    let id = transaction.repository::<Filament>().insert(&new).await?.id;
+    let filament = transaction.repository::<Expanded<Filament>>().fetch_by_id(id).await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(filament.into())))
 }
@@ -185,7 +190,7 @@ pub async fn get_filament(
     path = "/api/filaments/{filament_id}",
     tag = "filaments",
     params(("filament_id" = FilamentId, Path, description = "The filament's identifier")),
-    request_body = FilamentPatch,
+    request_body = FilamentPatchRequest,
     responses(
         (status = OK, description = "The filament as saved", body = FilamentResponse),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
@@ -197,14 +202,35 @@ pub async fn get_filament(
 pub async fn update_filament(
     State(mut database): State<Database>,
     Path(filament_id): Path<FilamentId>,
-    Json(patch): Json<FilamentPatch>,
+    Json(patch): Json<FilamentPatchRequest>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
-    let filament = database
-        .repository::<Filament>()
-        .update_then_expand(filament_id, patch)
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Filament>().ensure_exists(filament_id).await?;
+
+    let kind_id = match patch.kind {
+        Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
+        None => None,
+    };
+
+    let patch = FilamentPatch {
+        kind_id,
+        brand: patch.brand,
+        colour: patch.colour,
+        shade: patch.shade,
+        note: patch.note,
+    };
+
+    let record = transaction.repository::<Filament>().patch(filament_id, patch).await?;
+
+    let record = transaction
+        .repository::<Expanded<Filament>>()
+        .fetch_by_id(record.id)
         .await?;
 
-    Ok(Json(filament.into()))
+    transaction.commit().await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Lists what deleting a filament deletes with it: its offers, which are part of it, and the recipe lines using it,
@@ -357,8 +383,9 @@ pub async fn update_filament_offer(
     let offer = transaction
         .repository::<Offer>()
         .of(OfferItem::Filament(filament_id))
-        .update(offer_id, patch)
+        .patch(offer_id, patch)
         .await?;
+
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
     transaction.commit().await?;

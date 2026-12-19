@@ -18,6 +18,7 @@ use sqlx::{
 use crate::{
     Child, ChildRepository, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle,
     Identity, IsolationLevel, Item, ReadOnlyRepository, Record, ReplacementError, Repository, Scoped, SqlCompat,
+    Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{Builtin, ProductVariant, Referential, ReferentialId, ReferentialShape},
@@ -345,6 +346,52 @@ impl FromRow<'_, PgRow> for ReferentialEntry {
     }
 }
 
+impl struct_patch::Patch<ReferentialEntryPatch> for ReferentialEntry {
+    fn apply(&mut self, patch: ReferentialEntryPatch) {
+        if let Some(name) = patch.name {
+            self.name = name;
+        }
+
+        match &mut self.shape {
+            ReferentialEntryShape::Plain => {}
+            ReferentialEntryShape::Code(code) => {
+                if let Some(new) = patch.code {
+                    *code = new;
+                }
+            }
+            ReferentialEntryShape::Colour { code, shade } => {
+                if let Some(new) = patch.code {
+                    *code = new;
+                }
+
+                if let Some(new) = patch.shade {
+                    *shade = new;
+                }
+            }
+        }
+    }
+
+    fn into_patch(self) -> ReferentialEntryPatch {
+        ReferentialEntryPatch {
+            name: Some(self.name),
+            code: self.shape.code().cloned(),
+            shade: self.shape.shade().cloned().map(Some),
+        }
+    }
+
+    fn into_patch_by_diff(self, previous: Self) -> ReferentialEntryPatch {
+        if self == previous {
+            Self::new_empty_patch()
+        } else {
+            self.into_patch()
+        }
+    }
+
+    fn new_empty_patch() -> ReferentialEntryPatch {
+        Default::default()
+    }
+}
+
 impl Identity for ReferentialEntry {
     type Id = ReferentialEntryId;
 }
@@ -354,6 +401,8 @@ impl Expandable for ReferentialEntry {
 }
 
 impl Entity for ReferentialEntry {
+    const TABLE: &'static str = "referential_entries";
+    type Context = ();
     type New = (ReferentialId, NewReferentialEntry);
     type Patch = ReferentialEntryPatch;
 }
@@ -404,13 +453,12 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 
 impl<C: Connection> Scoped<'_, C, ReferentialEntry> {
     /// Deletes the entry `id` for good, as [`Repository::delete`] does without a replacement and
-    /// [`Repository::replace`] with one, and returns the storage keys of the files it removes. After the
-    /// outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(
+    /// [`Repository::replace`] with one.
+    pub async fn delete_or_replace(
         &mut self,
         id: ReferentialEntryId,
         replacement_id: Option<ReferentialEntryId>,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<(), Error> {
         let mut transaction = self.connection.begin().await?;
 
         let referential_id = self.parent;
@@ -424,14 +472,12 @@ impl<C: Connection> Scoped<'_, C, ReferentialEntry> {
         .await?
         .ok_or(Error::NotFound)?;
 
-        let removed_file_keys = match replacement_id {
+        match replacement_id {
             Some(replacement_id) => {
                 transaction
                     .repository::<ReferentialEntry>()
                     .move_uses(referential_id, id, replacement_id)
                     .await?;
-
-                Vec::new()
             }
             None => {
                 let products: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
@@ -459,7 +505,7 @@ impl<C: Connection> Scoped<'_, C, ReferentialEntry> {
 
         transaction.commit().await?;
 
-        Ok(removed_file_keys)
+        Ok(())
     }
 }
 
@@ -564,12 +610,14 @@ impl<C: Connection> ChildRepository<ReferentialEntry> for Scoped<'_, C, Referent
     }
 
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
-        self.delete_with_removed_file_keys(id, None).await?;
+        self.delete_or_replace(id, None).await?;
+
         Ok(())
     }
 
     async fn replace(&mut self, id: ReferentialEntryId, replacement_id: ReferentialEntryId) -> Result<(), Error> {
-        self.delete_with_removed_file_keys(id, Some(replacement_id)).await?;
+        self.delete_or_replace(id, Some(replacement_id)).await?;
+
         Ok(())
     }
 
@@ -604,7 +652,9 @@ impl<C: Connection> ChildRepository<ReferentialEntry> for Scoped<'_, C, Referent
             referential_id,
             name: new.name.clone(),
             shape: ReferentialEntryShape::new(referential.shape, code, new.shade.clone())?,
-        };
+        }
+        .validate(&())?
+        .into_inner();
 
         let id = sqlx::query_scalar(
             "INSERT INTO referential_entries (referential_id, shape, builtin, position, name, code, shade) \
@@ -628,48 +678,24 @@ impl<C: Connection> ChildRepository<ReferentialEntry> for Scoped<'_, C, Referent
     /// Changes the fields of the entry `id` that `patch` holds and keeps the others. Fails with [`Error::NotFound`]
     /// when it does not exist, [`Error::InvalidValue`] when it would break a rule of its referential's shape, and
     /// [`Error::UniqueViolation`] when another entry of its referential has its name or code.
-    async fn update(
+    async fn patch(
         &mut self,
         id: ReferentialEntryId,
         patch: ReferentialEntryPatch,
     ) -> Result<Record<ReferentialEntry>, Error> {
-        let referential_id = self.parent;
         let mut transaction = self.connection.begin().await?;
 
-        let entry: Record<ReferentialEntry> = sqlx::query_as(
-            "SELECT id, referential_id, name, shape, code, shade FROM referential_entries WHERE id = $1 AND referential_id = $2 FOR UPDATE",
-        )
-        .bind(id).bind(referential_id)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
+        let stored = transaction.repository::<ReferentialEntry>().lock(id).await?;
 
-        let entry = entry.data;
+        if stored.referential_id != self.parent {
+            return Err(Error::NotFound);
+        }
 
-        let entry = ReferentialEntry {
-            referential_id: entry.referential_id,
-            name: patch.name.unwrap_or(entry.name),
-            shape: ReferentialEntryShape::new(
-                entry.shape.shape(),
-                patch.code.or_else(|| entry.shape.code().cloned()),
-                patch.shade.unwrap_or_else(|| entry.shape.shade().cloned()),
-            )?,
-        };
-
-        sqlx::query(
-            "UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5",
-        )
-        .bind(id)
-        .bind(&entry.name)
-        .bind(entry.shape.code())
-        .bind(entry.shape.shade())
-        .bind(referential_id)
-        .execute(transaction.executor())
-        .await?;
+        let record = transaction.repository::<ReferentialEntry>().patch(id, patch).await?;
 
         transaction.commit().await?;
 
-        Ok(Record { id, data: entry })
+        Ok(record)
     }
 
     /// What deleting the entry `id` of the referential `referential_id` touches, as [`Repository::deletion_impact`]
@@ -828,20 +854,22 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     async fn update(
         &mut self,
         id: ReferentialEntryId,
-        patch: ReferentialEntryPatch,
+        row: Validated<ReferentialEntry>,
     ) -> Result<Record<ReferentialEntry>, Error> {
-        let parent = self
-            .repository::<ReferentialEntry>()
-            .fetch_by_id(id)
+        sqlx::query_as("UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 RETURNING *")
+            .bind(id)
+            .bind(&row.name)
+            .bind(row.shape.code())
+            .bind(row.shape.shade())
+            .fetch_optional(self.executor())
             .await?
-            .referential_id;
-        self.repository::<ReferentialEntry>().of(parent).update(id, patch).await
+            .ok_or(Error::NotFound)
     }
 
-    /// Deletes the entry for good, with the variants taking it as a value and their photos unless something else
-    /// holds them; the materials, filaments and version files using it lose their category, kind or file type, and
-    /// the options picking it lose that value. Fails with [`ReplacementError::Required`]
-    /// naming the products taking it as their category or collection: [`Repository::replace`] deletes it.
+    /// Deletes the entry for good, with the variants taking it as a value; the materials, filaments and version files
+    /// using it lose their category, kind or file type, and the options picking it lose that value. Fails with
+    /// [`ReplacementError::Required`] naming the products taking it as their category or collection:
+    /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
         let parent = self
             .repository::<ReferentialEntry>()
@@ -850,7 +878,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             .referential_id;
         self.repository::<ReferentialEntry>()
             .of(parent)
-            .delete_with_removed_file_keys(id, None)
+            .delete_or_replace(id, None)
             .await?;
 
         Ok(())
@@ -890,7 +918,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             .referential_id;
         self.repository::<ReferentialEntry>()
             .of(parent)
-            .delete_with_removed_file_keys(id, Some(replacement_id))
+            .delete_or_replace(id, Some(replacement_id))
             .await?;
 
         Ok(())

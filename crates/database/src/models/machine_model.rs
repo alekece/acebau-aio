@@ -9,7 +9,7 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Apply, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
     Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
@@ -64,6 +64,8 @@ impl Identity for MachineModel {
 }
 
 impl Entity for MachineModel {
+    const TABLE: &'static str = "machine_models";
+    type Context = ();
     type New = Validated<Self>;
     type Patch = MachineModelPatch;
 }
@@ -137,41 +139,29 @@ impl<C: Connection> Repository<MachineModel> for C {
         })
     }
 
-    async fn update(&mut self, id: MachineModelId, patch: MachineModelPatch) -> Result<Record<MachineModel>, Error> {
+    async fn update(
+        &mut self,
+        id: MachineModelId,
+        row: Validated<MachineModel>,
+    ) -> Result<Record<MachineModel>, Error> {
         let query = "UPDATE machine_models SET \
                      brand = $2, \
                      name = $3, \
                      power_consumption = $4, \
                      average_lifetime = $5, \
                      maintenance_cost = $6 \
-                     WHERE id = $1";
-        let mut transaction = self.begin().await?;
+                     WHERE id = $1 RETURNING *";
 
-        let record: Record<MachineModel> = sqlx::query_as("SELECT * FROM machine_models WHERE id = $1 FOR UPDATE")
+        sqlx::query_as(query)
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .bind(&row.brand)
+            .bind(&row.name)
+            .bind(row.power_consumption)
+            .bind(row.average_lifetime)
+            .bind(row.maintenance_cost)
+            .fetch_optional(self.executor())
             .await?
-            .ok_or(Error::NotFound)?;
-
-        let validated = patch.apply(record.data).validate()?;
-        let model: &MachineModel = &validated;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&model.brand)
-            .bind(&model.name)
-            .bind(model.power_consumption)
-            .bind(model.average_lifetime)
-            .bind(model.maintenance_cost)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: validated.into_inner(),
-        })
+            .ok_or(Error::NotFound)
     }
 
     async fn delete(&mut self, id: MachineModelId) -> Result<(), Error> {

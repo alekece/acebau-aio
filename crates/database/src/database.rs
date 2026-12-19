@@ -219,6 +219,70 @@ mod tests {
         future
     }
 
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn invalid_current_versions_do_not_abort_the_callers_transaction(pool: PgPool) {
+        use crate::{
+            models::{PrintedPiece, PrintedPiecePatch, PrintedPieceVersionId, Product, ProductPatch, ProductVersionId},
+            testing::{piece, product},
+        };
+
+        let mut database = Database::from(pool);
+        let other = crate::testing::store_catalogue(&mut database).await;
+        let mut transaction = database.begin().await.unwrap();
+
+        let product = transaction
+            .repository::<Product>()
+            .insert(&product("Shelf"))
+            .await
+            .unwrap();
+
+        let piece = transaction
+            .repository::<PrintedPiece>()
+            .insert(&piece("Foot"))
+            .await
+            .unwrap();
+
+        let product_patch = ProductPatch {
+            current_version_id: Some(ProductVersionId(other.product_version)),
+            ..Default::default()
+        };
+
+        assert!(matches!(
+            transaction
+                .repository::<Product>()
+                .patch(product.id, product_patch)
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+
+        let piece_patch = PrintedPiecePatch {
+            current_version_id: Some(PrintedPieceVersionId(other.printed_piece_version)),
+            ..Default::default()
+        };
+
+        assert!(matches!(
+            transaction
+                .repository::<PrintedPiece>()
+                .patch(piece.id, piece_patch)
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+
+        transaction.commit().await.unwrap();
+        assert_eq!(
+            database.repository::<Product>().fetch_by_id(product.id).await.unwrap(),
+            product
+        );
+        assert_eq!(
+            database
+                .repository::<PrintedPiece>()
+                .fetch_by_id(piece.id)
+                .await
+                .unwrap(),
+            piece
+        );
+    }
+
     /// A valid environment named `name`.
     fn environment(name: &str) -> Environment {
         Environment {
@@ -234,7 +298,7 @@ mod tests {
     async fn writes_in_a_callers_transaction_are_undone_with_it(pool: PgPool) {
         let mut database = Database::from(pool);
         let mut transaction = database.begin().await.unwrap();
-        let lorient = environment("Lorient").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
 
         let id = transaction
             .repository::<Environment>()
@@ -248,7 +312,8 @@ mod tests {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()
         };
-        let updated = transaction.repository::<Environment>().update(id, patch).await.unwrap();
+
+        let updated = transaction.repository::<Environment>().patch(id, patch).await.unwrap();
 
         assert_eq!(updated.data.name, NonBlank::new("Brest").unwrap());
 
@@ -262,8 +327,8 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_future_that_must_be_send_writes_through_a_transaction_and_its_savepoint(pool: PgPool) {
         let mut database = Database::from(pool);
-        let lorient = environment("Lorient").validate().unwrap();
-        let brest = environment("Brest").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
+        let brest = environment("Brest").validate(&()).unwrap();
 
         let task = send({
             let mut database = database.clone();
@@ -297,7 +362,8 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_handle_reads_and_writes_the_values_of_the_type_it_is_asked_for(pool: PgPool) {
         let mut database = Database::from(pool);
-        let lorient = environment("Lorient").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
+
         let patch = EnvironmentPatch {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()
@@ -310,7 +376,7 @@ mod tests {
                 let mut transaction = database.begin().await?;
                 let id = transaction.repository::<Environment>().insert(&lorient).await?.id;
 
-                transaction.repository::<Environment>().update(id, patch).await?;
+                transaction.repository::<Environment>().patch(id, patch).await?;
                 transaction.commit().await?;
 
                 Ok::<_, Error>(id)
@@ -339,7 +405,7 @@ mod tests {
         let mut ids = Vec::new();
 
         for name in ["Lorient", "Brest", "Vannes"] {
-            let entity = environment(name).validate().unwrap();
+            let entity = environment(name).validate(&()).unwrap();
 
             ids.push(database.repository::<Environment>().insert(&entity).await.unwrap().id);
         }
@@ -426,8 +492,8 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_repeatable_read_transaction_counts_and_scans_the_same_values(pool: PgPool) {
         let mut database = Database::from(pool.clone());
-        let lorient = environment("Lorient").validate().unwrap();
-        let brest = environment("Brest").validate().unwrap();
+        let lorient = environment("Lorient").validate(&()).unwrap();
+        let brest = environment("Brest").validate(&()).unwrap();
 
         database.repository::<Environment>().insert(&lorient).await.unwrap();
 

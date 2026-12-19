@@ -8,7 +8,7 @@ use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat,
+    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
@@ -52,6 +52,8 @@ pub enum MaterialKind {
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(struct_patch::Patch)]
+#[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct Material {
     /// Unique among materials.
     pub name: NonBlank,
@@ -86,7 +88,8 @@ pub struct NewMaterial {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct MaterialPatch {
+#[cfg_attr(feature = "utoipa", schema(as = MaterialPatch))]
+pub struct MaterialPatchRequest {
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -126,6 +129,8 @@ impl Expandable for Material {
 }
 
 impl Entity for Material {
+    const TABLE: &'static str = "materials";
+    type Context = ();
     type New = NewMaterial;
     type Patch = MaterialPatch;
 }
@@ -265,7 +270,7 @@ impl<C: Connection> Repository<Material> for C {
             kind: new.kind,
             note: new.note.clone(),
         }
-        .validate()?;
+        .validate(&())?;
 
         let id = sqlx::query_scalar(
             "INSERT INTO materials (name, category_id, unit, kind, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
@@ -289,48 +294,19 @@ impl<C: Connection> Repository<Material> for C {
     /// Changes the material as [`Repository::update`] does, adding a category given by name to the material
     /// categories when they lack it. Fails as [`Repository::insert`] does too, and with
     /// [`Error::UnitInUse`] when it changes the unit of a material that has offers or recipe lines.
-    async fn update(&mut self, id: MaterialId, patch: MaterialPatch) -> Result<Record<Material>, Error> {
-        let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1";
-        let mut transaction = self.begin().await?;
+    async fn update(&mut self, id: MaterialId, row: Validated<Material>) -> Result<Record<Material>, Error> {
+        let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1 RETURNING *";
 
-        let record: Record<Material> = sqlx::query_as("SELECT * FROM materials WHERE id = $1 FOR UPDATE")
+        sqlx::query_as(query)
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .bind(&row.name)
+            .bind(row.category_id)
+            .bind(row.unit)
+            .bind(row.kind)
+            .bind(&row.note)
+            .fetch_optional(self.executor())
             .await?
-            .ok_or(Error::NotFound)?;
-
-        let stored = record.data;
-
-        let category_id = match patch.category {
-            Some(category) => Material::category_id(category.as_ref(), &mut transaction).await?,
-            None => stored.category_id,
-        };
-
-        let material = Material {
-            name: patch.name.unwrap_or(stored.name),
-            category_id,
-            unit: patch.unit.unwrap_or(stored.unit),
-            kind: patch.kind.unwrap_or(stored.kind),
-            note: patch.note.unwrap_or(stored.note),
-        }
-        .validate()?;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&material.name)
-            .bind(material.category_id)
-            .bind(material.unit)
-            .bind(material.kind)
-            .bind(&material.note)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: material.into_inner(),
-        })
+            .ok_or(Error::NotFound)
     }
 
     async fn delete(&mut self, id: MaterialId) -> Result<(), Error> {

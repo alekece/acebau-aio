@@ -10,6 +10,7 @@ use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
     Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Validated,
     handle::AsRepository,
     models::{
         File, FileId, FileTypes, ProductId, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
@@ -21,11 +22,15 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(struct_patch::Patch)]
+#[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct ProductVersionFile {
     /// The version it belongs to; it never changes.
+    #[patch(skip)]
     pub product_version_id: ProductVersionId,
     /// An entry of the file types, such as Notice.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
+    #[patch(skip_wrap)]
     pub file_type_id: Option<ReferentialEntryId<FileTypes>>,
 }
 
@@ -45,7 +50,8 @@ pub struct NewProductVersionFile {
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct ProductVersionFilePatch {
+#[cfg_attr(feature = "utoipa", schema(as = ProductVersionFilePatch))]
+pub struct ProductVersionFilePatchRequest {
     /// Its type, as [`NewProductVersionFile::file_type`] gives it.
     #[cfg_attr(
         feature = "serde",
@@ -83,6 +89,8 @@ impl Identity for ProductVersionFile {
 }
 
 impl Entity for ProductVersionFile {
+    const TABLE: &'static str = "product_version_files";
+    type Context = ();
     type New = (ProductVersionId, NewProductVersionFile);
     type Patch = ProductVersionFilePatch;
 }
@@ -162,47 +170,32 @@ impl<C: Connection> Handle<'_, C, ProductVersionFile, AsRepository> {
     ) -> Result<Record<ProductVersionFile>, Error> {
         let mut transaction = self.begin().await?;
 
-        let stored: ProductVersionFile = sqlx::query_as(
-            "SELECT product_version_id, file_type_id FROM product_version_files \
-             JOIN product_versions ON product_versions.id = product_version_files.product_version_id \
-             WHERE product_version_files.file_id = $1 AND product_version_id = $2 AND product_versions.product_id = $3 \
-             FOR UPDATE OF product_version_files",
-        )
-        .bind(id)
-        .bind(product_version_id)
-        .bind(product_id)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
-
-        let file_type_id = match &patch.file_type {
-            Some(file_type) => Some(transaction.repository::<ReferentialEntry>().resolve(file_type).await?),
-            None => stored.file_type_id,
-        };
-
-        let file = ProductVersionFile { file_type_id, ..stored };
-
-        sqlx::query("UPDATE product_version_files SET file_type_id = $2 WHERE file_id = $1")
-            .bind(id)
-            .bind(file.file_type_id)
-            .execute(transaction.executor())
+        transaction
+            .repository::<crate::models::ProductVersion>()
+            .fetch_of(product_id, product_version_id)
             .await?;
+        let stored = transaction.repository::<ProductVersionFile>().lock(id).await?;
+
+        if stored.product_version_id != product_version_id {
+            return Err(Error::NotFound);
+        }
+
+        let record = transaction.repository::<ProductVersionFile>().patch(id, patch).await?;
 
         transaction.commit().await?;
 
-        Ok(Record { id, data: file })
+        Ok(record)
     }
 
     /// Deletes the file `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::delete`] does and returns the storage keys of the files it removes. Fails with
-    /// [`Error::NotFound`] when the product has no such version or the version no such file.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
+    /// [`Repository::delete`] does. Fails with [`Error::NotFound`] when the product has no such version or the
+    /// version no such file.
     pub async fn delete_of(
         mut self,
         product_id: ProductId,
         product_version_id: ProductVersionId,
         id: FileId,
-    ) -> Result<Vec<String>, Error> {
+    ) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
         let deleted = sqlx::query(
@@ -220,11 +213,9 @@ impl<C: Connection> Handle<'_, C, ProductVersionFile, AsRepository> {
             return Err(Error::NotFound);
         }
 
-        let removed_file_keys = transaction.repository::<File>().delete_unheld(&[id]).await?;
-
         transaction.commit().await?;
 
-        Ok(removed_file_keys)
+        Ok(())
     }
 }
 
@@ -291,7 +282,8 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
         let file = ProductVersionFile {
             product_version_id: *product_version_id,
             file_type_id: Some(file_type_id),
-        };
+        }
+        .validate(&())?;
 
         sqlx::query(
             "INSERT INTO product_version_files (file_id, product_version_id, file_type_id) VALUES ($1, $2, $3)",
@@ -306,32 +298,36 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
 
         Ok(Record {
             id: new.file_id,
-            data: file,
+            data: file.into_inner(),
         })
     }
 
-    /// Changes the file as [`Repository::update`] does, adding a type given by name to the file types when they lack
-    /// it. Fails with [`Error::ForeignKeyViolation`] when the type is no file type.
+    async fn lock(&mut self, id: FileId) -> Result<ProductVersionFile, Error> {
+        sqlx::query_as("SELECT * FROM product_version_files WHERE file_id = $1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
     async fn update(
         &mut self,
         id: FileId,
-        patch: ProductVersionFilePatch,
+        row: Validated<ProductVersionFile>,
     ) -> Result<Record<ProductVersionFile>, Error> {
-        let mut transaction = self.begin().await?;
-
-        let (product_id, product_version_id) = transaction.repository::<ProductVersionFile>().parents_of(id).await?;
-
-        let record = transaction
-            .repository::<ProductVersionFile>()
-            .update_of(product_id, product_version_id, id, patch)
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
+        sqlx::query_as(
+            "UPDATE product_version_files SET file_type_id = $3 WHERE file_id = $1 AND product_version_id = $2 \
+             RETURNING file_id AS id, product_version_id, file_type_id",
+        )
+        .bind(id)
+        .bind(row.product_version_id)
+        .bind(row.file_type_id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
     }
 
-    /// Removes the file from its version for good, and deletes it unless something else holds it.
+    /// Removes the file from its version for good.
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
@@ -419,7 +415,7 @@ mod tests {
             rows,
             Clone::clone,
             || ProductVersionFilePatch {
-                file_type: Some(ReferentialEntryRef::Name(name("Label"))),
+                file_type_id: LABEL_ID.with(Cell::get),
             },
             |row| row.file_type_id = LABEL_ID.with(Cell::get),
             |row| &row.id,

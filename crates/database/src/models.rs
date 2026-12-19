@@ -33,11 +33,11 @@ pub use crate::models::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
-    filament::{Filament, FilamentId, FilamentPatch, NewFilament},
+    filament::{Filament, FilamentId, FilamentPatch, FilamentPatchRequest, NewFilament},
     file::{File, FileId, FilePatch},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
-    material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
+    material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialPatchRequest, MaterialUnit, NewMaterial},
     offer::{
         ItemOffers, NewFilamentOffer, NewOffer, Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch,
         UnitPrice,
@@ -50,7 +50,7 @@ pub use crate::models::{
         NewPrintedPieceVersion, PrintedPieceVersion, PrintedPieceVersionFilter, PrintedPieceVersionId,
         PrintedPieceVersionPatch,
     },
-    product::{NewProduct, Product, ProductId, ProductPatch},
+    product::{NewProduct, Product, ProductId, ProductPatch, ProductPatchRequest},
     product_variant::{
         NewProductVariant, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
         ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview, SkuPreviewRequest,
@@ -61,6 +61,7 @@ pub use crate::models::{
     },
     product_version_file::{
         NewProductVersionFile, ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch,
+        ProductVersionFilePatchRequest,
     },
     product_version_option::{
         NewProductVersionOption, ProductVersionOption, ProductVersionOptionError, ProductVersionOptionFilter,

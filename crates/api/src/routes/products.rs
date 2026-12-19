@@ -5,12 +5,13 @@ use acebau_database::{
     ChildRepository, Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FileId, Material, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
-        NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductId, ProductPatch, ProductVariant,
-        ProductVariantCopy, ProductVariantError, ProductVariantFilter, ProductVariantId, ProductVariantPatch,
-        ProductVersion, ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter,
-        ProductVersionId, ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId,
-        ProductVersionOptionPatch, ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine,
-        RecipeLineFilter, RecipeLineId, RecipeLinePatch, SkuPreview, SkuPreviewRequest,
+        NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductId, ProductPatch,
+        ProductPatchRequest, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
+        ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
+        ProductVersionFilePatch, ProductVersionFilePatchRequest, ProductVersionFilter, ProductVersionId,
+        ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
+        ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
+        RecipeLinePatch, ReferentialEntry, SkuPreview, SkuPreviewRequest,
     },
     types::SkuBuilder,
     views::{
@@ -20,7 +21,7 @@ use acebau_database::{
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type ProductRecord = Record<Product>;
 type ProductPage = Page<Record<Product>>;
@@ -147,7 +148,7 @@ pub async fn get_product(
     path = "/api/products/{product_id}",
     tag = "products",
     params(("product_id" = ProductId, Path, description = "The product's identifier")),
-    request_body = ProductPatch,
+    request_body = ProductPatchRequest,
     responses(
         (status = OK, description = "The product as saved", body = ProductRecord),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
@@ -157,11 +158,36 @@ pub async fn get_product(
     ),
 )]
 pub async fn update_product(
-    database: State<Database>,
-    product_id: Path<ProductId>,
-    patch: Json<ProductPatch>,
+    State(mut database): State<Database>,
+    Path(product_id): Path<ProductId>,
+    Json(patch): Json<ProductPatchRequest>,
 ) -> Result<Json<ProductRecord>, ErrorResponse> {
-    crud::update::<Product>(database, product_id, patch).await
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Product>().ensure_exists(product_id).await?;
+
+    let category_id = match patch.category {
+        Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
+        None => None,
+    };
+
+    let collection_id = match patch.collection {
+        Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
+        None => None,
+    };
+
+    let patch = ProductPatch {
+        category_id,
+        collection_id,
+        name: patch.name,
+        current_version_id: patch.current_version_id,
+    };
+
+    let record = transaction.repository::<Product>().patch(product_id, patch).await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(record))
 }
 
 /// Lists what deleting a product deletes with it: its versions, which are part of it, each taking its variants.
@@ -183,29 +209,23 @@ pub async fn get_product_deletion_impact(
     crud::deletion_impact::<Product>(database, product_id).await
 }
 
-/// Deletes a product for good, with its versions and their variants, recipes, files, 3D models and photos.
+/// Deletes a product for good, with its versions and their variants and recipes.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}",
     tag = "products",
     params(("product_id" = ProductId, Path, description = "The product's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The product, its versions and their variants, recipes, files, 3D models and photos are deleted"),
+        (status = NO_CONTENT, description = "The product, its versions and their variants and recipes are deleted"),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_product(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path(product_id): Path<ProductId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
-        .repository::<Product>()
-        .delete_with_removed_file_keys(product_id)
-        .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
+    database.repository::<Product>().delete(product_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -301,9 +321,8 @@ pub async fn get_product_version(
     Ok(Json(record))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. A 3D
-/// model the version gives up is deleted unless something else holds it. An empty JSON object changes nothing and
-/// answers the version as it is.
+/// Changes the fields the body holds and keeps the others; `null` clears the description or removes the 3D model. An
+/// empty JSON object changes nothing and answers the version as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}",
@@ -322,16 +341,13 @@ pub async fn get_product_version(
 )]
 pub async fn update_product_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(patch): Json<ProductVersionPatch>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
-    let (record, removed_file_keys) = database
+    let record = database
         .repository::<ProductVersion>()
         .update_of(product_id, product_version_id, patch)
         .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
 
     Ok(Json(record))
 }
@@ -364,9 +380,8 @@ pub async fn get_product_version_deletion_impact(
     Ok(Json(impacts))
 }
 
-/// Deletes a version of a product for good, with its variants and their recipes, and its files, 3D model and variants'
-/// photos unless something else holds them. Deleting the current version names another version of the product, which
-/// becomes current; deleting the last version deletes the product.
+/// Deletes a version of a product for good, with its variants and their recipes. Deleting the current version names
+/// another version of the product, which becomes current; deleting the last version deletes the product.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}/versions/{product_version_id}",
@@ -385,16 +400,13 @@ pub async fn get_product_version_deletion_impact(
 )]
 pub async fn delete_product_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Query(query): Query<crud::Replacement<ProductVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
+    database
         .repository::<ProductVersion>()
         .delete_of(product_id, product_version_id, query.replacement_id)
         .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -548,7 +560,7 @@ pub async fn add_product_version_file(
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("file_id" = FileId, Path, description = "The identifier of the version's file"),
     ),
-    request_body = ProductVersionFilePatch,
+    request_body = ProductVersionFilePatchRequest,
     responses(
         (status = OK, description = "The file as saved", body = ProductVersionFileRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such file", body = ErrorResponse),
@@ -559,17 +571,38 @@ pub async fn add_product_version_file(
 pub async fn update_product_version_file(
     State(mut database): State<Database>,
     Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
-    Json(patch): Json<ProductVersionFilePatch>,
+    Json(patch): Json<ProductVersionFilePatchRequest>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
-    let record = database
-        .repository::<ProductVersionFile>()
-        .update_of(product_id, product_version_id, file_id, patch)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .fetch_of(product_id, product_version_id)
         .await?;
+    let attachment = transaction.repository::<ProductVersionFile>().lock(file_id).await?;
+
+    if attachment.product_version_id != product_version_id {
+        return Err(Error::NotFound.into());
+    }
+
+    let file_type_id = match patch.file_type {
+        Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
+        None => None,
+    };
+
+    let patch = ProductVersionFilePatch { file_type_id };
+
+    let record = transaction
+        .repository::<ProductVersionFile>()
+        .patch(file_id, patch)
+        .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(record))
 }
 
-/// Removes a file from a product version for good, and deletes it unless something else holds it.
+/// Removes a file from a product version for good.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}/versions/{product_version_id}/files/{file_id}",
@@ -580,22 +613,19 @@ pub async fn update_product_version_file(
         ("file_id" = FileId, Path, description = "The identifier of the version's file"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The file is removed"),
+        (status = NO_CONTENT, description = "The file is detached from the version"),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such file", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_product_version_file(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
+    database
         .repository::<ProductVersionFile>()
         .delete_of(product_id, product_version_id, file_id)
         .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -677,8 +707,7 @@ pub async fn add_product_version_option(
 
 /// Changes the fields the body holds and keeps the others; `null` gives the option back its attribute's name.
 /// Choosing another attribute without values leaves the option without values. The variants taking a value the option
-/// stops using are deleted, with their photos unless something else holds them; listing the version's variants with
-/// that option and value tells which beforehand.
+/// stops using are deleted; listing the version's variants with that option and value tells which beforehand.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}",
@@ -698,7 +727,6 @@ pub async fn add_product_version_option(
 )]
 pub async fn update_product_version_option(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((product_id, product_version_id, product_version_option_id)): Path<(
         ProductId,
         ProductVersionId,
@@ -706,18 +734,16 @@ pub async fn update_product_version_option(
     )>,
     Json(patch): Json<ProductVersionOptionPatch>,
 ) -> Result<Json<ProductVersionOptionRecord>, ErrorResponse> {
-    let (record, removed_file_keys) = database
+    let record = database
         .repository::<ProductVersionOption>()
         .update_of(product_id, product_version_id, product_version_option_id, patch)
         .await?;
 
-    files.discard_unkept(&removed_file_keys).await;
-
     Ok(Json(record))
 }
 
-/// Deletes an option of a product version for good, with the variants taking one of its values and their photos
-/// unless something else holds them; listing the version's variants with that option tells which beforehand.
+/// Deletes an option of a product version for good, with the variants taking one of its values; listing the version's
+/// variants with that option tells which beforehand.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}/versions/{product_version_id}/options/{product_version_option_id}",
@@ -728,26 +754,23 @@ pub async fn update_product_version_option(
         ("product_version_option_id" = ProductVersionOptionId, Path, description = "The option's identifier"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The option, the variants taking one of its values and their photos are deleted"),
+        (status = NO_CONTENT, description = "The option and the variants taking one of its values are deleted"),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such option", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_product_version_option(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((product_id, product_version_id, product_version_option_id)): Path<(
         ProductId,
         ProductVersionId,
         ProductVersionOptionId,
     )>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
+    database
         .repository::<ProductVersionOption>()
         .delete_of(product_id, product_version_id, product_version_option_id)
         .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1057,8 +1080,8 @@ pub async fn get_product_variant(
 
 /// Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
 /// price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
-/// archives or restores it. The variant keeps its SKU, and a photo it gives up is deleted unless something else holds
-/// it. An empty JSON object changes nothing and answers the variant as it is.
+/// archives or restores it. The variant keeps its SKU. An empty JSON object changes nothing and answers the variant
+/// as it is.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
@@ -1079,21 +1102,18 @@ pub async fn get_product_variant(
 )]
 pub async fn update_product_variant(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
-    let (record, removed_file_keys) = database
+    let record = database
         .repository::<ProductVariant>()
         .update_of(product_id, product_version_id, product_variant_id, patch)
         .await?;
 
-    files.discard_unkept(&removed_file_keys).await;
-
     Ok(Json(record))
 }
 
-/// Deletes a variant of a product version for good, with its recipe, and its photo unless something else holds it.
+/// Deletes a variant of a product version for good, with its recipe.
 #[utoipa::path(
     delete,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}",
@@ -1104,22 +1124,19 @@ pub async fn update_product_variant(
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
     responses(
-        (status = NO_CONTENT, description = "The variant, its recipe and its photo are deleted"),
+        (status = NO_CONTENT, description = "The variant and its recipe are deleted"),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_product_variant(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
+    database
         .repository::<ProductVariant>()
         .delete_of(product_id, product_version_id, product_variant_id)
         .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1184,7 +1201,7 @@ pub async fn regenerate_product_variant_sku(
         ..Default::default()
     };
 
-    let (record, _) = transaction
+    let record = transaction
         .repository::<ProductVariant>()
         .update_of(product_id, product_version_id, product_variant_id, patch)
         .await?;
@@ -1396,16 +1413,26 @@ pub async fn update_recipe_line(
     )>,
     Json(patch): Json<RecipeLinePatch>,
 ) -> Result<Json<RecipeLineRecord>, ErrorResponse> {
-    let record = database
-        .repository::<RecipeLine>()
-        .update_of(
-            product_id,
-            product_version_id,
-            product_variant_id,
-            recipe_line_id,
-            patch,
-        )
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVariant>()
+        .fetch_of(product_id, product_version_id, product_variant_id)
         .await?;
+    let line = transaction.repository::<RecipeLine>().lock(recipe_line_id).await?;
+
+    if line.product_variant_id != product_variant_id {
+        return Err(Error::NotFound.into());
+    }
+
+    patch.apply(line.element).map_err(Error::from)?;
+
+    let record = transaction
+        .repository::<RecipeLine>()
+        .patch(recipe_line_id, patch)
+        .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(record))
 }
@@ -2233,7 +2260,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn removing_a_file_a_model_or_a_product_deletes_the_files(pool: PgPool) {
+    async fn removing_a_file_a_model_or_a_product_keeps_the_files(pool: PgPool) {
         let app = TestApp::new(pool);
         let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
         let notice_uri = format!("{v1_uri}/files/{}", notice["id"]);
@@ -2244,8 +2271,8 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
             app.get(&format!("/api/files/{}", notice["id"])).await.0,
-            StatusCode::NOT_FOUND,
-            "a removed file is deleted"
+            StatusCode::OK,
+            "a detached file remains available"
         );
 
         let (status, without_model) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": null })).await;
@@ -2253,8 +2280,8 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{without_model}");
         assert_eq!(
             app.get(&format!("/api/files/{}", v1["model_file_id"])).await.0,
-            StatusCode::NOT_FOUND,
-            "a removed model is deleted"
+            StatusCode::OK,
+            "a detached model remains available"
         );
 
         let model = app.upload_file("Lampe Ondra.step", b"ISO-10303-21;").await;
@@ -2267,12 +2294,12 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
             app.get(&format!("/api/files/{model}")).await.0,
-            StatusCode::NOT_FOUND,
-            "deleting a product deletes its versions' models"
+            StatusCode::OK,
+            "deleting a product keeps its versions' models"
         );
         assert_eq!(
             std::fs::read_dir(app.storage_dir()).unwrap().count(),
-            0,
+            3,
             "with their contents"
         );
     }
@@ -3183,6 +3210,18 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
         assert_eq!(error["code"], "invalid_input", "values missing an option make no SKU");
 
+        let (_, before) = app.get(&variant_uri).await;
+
+        let (status, kept) = app
+            .json("PATCH", &variant_uri, &json!({ "values": before["values"] }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{kept}");
+        assert_eq!(
+            kept["values"], before["values"],
+            "an unchanged selection need not supply the later option"
+        );
+
         let elsewhere_uri = format!("{applique}/variants/{}", variant["id"]);
 
         assert_eq!(app.get(&elsewhere_uri).await.0, StatusCode::NOT_FOUND);
@@ -3194,8 +3233,8 @@ mod tests {
         assert_eq!(app.get(&format!("{lampe}/variants")).await.1, json!([]));
         assert_eq!(
             app.get(&format!("/api/files/{photo}")).await.0,
-            StatusCode::NOT_FOUND,
-            "deleting a variant deletes its photo"
+            StatusCode::OK,
+            "deleting a variant keeps its photo"
         );
     }
 
@@ -3280,8 +3319,8 @@ mod tests {
         );
         assert_eq!(
             app.get(&format!("/api/files/{photo}")).await.0,
-            StatusCode::NOT_FOUND,
-            "and their photos"
+            StatusCode::OK,
+            "their photos remain available"
         );
 
         let (status, _) = app
@@ -3361,8 +3400,8 @@ mod tests {
         );
         assert_eq!(
             app.get(&format!("/api/files/{photo}")).await.0,
-            StatusCode::NOT_FOUND,
-            "the variants' photos go with them"
+            StatusCode::OK,
+            "the variants' photos remain available"
         );
     }
 
@@ -3730,7 +3769,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_a_product_deletes_its_variants_and_their_photos(pool: PgPool) {
+    async fn deleting_a_product_deletes_its_variants_but_keeps_their_photos(pool: PgPool) {
         let app = TestApp::new(pool);
         let product = create(
             &app,
@@ -3760,10 +3799,10 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
             app.get(&format!("/api/files/{photo}")).await.0,
-            StatusCode::NOT_FOUND,
-            "deleting a product deletes its variants' photos"
+            StatusCode::OK,
+            "deleting a product keeps its variants' photos"
         );
-        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 1);
     }
 
     /// Creates a product of the collection Velia named `name`, with versions at the prices `prices`: its URI and its
@@ -3962,7 +4001,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn deleting_the_only_version_deletes_the_product_with_its_variants_and_files(pool: PgPool) {
+    async fn deleting_the_only_version_deletes_the_product_and_its_variants_but_keeps_the_files(pool: PgPool) {
         let app = TestApp::new(pool);
         let (product_uri, versions) = velia_with_versions(&app, "Arden", &["100"]).await;
         let version_uri = format!("{product_uri}/versions/{}", versions[0]["id"]);
@@ -3992,18 +4031,15 @@ mod tests {
 
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
 
-        for gone in [
-            product_uri.clone(),
-            version_uri,
-            variant_uri,
-            format!("/api/files/{model}"),
-            format!("/api/files/{notice}"),
-            format!("/api/files/{photo}"),
-        ] {
+        for gone in [product_uri, version_uri, variant_uri] {
             assert_eq!(app.get(&gone).await.0, StatusCode::NOT_FOUND, "{gone}");
         }
 
-        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+        for kept in [model, notice, photo] {
+            assert_eq!(app.get(&format!("/api/files/{kept}")).await.0, StatusCode::OK);
+        }
+
+        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 3);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

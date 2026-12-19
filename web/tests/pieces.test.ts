@@ -414,12 +414,9 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page).toHaveURL(/\/components$/);
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
-	for (const fileId of [first.file_id!, second.file_id!, third.file_id!]) {
-		expect(
-			(await api.GET('/api/files/{file_id}', { params: { path: { file_id: fileId } } })).response
-				.status
-		).toBe(404);
-	}
+	expect(await fileText(api, first.file_id!)).toBe('v1');
+	expect(await fileText(api, second.file_id!)).toBe('v2');
+	expect(await fileText(api, third.file_id!)).toBe('v3');
 });
 
 test('refuses to delete a version whose recipe lines the replacement already has, naming the piece', async ({
@@ -745,7 +742,10 @@ test('saves the reference and the version description when left, and shows a ref
 	expect((await piece(api, 1)).reference).toBe('ONDRA-SOCLE-S');
 });
 
-test('deletes a piece with its versions and their files once confirmed', async ({ page, api }) => {
+test('deletes a piece and its versions but keeps their files downloadable', async ({
+	page,
+	api
+}) => {
 	await addPieces(api, [
 		{
 			reference: 'ONDRA-SOCLE-M',
@@ -767,10 +767,5 @@ test('deletes a piece with its versions and their files once confirmed', async (
 
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
 	expect(await pieces(api)).toHaveLength(0);
-	for (const fileId of fileIds) {
-		expect(
-			(await api.GET('/api/files/{file_id}', { params: { path: { file_id: fileId } } })).response
-				.status
-		).toBe(404);
-	}
+	expect(await Promise.all(fileIds.map((id) => fileText(api, id)))).toEqual(['v1', 'v2']);
 });

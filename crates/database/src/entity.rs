@@ -1,4 +1,5 @@
 use derive_more::Deref;
+use sqlx::{Encode, FromRow, Postgres, Type, postgres::PgRow};
 use struct_patch::Patch;
 
 use crate::Error;
@@ -10,15 +11,26 @@ pub trait Identity {
 }
 
 /// A database entity, what creates it and the patch that changes it.
-pub trait Entity: Identity {
+pub trait Entity:
+    Identity<Id: Copy + Send + Sync + for<'q> Encode<'q, Postgres> + Type<Postgres>>
+    + Patch<Self::Patch>
+    + for<'r> FromRow<'r, PgRow>
+    + Send
+    + Sync
+    + Unpin
+{
+    /// The table holding this entity's records.
+    const TABLE: &'static str;
+    /// The facts needed to check the entity before persistence.
+    type Context: Default + Send + Sync;
     /// What creates one: usually the entity itself once checked, or what a client sends that the repository
     /// completes, such as a term given by name.
     type New;
     /// The fields that a client may change.
-    type Patch;
+    type Patch: Send;
 
     /// Checks the rules spanning several fields, then wraps this entity for persistence.
-    fn validate(self) -> Result<Validated<Self>, Error>
+    fn validate(self, _: &Self::Context) -> Result<Validated<Self>, Error>
     where
         Self: Sized,
     {
@@ -63,11 +75,11 @@ impl<E> Validated<E> {
 #[cfg(feature = "serde")]
 impl<'de, E> serde::Deserialize<'de> for Validated<E>
 where
-    E: Entity + serde::Deserialize<'de>,
+    E: Entity<Context = ()> + serde::Deserialize<'de>,
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         E::deserialize(deserializer)?
-            .validate()
+            .validate(&())
             .map_err(serde::de::Error::custom)
     }
 }

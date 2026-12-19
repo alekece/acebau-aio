@@ -74,7 +74,8 @@ Every screen follows the same rules, so what is learnt on one works on the other
   are edited where they are. The table's last row adds one: it turns into the new row, whose first field takes the
   focus, and comes back under it. A new row stays apart, with its required fields marked, until it is confirmed or
   cancelled; removing a row asks first.
-- **Files.** A file is dropped on a zone or picked with a click on it. A 3D model shows as a card with the picture
+- **Files.** Detaching a file or deleting its last holder keeps the file available for download and reuse.
+  A file is dropped on a zone or picked with a click on it. A 3D model shows as a card with the picture
   saved in its file: a click on it shows the model in 3D, to rotate, zoom and pan, and its actions download or
   replace it. A missing model leaves the card a drop zone.
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and

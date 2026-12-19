@@ -14,8 +14,8 @@ use struct_patch::Patch;
 use time::Date;
 
 use crate::{
-    Apply, Connection, Entity, Error, Executor, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, Validated,
+    Connection, Entity, Error, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Validated,
     models::{Environment, EnvironmentId, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Percentage, Positive},
 };
@@ -281,6 +281,8 @@ impl Expandable for Machine {
 }
 
 impl Entity for Machine {
+    const TABLE: &'static str = "machines";
+    type Context = ();
     type New = Validated<Self>;
     type Patch = MachinePatch;
 }
@@ -400,7 +402,7 @@ impl<C: Connection> Repository<Machine> for C {
         })
     }
 
-    async fn update(&mut self, id: MachineId, patch: MachinePatch) -> Result<Record<Machine>, Error> {
+    async fn update(&mut self, id: MachineId, row: Validated<Machine>) -> Result<Record<Machine>, Error> {
         let query = "UPDATE machines SET \
                      nickname = $2, \
                      machine_model_id = $3, \
@@ -411,38 +413,22 @@ impl<C: Connection> Repository<Machine> for C {
                      purchase_date = $8, \
                      printed_time = $9, \
                      state = $10 \
-                     WHERE id = $1";
-        let mut transaction = self.begin().await?;
+                     WHERE id = $1 RETURNING *";
 
-        let record: Record<Machine> = sqlx::query_as("SELECT * FROM machines WHERE id = $1 FOR UPDATE")
+        sqlx::query_as(query)
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .bind(&row.nickname)
+            .bind(row.machine_model_id)
+            .bind(row.environment_id)
+            .bind(row.purchase_price)
+            .bind(row.additional_parts)
+            .bind(row.nozzle_diameter)
+            .bind(row.purchase_date)
+            .bind(row.printed_time)
+            .bind(row.state)
+            .fetch_optional(self.executor())
             .await?
-            .ok_or(Error::NotFound)?;
-
-        let validated = patch.apply(record.data).validate()?;
-        let machine: &Machine = &validated;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&machine.nickname)
-            .bind(machine.machine_model_id)
-            .bind(machine.environment_id)
-            .bind(machine.purchase_price)
-            .bind(machine.additional_parts)
-            .bind(machine.nozzle_diameter)
-            .bind(machine.purchase_date)
-            .bind(machine.printed_time)
-            .bind(machine.state)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: validated.into_inner(),
-        })
+            .ok_or(Error::NotFound)
     }
 
     async fn delete(&mut self, id: MachineId) -> Result<(), Error> {
@@ -717,9 +703,15 @@ mod tests {
         .unwrap();
 
         let mut database = Database::from(pool);
-        let new = machine(549, 45, 0).validate().unwrap();
+        let new = machine(549, 45, 0).validate(&()).unwrap();
 
-        let inserted = database.repository::<Machine>().insert_then_expand(&new).await.unwrap();
+        let id = database.repository::<Machine>().insert(&new).await.unwrap().id;
+
+        let inserted = database
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(id)
+            .await
+            .unwrap();
 
         assert_eq!(inserted.entity.nickname, NonBlank::new("Bambi").unwrap());
         assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P1S").unwrap());
@@ -730,9 +722,16 @@ mod tests {
             ..Default::default()
         };
 
-        let updated = database
+        let id = database
             .repository::<Machine>()
-            .update_then_expand(inserted.id, patch)
+            .patch(inserted.id, patch)
+            .await
+            .unwrap()
+            .id;
+
+        let updated = database
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(id)
             .await
             .unwrap();
 
@@ -748,9 +747,11 @@ mod tests {
 
         let mut transaction = database.begin().await.unwrap();
 
+        let id = transaction.repository::<Machine>().insert(&new).await.unwrap().id;
+
         let inserted = transaction
-            .repository::<Machine>()
-            .insert_then_expand(&new)
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(id)
             .await
             .unwrap();
 
@@ -761,9 +762,16 @@ mod tests {
             ..Default::default()
         };
 
-        let updated = transaction
+        let id = transaction
             .repository::<Machine>()
-            .update_then_expand(inserted.id, patch)
+            .patch(inserted.id, patch)
+            .await
+            .unwrap()
+            .id;
+
+        let updated = transaction
+            .repository::<Expanded<Machine>>()
+            .fetch_by_id(id)
             .await
             .unwrap();
 
@@ -793,7 +801,7 @@ mod tests {
         .unwrap();
 
         let mut database = Database::from(pool);
-        let new = machine(549, 45, 0).validate().unwrap();
+        let new = machine(549, 45, 0).validate(&()).unwrap();
 
         let inserted = database.repository::<Machine>().insert(&new).await.unwrap();
 
@@ -890,7 +898,7 @@ mod tests {
                         name: name(city),
                         ..environment(dec!(0.2), dec!(0.35), 0)
                     }
-                    .validate()
+                    .validate(&())
                     .unwrap(),
                 )
                 .await
@@ -901,7 +909,7 @@ mod tests {
 
         let printer = database
             .repository::<MachineModel>()
-            .insert(&machine_model(100, 500, 0).validate().unwrap())
+            .insert(&machine_model(100, 500, 0).validate(&()).unwrap())
             .await
             .unwrap();
 
