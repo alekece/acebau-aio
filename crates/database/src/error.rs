@@ -11,6 +11,9 @@ use crate::{
     types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError, RatingError},
 };
 
+/// The SQLSTATE PostgreSQL reports when it undoes a transaction to break a deadlock.
+const DEADLOCK_DETECTED: &str = "40P01";
+
 /// A database operation that failed.
 #[derive(Debug, ThisError)]
 pub enum Error {
@@ -31,6 +34,10 @@ pub enum Error {
     /// A write would change the unit of a material while offers or recipe lines count quantities in it.
     #[error("quantities are counted in the material's unit")]
     UnitInUse,
+    /// The work waited on another transaction that waited on it, and the database undid it to let the other one
+    /// finish; nothing it did is kept, so running it again may succeed.
+    #[error("the work collided with another transaction and was undone")]
+    Deadlock,
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),
@@ -122,10 +129,17 @@ impl Error {
     }
 }
 
-/// A failed query: the error of its domain for a constraint violation a write is expected to make, a failed query
-/// otherwise.
+/// A failed query: [`Error::Deadlock`] when the database undid it to break a deadlock, the error of its domain for a
+/// constraint violation a write is expected to make, a failed query otherwise.
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
+        if error
+            .as_database_error()
+            .is_some_and(|database_error| database_error.code().as_deref() == Some(DEADLOCK_DETECTED))
+        {
+            return Self::Deadlock;
+        }
+
         error
             .as_database_error()
             .and_then(|database_error| Self::from_violation(&database_error.kind(), database_error.constraint()?))
@@ -237,6 +251,33 @@ mod tests {
     };
 
     use super::*;
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_transaction_the_database_undoes_to_break_a_deadlock_is_a_deadlock(pool: PgPool) {
+        let mut first = pool.begin().await.unwrap();
+        let mut second = pool.begin().await.unwrap();
+
+        for (transaction, key) in [(&mut first, 1), (&mut second, 2)] {
+            sqlx::query("SELECT pg_advisory_xact_lock($1)")
+                .bind(key)
+                .execute(&mut **transaction)
+                .await
+                .unwrap();
+        }
+
+        let (first_result, second_result) = tokio::join!(
+            sqlx::query("SELECT pg_advisory_xact_lock(2)").execute(&mut *first),
+            sqlx::query("SELECT pg_advisory_xact_lock(1)").execute(&mut *second),
+        );
+
+        let errors: Vec<Error> = [first_result, second_result]
+            .into_iter()
+            .filter_map(Result::err)
+            .map(Error::from)
+            .collect();
+
+        assert!(matches!(errors.as_slice(), [Error::Deadlock]), "{errors:?}");
+    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn each_violation_a_write_may_make_is_an_error_of_its_domain(pool: PgPool) {

@@ -1,92 +1,185 @@
-use std::future::Future;
-
-use sqlx::{
-    FromRow, Postgres,
-    postgres::{PgArguments, PgRow},
-    query::QueryScalar,
-};
+use std::marker::PhantomData;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, Record, ReplacementError,
-    Transaction,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, Transaction, replacement::Replacement,
 };
 
-/// A record addressed within the chain of its parents.
-pub trait Child: Identity {
-    /// The identifiers from the outermost parent to the immediate parent.
-    type Parent: Copy + Send;
+/// An entity stored under a record of the entity `P`, its parent, which it names.
+pub trait ChildOf<P: Entity>: Entity {
+    /// The identifier of its parent; none when it is stored under a record of another entity.
+    fn parent_id(&self) -> Option<P::Id>;
 }
 
-impl<E: Child + Expandable> Child for Expanded<E> {
-    type Parent = E::Parent;
+/// The children of type `E` of one parent of type `P`, read as `T`: entities, or entities expanded with what is read beside them.
+/// Each operation fails with [`Error::NotFound`] when the parent does not exist or has no such child.
+pub struct Child<'a, C, E: ChildOf<P>, P: Entity, T = E> {
+    connection: &'a mut C,
+    parent_id: P::Id,
+    access: PhantomData<fn() -> (E, T)>,
 }
 
-/// Access to the children of one parent chain.
-pub struct Scoped<'a, C, E: Child> {
-    pub(crate) connection: &'a mut C,
-    pub(crate) parent: E::Parent,
-}
-
-/// Reads and writes within one parent chain. A child of another parent is not found.
-pub trait ChildRepository<E: Entity + Child>: Send {
-    /// What creates a child, apart from its parent.
-    type New;
-
-    /// The children of this parent in their natural order.
-    fn find(&mut self) -> impl Future<Output = Result<Vec<Record<E>>, Error>> + Send;
-
-    /// The child `id`, or [`Error::NotFound`] if this parent has no such child.
-    fn fetch_by_id(&mut self, id: E::Id) -> impl Future<Output = Result<Record<E>, Error>> + Send;
-
-    /// Adds a child or returns [`Error::NotFound`] if the parent chain does not exist.
-    fn insert(&mut self, new: &Self::New) -> impl Future<Output = Result<Record<E>, Error>> + Send;
-
-    /// Applies `patch` to the child `id`, or returns [`Error::NotFound`] if it does not belong to this parent.
-    fn update(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send;
-
-    /// Deletes the child `id`, or returns [`Error::NotFound`] if it does not belong to this parent.
-    fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
-
-    /// What deleting the child `id` touches. Fails as [`Self::fetch_by_id`] does.
-    fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
-    where
-        E::Id: Send,
-    {
-        async move {
-            self.fetch_by_id(id).await?;
-            Ok(Vec::new())
+impl<'a, C, E: ChildOf<P>, P: Entity> Child<'a, C, E, P> {
+    /// The children of `connection` under the parent `parent_id`.
+    pub(crate) fn new(connection: &'a mut C, parent_id: P::Id) -> Self {
+        Self {
+            connection,
+            parent_id,
+            access: PhantomData,
         }
     }
 
-    /// Replaces the child `id` with another child of the same parent, then deletes it atomically.
-    /// Fails as [`Self::delete`] does, or with [`Error::Replacement`] for an unsuitable replacement.
-    fn replace(&mut self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
+    /// These children, read expanded.
+    pub fn expand(self) -> Child<'a, C, E, P, Expanded<E>>
+    where
+        E: Expandable,
+    {
+        Child {
+            connection: self.connection,
+            parent_id: self.parent_id,
+            access: PhantomData,
+        }
+    }
 }
 
-impl<C: Connection, E: Child + Entity> Scoped<'_, C, E>
+impl<C, E, P> Child<'_, C, E, P>
 where
-    E::Id: Copy + PartialEq + Send + Unpin,
-    for<'r> (E::Id,): FromRow<'r, PgRow>,
-    for<'a, 'b> Scoped<'a, Transaction<'b>, E>: ChildRepository<E>,
+    C: Connection + Repository<E> + Repository<P>,
+    E: ChildOf<P>,
+    P: Entity<Id: PartialEq>,
+    for<'t> Transaction<'t>: Repository<E> + Repository<P>,
 {
-    /// Replaces an unreferenced child. `lock_pair` locks the matching children in identifier order.
-    pub(crate) async fn replace_unreferenced(
-        &mut self,
-        id: E::Id,
-        replacement_id: E::Id,
-        lock_pair: QueryScalar<'_, Postgres, E::Id, PgArguments>,
-    ) -> Result<(), Error> {
-        let mut transaction = self.connection.begin().await?;
-        let pair = lock_pair.fetch_all(transaction.executor()).await?;
+    /// The child `id`, as [`ReadOnlyRepository::fetch_by_id`] reads it.
+    pub async fn fetch_by_id(self, id: E::Id) -> Result<Record<E>, Error> {
+        let record = ReadOnlyRepository::<E>::fetch_by_id(self.connection, id).await?;
 
-        if !pair.contains(&id) {
+        if record.parent_id() != Some(self.parent_id) {
             return Err(Error::NotFound);
         }
-        if id == replacement_id || !pair.contains(&replacement_id) {
-            return Err(ReplacementError::Unknown.into());
+
+        Ok(record)
+    }
+
+    /// Locks the parent, then the child `id`, until the transaction ends.
+    pub async fn lock(self, id: E::Id) -> Result<E, Error> {
+        self.connection.repository::<P>().lock(self.parent_id).await?;
+
+        let child = self.connection.repository::<E>().lock(id).await?;
+
+        if child.parent_id() != Some(self.parent_id) {
+            return Err(Error::NotFound);
         }
 
-        transaction.repository::<E>().of(self.parent).delete(id).await?;
+        Ok(child)
+    }
+
+    /// Changes the child `id` as [`Repository::patch`] does.
+    pub async fn patch(self, id: E::Id, patch: E::Patch) -> Result<Record<E>, Error> {
+        let mut transaction = self.connection.begin().await?;
+
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .lock(id)
+            .await?;
+
+        let record = transaction.repository::<E>().patch(id, patch).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Deletes the child `id` as [`Repository::delete`] does.
+    pub async fn delete(self, id: E::Id) -> Result<(), Error> {
+        let mut transaction = self.connection.begin().await?;
+
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .lock(id)
+            .await?;
+        transaction.repository::<E>().delete(id).await?;
         transaction.commit().await
+    }
+
+    /// What deleting the child `id` deletes with it, as [`Repository::deletion_impact`] lists it.
+    pub async fn deletion_impact(self, id: E::Id) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.connection.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .fetch_by_id(id)
+            .await?;
+
+        let impact = transaction.repository::<E>().deletion_impact(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(impact)
+    }
+
+    /// Replaces the child `id` with another child of the parent, then deletes it, as [`Repository::replace`] does;
+    /// the replacement stays locked until the transaction ends. Fails with
+    /// [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is no other child of the
+    /// parent.
+    pub async fn replace(self, id: E::Id, replacement_id: E::Id) -> Result<(), Error>
+    where
+        E::Id: PartialEq,
+    {
+        let mut transaction = self.connection.begin().await?;
+
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .lock(id)
+            .await?;
+
+        let found = transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .lock(replacement_id);
+
+        Replacement::check(id, replacement_id, found).await?;
+
+        transaction.repository::<E>().replace(id, replacement_id).await?;
+        transaction.commit().await
+    }
+}
+
+impl<C, E, P> Child<'_, C, E, P, Expanded<E>>
+where
+    C: Connection + Repository<E> + Repository<P> + ReadOnlyRepository<Expanded<E>>,
+    E: ChildOf<P> + Expandable,
+    P: Entity<Id: PartialEq>,
+    for<'t> Transaction<'t>: Repository<E> + Repository<P> + ReadOnlyRepository<Expanded<E>>,
+{
+    /// The child `id`, expanded.
+    pub async fn fetch_by_id(self, id: E::Id) -> Result<Record<Expanded<E>>, Error> {
+        let record = ReadOnlyRepository::<Expanded<E>>::fetch_by_id(self.connection, id).await?;
+
+        if record.entity.parent_id() != Some(self.parent_id) {
+            return Err(Error::NotFound);
+        }
+
+        Ok(record)
+    }
+
+    /// Changes the child `id` as [`Child::patch`] does, then reads it expanded.
+    pub async fn patch(self, id: E::Id, patch: E::Patch) -> Result<Record<Expanded<E>>, Error> {
+        let mut transaction = self.connection.begin().await?;
+
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .patch(id, patch)
+            .await?;
+
+        let record = transaction.repository::<E>().expand().fetch_by_id(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
     }
 }

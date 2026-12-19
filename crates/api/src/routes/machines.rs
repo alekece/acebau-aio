@@ -58,7 +58,7 @@ pub async fn list_machines(
     State(mut database): State<Database>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineResponse>>, ErrorResponse> {
-    let machines = database.repository::<Expanded<Machine>>().find(filter).await?;
+    let machines = database.repository::<Machine>().expand().find(filter).await?;
     let settings = database.singleton::<Settings>().fetch().await?;
 
     Ok(Json(
@@ -87,7 +87,7 @@ pub async fn create_machine(
     Json(entity): Json<Validated<Machine>>,
 ) -> Result<(StatusCode, Json<MachineResponse>), ErrorResponse> {
     let settings = database.singleton::<Settings>().fetch().await?;
-    let machine = database.repository::<Machine>().insert_then_expand(&entity).await?;
+    let machine = database.repository::<Machine>().expand().insert(&entity).await?;
 
     Ok((StatusCode::CREATED, Json(MachineResponse::new(machine, &settings))))
 }
@@ -109,9 +109,11 @@ pub async fn get_machine(
     Path(machine_id): Path<MachineId>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
     let machine = database
-        .repository::<Expanded<Machine>>()
+        .repository::<Machine>()
+        .expand()
         .fetch_by_id(machine_id)
         .await?;
+
     let settings = database.singleton::<Settings>().fetch().await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
@@ -139,9 +141,11 @@ pub async fn update_machine(
     Json(patch): Json<MachinePatch>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
     let settings = database.singleton::<Settings>().fetch().await?;
+
     let machine = database
         .repository::<Machine>()
-        .update_then_expand(machine_id, patch)
+        .expand()
+        .patch(machine_id, patch)
         .await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))

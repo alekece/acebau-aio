@@ -28,13 +28,15 @@ mod referential_entry;
 mod settings;
 mod supplier;
 
+#[cfg(feature = "utoipa")]
+pub use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 pub use crate::models::{
     builtin_referential::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},
-    file::{File, FileId, FilePatch},
+    file::{File, FileId, FilePatch, FileUsage},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
@@ -52,8 +54,8 @@ pub use crate::models::{
     },
     product::{NewProduct, Product, ProductId, ProductPatch},
     product_variant::{
-        NewProductVariant, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
-        ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview, SkuPreviewRequest,
+        NewProductVariant, ProductVariant, ProductVariantContext, ProductVariantCopy, ProductVariantError,
+        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview,
     },
     product_version::{
         NewProductVersion, ProductVersion, ProductVersionError, ProductVersionFilter, ProductVersionId,
@@ -74,9 +76,9 @@ pub use crate::models::{
         ReferentialPatch, ReferentialShape,
     },
     referential_entry::{
-        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryDeletionQuery, ReferentialEntryError,
-        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch,
-        ReferentialEntryRef, ReferentialEntryShape,
+        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryError, ReferentialEntryFilter,
+        ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch, ReferentialEntryRef,
+        ReferentialEntryShape,
     },
     settings::{
         PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,

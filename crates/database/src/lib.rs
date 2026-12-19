@@ -30,9 +30,9 @@ use sqlx::migrate::Migrator;
 
 pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
-    child::{Child, ChildRepository, Scoped},
+    child::{Child, ChildOf},
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
-    entity::{Apply, Entity, Identity, Validated},
+    entity::{Apply, Entity, Identity, TryPatch, Validated},
     error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,

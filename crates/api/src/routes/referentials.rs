@@ -2,17 +2,17 @@
 //! entries, each with how many items use it.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
     models::{
-        NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
-        ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
+        NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryFilter, ReferentialEntryId,
+        ReferentialEntryPatch, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 /// A referential with how many entries it holds, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -24,6 +24,14 @@ pub struct ReferentialResponse {
     pub shape: ReferentialShape,
     /// How many entries it holds.
     pub size: u64,
+}
+
+/// What takes the place of an entry being deleted.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ReferentialEntryDeletionQuery {
+    /// Another entry of the same referential, which every item referring to the deleted entry takes instead.
+    pub replacement_id: Option<ReferentialEntryId>,
 }
 
 impl From<Record<Expanded<Referential>>> for ReferentialResponse {
@@ -94,7 +102,7 @@ pub struct NewReferentialEntryRequest {
 pub async fn list_referentials(
     State(mut database): State<Database>,
 ) -> Result<Json<Vec<ReferentialResponse>>, ErrorResponse> {
-    let referentials = database.repository::<Expanded<Referential>>().fetch_all().await?;
+    let referentials = database.repository::<Referential>().expand().fetch_all().await?;
 
     Ok(Json(referentials.into_iter().map(ReferentialResponse::from).collect()))
 }
@@ -116,7 +124,7 @@ pub async fn create_referential(
     State(mut database): State<Database>,
     Json(new): Json<NewReferential>,
 ) -> Result<(StatusCode, Json<ReferentialResponse>), ErrorResponse> {
-    let record = database.repository::<Referential>().insert_then_expand(&new).await?;
+    let record = database.repository::<Referential>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -138,7 +146,8 @@ pub async fn get_referential(
     Path(referential_id): Path<ReferentialId>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
     let record = database
-        .repository::<Expanded<Referential>>()
+        .repository::<Referential>()
+        .expand()
         .fetch_by_id(referential_id)
         .await?;
 
@@ -168,7 +177,8 @@ pub async fn update_referential(
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
     let record = database
         .repository::<Referential>()
-        .update_then_expand(referential_id, patch)
+        .expand()
+        .patch(referential_id, patch)
         .await?;
 
     Ok(Json(record.into()))
@@ -201,7 +211,7 @@ pub async fn get_referential_deletion_impact(
 }
 
 /// Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
-/// the variants taking one of its values, with their photos unless something else holds them.
+/// the variants taking one of its values.
 #[utoipa::path(
     delete,
     path = "/api/referentials/{referential_id}",
@@ -216,15 +226,9 @@ pub async fn get_referential_deletion_impact(
 )]
 pub async fn delete_referential(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path(referential_id): Path<ReferentialId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
-        .repository::<Referential>()
-        .delete_with_removed_file_keys(referential_id)
-        .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
+    database.repository::<Referential>().delete(referential_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -254,9 +258,9 @@ pub async fn list_entries(
             .await?;
 
         let entries = transaction
-            .repository::<Expanded<ReferentialEntry>>()
-            .of(referential_id)
-            .find()
+            .repository::<ReferentialEntry>()
+            .expand()
+            .find(ReferentialEntryFilter::from_referential(referential_id))
             .await?;
 
         transaction.commit().await?;
@@ -293,18 +297,11 @@ pub async fn create_entry(
         shade: request.shade,
     };
 
-    let mut transaction = database.begin().await?;
-    let entry = transaction
+    let record = database
         .repository::<ReferentialEntry>()
-        .of(referential_id)
-        .insert(&new)
+        .expand()
+        .insert(&(referential_id, new))
         .await?;
-    let record = transaction
-        .repository::<Expanded<ReferentialEntry>>()
-        .of(referential_id)
-        .fetch_by_id(entry.id)
-        .await?;
-    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -329,8 +326,9 @@ pub async fn get_entry(
     Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
     let record = database
-        .repository::<Expanded<ReferentialEntry>>()
-        .of(referential_id)
+        .repository::<ReferentialEntry>()
+        .child(referential_id)
+        .expand()
         .fetch_by_id(referential_entry_id)
         .await?;
 
@@ -361,24 +359,12 @@ pub async fn update_entry(
     Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
     Json(patch): Json<ReferentialEntryPatch>,
 ) -> Result<Json<ReferentialEntryResponse>, ErrorResponse> {
-    let record = {
-        let mut transaction = database.begin().await?;
-
-        transaction
-            .repository::<ReferentialEntry>()
-            .of(referential_id)
-            .update(referential_entry_id, patch)
-            .await?;
-        let record = transaction
-            .repository::<Expanded<ReferentialEntry>>()
-            .of(referential_id)
-            .fetch_by_id(referential_entry_id)
-            .await?;
-
-        transaction.commit().await?;
-
-        record
-    };
+    let record = database
+        .repository::<ReferentialEntry>()
+        .child(referential_id)
+        .expand()
+        .patch(referential_entry_id, patch)
+        .await?;
 
     Ok(Json(record.into()))
 }
@@ -408,18 +394,18 @@ pub async fn get_entry_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<ReferentialEntry>()
-        .of(referential_id)
+        .child(referential_id)
         .deletion_impact(referential_entry_id)
         .await?;
 
     Ok(Json(impacts))
 }
 
-/// Deletes an entry of a referential for good, with the variants taking it as a value and their photos unless
-/// something else holds them; the materials, filaments and version files using it lose their category, kind or file
-/// type, and the options picking it lose that value. An entry products take as their category or collection is
-/// deleted only with a replacement. With a replacement, every item referring to it takes the replacement instead, all at once, and
-/// an option picking both keeps the replacement once.
+/// Deletes an entry of a referential for good, with the variants taking it as a value; the materials, filaments and
+/// version files using it lose their category, kind or file type, and the options picking it lose that value. An
+/// entry products take as their category or collection is deleted only with a replacement. With a replacement, every
+/// item referring to it takes the replacement instead, all at once, and an option picking both keeps the replacement
+/// once.
 #[utoipa::path(
     delete,
     path = "/api/referentials/{referential_id}/entries/{referential_entry_id}",
@@ -439,17 +425,15 @@ pub async fn get_entry_deletion_impact(
 )]
 pub async fn delete_entry(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((referential_id, referential_entry_id)): Path<(ReferentialId, ReferentialEntryId)>,
     Query(query): Query<ReferentialEntryDeletionQuery>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
-        .repository::<ReferentialEntry>()
-        .of(referential_id)
-        .delete_with_removed_file_keys(referential_entry_id, query.replacement_id)
-        .await?;
+    let entries = database.repository::<ReferentialEntry>().child(referential_id);
 
-    files.discard_unkept(&removed_file_keys).await;
+    match query.replacement_id {
+        Some(replacement_id) => entries.replace(referential_entry_id, replacement_id).await?,
+        None => entries.delete(referential_entry_id).await?,
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }

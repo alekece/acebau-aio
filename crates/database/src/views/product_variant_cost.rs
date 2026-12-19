@@ -11,7 +11,7 @@ use acebau_unit::{Decimal, Exact, InexactError, Length, Mass, Price, PricePerTim
 use serde::Serialize;
 
 use crate::{
-    Connection, Error, Expanded, Handle, IsolationLevel, Record, View,
+    Connection, Error, Handle, IsolationLevel, Record, View,
     handle::AsView,
     models::{
         EnvironmentId, Filament, FilamentId, Machine, MachineFilter, MachineModelId, MachineState, Material,
@@ -495,7 +495,8 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
         let version_ids: Vec<ProductVersionId> = variants.iter().map(|variant| variant.product_version_id).collect();
 
         let versions = self
-            .repository::<Expanded<ProductVersion>>()
+            .repository::<ProductVersion>()
+            .expand()
             .fetch_many(&version_ids)
             .await?;
 
@@ -554,7 +555,8 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
         }
 
         let filament_prices = self
-            .repository::<Expanded<Filament>>()
+            .repository::<Filament>()
+            .expand()
             .fetch_many(&filament_ids)
             .await?
             .into_iter()
@@ -562,7 +564,8 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             .collect();
 
         let material_prices = self
-            .repository::<Expanded<Material>>()
+            .repository::<Material>()
+            .expand()
             .fetch_many(&material_ids)
             .await?
             .into_iter()
@@ -570,7 +573,8 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             .collect();
 
         let machines = self
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .find(MachineFilter::default())
             .await?
             .into_iter()

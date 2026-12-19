@@ -164,11 +164,11 @@ impl<C: Connection> Singleton<Settings> for C {
     type Patch = SettingsPatch;
 
     async fn fetch(&mut self) -> Result<Settings, Error> {
-        let stored = sqlx::query_as("SELECT * FROM settings")
+        let settings = sqlx::query_as("SELECT * FROM settings")
             .fetch_optional(self.executor())
             .await?;
 
-        Ok(stored.unwrap_or_default())
+        Ok(settings.unwrap_or_default())
     }
 
     async fn update(&mut self, patch: SettingsPatch) -> Result<Settings, Error> {
@@ -179,10 +179,10 @@ impl<C: Connection> Singleton<Settings> for C {
             .insert_if_new(&Settings::default())
             .await?;
 
-        let stored: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
+        let current: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
             .fetch_one(transaction.executor())
             .await?;
-        let settings = patch.apply(stored);
+        let settings = patch.apply(current);
 
         sqlx::query(
             "UPDATE settings SET \

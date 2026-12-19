@@ -5,8 +5,8 @@ use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 use derive_more::{Deref, DerefMut};
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery, ReadOnlyRepository,
-    Record, Repository, Singleton, Transaction, View,
+    Child, ChildOf, Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery,
+    ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -38,13 +38,20 @@ impl<'a, C, T, K> Handle<'a, C, T, K> {
     }
 }
 
-impl<'a, C, T: crate::Child> Handle<'a, C, T, AsRepository> {
-    /// Narrows access to children of `parent`, including every identifier in its chain.
-    pub fn of(self, parent: T::Parent) -> crate::Scoped<'a, C, T> {
-        crate::Scoped {
-            connection: self.connection,
-            parent,
-        }
+impl<'a, C, E: Entity> Handle<'a, C, E, AsRepository> {
+    /// The children of the parent `parent_id`, a record of the entity `P`.
+    pub fn child<P: Entity>(self, parent_id: P::Id) -> Child<'a, C, E, P>
+    where
+        E: ChildOf<P>,
+    {
+        Child::new(self.connection, parent_id)
+    }
+}
+
+impl<'a, C, E: Expandable> Handle<'a, C, E, AsRepository> {
+    /// The repository of these entities, read and written expanded.
+    pub fn expand(self) -> Handle<'a, C, Expanded<E>, AsRepository> {
+        Handle::new(self.connection)
     }
 }
 
@@ -111,8 +118,30 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
     }
 
     /// See [`Repository::update`].
-    pub fn update(self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send {
-        self.connection.update(id, patch)
+    pub fn update(self, id: E::Id, row: Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send {
+        self.connection.update(id, row)
+    }
+
+    /// See [`Repository::lock`].
+    pub fn lock(self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send
+    where
+        C: Connection,
+    {
+        self.connection.lock(id)
+    }
+
+    /// See [`Repository::context`].
+    pub fn context(self, id: Option<E::Id>, row: &E) -> impl Future<Output = Result<E::Context, Error>> + Send {
+        self.connection.context(id, row)
+    }
+
+    /// See [`Repository::patch`].
+    pub fn patch(self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send
+    where
+        C: Connection,
+        for<'t> Transaction<'t>: Repository<E>,
+    {
+        self.connection.patch(id, patch)
     }
 
     /// See [`Repository::delete`].
@@ -138,35 +167,36 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
     {
         self.connection.replace(id, replacement_id)
     }
+}
 
-    /// See [`Repository::insert_then_expand`].
-    pub fn insert_then_expand(self, new: &E::New) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
-    where
-        C: Connection,
-        E: Expandable + Send,
-        E::New: Sync,
-        E::Id: Send,
-        E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
-    {
-        self.connection.insert_then_expand(new)
+impl<C, E> Handle<'_, C, Expanded<E>, AsRepository>
+where
+    C: Connection + Repository<E> + ReadOnlyRepository<Expanded<E>>,
+    E: Expandable,
+    for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
+{
+    /// Stores a new entity as [`Repository::insert`] does, then reads it expanded.
+    pub async fn insert(self, new: &E::New) -> Result<Record<Expanded<E>>, Error> {
+        let mut transaction = self.connection.begin().await?;
+        let id = transaction.repository::<E>().insert(new).await?.id;
+        let record = transaction.repository::<E>().expand().fetch_by_id(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
     }
 
-    /// See [`Repository::update_then_expand`].
-    pub fn update_then_expand(
-        self,
-        id: E::Id,
-        patch: E::Patch,
-    ) -> impl Future<Output = Result<Record<Expanded<E>>, Error>> + Send
-    where
-        C: Connection,
-        E: Expandable + Send,
-        E::Id: Clone + Send,
-        E::Patch: Send,
-        E::Metadata: Send,
-        for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
-    {
-        self.connection.update_then_expand(id, patch)
+    /// Changes the entity `id` as [`Repository::patch`] does, then reads it expanded.
+    pub async fn patch(self, id: E::Id, patch: E::Patch) -> Result<Record<Expanded<E>>, Error> {
+        let mut transaction = self.connection.begin().await?;
+
+        transaction.repository::<E>().patch(id, patch).await?;
+
+        let record = transaction.repository::<E>().expand().fetch_by_id(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
     }
 }
 
