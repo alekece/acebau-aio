@@ -1994,6 +1994,33 @@ mod tests {
             assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}");
             assert_eq!(error["code"], "invalid_input", "{patch}");
         }
+
+        let (status, error) = app
+            .json("PATCH", &uri, &json!({ "category": { "id": material_category["id"] } }))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference");
+        assert_eq!(
+            app.get(&uri).await.1["category_id"],
+            product["category_id"],
+            "a refused category leaves the product's"
+        );
+
+        let (status, moved) = app
+            .json("PATCH", &uri, &json!({ "category": { "name": "Applique" } }))
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{moved}");
+        assert_eq!(
+            entries(&app, "product_category").await,
+            [json!(["Lampe", "LAM", 0]), json!(["Applique", "APP", 1])],
+            "the product leaves its category for the new one"
+        );
+        assert_eq!(
+            moved["collection_id"], product["collection_id"],
+            "fields left out keep their value"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

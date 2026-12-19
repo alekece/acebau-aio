@@ -712,6 +712,61 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_version_s_model_is_a_3d_model(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+        let workshop = store_environment(&mut database, "Workshop").await;
+        let v1 = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, first_version(workshop)))
+            .await
+            .unwrap();
+        let model = database.repository::<File>().insert(&file("desk.stl")).await.unwrap();
+        let notice = database.repository::<File>().insert(&file("notice.pdf")).await.unwrap();
+
+        let modelled = database
+            .repository::<ProductVersion>()
+            .patch(
+                v1.id,
+                ProductVersionPatch {
+                    model_file_id: Some(Some(model.id)),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert_eq!(modelled.model_file_id, Some(model.id));
+
+        let refused = database
+            .repository::<ProductVersion>()
+            .patch(
+                v1.id,
+                ProductVersionPatch {
+                    model_file_id: Some(Some(notice.id)),
+                    ..Default::default()
+                },
+            )
+            .await;
+
+        assert!(
+            matches!(&refused, Err(Error::InvalidValue(error))
+                if error.to_string() == ProductVersionError::InvalidModel.to_string()),
+            "{refused:?}"
+        );
+        assert_eq!(
+            database
+                .repository::<ProductVersion>()
+                .fetch_by_id(v1.id)
+                .await
+                .unwrap()
+                .model_file_id,
+            Some(model.id),
+            "a refused model leaves the stored one"
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_first_version_needs_a_labour_time_and_takes_the_environment_only_when_there_is_one(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
