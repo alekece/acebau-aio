@@ -67,26 +67,34 @@ impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, AsRepository> {
     }
 
     /// See [`ReadOnlyRepository::fetch_by_id`].
-    pub fn fetch_by_id(self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send {
+    pub fn fetch_by_id(self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send
+    where
+        C: Connection,
+    {
         self.connection.fetch_by_id(id)
     }
 
     /// See [`ReadOnlyRepository::ensure_exists`].
     pub fn ensure_exists(self, id: T::Id) -> impl Future<Output = Result<(), Error>> + Send
     where
-        C: Send,
-        T::Id: Send,
+        C: Connection,
     {
         self.connection.ensure_exists(id)
     }
 
     /// See [`ReadOnlyRepository::fetch_many`].
-    pub fn fetch_many(self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send {
+    pub fn fetch_many(self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send
+    where
+        C: Connection,
+    {
         self.connection.fetch_many(ids)
     }
 
     /// See [`ReadOnlyRepository::count`].
-    pub fn count(self) -> impl Future<Output = Result<usize, Error>> + Send {
+    pub fn count(self) -> impl Future<Output = Result<usize, Error>> + Send
+    where
+        C: Connection,
+    {
         self.connection.count()
     }
 
@@ -95,7 +103,10 @@ impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, AsRepository> {
         self,
         offset: usize,
         size: NonZeroUsize,
-    ) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send {
+    ) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send
+    where
+        C: Connection,
+    {
         self.connection.fetch_scan(offset, size)
     }
 
@@ -152,8 +163,7 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
     /// See [`Repository::deletion_impact`].
     pub fn deletion_impact(self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
     where
-        C: Send,
-        E::Id: Send,
+        C: Connection,
     {
         self.connection.deletion_impact(id)
     }

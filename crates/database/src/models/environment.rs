@@ -1,7 +1,5 @@
 //! Environments and their PostgreSQL storage.
 
-use std::num::NonZeroUsize;
-
 use acebau_unit::{PricePerEnergy, PricePerPeriod, PricePerTime, Scalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -10,7 +8,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository, Record,
-    ReplacementError, Repository, SqlCompat, Validated,
+    ReplacementError, Repository, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
@@ -72,11 +70,12 @@ pub struct Environment {
 
 impl Identity for Environment {
     type Id = EnvironmentId;
+
+    const TABLE: &'static str = "environments";
+    const ORDER_BY: &'static str = "name";
 }
 
 impl Entity for Environment {
-    const TABLE: &'static str = "environments";
-
     type Context = ();
     type New = Validated<Self>;
     type Patch = EnvironmentPatch;
@@ -96,41 +95,6 @@ impl<C: Connection> ReadOnlyRepository<Environment> for C {
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Environment>>, Error> {
         let records = sqlx::query_as("SELECT * FROM environments ORDER BY name")
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn fetch_by_id(&mut self, id: EnvironmentId) -> Result<Record<Environment>, Error> {
-        sqlx::query_as("SELECT * FROM environments WHERE id = $1")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[EnvironmentId]) -> Result<Vec<Record<Environment>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM environments WHERE id = ANY($1) ORDER BY name")
-            .bind(ids)
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM environments")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Environment>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM environments ORDER BY name LIMIT $1 OFFSET $2")
-            .bind(size.get().to_sql())
-            .bind(offset.to_sql())
             .fetch_all(self.executor())
             .await?;
 

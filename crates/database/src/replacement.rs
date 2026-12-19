@@ -5,7 +5,7 @@ use std::future::Future;
 use sqlx::{PgExecutor, Postgres, SqlSafeStr};
 use thiserror::Error;
 
-use crate::{Entity, Error, Handle, Item, ReadOnlyRepository, handle::AsRepository, impact::ItemRow};
+use crate::{Connection, Entity, Error, Handle, Item, ReadOnlyRepository, handle::AsRepository, impact::ItemRow};
 
 /// Why a replacement cannot take the place of a deleted item.
 #[derive(Debug, Clone, PartialEq, Eq, Error)]
@@ -77,7 +77,7 @@ where
     }
 }
 
-impl<C: ReadOnlyRepository<E> + Send, E: Entity> Handle<'_, C, E, AsRepository>
+impl<C: Connection + ReadOnlyRepository<E>, E: Entity> Handle<'_, C, E, AsRepository>
 where
     E::Id: Copy + PartialEq + Send,
 {

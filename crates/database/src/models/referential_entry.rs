@@ -271,29 +271,9 @@ pub struct ReferentialEntryMetadata {
     pub uses: u64,
 }
 
-impl ReferentialEntry {
-    /// The query reading the entries, only those of `filter` and of `ids` when set, and at most `size` of them from
-    /// the `offset`-th when set, each referential's entries in their order.
-    fn query(
-        filter: ReferentialEntryFilter,
-        ids: Option<&[ReferentialEntryId]>,
-        offset: usize,
-        size: Option<NonZeroUsize>,
-    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
-        sqlx::query_as(
-            "SELECT id, referential_id, name, shape, code, shade FROM referential_entries \
-             WHERE ($1::bigint IS NULL OR referential_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
-             ORDER BY referential_id, position, id LIMIT $3 OFFSET $4",
-        )
-        .bind(filter.referential_id)
-        .bind(ids)
-        .bind(size.map(|size| size.get().to_sql()))
-        .bind(offset.to_sql())
-    }
-}
-
 impl Expanded<ReferentialEntry> {
-    /// The query reading the entries as [`ReferentialEntry::query`] does, each with how many items use it.
+    /// The query reading the entries, only those of `filter` and of `ids` when set, and at most `size` of them from
+    /// the `offset`-th when set, each referential's entries in their order, each with how many items use it.
     fn query(
         filter: ReferentialEntryFilter,
         ids: Option<&[ReferentialEntryId]>,
@@ -357,6 +337,9 @@ impl TryPatch<ReferentialEntryPatch> for ReferentialEntry {
 
 impl Identity for ReferentialEntry {
     type Id = ReferentialEntryId;
+
+    const TABLE: &'static str = "referential_entries";
+    const ORDER_BY: &'static str = "referential_id, position, id";
 }
 
 impl Expandable for ReferentialEntry {
@@ -364,8 +347,6 @@ impl Expandable for ReferentialEntry {
 }
 
 impl Entity for ReferentialEntry {
-    const TABLE: &'static str = "referential_entries";
-
     type Context = ();
     type New = (ReferentialId, NewReferentialEntry);
     type Patch = ReferentialEntryPatch;
@@ -504,40 +485,16 @@ impl<C: Connection> ReadOnlyRepository<ReferentialEntry> for C {
     type Filter = ReferentialEntryFilter;
 
     async fn find(&mut self, filter: ReferentialEntryFilter) -> Result<Vec<Record<ReferentialEntry>>, Error> {
-        Ok(ReferentialEntry::query(filter, None, 0, None)
-            .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: ReferentialEntryId) -> Result<Record<ReferentialEntry>, Error> {
-        ReferentialEntry::query(ReferentialEntryFilter::default(), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[ReferentialEntryId]) -> Result<Vec<Record<ReferentialEntry>>, Error> {
-        Ok(
-            ReferentialEntry::query(ReferentialEntryFilter::default(), Some(ids), 0, None)
-                .fetch_all(self.executor())
-                .await?,
+        let records = sqlx::query_as(
+            "SELECT * FROM referential_entries \
+             WHERE ($1::bigint IS NULL OR referential_id = $1) \
+             ORDER BY referential_id, position, id",
         )
-    }
+        .bind(filter.referential_id)
+        .fetch_all(self.executor())
+        .await?;
 
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM referential_entries")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<ReferentialEntry>>, Error> {
-        Ok(
-            ReferentialEntry::query(ReferentialEntryFilter::default(), None, offset, Some(size))
-                .fetch_all(self.executor())
-                .await?,
-        )
+        Ok(records)
     }
 }
 
@@ -566,10 +523,6 @@ impl<C: Connection> ReadOnlyRepository<Expanded<ReferentialEntry>> for C {
                 .fetch_all(self.executor())
                 .await?,
         )
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        self.repository::<ReferentialEntry>().count().await
     }
 
     async fn fetch_scan(

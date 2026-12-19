@@ -1,15 +1,13 @@
 //! The versions of a printed piece's model, and their PostgreSQL storage.
 
-use std::num::NonZeroUsize;
-
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, Postgres, query::QueryAs};
+use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ItemKind,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Validated, Versioned,
+    ReadOnlyRepository, Record, Repository, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     types::{NonBlank, Positive},
@@ -85,35 +83,15 @@ impl PrintedPieceVersionFilter {
 
 impl Identity for PrintedPieceVersion {
     type Id = PrintedPieceVersionId;
+
+    const TABLE: &'static str = "printed_piece_versions";
+    const ORDER_BY: &'static str = "printed_piece_id, number";
 }
 
 impl Entity for PrintedPieceVersion {
-    const TABLE: &'static str = "printed_piece_versions";
-
     type Context = ();
     type New = (PrintedPieceId, NewPrintedPieceVersion);
     type Patch = PrintedPieceVersionPatch;
-}
-
-impl PrintedPieceVersion {
-    /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by piece then number,
-    /// from `offset`, at most `limit`.
-    fn query<'q>(
-        filter: PrintedPieceVersionFilter,
-        ids: Option<&'q [PrintedPieceVersionId]>,
-        offset: usize,
-        limit: Option<NonZeroUsize>,
-    ) -> QueryAs<'q, Postgres, Record<Self>, sqlx::postgres::PgArguments> {
-        sqlx::query_as(
-            "SELECT * FROM printed_piece_versions \
-             WHERE ($1::bigint IS NULL OR printed_piece_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
-             ORDER BY printed_piece_id, number LIMIT $3 OFFSET $4",
-        )
-        .bind(filter.printed_piece)
-        .bind(ids)
-        .bind(limit.map(|limit| limit.get().to_sql()))
-        .bind(offset.to_sql())
-    }
 }
 
 impl ChildOf<PrintedPiece> for PrintedPieceVersion {
@@ -138,44 +116,16 @@ impl<C: Connection> ReadOnlyRepository<PrintedPieceVersion> for C {
     type Filter = PrintedPieceVersionFilter;
 
     async fn find(&mut self, filter: PrintedPieceVersionFilter) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
-        Ok(PrintedPieceVersion::query(filter, None, 0, None)
-            .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: PrintedPieceVersionId) -> Result<Record<PrintedPieceVersion>, Error> {
-        PrintedPieceVersion::query(PrintedPieceVersionFilter::default(), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[PrintedPieceVersionId]) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
-        Ok(
-            PrintedPieceVersion::query(PrintedPieceVersionFilter::default(), Some(ids), 0, None)
-                .fetch_all(self.executor())
-                .await?,
+        let records = sqlx::query_as(
+            "SELECT * FROM printed_piece_versions \
+             WHERE ($1::bigint IS NULL OR printed_piece_id = $1) \
+             ORDER BY printed_piece_id, number",
         )
-    }
+        .bind(filter.printed_piece)
+        .fetch_all(self.executor())
+        .await?;
 
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM printed_piece_versions")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(
-        &mut self,
-        offset: usize,
-        size: NonZeroUsize,
-    ) -> Result<Vec<Record<PrintedPieceVersion>>, Error> {
-        Ok(
-            PrintedPieceVersion::query(PrintedPieceVersionFilter::default(), None, offset, Some(size))
-                .fetch_all(self.executor())
-                .await?,
-        )
+        Ok(records)
     }
 }
 

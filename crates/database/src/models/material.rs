@@ -87,6 +87,9 @@ pub struct NewMaterial {
 
 impl Identity for Material {
     type Id = MaterialId;
+
+    const TABLE: &'static str = "materials";
+    const ORDER_BY: &'static str = "name";
 }
 
 impl Expandable for Material {
@@ -94,29 +97,12 @@ impl Expandable for Material {
 }
 
 impl Entity for Material {
-    const TABLE: &'static str = "materials";
-
     type Context = ();
     type New = NewMaterial;
     type Patch = MaterialPatch;
 }
 
 impl Material {
-    /// The query reading, ordered by name, every material or only those of `ids` when set, and at most `size` of them
-    /// from the `offset`-th when set.
-    fn query(
-        ids: Option<&[MaterialId]>,
-        offset: usize,
-        size: Option<NonZeroUsize>,
-    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
-        sqlx::query_as(
-            "SELECT * FROM materials WHERE ($1::bigint[] IS NULL OR id = ANY($1)) ORDER BY name LIMIT $2 OFFSET $3",
-        )
-        .bind(ids)
-        .bind(size.map(|size| size.get().to_sql()))
-        .bind(offset.to_sql())
-    }
-
     /// The identifier of the material category `category` refers to, added to the material categories when given by a
     /// name they lack.
     async fn category_id(
@@ -134,37 +120,17 @@ impl<C: Connection> ReadOnlyRepository<Material> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Material>>, Error> {
-        Ok(Material::query(None, 0, None).fetch_all(self.executor()).await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: MaterialId) -> Result<Record<Material>, Error> {
-        Material::query(Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[MaterialId]) -> Result<Vec<Record<Material>>, Error> {
-        Ok(Material::query(Some(ids), 0, None).fetch_all(self.executor()).await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM materials")
-            .fetch_one(self.executor())
+        let records = sqlx::query_as("SELECT * FROM materials ORDER BY name")
+            .fetch_all(self.executor())
             .await?;
 
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Material>>, Error> {
-        Ok(Material::query(None, offset, Some(size))
-            .fetch_all(self.executor())
-            .await?)
+        Ok(records)
     }
 }
 
 impl Expanded<Material> {
-    /// The query reading the materials as [`Material::query`] does, each with the unit prices of its offers.
+    /// The query reading, ordered by name, every material or only those of `ids` when set, and at most `size` of them
+    /// from the `offset`-th when set, each with the unit prices of its offers.
     fn query(
         ids: Option<&[MaterialId]>,
         offset: usize,
@@ -205,10 +171,6 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Material>> for C {
         Ok(Expanded::<Material>::query(Some(ids), 0, None)
             .fetch_all(self.executor())
             .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        self.repository::<Material>().count().await
     }
 
     async fn fetch_scan(

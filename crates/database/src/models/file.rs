@@ -1,7 +1,5 @@
 //! Files, such as the 3MF models of printed pieces: their metadata and the key their content is kept under.
 
-use std::num::NonZeroUsize;
-
 use acebau_unit::DataSize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -9,7 +7,7 @@ use struct_patch::Patch;
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, Validated,
     handle::AsRepository, types::FileName,
 };
 
@@ -121,11 +119,12 @@ impl File {
 
 impl Identity for File {
     type Id = FileId;
+
+    const TABLE: &'static str = "files";
+    const ORDER_BY: &'static str = "name, id";
 }
 
 impl Entity for File {
-    const TABLE: &'static str = "files";
-
     type Context = ();
     type New = Self;
     type Patch = FilePatch;
@@ -136,41 +135,6 @@ impl<C: Connection> ReadOnlyRepository<File> for C {
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<File>>, Error> {
         let records = sqlx::query_as("SELECT * FROM files ORDER BY name, id")
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn fetch_by_id(&mut self, id: FileId) -> Result<Record<File>, Error> {
-        sqlx::query_as("SELECT * FROM files WHERE id = $1")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[FileId]) -> Result<Vec<Record<File>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM files WHERE id = ANY($1) ORDER BY name, id")
-            .bind(ids)
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM files")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<File>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM files ORDER BY name, id LIMIT $1 OFFSET $2")
-            .bind(size.get().to_sql())
-            .bind(offset.to_sql())
             .fetch_all(self.executor())
             .await?;
 

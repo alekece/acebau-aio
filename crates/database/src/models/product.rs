@@ -75,11 +75,11 @@ pub struct NewProduct {
 
 impl Identity for Product {
     type Id = ProductId;
+
+    const TABLE: &'static str = "products";
 }
 
 impl Entity for Product {
-    const TABLE: &'static str = "products";
-
     type Context = Option<Code>;
     type New = NewProduct;
     type Patch = ProductPatch;
@@ -136,23 +136,8 @@ impl<C: Connection> ReadOnlyRepository<Product> for C {
         Ok(Product::query(None, 0, None).fetch_all(self.executor()).await?)
     }
 
-    async fn fetch_by_id(&mut self, id: ProductId) -> Result<Record<Product>, Error> {
-        Product::query(Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn fetch_many(&mut self, ids: &[ProductId]) -> Result<Vec<Record<Product>>, Error> {
         Ok(Product::query(Some(ids), 0, None).fetch_all(self.executor()).await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM products")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Product>>, Error> {

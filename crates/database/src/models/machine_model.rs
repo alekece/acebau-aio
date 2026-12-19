@@ -1,7 +1,5 @@
 //! Printer machine models and their PostgreSQL storage.
 
-use std::num::NonZeroUsize;
-
 use acebau_unit::{Power, PricePerPeriod, Time};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -10,7 +8,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Repository, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
 };
@@ -61,11 +59,12 @@ pub struct MachineModel {
 
 impl Identity for MachineModel {
     type Id = MachineModelId;
+
+    const TABLE: &'static str = "machine_models";
+    const ORDER_BY: &'static str = "brand, name";
 }
 
 impl Entity for MachineModel {
-    const TABLE: &'static str = "machine_models";
-
     type Context = ();
     type New = Validated<Self>;
     type Patch = MachineModelPatch;
@@ -76,41 +75,6 @@ impl<C: Connection> ReadOnlyRepository<MachineModel> for C {
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<MachineModel>>, Error> {
         let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name")
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn fetch_by_id(&mut self, id: MachineModelId) -> Result<Record<MachineModel>, Error> {
-        sqlx::query_as("SELECT * FROM machine_models WHERE id = $1")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[MachineModelId]) -> Result<Vec<Record<MachineModel>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machine_models WHERE id = ANY($1) ORDER BY brand, name")
-            .bind(ids)
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM machine_models")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<MachineModel>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machine_models ORDER BY brand, name LIMIT $1 OFFSET $2")
-            .bind(size.get().to_sql())
-            .bind(offset.to_sql())
             .fetch_all(self.executor())
             .await?;
 

@@ -274,6 +274,9 @@ pub struct Machine {
 
 impl Identity for Machine {
     type Id = MachineId;
+
+    const TABLE: &'static str = "machines";
+    const ORDER_BY: &'static str = "nickname";
 }
 
 impl Expandable for Machine {
@@ -281,8 +284,6 @@ impl Expandable for Machine {
 }
 
 impl Entity for Machine {
-    const TABLE: &'static str = "machines";
-
     type Context = ();
     type New = Validated<Self>;
     type Patch = MachinePatch;
@@ -301,41 +302,6 @@ impl<C: Connection> ReadOnlyRepository<Machine> for C {
         .bind(filter.environment)
         .fetch_all(self.executor())
         .await?;
-
-        Ok(records)
-    }
-
-    async fn fetch_by_id(&mut self, id: MachineId) -> Result<Record<Machine>, Error> {
-        sqlx::query_as("SELECT * FROM machines WHERE id = $1")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[MachineId]) -> Result<Vec<Record<Machine>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machines WHERE id = ANY($1) ORDER BY nickname")
-            .bind(ids)
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM machines")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Machine>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM machines ORDER BY nickname LIMIT $1 OFFSET $2")
-            .bind(size.get().to_sql())
-            .bind(offset.to_sql())
-            .fetch_all(self.executor())
-            .await?;
 
         Ok(records)
     }
@@ -361,10 +327,6 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Machine>> for C {
         Ok(Expanded::<Machine>::query(MachineFilter::default(), Some(ids), 0, None)
             .fetch_all(self.executor())
             .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        self.repository::<Machine>().count().await
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Expanded<Machine>>>, Error> {

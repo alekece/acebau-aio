@@ -289,11 +289,11 @@ impl TryPatch<RecipeLinePatch> for RecipeLine {
 
 impl Identity for RecipeLine {
     type Id = RecipeLineId;
+
+    const TABLE: &'static str = "recipe_lines";
 }
 
 impl Entity for RecipeLine {
-    const TABLE: &'static str = "recipe_lines";
-
     type Context = ();
     type New = (ProductVariantId, NewRecipeLine);
     type Patch = RecipeLinePatch;
@@ -374,14 +374,6 @@ impl<C: Connection> ReadOnlyRepository<RecipeLine> for C {
         Ok(RecipeLine::query(RecipeLineFilter::default(), Some(ids), 0, None)
             .fetch_all(self.executor())
             .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM recipe_lines")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<RecipeLine>>, Error> {

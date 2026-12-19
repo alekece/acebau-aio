@@ -1,26 +1,31 @@
 use derive_more::Deref;
-use sqlx::{Encode, FromRow, Postgres, Type, postgres::PgRow};
+use sqlx::{
+    Decode, Encode, FromRow, Postgres, Type,
+    postgres::{PgHasArrayType, PgRow},
+};
 use struct_patch::Patch;
 
 use crate::Error;
 
 /// A value the database identifies.
-pub trait Identity {
+pub trait Identity: for<'r> FromRow<'r, PgRow> + Send + Sync + Unpin {
     /// The identifier the database gives it.
-    type Id;
+    type Id: Copy
+        + Send
+        + Sync
+        + Unpin
+        + for<'q> Encode<'q, Postgres>
+        + for<'r> Decode<'r, Postgres>
+        + Type<Postgres>
+        + PgHasArrayType;
+    /// The table holding this value's records.
+    const TABLE: &'static str;
+    /// The SQL `ORDER BY` clause giving this value's natural order within [`Self::TABLE`]; defaults to `id`.
+    const ORDER_BY: &'static str = "id";
 }
 
 /// A database entity, what creates it and the patch that changes it.
-pub trait Entity:
-    Identity<Id: Copy + Send + Sync + for<'q> Encode<'q, Postgres> + Type<Postgres>>
-    + TryPatch<Self::Patch>
-    + for<'r> FromRow<'r, PgRow>
-    + Send
-    + Sync
-    + Unpin
-{
-    /// The table holding this entity's records.
-    const TABLE: &'static str;
+pub trait Entity: Identity + TryPatch<Self::Patch> {
     /// The facts needed to check the entity before persistence.
     type Context: Default + Send + Sync;
     /// What creates one: usually the entity itself once checked, or what a client sends that the repository

@@ -69,11 +69,11 @@ impl ProductVersionFileFilter {
 
 impl Identity for ProductVersionFile {
     type Id = i64;
+
+    const TABLE: &'static str = "product_version_files";
 }
 
 impl Entity for ProductVersionFile {
-    const TABLE: &'static str = "product_version_files";
-
     type Context = ();
     type New = (ProductVersionId, NewProductVersionFile);
     type Patch = ProductVersionFilePatch;
@@ -145,27 +145,12 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionFile> for C {
             .await?)
     }
 
-    async fn fetch_by_id(&mut self, id: i64) -> Result<Record<ProductVersionFile>, Error> {
-        ProductVersionFile::query(ProductVersionFileFilter::default(), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn fetch_many(&mut self, ids: &[i64]) -> Result<Vec<Record<ProductVersionFile>>, Error> {
         Ok(
             ProductVersionFile::query(ProductVersionFileFilter::default(), Some(ids), 0, None)
                 .fetch_all(self.executor())
                 .await?,
         )
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM product_version_files")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
     }
 
     async fn fetch_scan(

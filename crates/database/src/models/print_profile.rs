@@ -1,19 +1,13 @@
 //! The print profiles of printed piece versions, and their PostgreSQL storage.
 
-use std::num::NonZeroUsize;
-
 use acebau_unit::{Length, Mass, Time};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{
-    FromRow, Postgres, Row,
-    postgres::{PgArguments, PgRow},
-    query::QueryAs,
-};
+use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    ChildOf, Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, Validated,
     handle::AsRepository,
     models::{MachineModelId, PrintedPieceVersion, PrintedPieceVersionId},
     types::{Positive, Rating},
@@ -99,35 +93,15 @@ pub struct CurrentProfiles {
 
 impl Identity for PrintProfile {
     type Id = PrintProfileId;
+
+    const TABLE: &'static str = "print_profiles";
+    const ORDER_BY: &'static str = "printed_piece_version_id, machine_model_id, nozzle_diameter";
 }
 
 impl Entity for PrintProfile {
-    const TABLE: &'static str = "print_profiles";
-
     type Context = ();
     type New = (PrintedPieceVersionId, NewPrintProfile);
     type Patch = PrintProfilePatch;
-}
-
-impl PrintProfile {
-    /// The query reading, by version, machine model and nozzle diameter, the profiles `filter` keeps, only those of
-    /// `ids` when set, and at most `size` of them from the `offset`-th when set.
-    fn query(
-        filter: PrintProfileFilter,
-        ids: Option<&[PrintProfileId]>,
-        offset: usize,
-        size: Option<NonZeroUsize>,
-    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
-        sqlx::query_as(
-            "SELECT * FROM print_profiles \
-             WHERE ($1::bigint IS NULL OR printed_piece_version_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
-             ORDER BY printed_piece_version_id, machine_model_id, nozzle_diameter LIMIT $3 OFFSET $4",
-        )
-        .bind(filter.printed_piece_version)
-        .bind(ids)
-        .bind(size.map(|size| size.get().to_sql()))
-        .bind(offset.to_sql())
-    }
 }
 
 impl PrintProfileFilter {
@@ -203,38 +177,16 @@ impl<C: Connection> ReadOnlyRepository<PrintProfile> for C {
     type Filter = PrintProfileFilter;
 
     async fn find(&mut self, filter: PrintProfileFilter) -> Result<Vec<Record<PrintProfile>>, Error> {
-        Ok(PrintProfile::query(filter, None, 0, None)
-            .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: PrintProfileId) -> Result<Record<PrintProfile>, Error> {
-        PrintProfile::query(PrintProfileFilter::default(), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[PrintProfileId]) -> Result<Vec<Record<PrintProfile>>, Error> {
-        Ok(PrintProfile::query(PrintProfileFilter::default(), Some(ids), 0, None)
-            .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM print_profiles")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<PrintProfile>>, Error> {
-        Ok(
-            PrintProfile::query(PrintProfileFilter::default(), None, offset, Some(size))
-                .fetch_all(self.executor())
-                .await?,
+        let records = sqlx::query_as(
+            "SELECT * FROM print_profiles \
+             WHERE ($1::bigint IS NULL OR printed_piece_version_id = $1) \
+             ORDER BY printed_piece_version_id, machine_model_id, nozzle_diameter",
         )
+        .bind(filter.printed_piece_version)
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(records)
     }
 }
 
