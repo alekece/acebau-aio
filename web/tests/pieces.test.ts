@@ -860,3 +860,31 @@ test('deletes a piece and its versions but keeps their files downloadable', asyn
 	expect(await pieces(api)).toHaveLength(0);
 	expect(await Promise.all(fileIds.map((id) => fileText(api, id)))).toEqual(['v1', 'v2']);
 });
+
+test('opening a linked piece version makes it current so deleting it promotes the chosen replacement', async ({
+	page,
+	api
+}) => {
+	await addPieces(api, [
+		{
+			reference: 'ONDRA-SOCLE-M',
+			files: [
+				{ name: 'socle-v1.3mf', content: 'v1' },
+				{ name: 'socle-v2.3mf', content: 'v2' },
+				{ name: 'socle-v3.3mf', content: 'v3' }
+			]
+		}
+	]);
+
+	await page.goto('/components/pieces/1?version=1');
+	const picker = page.getByRole('combobox', { name: 'Version', exact: true });
+
+	await expect(picker).toHaveText('v1');
+	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
+
+	await deleteVersion(page, 'v2', 'v3');
+	await expect(picker).toHaveText('v2');
+	await expect(page.getByRole('alertdialog')).toBeHidden();
+	expect((await current(api)).number).toBe(2);
+	expect((await pieceVersions(api, 1)).map((version) => version.number)).toEqual([2, 3]);
+});

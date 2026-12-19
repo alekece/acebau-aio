@@ -299,14 +299,28 @@
 		profiles: SavedProfile[];
 	};
 
-	/** The piece `id` with its versions, and the file and profiles of `versionId` or its current version. */
+	/**
+	 * The piece `id` with its versions, and the file and profiles of its current version; when `versionId` names
+	 * another existing version, it becomes current first.
+	 */
 	async function readPiece(id: number, versionId?: number): Promise<ShownPiece> {
 		const params = { params: { path: { printed_piece_id: id } } };
 		const [record, versions] = await Promise.all([
 			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}', params)),
 			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}/versions', params))
 		]);
-		const current = versions.find((item) => item.id === versionId) ?? record.current_version;
+		const requested = versions.find((item) => item.id === versionId);
+		const current =
+			requested && requested.id !== record.current_version.id
+				? (
+						await ApiError.unwrap(
+							api.PATCH('/api/printed-pieces/{printed_piece_id}', {
+								...params,
+								body: { current_version_id: requested.id }
+							})
+						)
+					).current_version
+				: record.current_version;
 		const [file, profiles] = await Promise.all([
 			current.file_id ? readFile(current.file_id) : undefined,
 			listProfiles(id, current.id)
@@ -353,8 +367,8 @@
 	 * Shows the versions of the piece `id` again with its current one. The fields keep what is being typed, unless
 	 * another version became current: then its description and profiles show.
 	 */
-	async function refreshPiece(id: number, versionId?: number) {
-		const { versions, lastNumber, current, file, form, profiles } = await readPiece(id, versionId);
+	async function refreshPiece(id: number) {
+		const { versions, lastNumber, current, file, form, profiles } = await readPiece(id);
 		const saved = savedPieces.get(id);
 
 		if (piece?.id !== id) return;
@@ -1105,7 +1119,7 @@
 	function linkShownFile(version: number, fileId: number) {
 		changePiece(async (id) => {
 			await linkPieceFile(id, version, fileId);
-			await refreshPiece(id, version);
+			await refreshPiece(id);
 		});
 	}
 </script>
