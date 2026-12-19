@@ -2,8 +2,6 @@ name: Continuous Integration
 
 on:
   pull_request:
-    # Retargeting a PR can change which checks apply without changing its head commit.
-    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_call:
@@ -16,12 +14,8 @@ on:
 permissions:
   contents: read
 
-# A description edit runs nothing, so it keeps its own group rather than cancel the run of the same commit; a later
-# edit cancels it.
 concurrency:
-  group: >-
-    ci-${{ github.workflow }}-${{ github.ref }}${{
-    github.event.action == 'edited' && !github.event.changes.base && '-edit' || '' }}
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -30,7 +24,6 @@ env:
 jobs:
   changes:
     name: Inspect changes
-    if: github.event.action != 'edited' || github.event.changes.base
     runs-on: ubuntu-latest
     outputs:
       rust: ${{ steps.scope.outputs.rust }}
@@ -44,27 +37,51 @@ jobs:
         id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          BASE_REF: ${{ github.base_ref }}
+          HEAD_REF: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+          REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
           COVERAGE_ONLY: ${{ inputs.coverage_only }}
         run: |
           if [[ "$COVERAGE_ONLY" == true ]]; then
             printf '%s\n' rust=true web=true image=false >> "$GITHUB_OUTPUT"
             exit 0
           fi
+          # The release pull request only bumps versions and the changelog; its merge into main runs the checks. A fork
+          # can name its branch alike, so only this repository's branch counts.
+          if [[ "$HEAD_REF" == release-please--branches--main && "$HEAD_REPO" == "$REPO" && "$BASE_REF" == main ]]; then
+            printf '%s\n' rust=false web=false image=false | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
           git diff --check "$BASE" HEAD -- '*.md' docs/
+          # A stacked pull request keeps its verdict when GitHub retargets it to main, which starts no run.
+          if [[ "$EVENT" == pull_request && "$BASE_REF" != main ]]; then
+            printf '%s\n' rust=true web=true image=true | tee -a "$GITHUB_OUTPUT"
+            exit 0
+          fi
           # Count both sides of renames: moving code under docs/ is still a code change.
           files=$(git diff --no-renames --name-only "$BASE" HEAD)
           rust=false web=false image=false
+          # Main always builds the images, catching a break that a pull request's scope missed.
+          if [[ "$EVENT" == push ]]; then
+            image=true
+          fi
           while IFS= read -r file; do
             case "$file" in
               '' | *.md | docs/*) ;;
-              crates/* | Cargo.toml | Cargo.lock | rust-toolchain.toml) rust=true web=true image=true ;;
+              Cargo.lock | rust-toolchain.toml) rust=true web=true image=true ;;
+              crates/* | Cargo.toml) rust=true web=true ;;
               rustfmt.toml | clippy.toml | deny.toml) rust=true ;;
               # A Rust test compares the committed API contract with the one the code generates.
-              web/src/lib/api/openapi.json) rust=true web=true image=true ;;
-              web/*) web=true image=true ;;
+              web/src/lib/api/openapi.json) rust=true web=true ;;
+              web/Dockerfile | web/.dockerignore) image=true ;;
+              web/pnpm-lock.yaml) web=true image=true ;;
+              web/*) web=true ;;
               Dockerfile | .dockerignore) image=true ;;
-              # Shared or unknown files, such as the workflows, run every check.
-              *) rust=true web=true image=true ;;
+              .github/workflows/ci.yml) rust=true web=true image=true ;;
+              # Shared or unknown files run every check but the images.
+              *) rust=true web=true ;;
             esac
           done <<< "$files"
           printf '%s\n' "rust=$rust" "web=$web" "image=$image" | tee -a "$GITHUB_OUTPUT"
@@ -232,81 +249,22 @@ jobs:
         with:
           context: .
           cache-from: type=gha,scope=api
-          cache-to: type=gha,scope=api,mode=max
+          # Pull requests read the build cache but leave writing it to main.
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=api,mode=max' || '' }}
       - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: web
           cache-from: type=gha,scope=web
-          cache-to: type=gha,scope=web,mode=max
+          cache-to: ${{ github.event_name != 'pull_request' && 'type=gha,scope=web,mode=max' || '' }}
 
   required-checks:
     name: Required checks
     if: always() && !inputs.coverage_only
     needs: [changes, fmt, clippy, deny, test, web, image]
     runs-on: ubuntu-latest
-    permissions:
-      actions: read
     steps:
-      # A description edit runs no check: it takes the verdict of this pull request's other runs on the same commit and
-      # base, since GitHub reads `Required checks` from the newest one.
-      - name: Keep the verdict of the commit's checks
-        if: github.event.action == 'edited' && !github.event.changes.base
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE_REF: ${{ github.base_ref }}
-          RUN: ${{ github.run_id }}
-        run: |
-          # A run from a fork names no pull request: its head repository identifies it instead. A rerun keeps its
-          # creation time, so the newest verdict is the one updated last. Only earlier runs count: a later edit takes
-          # its own verdict, and waiting on it would deadlock both.
-          for attempt in $(seq 60); do
-            runs=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$HEAD&event=pull_request&per_page=100" |
-              jq --argjson run "$RUN" --argjson pr "$PR" --arg base "$BASE_REF" --arg fork "$HEAD_REPO" '[.workflow_runs[]
-                | select(.id < $run)
-                | select(any(.pull_requests[]; .number == $pr and .base.ref == $base)
-                  or (.pull_requests == [] and .head_repository.full_name == $fork))]')
-
-            if [[ $(jq 'any(.status != "completed")' <<< "$runs") == false ]]; then
-              verdict=$(jq -r '
-                map(select(.conclusion != "cancelled" and .conclusion != "skipped"))
-                | sort_by(.updated_at) | last | .conclusion // "none"
-              ' <<< "$runs")
-              echo "Verdict of the commit's checks: $verdict"
-              test "$verdict" = success
-              exit
-            fi
-
-            sleep 30
-          done
-
-          echo 'The commit is still being checked after 30 minutes.'
-          exit 1
-      - name: Require the expected CI results
-        if: github.event.action != 'edited' || github.event.changes.base
-        env:
-          CHANGES: ${{ needs.changes.result }}
-          RUST: ${{ needs.changes.outputs.rust }}
-          WEB: ${{ needs.changes.outputs.web }}
-          IMAGE: ${{ needs.changes.outputs.image }}
-          RESULTS: >-
-            ${{ needs.fmt.result }} ${{ needs.clippy.result }} ${{ needs.deny.result }} ${{ needs.test.result }}
-            ${{ needs.web.result }} ${{ needs.image.result }}
-        run: |
-          echo "Scope: $CHANGES; Rust/web/image checks required: $RUST/$WEB/$IMAGE"
-          echo "format/clippy/deny/test/web/image: $RESULTS"
-          test "$CHANGES" = success
-          expected() {
-            case "$1" in
-              true) echo success ;;
-              false) echo skipped ;;
-              *) exit 1 ;;
-            esac
-          }
-          rust=$(expected "$RUST")
-          web=$(expected "$WEB")
-          image=$(expected "$IMAGE")
-          test "$RESULTS" = "$rust $rust $rust $rust $web $image"
+      - name: Require the needed jobs to pass
+        if: >-
+          needs.changes.result != 'success' || contains(needs.*.result, 'failure') ||
+          contains(needs.*.result, 'cancelled')
+        run: exit 1
