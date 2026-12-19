@@ -1,7 +1,7 @@
 //! The machines, each of a machine model and running in an environment, with what an hour of printing on each costs.
 
 use acebau_database::{
-    Connection, Database, Expanded, Record, Validated,
+    Connection, Database, Expanded, IsolationLevel, Record, Validated,
     models::{LifetimeStatus, Machine, MachineFilter, MachineId, MachinePatch, Settings},
 };
 use acebau_unit::{PricePerTime, Scalar};
@@ -58,8 +58,11 @@ pub async fn list_machines(
     State(mut database): State<Database>,
     Query(filter): Query<MachineFilter>,
 ) -> Result<Json<Vec<MachineResponse>>, ErrorResponse> {
-    let machines = database.repository::<Machine>().expand().find(filter).await?;
-    let settings = database.singleton::<Settings>().fetch().await?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+    let machines = transaction.repository::<Machine>().expand().find(filter).await?;
+    let settings = transaction.singleton::<Settings>().fetch().await?;
+
+    transaction.commit().await?;
 
     Ok(Json(
         machines
@@ -108,13 +111,17 @@ pub async fn get_machine(
     State(mut database): State<Database>,
     Path(machine_id): Path<MachineId>,
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
-    let machine = database
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    let machine = transaction
         .repository::<Machine>()
         .expand()
         .fetch_by_id(machine_id)
         .await?;
 
-    let settings = database.singleton::<Settings>().fetch().await?;
+    let settings = transaction.singleton::<Settings>().fetch().await?;
+
+    transaction.commit().await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))
 }
