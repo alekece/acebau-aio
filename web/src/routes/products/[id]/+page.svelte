@@ -806,7 +806,7 @@
 		setTimeout(() => (addingFile = false), 500);
 	}
 
-	/** Asks to remove the file from the current version; removing it deletes it for good. */
+	/** Asks to remove the file from the current version. */
 	function askFileRemoval(file: VersionFile) {
 		const current = shown?.current;
 
