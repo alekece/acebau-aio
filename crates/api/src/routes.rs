@@ -190,6 +190,8 @@ impl Default for Routes {
                 ))
                 .routes(routes!(suppliers::get_supplier_deletion_impact))
                 .routes(routes!(suppliers::list_supplier_offers))
+                .routes(routes!(files::list_files))
+                .routes(routes!(files::list_file_uses))
                 .routes(routes!(files::get_file))
                 .routes(routes!(files::download_file))
                 .merge(

@@ -1089,6 +1089,38 @@
       }
     },
     "/api/files": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Lists the files with the number of records that hold each file, by name.",
+        "operationId": "list_files",
+        "responses": {
+          "200": {
+            "description": "The files and their use counts, by name",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileListing"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "tags": [
           "files"
@@ -1322,6 +1354,61 @@
           },
           "503": {
             "description": "The database or the storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/files/{file_id}/uses": {
+      "get": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Lists the records that hold a file and what each record uses it as.",
+        "operationId": "list_file_uses",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purposes for which records hold the file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/FileUse"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No file has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -8353,6 +8440,38 @@
         "format": "int64",
         "description": "The identifier of a file."
       },
+      "FileListing": {
+        "type": "object",
+        "description": "A file with the number of records that hold it.",
+        "required": [
+          "id",
+          "name",
+          "size",
+          "added_at",
+          "uses"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FileName"
+          },
+          "size": {
+            "$ref": "#/components/schemas/DataSize"
+          },
+          "uses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "A record that takes the file for more than one purpose counts once.",
+            "minimum": 0
+          }
+        }
+      },
       "FileName": {
         "type": "string",
         "description": "The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,\nand without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included."
@@ -8395,6 +8514,103 @@
             }
           }
         ]
+      },
+      "FileUse": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "printed_piece_id",
+              "printed_piece_version_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "printed_piece_model"
+                ]
+              },
+              "printed_piece_id": {
+                "$ref": "#/components/schemas/PrintedPieceId"
+              },
+              "printed_piece_version_id": {
+                "$ref": "#/components/schemas/PrintedPieceVersionId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "product_id",
+              "product_version_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "product_model"
+                ]
+              },
+              "product_id": {
+                "$ref": "#/components/schemas/ProductId"
+              },
+              "product_version_id": {
+                "$ref": "#/components/schemas/ProductVersionId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "product_id",
+              "product_version_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "product_attachment"
+                ]
+              },
+              "product_id": {
+                "$ref": "#/components/schemas/ProductId"
+              },
+              "product_version_id": {
+                "$ref": "#/components/schemas/ProductVersionId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "product_id",
+              "product_version_id",
+              "product_variant_id",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "variant_photo"
+                ]
+              },
+              "product_id": {
+                "$ref": "#/components/schemas/ProductId"
+              },
+              "product_variant_id": {
+                "$ref": "#/components/schemas/ProductVariantId"
+              },
+              "product_version_id": {
+                "$ref": "#/components/schemas/ProductVersionId"
+              }
+            }
+          }
+        ],
+        "description": "One purpose for which a record holds a file."
       },
       "Item": {
         "type": "object",

@@ -211,7 +211,8 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		get?: never;
+		/** Lists the files with the number of records that hold each file, by name. */
+		get: operations['list_files'];
 		put?: never;
 		/** Receives a file, kept with its name. */
 		post: operations['upload_file'];
@@ -249,6 +250,23 @@ export interface paths {
 		get: operations['download_file'];
 		/** Replaces a file's content and name with the file sent; every other file stays as it is. */
 		put: operations['replace_file'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/files/{file_id}/uses': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the records that hold a file and what each record uses it as. */
+		get: operations['list_file_uses'];
+		put?: never;
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -1585,6 +1603,19 @@ export interface components {
 		 * @description The identifier of a file.
 		 */
 		FileId: number;
+		/** @description A file with the number of records that hold it. */
+		FileListing: {
+			/** Format: date-time */
+			added_at: string;
+			id: components['schemas']['FileId'];
+			name: components['schemas']['FileName'];
+			size: components['schemas']['DataSize'];
+			/**
+			 * Format: int64
+			 * @description A record that takes the file for more than one purpose counts once.
+			 */
+			uses: number;
+		};
 		/**
 		 * @description The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,
 		 *     and without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included.
@@ -1603,6 +1634,33 @@ export interface components {
 		} & {
 			id: components['schemas']['FileId'];
 		};
+		/** @description One purpose for which a record holds a file. */
+		FileUse:
+			| {
+					/** @enum {string} */
+					kind: 'printed_piece_model';
+					printed_piece_id: components['schemas']['PrintedPieceId'];
+					printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
+			  }
+			| {
+					/** @enum {string} */
+					kind: 'product_model';
+					product_id: components['schemas']['ProductId'];
+					product_version_id: components['schemas']['ProductVersionId'];
+			  }
+			| {
+					/** @enum {string} */
+					kind: 'product_attachment';
+					product_id: components['schemas']['ProductId'];
+					product_version_id: components['schemas']['ProductVersionId'];
+			  }
+			| {
+					/** @enum {string} */
+					kind: 'variant_photo';
+					product_id: components['schemas']['ProductId'];
+					product_variant_id: components['schemas']['ProductVariantId'];
+					product_version_id: components['schemas']['ProductVersionId'];
+			  };
 		/** @description An item, named to a person and placed under the items it belongs to. */
 		Item: {
 			/**
@@ -3706,6 +3764,35 @@ export interface operations {
 			};
 		};
 	};
+	list_files: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The files and their use counts, by name */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileListing'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	upload_file: {
 		parameters: {
 			query?: never;
@@ -3892,6 +3979,47 @@ export interface operations {
 				};
 			};
 			/** @description The database or the storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_file_uses: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The file's identifier */
+				file_id: components['schemas']['FileId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The purposes for which records hold the file */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileUse'][];
+				};
+			};
+			/** @description No file has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;

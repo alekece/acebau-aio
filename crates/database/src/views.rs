@@ -5,6 +5,7 @@
 
 mod filament_brand;
 mod filament_colour;
+mod file_listing;
 mod machine_model_print_profile;
 mod offer_price;
 mod product_variant_cost;
@@ -17,6 +18,7 @@ use crate::Error;
 pub use crate::views::{
     filament_brand::FilamentBrand,
     filament_colour::FilamentColour,
+    file_listing::{FileListing, FileUse, FileUseFilter},
     machine_model_print_profile::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
     offer_price::{OfferPrice, OfferPriceFilter},
     product_variant_cost::{
