@@ -1,6 +1,5 @@
 use std::{net::SocketAddr, sync::Arc};
 
-use acebau_api::Routes;
 use axum::Router;
 use rmcp::{
     ServiceExt,
@@ -11,7 +10,10 @@ use rmcp::{
         },
     },
 };
-use rmcp_openapi::Server;
+use rmcp_openapi::{
+    Server,
+    spec::{Filter, Filters},
+};
 use tokio::{
     net::TcpListener,
     signal::{
@@ -22,23 +24,34 @@ use tokio::{
 
 use crate::{
     config::{ApiClientConfig, HttpConfig},
-    error_body::ErrorBodySchema,
+    openapi::ApiDocument,
 };
 
-/// An MCP server with one tool per operation of the Acebau API, named after its operation ID. A tool calls the API
-/// and returns its answer; a failed request is a tool error carrying the API's error body.
+/// The operations sending or returning a file's content.
+const FILE_CONTENT_OPERATIONS: [&str; 2] = ["upload_file", "download_file"];
+
+/// An MCP server with one tool per operation of the Acebau API, named after its operation ID, except those sending or
+/// returning a file's content, which a tool cannot carry intact. A tool calls the API and returns its answer; a failed
+/// request is a tool error carrying the API's error body.
 pub struct McpServer(Server);
 
 impl McpServer {
     /// A server with the tools of every operation of the API, calling the API at `config`'s address. Fails when the
     /// API's OpenAPI description cannot be turned into tools.
     pub fn new(config: &ApiClientConfig) -> eyre::Result<Self> {
-        let openapi = serde_json::to_value(Routes::default().openapi())?;
-        let error_body = ErrorBodySchema::new(&openapi);
+        let document = ApiDocument::new()?;
+        let error_body = document.error_body();
+
+        let filters = Filters {
+            tags: None,
+            methods: None,
+            operations_id: Some(Filter::Exclude(FILE_CONTENT_OPERATIONS.map(str::to_owned).into())),
+        };
 
         let mut server = Server::builder()
-            .openapi_spec(openapi)
+            .openapi_spec(document.into())
             .base_url(config.api_url.clone())
+            .filters(filters)
             .response_transformer(Arc::new(error_body))
             .build();
 
@@ -93,15 +106,16 @@ impl McpServer {
 
 #[cfg(test)]
 mod tests {
+    use acebau_api::Routes;
     use serde_json::json;
 
     use super::*;
 
     impl McpServer {
-        /// A server calling the API at its default address.
-        fn local() -> Server {
+        /// A server calling the API at `api_url`.
+        fn calling(api_url: &str) -> Server {
             let config = ApiClientConfig {
-                api_url: "http://127.0.0.1:8080".parse().unwrap(),
+                api_url: api_url.parse().unwrap(),
             };
 
             McpServer::new(&config).unwrap().0
@@ -109,16 +123,17 @@ mod tests {
     }
 
     #[test]
-    fn every_api_operation_is_a_tool() {
-        let server = McpServer::local();
-
+    fn every_api_operation_but_those_of_file_contents_is_a_tool() {
+        let server = McpServer::calling("http://127.0.0.1:8080");
         let openapi = serde_json::to_value(Routes::default().openapi()).unwrap();
+
         let mut operations: Vec<String> = openapi["paths"]
             .as_object()
             .unwrap()
             .values()
             .flat_map(|path| path.as_object().unwrap().values())
             .filter_map(|operation| operation["operationId"].as_str().map(str::to_owned))
+            .filter(|operation| !FILE_CONTENT_OPERATIONS.contains(&operation.as_str()))
             .collect();
 
         let mut tools = server.get_tool_names();
@@ -131,7 +146,8 @@ mod tests {
 
     #[test]
     fn answers_conform_to_the_tool_schema_whether_the_request_succeeds_or_fails() {
-        let server = McpServer::local();
+        let server = McpServer::calling("http://127.0.0.1:8080");
+
         let schema = server
             .get_tool("get_supplier")
             .unwrap()
@@ -139,8 +155,8 @@ mod tests {
             .output_schema
             .clone()
             .unwrap();
-        let validator = jsonschema::validator_for(&schema).unwrap();
 
+        let validator = jsonschema::validator_for(&schema).unwrap();
         let found = json!({ "status": 200, "body": { "id": 1, "name": "Loft Depot" } });
         let missing = json!({ "status": 404, "body": { "code": "not_found" } });
         let unknown_code = json!({ "status": 404, "body": { "code": "lost" } });

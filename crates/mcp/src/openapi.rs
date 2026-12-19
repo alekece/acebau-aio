@@ -1,10 +1,21 @@
+use acebau_api::Routes;
 use rmcp_openapi::ResponseTransformer;
 use serde_json::Value;
 
-/// The schemas of an OpenAPI document's components.
-struct Components<'a>(&'a Value);
+/// The API's OpenAPI document.
+pub struct ApiDocument(Value);
 
-impl Components<'_> {
+impl ApiDocument {
+    /// The document of every operation of the API.
+    pub fn new() -> serde_json::Result<Self> {
+        serde_json::to_value(Routes::default().openapi()).map(Self)
+    }
+
+    /// The body of a failed request, with each schema it refers to inlined.
+    pub fn error_body(&self) -> ErrorBodySchema {
+        ErrorBodySchema(self.inline(&self.0["components"]["schemas"]["ErrorResponse"]))
+    }
+
     /// `schema` with each component it refers to replaced by that component's schema, itself inlined.
     fn inline(&self, schema: &Value) -> Value {
         match schema {
@@ -12,7 +23,7 @@ impl Components<'_> {
                 Some(reference) => {
                     let name = reference.trim_start_matches("#/components/schemas/");
 
-                    self.inline(&self.0[name])
+                    self.inline(&self.0["components"]["schemas"][name])
                 }
                 None => object
                     .iter()
@@ -25,18 +36,15 @@ impl Components<'_> {
     }
 }
 
+impl From<ApiDocument> for Value {
+    fn from(document: ApiDocument) -> Self {
+        document.0
+    }
+}
+
 /// Adds the API's error body to each tool's output schema, so that the answer of a failed request, a tool error
 /// carrying that body, conforms to its tool's schema. Answers are left unchanged.
 pub struct ErrorBodySchema(Value);
-
-impl ErrorBodySchema {
-    /// The error body described by the `ErrorResponse` schema of the `openapi` document.
-    pub fn new(openapi: &Value) -> Self {
-        let components = Components(&openapi["components"]["schemas"]);
-
-        Self(components.inline(&components.0["ErrorResponse"]))
-    }
-}
 
 impl ResponseTransformer for ErrorBodySchema {
     fn transform_response(&self, response: Value) -> Value {

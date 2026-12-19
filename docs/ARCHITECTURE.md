@@ -19,8 +19,9 @@ All Rust code lives under `crates/` in one Cargo workspace.
 - `acebau-mcp`: the MCP server, a client of the REST API that never reaches the database, so the API's rules,
   validation and errors apply unchanged. [rmcp-openapi](https://gitlab.com/lx-industries/rmcp-openapi) generates
   one tool per operation from the API's OpenAPI description, compiled in rather than fetched, so no tool is written
-  by hand. It serves Streamable HTTP and stdio, and takes its few settings as flags or environment variables, the
-  way MCP clients pass them.
+  by hand. The operations sending or returning a file's content have none, as a tool cannot carry it intact. It
+  serves Streamable HTTP and stdio, and takes its few settings as flags or environment variables, the way MCP clients
+  pass them.
 - `acebau-database`: the data model, its persistence and the migrations. A rule the schema can hold, such as a
   field taking the entries of one referential only, is held by the schema. An entity is read alone or expanded with
   what is read beside it, such as a machine with its model and environment.

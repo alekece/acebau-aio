@@ -1,7 +1,7 @@
 //! MCP server of the Acebau back office: one tool per operation of the REST API, each calling the API.
 
 mod config;
-mod error_body;
+mod openapi;
 mod server;
 
 use std::io;
