@@ -900,7 +900,7 @@ mod tests {
             "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "3600", "filament_mass": "50", "quality": 4,
         });
         let profile = app.create(&format!("{v1_uri}/profiles"), &profile).await;
-        let filament = json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" });
+        let filament = json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" });
         let filament = app.create("/api/filaments", &filament).await;
         let (variant_uri, [product, version, variant]) = app.create_variant("Desk").await;
         let lines_uri = format!("{variant_uri}/recipe-lines");

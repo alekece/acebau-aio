@@ -68,7 +68,7 @@ mod tests {
 
         let [small, large]: [MachineModelId; 2] = sqlx::query_scalar(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Fabrik', 'Mini', 120, 78840000), ('Fabrik', 'Maxi', 300, 78840000) RETURNING id",
+             VALUES ('Fabrova', 'Mini', 120, 78840000), ('Fabrova', 'Maxi', 300, 78840000) RETURNING id",
         )
         .fetch_all(database.executor())
         .await
