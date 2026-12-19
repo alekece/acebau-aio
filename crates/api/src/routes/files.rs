@@ -7,15 +7,12 @@ use acebau_database::{
     views::{FileUse, FileUseFilter},
 };
 use axum::{
-    body::{Body, to_bytes},
-    extract::{FromRequest, Request, State},
-    http::{HeaderMap, HeaderValue, StatusCode, header},
+    body::Body,
+    extract::State,
+    http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use http_body_util::LengthLimitError;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use tokio::io::AsyncReadExt;
 use tokio_util::io::ReaderStream;
 use utoipa::{
     PartialSchema, ToSchema,
@@ -26,9 +23,8 @@ use utoipa::{
 };
 
 use crate::{
-    files::{FileDetail, Files, LibraryEntry},
-    json::Json,
-    multipart::{Multipart, ReceivedFile},
+    files::{FileDetail, FileUpload, Files, JsonFile, LibraryEntry},
+    json::{AcceptsJson, Json},
     path::Path,
     query::Query,
     response::ErrorResponse,
@@ -74,14 +70,6 @@ pub struct FileForm {
     file: Vec<u8>,
 }
 
-/// A file's name and base64-encoded content.
-#[derive(serde::Deserialize, serde::Serialize, ToSchema)]
-struct JsonFile {
-    name: FileName,
-    #[schema(content_encoding = "base64", content_media_type = "application/octet-stream")]
-    content: String,
-}
-
 /// A file's content, downloaded with its name.
 pub struct FileContent {
     name: FileName,
@@ -108,52 +96,6 @@ impl FileContent {
             "attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
         ))
         .unwrap_or(HeaderValue::from_static("attachment"))
-    }
-}
-
-impl JsonFile {
-    /// Receives a named file from JSON. Fails for a malformed payload, invalid base64, or a file over the size limit.
-    async fn receive(request: Request, files: &Files) -> Result<ReceivedFile, ErrorResponse> {
-        let file: Self = {
-            let body = to_bytes(request.into_body(), files.json_file_body_limit())
-                .await
-                .map_err(|error| {
-                    if std::error::Error::source(&error).is_some_and(|source| source.is::<LengthLimitError>()) {
-                        ErrorResponse::file_too_large()
-                    } else {
-                        ErrorResponse::invalid_input().with_context("the request body could not be read")
-                    }
-                })?;
-
-            serde_json::from_slice(&body)
-                .map_err(|_| ErrorResponse::invalid_input().with_context("the request body is not a JSON file"))?
-        };
-
-        let content = STANDARD
-            .decode(file.content)
-            .map_err(|_| ErrorResponse::invalid_input().with_context("the file content is not base64"))?;
-
-        files.receive_bytes(file.name, &content).await
-    }
-
-    /// Reads a stored file for a JSON response, up to the API's configured size limit.
-    async fn from_file(file: FileContent, limit: usize) -> Result<Self, ErrorResponse> {
-        let mut content = Vec::new();
-
-        file.content
-            .take((limit as u64).saturating_add(1))
-            .read_to_end(&mut content)
-            .await
-            .map_err(acebau_storage::Error::from)?;
-
-        if content.len() > limit {
-            return Err(ErrorResponse::file_too_large());
-        }
-
-        Ok(Self {
-            name: file.name,
-            content: STANDARD.encode(content),
-        })
     }
 }
 
@@ -200,20 +142,9 @@ impl IntoResponse for FileContent {
 pub async fn upload_file(
     State(mut files): State<Files>,
     Query(query): Query<ImportQuery>,
-    request: Request,
+    upload: FileUpload,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
-    let is_json = request
-        .headers()
-        .get(header::CONTENT_TYPE)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(';').next())
-        .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"));
-
-    let file = if is_json {
-        JsonFile::receive(request, &files).await?
-    } else {
-        files.receive(Multipart::from_request(request, &()).await?).await?
-    };
+    let file = files.receive(upload).await?;
 
     Ok((StatusCode::CREATED, Json(files.create(file, query.file_type).await?)))
 }
@@ -253,22 +184,15 @@ pub async fn get_file(
 pub async fn download_file(
     State(mut files): State<Files>,
     Path(file_id): Path<FileId>,
-    headers: HeaderMap,
+    AcceptsJson(accepts_json): AcceptsJson,
 ) -> Result<Response, ErrorResponse> {
     let (file, content) = files.read(file_id).await?;
-    let file = FileContent {
-        name: file.data.name,
-        content,
-    };
-    let wants_json = headers
-        .get(header::ACCEPT)
-        .and_then(|value| value.to_str().ok())
-        .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+    let name = file.data.name;
 
-    let mut response = if wants_json {
-        Json(JsonFile::from_file(file, files.max_file_bytes()).await?).into_response()
+    let mut response = if accepts_json {
+        Json(JsonFile::from_file(name, content, files.max_file_bytes()).await?).into_response()
     } else {
-        file.into_response()
+        FileContent { name, content }.into_response()
     };
 
     response
