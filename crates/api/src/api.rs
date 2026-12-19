@@ -1,6 +1,9 @@
 use std::net::SocketAddr;
 
-use acebau_database::{Connection, Database, models::Settings};
+use acebau_database::{
+    Connection, Database,
+    models::{FileField, Settings},
+};
 use axum::{Router, extract::FromRef};
 use tokio::{
     net::TcpListener,
@@ -16,7 +19,10 @@ use crate::{ApiConfig, Error, files::Files, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
-#[openapi(info(title = "Acebau API", description = "Back office of the Acebau design brand."))]
+#[openapi(
+    info(title = "Acebau API", description = "Back office of the Acebau design brand."),
+    components(schemas(FileField))
+)]
 pub(crate) struct ApiDoc;
 
 /// What the routes share: the database and the files.

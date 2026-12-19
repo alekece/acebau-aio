@@ -203,8 +203,8 @@ impl Files {
         Ok(())
     }
 
-    /// Library metadata for each upload, by name.
-    pub async fn list(&mut self) -> Result<Vec<LibraryEntry>, ErrorResponse> {
+    /// Library metadata for each upload, by name, limited to available compatible files when `field` is given.
+    pub async fn list(&mut self, field: Option<FileField>) -> Result<Vec<LibraryEntry>, ErrorResponse> {
         let listings = self.database.view::<FileListing>().fetch_all().await?;
         let mut entries: Vec<LibraryEntry> = Vec::with_capacity(listings.len());
         let mut hashes = HashMap::<Vec<u8>, usize>::new();
@@ -240,6 +240,10 @@ impl Files {
                 missing_content,
                 duplicate,
             });
+        }
+
+        if let Some(field) = field {
+            entries.retain(|entry| !entry.missing_content && field.accepts(&entry.listing.file));
         }
 
         Ok(entries)

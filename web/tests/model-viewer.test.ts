@@ -86,9 +86,26 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 		})
 	);
 	await page.goto(`/products/${product.id}`);
-	const input = page.locator('input[type="file"][accept*=".stl"]').first();
 
-	await input.setInputFiles({
+	const modelSection = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'Modèle 3D' }) });
+	const pickModel = async (
+		button: 'Ajouter un fichier' | 'Remplacer',
+		content: { name: string; mimeType: string; buffer: Buffer }
+	) => {
+		await modelSection.getByRole('button', { name: button }).click();
+
+		const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
+		const chooser = page.waitForEvent('filechooser');
+
+		await picker.getByRole('button', { name: 'Importer un fichier' }).click();
+		await (await chooser).setFiles(content);
+		await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+		await expect(picker).toBeHidden();
+	};
+
+	await pickModel('Ajouter un fichier', {
 		name: 'lampe.stl',
 		mimeType: 'model/stl',
 		buffer: readFileSync('static/samples/sample.stl')
@@ -97,7 +114,7 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 	await expectRendered(viewer);
 	await page.keyboard.press('Escape');
 
-	await input.setInputFiles({
+	await pickModel('Remplacer', {
 		name: 'lampe.step',
 		mimeType: 'model/step',
 		buffer: Buffer.from('')

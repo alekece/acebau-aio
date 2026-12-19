@@ -7,7 +7,6 @@ import { expect, test } from './services.js';
 
 const LIST = '/components?tab=pieces';
 const SAMPLE = readFileSync('static/samples/sample.3mf');
-const VERSION_FILE = 'Déposez le fichier 3MF de cette version ici ou cliquez pour le choisir';
 
 type PieceSeed = {
 	reference: string;
@@ -184,6 +183,23 @@ function file(name: string, content: Buffer | string) {
 	return { name, mimeType: 'model/3mf', buffer: Buffer.from(content) };
 }
 
+/** Opens the picker via `trigger`, imports `content` and links it. */
+async function importAndPick(
+	page: Page,
+	trigger: ReturnType<Page['getByRole']>,
+	content: ReturnType<typeof file>
+) {
+	await trigger.click();
+
+	const dialog = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	const chooser = page.waitForEvent('filechooser');
+
+	await dialog.getByRole('button', { name: 'Importer un fichier' }).click();
+	await (await chooser).setFiles(content);
+	await dialog.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+	await expect(dialog).toBeHidden();
+}
+
 test('lists pieces by reference with their current version, and opens one', async ({
 	page,
 	api
@@ -206,7 +222,7 @@ test('lists pieces by reference with their current version, and opens one', asyn
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 });
 
-test('creates a piece with a file, adds a version, goes back to v1, downloads and previews it', async ({
+test('creates a piece, picks its file, adds a version, goes back to v1, downloads and previews it', async ({
 	page,
 	api
 }) => {
@@ -217,19 +233,29 @@ test('creates a piece with a file, adds a version, goes back to v1, downloads an
 
 	const dialog = page.getByRole('dialog');
 
+	await expect(dialog.locator('#piece-file')).toHaveCount(0);
 	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-M');
-	await dialog.locator('#piece-file').setInputFiles(file('socle-v1.3mf', SAMPLE));
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
 	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-M' })).toHaveClass(/font-mono/);
+	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
+	await importAndPick(
+		page,
+		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		file('socle-v1.3mf', SAMPLE)
+	);
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 	expect((await piece(api, 1)).reference).toBe('ONDRA-SOCLE-M');
 	expect((await current(api)).number).toBe(1);
 
 	await addVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('socle-v2.3mf', 'v2'));
+	await importAndPick(
+		page,
+		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		file('socle-v2.3mf', 'v2')
+	);
 	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
 	expect(await current(api)).toMatchObject({ number: 2, description: null });
 
@@ -280,29 +306,28 @@ test('creates a piece without a file, then gives its version a file and replaces
 	});
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v1');
 
-	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('abat-jour.3mf', 'v1'));
+	await importAndPick(
+		page,
+		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		file('abat-jour.3mf', 'v1')
+	);
 	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
 
-	const chooser = page.waitForEvent('filechooser');
-
-	await page.getByRole('button', { name: 'Remplacer' }).and(page.locator('button')).click();
-	await (await chooser).setFiles(file('abat-jour-corrige.3mf', 'v1 corrigée'));
+	await importAndPick(
+		page,
+		page.getByRole('button', { name: 'Remplacer' }),
+		file('abat-jour-corrige.3mf', 'v1 corrigée')
+	);
 	await expect(page.getByText('abat-jour-corrige.3mf')).toBeVisible();
 	expect(await pieceVersions(api, 1)).toHaveLength(1);
 	expect(await fileText(api, (await current(api)).file_id!)).toBe('v1 corrigée');
 });
 
-test('stores no file for a refused piece, then one as v1 of the piece created', async ({
+test('refuses a duplicate reference on creation, then creates the piece with another', async ({
 	page,
 	api
 }) => {
 	await addPieces(api, [{ reference: 'ONDRA-SOCLE-M' }]);
-
-	let uploads = 0;
-
-	page.on('request', (request) => {
-		if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/files') uploads++;
-	});
 
 	await page.goto(LIST);
 	await page.getByRole('button', { name: 'Nouvelle pièce' }).click();
@@ -310,22 +335,18 @@ test('stores no file for a refused piece, then one as v1 of the piece created', 
 	const dialog = page.getByRole('dialog');
 
 	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-M');
-	await dialog.locator('#piece-file').setInputFiles(file('socle-l.3mf', 'v1'));
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
-	expect(uploads).toBe(0);
 
 	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-L');
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeEnabled();
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page).toHaveURL(/\/components\/pieces\/\d+$/);
-	await expect(page.getByText('socle-l.3mf')).toBeVisible();
-	expect(uploads).toBe(1);
 
 	const createdId = Number(new URL(page.url()).pathname.split('/').at(-1));
 
 	expect((await piece(api, createdId)).reference).toBe('ONDRA-SOCLE-L');
-	expect(await current(api, createdId)).toMatchObject({ number: 1, file_id: 1 });
+	expect(await current(api, createdId)).toMatchObject({ number: 1, file_id: null });
 });
 
 test('duplicates a piece with its description and without its file', async ({ page, api }) => {
@@ -357,7 +378,7 @@ test('duplicates a piece with its description and without its file', async ({ pa
 			file_id: null
 		}
 	]);
-	await expect(page.getByLabel(VERSION_FILE, { exact: true })).toBeAttached();
+	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
 });
 
 test('copies a version, then deletes versions down to the piece, a replacement becoming current', async ({
@@ -390,10 +411,12 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 
 	const [first, second, third] = await pieceVersions(api, 1);
 	expect(third.file_id).toBe(first.file_id);
-	const chooser = page.waitForEvent('filechooser');
 
-	await page.getByRole('button', { name: 'Remplacer' }).and(page.locator('button')).click();
-	await (await chooser).setFiles(file('socle-v3.3mf', 'v3'));
+	await importAndPick(
+		page,
+		page.getByRole('button', { name: 'Remplacer' }),
+		file('socle-v3.3mf', 'v3')
+	);
 	await expect(page.getByText('socle-v3.3mf')).toBeVisible();
 	const corrected = (await current(api)).file_id!;
 
@@ -542,7 +565,11 @@ test('keeps a description typed while a file uploads, then saves it', async ({ p
 		await route.fallback();
 	});
 
-	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('abat-jour.3mf', 'v1'));
+	await importAndPick(
+		page,
+		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		file('abat-jour.3mf', 'v1')
+	);
 	await page.locator('#piece-description').fill('Abat-jour translucide.');
 	release();
 	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
@@ -567,7 +594,11 @@ test('keeps a profile typed while a file uploads, then saves it', async ({ page,
 		await route.fallback();
 	});
 
-	await page.getByLabel(VERSION_FILE, { exact: true }).setInputFiles(file('socle.3mf', 'v1'));
+	await importAndPick(
+		page,
+		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		file('socle.3mf', 'v1')
+	);
 	await page.locator('#profile-0-grams').fill('75');
 	release();
 	await expect(page.getByText('socle.3mf')).toBeVisible();
@@ -635,7 +666,7 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v3');
 	await expect(page.locator('#profile-0-time')).toHaveValue('84');
 	await expect(page.locator('#piece-description')).toHaveValue('');
-	await expect(page.getByLabel(VERSION_FILE, { exact: true })).toBeVisible();
+	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
 	await expect(page.getByText('socle-v1.3mf')).toHaveCount(0);
 	expect(await current(api)).toMatchObject({ description: null, file_id: null });
 	expect(await profiles(api, 1, 3)).toHaveLength(1);

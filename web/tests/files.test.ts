@@ -174,3 +174,169 @@ test('marks a file with missing content and disables editing on its page', async
 	await expect(page.locator('#file-name')).toBeDisabled();
 	await expect(page.locator('#file-kind')).toBeDisabled();
 });
+
+test('picks an existing 3MF across pieces, detects duplicates and detaches on library deletion', async ({
+	page,
+	api
+}) => {
+	// Step 1: attach a 3MF file to a printed piece version, then delete the piece.
+	const piece = created(await api.POST('/api/printed-pieces', { body: { reference: 'SOCLE-A' } }));
+
+	await page.goto(`/components/pieces/${piece.id}`);
+	await page.getByRole('button', { name: 'Ajouter un fichier' }).click();
+
+	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	const chooser = page.waitForEvent('filechooser');
+
+	await picker.getByRole('button', { name: 'Importer un fichier' }).click();
+	await (
+		await chooser
+	).setFiles({
+		name: 'socle.3mf',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from('shared-3mf-bytes')
+	});
+	await expect(picker.getByRole('checkbox', { name: 'Sélectionner socle.3mf' })).toBeChecked();
+	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+	await expect(picker).toBeHidden();
+	await expect(page.getByText('socle.3mf')).toBeVisible();
+
+	await api.DELETE('/api/printed-pieces/{printed_piece_id}', {
+		params: { path: { printed_piece_id: piece.id } }
+	});
+
+	await page.goto('/files');
+	await page.getByRole('button', { name: 'Non utilisés' }).click();
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('socle.3mf');
+
+	// Step 2: create another piece (without a 3MF field in the dialog) and pick the same file.
+	await page.goto('/components?tab=pieces');
+	await page.getByRole('button', { name: 'Nouvelle pièce' }).click();
+	await expect(page.getByRole('dialog').locator('#piece-file')).toHaveCount(0);
+	await page.getByRole('dialog').locator('#piece-reference').fill('SOCLE-B');
+	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page).toHaveURL(/\/components\/pieces\/\d+$/);
+	await page.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await picker.getByRole('row', { name: /socle\.3mf/ }).click();
+	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+	await expect(picker).toBeHidden();
+	await expect(page.getByText('socle.3mf')).toBeVisible();
+
+	await page.goto('/files');
+	await expect(rows(page).first()).toContainText('1');
+
+	// Step 3: upload that file a second time, verify duplicates filter, then delete the first.
+	const secondUpload = page.waitForEvent('filechooser');
+
+	await page.getByRole('button', { name: 'Importer un fichier' }).click();
+	await (
+		await secondUpload
+	).setFiles({
+		name: 'socle-copie.3mf',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from('shared-3mf-bytes')
+	});
+	await page.getByRole('button', { name: 'Doublons' }).click();
+	await expect(rows(page)).toHaveCount(2);
+
+	const original = rows(page).filter({ hasText: /^.*socle\.3mf/ });
+
+	await original.getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('SOCLE-B v1');
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(confirmation).toBeHidden();
+
+	await page.goto('/components/pieces/2');
+	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
+});
+
+test('picker filters by format, search and type, pins imports first, and supports multi-select for product files', async ({
+	page,
+	api
+}) => {
+	await upload(api, 'alpha.3mf', '3mf');
+	await upload(api, 'beta.step', 'step');
+	await upload(api, 'gamma.png', 'png');
+	await upload(api, 'delta.pdf', 'pdf');
+
+	const env = created(
+		await api.POST('/api/environments', {
+			body: { name: 'Atelier', electricity_price: '0.2', usage: '0.5', labour_rate: '20' }
+		})
+	);
+	const product = created(
+		await api.POST('/api/products', {
+			body: { category: { name: 'Lampe' }, collection: { name: 'Ondra' } }
+		})
+	);
+
+	created(
+		await api.POST('/api/products/{product_id}/versions', {
+			params: { path: { product_id: product.id } },
+			body: { price: '120', labour_time: '1800', environment_id: env.id }
+		})
+	);
+
+	await page.goto(`/products/${product.id}`);
+
+	const modelSection = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'Modèle 3D' }) });
+	const filesSection = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'Fichiers' }) });
+	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	const pickerRows = picker.locator('tbody tr');
+
+	// Model picker shows only compatible 3D models (3MF + STEP, not PNG/PDF) and is single-select.
+	await modelSection.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await expect(pickerRows).toHaveCount(2);
+	await picker.getByPlaceholder('Rechercher…').fill('beta');
+	await expect(pickerRows).toHaveCount(1);
+	await expect(pickerRows.first()).toContainText('beta.step');
+	await picker.getByPlaceholder('Rechercher…').fill('');
+
+	// Importing a file puts it first in the table, checked, even when its name sorts last.
+	const chooser = page.waitForEvent('filechooser');
+
+	await picker.getByRole('button', { name: 'Importer un fichier' }).click();
+	await (
+		await chooser
+	).setFiles({
+		name: 'zzz-model.stl',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from('stl')
+	});
+	await expect(pickerRows.first()).toContainText('zzz-model.stl');
+	await expect(picker.getByRole('checkbox', { name: 'Sélectionner zzz-model.stl' })).toBeChecked();
+	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+	await expect(modelSection).toContainText('zzz-model.stl');
+
+	// Product files picker supports type filter and selecting several files at once.
+	await filesSection.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await expect(pickerRows).toHaveCount(5);
+	await picker.getByRole('combobox', { name: 'Type de fichier' }).click();
+	await page.getByRole('option', { name: 'Image' }).click();
+	await expect(pickerRows).toHaveCount(1);
+	await expect(pickerRows.first()).toContainText('gamma.png');
+	await picker.getByRole('row', { name: /gamma\.png/ }).click();
+
+	await picker.getByRole('combobox', { name: 'Type de fichier' }).click();
+	await page.getByRole('option', { name: 'Tous les types' }).click();
+	await picker.getByRole('row', { name: /delta\.pdf/ }).click();
+	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+
+	await expect(filesSection).toContainText('gamma.png');
+	await expect(filesSection).toContainText('delta.pdf');
+
+	// Already-attached files are excluded when reopening the picker.
+	await filesSection.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await expect(pickerRows).toHaveCount(3);
+	await expect(picker).not.toContainText('gamma.png');
+	await expect(picker).not.toContainText('delta.pdf');
+});

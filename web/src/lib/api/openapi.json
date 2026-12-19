@@ -1095,6 +1095,17 @@
         ],
         "summary": "Lists the files with the number of records that hold each file, by name.",
         "operationId": "list_files",
+        "parameters": [
+          {
+            "name": "field",
+            "in": "query",
+            "description": "Limits the listing to available files whose format fits this field.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileField"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "description": "Library files, their use counts and content status, by name",
@@ -1105,6 +1116,16 @@
                   "items": {
                     "$ref": "#/components/schemas/LibraryEntry"
                   }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -8483,6 +8504,16 @@
           }
         ],
         "description": "File metadata, including whether the content is still available."
+      },
+      "FileField": {
+        "type": "string",
+        "description": "The role for which a library file is selected.",
+        "enum": [
+          "printed_model",
+          "assembled_model",
+          "photo",
+          "attachment"
+        ]
       },
       "FileForm": {
         "type": "object",

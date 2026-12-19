@@ -2,7 +2,7 @@
 
 use acebau_database::{
     Connection, Database, IsolationLevel, Record,
-    models::{File, FileId, FilePatch, FileType},
+    models::{File, FileField, FileId, FilePatch, FileType},
     types::FileName,
     views::{FileUse, FileUseFilter},
 };
@@ -38,6 +38,13 @@ type FileRecord = Record<File>;
 pub struct ImportQuery {
     /// Classification supplied by the importing field; otherwise inferred from the name.
     file_type: Option<FileType>,
+}
+
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct LibraryQuery {
+    /// Limits the listing to available files whose format fits this field.
+    field: Option<FileField>,
 }
 
 /// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
@@ -225,13 +232,18 @@ pub async fn delete_file(State(mut files): State<Files>, Path(id): Path<FileId>)
     get,
     path = "/api/files",
     tag = "files",
+    params(LibraryQuery),
     responses(
         (status = OK, description = "Library files, their use counts and content status, by name", body = Vec<LibraryEntry>),
+        (status = UNPROCESSABLE_ENTITY, description = "Unknown field", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_files(State(mut files): State<Files>) -> Result<Json<Vec<LibraryEntry>>, ErrorResponse> {
-    Ok(Json(files.list().await?))
+pub async fn list_files(
+    State(mut files): State<Files>,
+    Query(query): Query<LibraryQuery>,
+) -> Result<Json<Vec<LibraryEntry>>, ErrorResponse> {
+    Ok(Json(files.list(query.field).await?))
 }
 
 /// Lists the records that hold a file and what each record uses it as.
@@ -703,5 +715,50 @@ mod tests {
             app.get(&format!("{version_uri}/variants/{}", variant["id"])).await.1["photo_file_id"],
             json!(null)
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn listing_for_a_field_keeps_only_available_compatible_files(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let piece = app.upload_file("a.3mf", MODEL).await;
+        let broken = app.upload_file("b.3mf", MODEL).await;
+        let step = app.upload_file("c.step", b"STEP").await;
+        let photo = app.upload_file("d.png", b"PNG").await;
+        let notice = app.upload_file("e.pdf", b"PDF").await;
+
+        let key: String = sqlx::query_scalar("SELECT storage_key FROM files WHERE id = $1")
+            .bind(broken.as_i64().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        fs::remove_file(app.storage_dir().join(key)).unwrap();
+
+        let ids = |body: serde_json::Value| -> Vec<serde_json::Value> {
+            body.as_array()
+                .unwrap()
+                .iter()
+                .map(|entry| entry["id"].clone())
+                .collect()
+        };
+
+        assert_eq!(
+            ids(app.get("/api/files?field=printed_model").await.1),
+            vec![piece.clone()]
+        );
+        assert_eq!(
+            ids(app.get("/api/files?field=assembled_model").await.1),
+            vec![piece.clone(), step.clone()]
+        );
+        assert_eq!(ids(app.get("/api/files?field=photo").await.1), vec![photo.clone()]);
+        assert_eq!(
+            ids(app.get("/api/files?field=attachment").await.1),
+            vec![piece, step, photo, notice]
+        );
+
+        let (status, error) = app.get("/api/files?field=unknown").await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
     }
 }

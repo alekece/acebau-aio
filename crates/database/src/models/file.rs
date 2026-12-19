@@ -45,6 +45,9 @@ impl FileType {
 }
 
 /// The role for which a library file is selected.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum FileField {
     PrintedModel,
     AssembledModel,

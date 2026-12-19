@@ -25,14 +25,13 @@
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import ShownValue from '#lib/components/ShownValue.svelte';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
-	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import FileDrop from '#lib/components/FileDrop.svelte';
+	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
@@ -65,6 +64,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { fileContent, readFile, type StoredFile } from '../../components/pieces.js';
+	import type { LibraryEntry } from '#lib/files.js';
 	import type { Environment } from '../../machines/machines.js';
 	import { addEntry, addReferential } from '../../settings/referentials.js';
 	import ProductFields from '../ProductFields.svelte';
@@ -196,9 +196,10 @@
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
 	let newOption = $state<OptionRow | null>(null);
-	let modelInput = $state<HTMLInputElement | null>(null);
-	let fileInput = $state<HTMLInputElement | null>(null);
-	let replacing: VersionFile | null = null;
+	let pickingModel = $state(false);
+	let pickingFiles = $state(false);
+	let pickingReplacement = $state(false);
+	let replacing = $state<VersionFile | null>(null);
 	let previewing = $state(false);
 	// What the variant dialog creates: a new variant, or a copy of its source.
 	let creating = $state<{ source?: ProductVariant } | null>(null);
@@ -214,8 +215,6 @@
 	const valuesTaken = $derived(skuPreview?.status === 'values_taken');
 	// Adding a variant gives it the SKU its values make, so it needs values making one no other variant takes.
 	const creatable = $derived(skuPreview?.status === 'free' || skuPreview?.status === 'numbered');
-	let addingFile = $state(false);
-	let newFile = $state<File | null>(null);
 	let addingVersion = $state(false);
 	let copyDetails = $state(true);
 	let copyVariants = $state(true);
@@ -701,20 +700,20 @@
 		});
 	}
 
-	/** Takes the file as the 3D model of the current version, or in place of its model. */
-	function setModel(file: File) {
+	/** Links the library file `fileId` as the 3D model of the current version. */
+	function setModel(fileId: number) {
 		const current = shown?.current;
 
 		if (!current) return;
 
 		change(async (id) => {
-			await attachModel(id, current.id, file);
+			await attachModel(id, current.id, fileId);
 			await refresh(id);
 		}).catch(() => {});
 	}
 
-	/** Puts the chosen file in place of the one being replaced, keeping its type. */
-	function replaceVersionFile(file: File) {
+	/** Links `fileId` in place of the attachment being replaced, keeping its type. */
+	function replaceVersionFile(fileId: number) {
 		const target = replacing;
 		const current = shown?.current;
 
@@ -722,7 +721,7 @@
 		if (!target || !current) return;
 
 		change(async (id) => {
-			await relinkVersionFile(id, current.id, target.id, file);
+			await relinkVersionFile(id, current.id, target.id, fileId);
 			await refresh(id);
 		}).catch(() => {});
 	}
@@ -794,23 +793,16 @@
 		});
 	}
 
-	function startFile() {
-		newFile = null;
-		addingFile = true;
-	}
-
-	/** Adds the chosen file to the current version. */
-	async function addFile() {
-		const file = newFile;
+	/** Links the chosen library files to the current version. */
+	function addFiles(picked: LibraryEntry[]) {
 		const current = shown?.current;
 
-		if (!file || !current) return;
+		if (!picked.length || !current) return;
 
-		await change(async (id) => {
-			await addVersionFile(id, current.id, file);
+		change(async (id) => {
+			for (const file of picked) await addVersionFile(id, current.id, file.id);
 			await refresh(id);
-		}).catch(failed);
-		setTimeout(() => (addingFile = false), 500);
+		}).catch(() => {});
 	}
 
 	/** Asks to remove the file from the current version. */
@@ -910,13 +902,13 @@
 						/>
 					</Field.Group>
 				</Section>
-				<Section title={m.section_model()} framed={Boolean(shown.model)} class="xl:row-span-2">
-					<FilePicker
-						bind:input={modelInput}
-						accept=".3mf,.step,.stp,.stl"
-						label={m.replace()}
-						onfile={setModel}
-					/>
+				<Section title={m.section_model()} class="xl:row-span-2">
+					{#snippet actions()}
+						<Button variant="outline" onclick={() => (pickingModel = true)}>
+							{#if shown?.model}<FileUpIcon />{m.replace()}{:else}<PlusIcon
+								/>{m.product_file_add()}{/if}
+						</Button>
+					{/snippet}
 					{#if shown.model}
 						<ModelCard
 							thumbnail={shown.variants[0] && photoOf(shown.variants[0])}
@@ -925,19 +917,16 @@
 							added={day.format(new Date(shown.model.added_at))}
 							download={fileContent(shown.model.id)}
 							onpreview={() => (previewing = true)}
-							onreplace={() => modelInput?.click()}
 						/>
 					{:else}
-						<div class="flex flex-1">
-							<FileDrop
-								class="min-h-64 flex-1"
-								accept=".3mf,.step,.stp,.stl"
-								label={m.product_model_drop()}
-								hint={m.file_formats_model()}
-								onfile={setModel}
-							/>
-						</div>
+						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
 					{/if}
+					<LibraryPicker
+						bind:open={pickingModel}
+						field="assembled_model"
+						description={title}
+						onpick={([file]: LibraryEntry[]) => setModel(file.id)}
+					/>
 				</Section>
 				<Section title={m.section_information()} padded class="xl:col-span-2">
 					<Field.Group class="flex-1">
@@ -992,11 +981,25 @@
 				</Section>
 				<Section title={m.product_files()} class="min-w-0">
 					{#snippet actions()}
-						<Button variant="outline" onclick={startFile}>
+						<Button variant="outline" onclick={() => (pickingFiles = true)}>
 							<PlusIcon />{m.product_file_add()}
 						</Button>
 					{/snippet}
-					<FilePicker bind:input={fileInput} label={m.replace()} onfile={replaceVersionFile} />
+					<LibraryPicker
+						bind:open={pickingFiles}
+						field="attachment"
+						multiple
+						exclude={shown.files.map((file) => file.id)}
+						description={title}
+						onpick={addFiles}
+					/>
+					<LibraryPicker
+						bind:open={pickingReplacement}
+						field="attachment"
+						exclude={shown.files.map((file) => file.id)}
+						description={replacing?.name}
+						onpick={([file]: LibraryEntry[]) => replaceVersionFile(file.id)}
+					/>
 					{#if shown.files.length}
 						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
 						<Table.Root class="min-w-60 table-fixed">
@@ -1029,7 +1032,7 @@
 													label={m.replace()}
 													onclick={() => {
 														replacing = file;
-														fileInput?.click();
+														pickingReplacement = true;
 													}}
 												>
 													<FileUpIcon />
@@ -1248,34 +1251,6 @@
 				{/snippet}
 			</Dialog.Close>
 			<ActionButton action={createVariant} disabled={!creatable}>{m.create()}</ActionButton>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>
-
-<Dialog.Root bind:open={addingFile}>
-	<Dialog.Content class="sm:max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>{m.product_file_add()}</Dialog.Title>
-			<Dialog.Description>{m.product_file_add_description()}</Dialog.Description>
-		</Dialog.Header>
-		<Field.Group>
-			<Field.Field>
-				<Field.Label for="file-input" required>{m.product_file()}</Field.Label>
-				<FileDrop
-					id="file-input"
-					required
-					label={m.file_drop()}
-					onfile={(file: File) => (newFile = file)}
-				/>
-			</Field.Field>
-		</Field.Group>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={addFile} disabled={!newFile}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

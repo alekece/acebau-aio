@@ -1596,6 +1596,11 @@ export interface components {
 		FileDetail: components['schemas']['FileRecord'] & {
 			missing_content: boolean;
 		};
+		/**
+		 * @description The role for which a library file is selected.
+		 * @enum {string}
+		 */
+		FileField: 'printed_model' | 'assembled_model' | 'photo' | 'attachment';
 		/** @description A multipart form holding one file. */
 		FileForm: {
 			/** @description The file, sent with its name. */
@@ -3781,7 +3786,10 @@ export interface operations {
 	};
 	list_files: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Limits the listing to available files whose format fits this field. */
+				field?: components['schemas']['FileField'];
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -3795,6 +3803,15 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['LibraryEntry'][];
+				};
+			};
+			/** @description Unknown field */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description The database cannot be reached */

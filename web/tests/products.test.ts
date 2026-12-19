@@ -10,7 +10,6 @@ type BuiltinReferential = components['schemas']['BuiltinReferential'];
 type NewEnvironment = components['schemas']['Environment'];
 
 const SAMPLE = readFileSync('static/samples/sample.3mf');
-const MODEL_DROP = 'Déposez le modèle 3D ici ou cliquez pour le choisir';
 
 const workshop: NewEnvironment = {
 	name: 'Atelier',
@@ -199,15 +198,40 @@ async function choose(page: Page, id: string, name: string) {
 		.click();
 }
 
+/** Opens the picker via `trigger`, imports `content` and links it. */
+async function importAndPick(page: Page, trigger: Locator, content: ReturnType<typeof file>) {
+	await trigger.click();
+
+	const dialog = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	const chooser = page.waitForEvent('filechooser');
+
+	await dialog.getByRole('button', { name: 'Importer un fichier' }).click();
+	await (await chooser).setFiles(content);
+	await dialog.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+	await expect(dialog).toBeHidden();
+}
+
+/** Section containing the heading `title`. */
+function section(page: Page, title: string) {
+	return page.locator('section').filter({ has: page.getByRole('heading', { name: title }) });
+}
+
+/** Adds a 3D model to the version shown. */
+async function addModel(page: Page, content: ReturnType<typeof file>) {
+	await importAndPick(
+		page,
+		section(page, 'Modèle 3D').getByRole('button', { name: 'Ajouter un fichier' }),
+		content
+	);
+}
+
 /** Adds a file to the version shown. */
 async function addFile(page: Page, content: ReturnType<typeof file>) {
-	await page.getByRole('button', { name: 'Ajouter un fichier' }).click();
-
-	const dialog = page.getByRole('dialog', { name: 'Ajouter un fichier' });
-
-	await dialog.locator('#file-input').setInputFiles(content);
-	await dialog.getByRole('button', { name: 'Créer' }).click();
-	await expect(dialog).toBeHidden();
+	await importAndPick(
+		page,
+		section(page, 'Fichiers').getByRole('button', { name: 'Ajouter un fichier' }),
+		content
+	);
 }
 
 /**
@@ -344,7 +368,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 		environment_id: 1
 	});
 
-	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('ondra.3mf', SAMPLE));
+	await addModel(page, file('ondra.3mf', SAMPLE));
 	await expect(page.getByText('ondra.3mf')).toBeVisible();
 	await addFile(page, file('notice.pdf', 'notice'));
 	await expect(page.getByText('notice.pdf')).toBeVisible();
@@ -464,7 +488,7 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
 	await page.goto('/products/1');
-	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('ondra.step', 'step'));
+	await addModel(page, file('ondra.step', 'step'));
 	await expect(page.getByText('ondra.step')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Télécharger' })).toHaveAttribute('download');
 
@@ -474,10 +498,11 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 	);
 	await page.keyboard.press('Escape');
 
-	const chooser = page.waitForEvent('filechooser');
-
-	await page.getByRole('button', { name: 'Remplacer' }).and(page.locator('button')).click();
-	await (await chooser).setFiles(file('ondra-corrige.step', 'corrected'));
+	await importAndPick(
+		page,
+		section(page, 'Modèle 3D').getByRole('button', { name: 'Remplacer' }),
+		file('ondra-corrige.step', 'corrected')
+	);
 	await expect(page.getByText('ondra-corrige.step')).toBeVisible();
 
 	const model = (await currentVersionOf(api, 1))!.model_file_id!;
@@ -493,10 +518,12 @@ test('replaces and removes a file', async ({ page, api }) => {
 	await addFile(page, file('visuel.png', 'png'));
 
 	const notice = page.getByRole('row').filter({ hasText: 'notice.pdf' });
-	const chooser = page.waitForEvent('filechooser');
 
-	await notice.getByRole('button', { name: 'Remplacer' }).click();
-	await (await chooser).setFiles(file('notice-v2.pdf', 'v2'));
+	await importAndPick(
+		page,
+		notice.getByRole('button', { name: 'Remplacer' }),
+		file('notice-v2.pdf', 'v2')
+	);
 	await expect(page.getByText('notice-v2.pdf')).toBeVisible();
 
 	await page
@@ -855,20 +882,25 @@ test('unpicks a value and removes an option', async ({ page, api }) => {
 	]);
 });
 
-test('an option confirmed while the model uploads stays once the upload ends', async ({
+test('an option confirmed while the model links stays once the save ends', async ({
 	page,
 	api
 }) => {
 	await seedWithAttributes(api, [{ category: 'Lampe', collection: 'Nuvo', prices: ['120'] }]);
+	await upload(api, 'nuvo.3mf', SAMPLE);
 	let release = () => {};
-	const uploaded = new Promise<void>((resolve) => (release = resolve));
+	const linked = new Promise<void>((resolve) => (release = resolve));
 
 	await page.goto('/products/1');
-	await page.route('**/api/files', async (route) => {
-		await uploaded;
+	await page.route('**/api/products/1/versions/1', async (route) => {
+		if (route.request().method() === 'PATCH') await linked;
 		await route.fallback();
 	});
-	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('nuvo.3mf', SAMPLE));
+	await section(page, 'Modèle 3D').getByRole('button', { name: 'Ajouter un fichier' }).click();
+	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	await picker.getByRole('row', { name: /nuvo\.3mf/ }).click();
+	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+	await expect(picker).toBeHidden();
 	await addOption(page, 'Couleur', ['Café']);
 	release();
 
@@ -1335,9 +1367,11 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	await page.locator('#variant-price').fill('189');
 	await page.locator('#variant-weight').fill('1100');
 	await page.locator('#variant-weight').blur();
-	await page
-		.locator('input[type=file]')
-		.setInputFiles({ name: 'lampe.png', mimeType: 'image/png', buffer: Buffer.from('png') });
+	await importAndPick(page, page.getByRole('button', { name: 'Choisir une photo' }), {
+		name: 'lampe.png',
+		mimeType: 'image/png',
+		buffer: Buffer.from('png')
+	});
 	await expect(page.getByRole('img', { name: 'NUV-LAM-L-CA' })).toBeVisible();
 	await expect
 		.poll(async () => (await variantsOf(api, 1, 2))[0])
