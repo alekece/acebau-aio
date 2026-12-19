@@ -706,9 +706,7 @@ mod tests {
         let mut database = Database::from(pool);
         let new = machine(549, 45, 0).validate(&Default::default()).unwrap();
 
-        let id = database.repository::<Machine>().insert(&new).await.unwrap().id;
-
-        let inserted = database.repository::<Machine>().expand().fetch_by_id(id).await.unwrap();
+        let inserted = database.repository::<Machine>().expand().insert(&new).await.unwrap();
 
         assert_eq!(inserted.entity.nickname, NonBlank::new("Bambi").unwrap());
         assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P1S").unwrap());
@@ -719,14 +717,12 @@ mod tests {
             ..Default::default()
         };
 
-        let id = database
+        let updated = database
             .repository::<Machine>()
+            .expand()
             .patch(inserted.id, patch)
             .await
-            .unwrap()
-            .id;
-
-        let updated = database.repository::<Machine>().expand().fetch_by_id(id).await.unwrap();
+            .unwrap();
 
         assert_eq!(updated.entity.nickname, NonBlank::new("Pool machine").unwrap());
 
@@ -741,14 +737,7 @@ mod tests {
 
         let mut transaction = database.begin().await.unwrap();
 
-        let id = transaction.repository::<Machine>().insert(&new).await.unwrap().id;
-
-        let inserted = transaction
-            .repository::<Machine>()
-            .expand()
-            .fetch_by_id(id)
-            .await
-            .unwrap();
+        let inserted = transaction.repository::<Machine>().expand().insert(&new).await.unwrap();
 
         assert_eq!(inserted.metadata.machines_in_environment.get(), 2);
 
@@ -757,17 +746,10 @@ mod tests {
             ..Default::default()
         };
 
-        let id = transaction
-            .repository::<Machine>()
-            .patch(inserted.id, patch)
-            .await
-            .unwrap()
-            .id;
-
         let updated = transaction
             .repository::<Machine>()
             .expand()
-            .fetch_by_id(id)
+            .patch(inserted.id, patch)
             .await
             .unwrap();
 
