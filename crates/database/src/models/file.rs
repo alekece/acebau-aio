@@ -22,16 +22,16 @@ pub struct FileId(pub i64);
 
 /// A library classification independent of the field using the file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
-#[sqlx(type_name = "library_file_type", rename_all = "lowercase")]
+#[sqlx(type_name = "file_type", rename_all = "lowercase")]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub enum LibraryFileType {
+pub enum FileType {
     Model,
     Image,
     File,
 }
 
-impl LibraryFileType {
+impl FileType {
     /// The default classification when importing outside a typed field.
     pub fn from_extension(extension: Option<&str>) -> Self {
         match extension {
@@ -60,7 +60,7 @@ impl FileField {
         match self {
             Self::PrintedModel => extension == Some("3mf"),
             Self::AssembledModel => file.is_3d_model(),
-            Self::Photo => LibraryFileType::from_extension(extension) == LibraryFileType::Image,
+            Self::Photo => FileType::from_extension(extension) == FileType::Image,
             Self::Attachment => true,
         }
     }
@@ -87,7 +87,7 @@ pub struct File {
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
     )))]
     #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
-    pub file_type: LibraryFileType,
+    pub file_type: FileType,
     /// The original format's lower-case extension, independent of the editable name and classification.
     #[patch(skip)]
     pub extension: Option<String>,
@@ -112,7 +112,7 @@ pub struct File {
 impl File {
     /// Whether its original format is 3MF, STEP or STL, regardless of its library name and classification.
     pub fn is_3d_model(&self) -> bool {
-        LibraryFileType::from_extension(self.extension.as_deref()) == LibraryFileType::Model
+        FileType::from_extension(self.extension.as_deref()) == FileType::Model
     }
 }
 
@@ -261,7 +261,7 @@ mod tests {
         let files = ["tmp", "base", "arm"].map(|label| {
             let file = File {
                 name: FileName::new(label).unwrap(),
-                file_type: LibraryFileType::File,
+                file_type: FileType::File,
                 extension: None,
                 content_hash: None,
                 storage_key: label.to_owned(),
@@ -277,10 +277,10 @@ mod tests {
             files,
             Clone::clone,
             || FilePatch {
-                file_type: Some(LibraryFileType::Model),
+                file_type: Some(FileType::Model),
                 ..Default::default()
             },
-            |row| row.file_type = LibraryFileType::Model,
+            |row| row.file_type = FileType::Model,
             |row| &row.name,
         )
         .await;

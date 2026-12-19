@@ -36,7 +36,7 @@ pub use crate::models::{
     },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},
-    file::{File, FileField, FileId, FilePatch, LibraryFileType},
+    file::{File, FileField, FileId, FilePatch, FileType},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},

@@ -540,7 +540,7 @@ pub(crate) fn validated<E: Entity<Context = ()> + Clone>(entity: E) -> (Validate
 /// A file named `label`, whose content the storage keeps under `label`.
 pub(crate) fn file(label: &str) -> File {
     File {
-        file_type: crate::models::LibraryFileType::File,
+        file_type: crate::models::FileType::File,
         extension: FileName::new(label).unwrap().extension(),
         content_hash: None,
         name: FileName::new(label).unwrap(),

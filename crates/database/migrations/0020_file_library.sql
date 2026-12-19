@@ -1,15 +1,15 @@
-CREATE TYPE library_file_type AS ENUM ('model', 'image', 'file');
+CREATE TYPE file_type AS ENUM ('model', 'image', 'file');
 
 ALTER TABLE files
-    ADD COLUMN file_type library_file_type NOT NULL DEFAULT 'file',
+    ADD COLUMN file_type file_type NOT NULL DEFAULT 'file',
     ADD COLUMN extension text,
     ADD COLUMN content_hash bytea CHECK (octet_length(content_hash) = 32);
 
 UPDATE files SET extension = lower(substring(name FROM '\.([^.]+)$'));
 
 UPDATE files SET file_type = CASE
-    WHEN lower(name) ~ '\.(3mf|step|stp|stl)$' THEN 'model'::library_file_type
-    ELSE 'image'::library_file_type
+    WHEN lower(name) ~ '\.(3mf|step|stp|stl)$' THEN 'model'::file_type
+    ELSE 'image'::file_type
 END WHERE lower(name) ~ '\.(3mf|step|stp|stl|png|jpe?g|gif|webp|svg|bmp|tiff?|avif|heic)$';
 
 ALTER TABLE printed_piece_versions

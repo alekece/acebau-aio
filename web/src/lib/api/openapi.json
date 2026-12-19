@@ -1134,7 +1134,7 @@
             "description": "Classification supplied by the importing field; otherwise inferred from the name.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/LibraryFileType"
+              "$ref": "#/components/schemas/FileType"
             }
           }
         ],
@@ -8533,7 +8533,7 @@
         "type": "object",
         "properties": {
           "file_type": {
-            "$ref": "#/components/schemas/LibraryFileType"
+            "$ref": "#/components/schemas/FileType"
           },
           "name": {
             "$ref": "#/components/schemas/FileName"
@@ -8566,7 +8566,7 @@
                 "description": "The original format's lower-case extension, independent of the editable name and classification."
               },
               "file_type": {
-                "$ref": "#/components/schemas/LibraryFileType"
+                "$ref": "#/components/schemas/FileType"
               },
               "name": {
                 "$ref": "#/components/schemas/FileName",
@@ -8589,6 +8589,15 @@
               }
             }
           }
+        ]
+      },
+      "FileType": {
+        "type": "string",
+        "description": "A library classification independent of the field using the file.",
+        "enum": [
+          "model",
+          "image",
+          "file"
         ]
       },
       "FileUse": {
@@ -8762,15 +8771,6 @@
           }
         ],
         "description": "A library entry, including whether another available upload has the same contents."
-      },
-      "LibraryFileType": {
-        "type": "string",
-        "description": "A library classification independent of the field using the file.",
-        "enum": [
-          "model",
-          "image",
-          "file"
-        ]
       },
       "LifetimeStatus": {
         "type": "string",

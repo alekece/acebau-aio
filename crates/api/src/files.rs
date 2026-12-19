@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use acebau_database::{
     Connection, Database, Error, Record,
-    models::{File, FileField, FileId, FilePatch, LibraryFileType},
+    models::{File, FileField, FileId, FilePatch, FileType},
     views::FileListing,
 };
 use acebau_storage::{Error as StorageError, Storage, StorageKey};
@@ -68,13 +68,13 @@ impl Files {
     pub async fn create(
         &mut self,
         file: ReceivedFile,
-        file_type: Option<LibraryFileType>,
+        file_type: Option<FileType>,
     ) -> Result<Record<File>, ErrorResponse> {
         let key = StorageKey::generate();
         let extension = file.name.extension();
 
         let new = File {
-            file_type: file_type.unwrap_or_else(|| LibraryFileType::from_extension(extension.as_deref())),
+            file_type: file_type.unwrap_or_else(|| FileType::from_extension(extension.as_deref())),
             extension,
             content_hash: Some(file.content.digest()),
             name: file.name,

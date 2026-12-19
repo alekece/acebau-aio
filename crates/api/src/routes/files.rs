@@ -2,7 +2,7 @@
 
 use acebau_database::{
     Connection, Database, IsolationLevel, Record,
-    models::{File, FileId, FilePatch, LibraryFileType},
+    models::{File, FileId, FilePatch, FileType},
     types::FileName,
     views::{FileUse, FileUseFilter},
 };
@@ -35,9 +35,9 @@ type FileRecord = Record<File>;
 
 #[derive(serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
-pub struct ImportOptions {
+pub struct ImportQuery {
     /// Classification supplied by the importing field; otherwise inferred from the name.
-    file_type: Option<LibraryFileType>,
+    file_type: Option<FileType>,
 }
 
 /// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
@@ -124,7 +124,7 @@ impl IntoResponse for FileContent {
     post,
     path = "/api/files",
     tag = "files",
-    params(ImportOptions),
+    params(ImportQuery),
     request_body(content = FileForm, content_type = "multipart/form-data"),
     responses(
         (status = CREATED, description = "The received file", body = FileRecord),
@@ -135,12 +135,12 @@ impl IntoResponse for FileContent {
 )]
 pub async fn upload_file(
     State(mut files): State<Files>,
-    Query(options): Query<ImportOptions>,
+    Query(query): Query<ImportQuery>,
     form: Multipart,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
     let file = files.receive(form).await?;
 
-    Ok((StatusCode::CREATED, Json(files.create(file, options.file_type).await?)))
+    Ok((StatusCode::CREATED, Json(files.create(file, query.file_type).await?)))
 }
 
 /// Reads the library metadata and content availability of a file.

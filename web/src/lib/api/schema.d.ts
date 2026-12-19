@@ -1620,7 +1620,7 @@ export interface components {
 		 */
 		FileName: string;
 		FilePatch: {
-			file_type?: components['schemas']['LibraryFileType'];
+			file_type?: components['schemas']['FileType'];
 			name?: components['schemas']['FileName'];
 		};
 		FileRecord: {
@@ -1631,7 +1631,7 @@ export interface components {
 			added_at: string;
 			/** @description The original format's lower-case extension, independent of the editable name and classification. */
 			extension?: string | null;
-			file_type: components['schemas']['LibraryFileType'];
+			file_type: components['schemas']['FileType'];
 			/** @description Its library and download name. */
 			name: components['schemas']['FileName'];
 			/** @description The size of its content. */
@@ -1639,6 +1639,11 @@ export interface components {
 		} & {
 			id: components['schemas']['FileId'];
 		};
+		/**
+		 * @description A library classification independent of the field using the file.
+		 * @enum {string}
+		 */
+		FileType: 'model' | 'image' | 'file';
 		/** @description One purpose for which a record holds a file. */
 		FileUse:
 			| {
@@ -1704,11 +1709,6 @@ export interface components {
 			duplicate: boolean;
 			missing_content: boolean;
 		};
-		/**
-		 * @description A library classification independent of the field using the file.
-		 * @enum {string}
-		 */
-		LibraryFileType: 'model' | 'image' | 'file';
 		/**
 		 * @description How much of its average lifetime a machine has printed.
 		 * @enum {string}
@@ -3804,7 +3804,7 @@ export interface operations {
 		parameters: {
 			query?: {
 				/** @description Classification supplied by the importing field; otherwise inferred from the name. */
-				file_type?: components['schemas']['LibraryFileType'];
+				file_type?: components['schemas']['FileType'];
 			};
 			header?: never;
 			path?: never;

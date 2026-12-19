@@ -15,8 +15,9 @@ use acebau_database::{
     },
     types::{NonBlank, SkuBuilder, SkuPattern},
     views::{
-        ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
-        ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter,
+        FileListing, FileListingFilter, ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures,
+        ProductVariantFiguresFilter, ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec,
+        SkuSpecFilter,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -371,8 +372,12 @@ pub async fn create_product_version(
         .await?;
 
     if inherits_files {
-        for file in transaction.repository::<ProductVersion>().files(record.id).await? {
-            files.require_content(&file).await?;
+        let filter = FileListingFilter {
+            product_version_id: Some(record.id),
+        };
+
+        for listing in transaction.view::<FileListing>().find(filter).await? {
+            files.require_content(&listing.file).await?;
         }
     }
 
@@ -2315,6 +2320,34 @@ mod tests {
         assert_eq!(file["id"], notice);
 
         (product_uri, v1_uri, file)
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_missing_photo_blocks_only_a_version_copy_that_inherits_it(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let (product_uri, version_uri, _) = lampe_ondra_with_files(&app).await;
+        let photo = app.upload_file("photo.png", b"PNG").await;
+
+        add_variant(&app, &version_uri, json!({"values": [], "photo_file_id": photo})).await;
+
+        let key: String = sqlx::query_scalar("SELECT storage_key FROM files WHERE id = $1")
+            .bind(photo.as_i64().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        std::fs::remove_file(app.storage_dir().join(key)).unwrap();
+
+        let versions_uri = format!("{product_uri}/versions");
+        let (status, error) = app.json("POST", &versions_uri, &json!({"copy_variants": true})).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference");
+
+        let (status, copy) = app.json("POST", &versions_uri, &json!({"copy_files": true})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{copy}");
+        assert_eq!(copy["number"], 2);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
