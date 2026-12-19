@@ -294,6 +294,7 @@
 	"error_replacement_required": "Ces versions courantes ont d'autres versions : rendez-en une autre courante d'abord, ou choisissez un remplaçant :",
 	"error_replacement_unit_mismatch": "Le remplaçant est compté dans une autre unité que les lignes de recette listées ; choisissez une matière de la même unité.",
 	"error_replacement_duplicates": "Les éléments listés existent déjà pour le remplaçant ; supprimez-les d'un côté ou choisissez un autre remplaçant.",
+	"error_conflict_retry": "Une autre modification a été enregistrée en même temps, la vôtre a donc été annulée ; réessayez.",
 	"error_unknown_reference": "Un élément choisi n'existe plus ; rechargez la page puis réessayez.",
 	"error_not_found": "Cet élément n'existe plus.",
 	"error_method_not_allowed": "L'application ne correspond plus à l'API ; rechargez la page.",

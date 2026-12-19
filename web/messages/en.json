@@ -294,6 +294,7 @@
 	"error_replacement_required": "These current versions have other versions: make another one current first, or choose a replacement:",
 	"error_replacement_unit_mismatch": "The replacement is counted in another unit than the listed recipe lines; choose a material of the same unit.",
 	"error_replacement_duplicates": "The replacement already has the listed items; delete them on one side or choose another replacement.",
+	"error_conflict_retry": "Another change was saved at the same time, so yours was undone; try again.",
 	"error_unknown_reference": "Something you chose no longer exists; reload the page and try again.",
 	"error_not_found": "This item no longer exists.",
 	"error_method_not_allowed": "The app no longer matches the API; reload the page.",
