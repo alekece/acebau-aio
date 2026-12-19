@@ -8607,6 +8607,7 @@
             "required": [
               "printed_piece_id",
               "printed_piece_version_id",
+              "label",
               "kind"
             ],
             "properties": {
@@ -8615,6 +8616,10 @@
                 "enum": [
                   "printed_piece_model"
                 ]
+              },
+              "label": {
+                "type": "string",
+                "description": "What names the piece version to a person, such as `ONDRA-SOCLE-L v1`."
               },
               "printed_piece_id": {
                 "$ref": "#/components/schemas/PrintedPieceId"
@@ -8629,6 +8634,7 @@
             "required": [
               "product_id",
               "product_version_id",
+              "label",
               "kind"
             ],
             "properties": {
@@ -8637,6 +8643,10 @@
                 "enum": [
                   "product_model"
                 ]
+              },
+              "label": {
+                "type": "string",
+                "description": "What names the product version to a person, such as `Lampe Ondra Mira v2`."
               },
               "product_id": {
                 "$ref": "#/components/schemas/ProductId"
@@ -8651,6 +8661,7 @@
             "required": [
               "product_id",
               "product_version_id",
+              "label",
               "kind"
             ],
             "properties": {
@@ -8659,6 +8670,10 @@
                 "enum": [
                   "product_attachment"
                 ]
+              },
+              "label": {
+                "type": "string",
+                "description": "What names the product version to a person, such as `Lampe Ondra Mira v2`."
               },
               "product_id": {
                 "$ref": "#/components/schemas/ProductId"
@@ -8674,6 +8689,7 @@
               "product_id",
               "product_version_id",
               "product_variant_id",
+              "label",
               "kind"
             ],
             "properties": {
@@ -8682,6 +8698,10 @@
                 "enum": [
                   "variant_photo"
                 ]
+              },
+              "label": {
+                "type": "string",
+                "description": "What names the variant to a person: its SKU."
               },
               "product_id": {
                 "$ref": "#/components/schemas/ProductId"

@@ -646,16 +646,19 @@ mod tests {
                     "kind": "printed_piece_model",
                     "printed_piece_id": piece["id"],
                     "printed_piece_version_id": piece["current_version"]["id"],
+                    "label": "BASE v1",
                 },
                 {
                     "kind": "product_attachment",
                     "product_id": product["id"],
                     "product_version_id": version["id"],
+                    "label": "Lamp Alpha v1",
                 },
                 {
                     "kind": "product_model",
                     "product_id": product["id"],
                     "product_version_id": version["id"],
+                    "label": "Lamp Alpha v1",
                 },
             ]),
         );
@@ -670,6 +673,7 @@ mod tests {
                 "product_id": product["id"],
                 "product_version_id": version["id"],
                 "product_variant_id": variant["id"],
+                "label": variant["sku"],
             }]),
         );
         assert_eq!(
