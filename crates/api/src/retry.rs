@@ -256,13 +256,15 @@ mod tests {
     #[tokio::test]
     async fn constant_waits_stay_the_same_and_exponential_ones_double() {
         let waits = |backoff: Backoff| {
-            let mut delays = backoff.delays().unwrap();
+            let mut policy = RetryPolicy::new(4, backoff);
+            let mut request = Request::new(Body::empty());
 
             (0..3)
                 .map(|_| {
+                    let mut result = Ok::<_, Infallible>(ErrorResponse::conflict_retry().into_response());
                     let before = Instant::now();
 
-                    delays.next_backoff().deadline() - before
+                    policy.retry(&mut request, &mut result).unwrap().deadline() - before
                 })
                 .collect::<Vec<_>>()
         };
