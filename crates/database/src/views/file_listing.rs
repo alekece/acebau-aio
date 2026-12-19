@@ -56,17 +56,10 @@ pub struct FileUseFilter {
     pub file_id: Option<FileId>,
 }
 
-/// Which library files to list; by default, all files.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct FileListingFilter {
-    /// Only files used by this product version or its variants. Use counts still cover the whole library.
-    pub product_version_id: Option<ProductVersionId>,
-}
-
 impl<C: Connection> View<FileListing> for C {
-    type Filter = FileListingFilter;
+    type Filter = ();
 
-    async fn find(&mut self, filter: FileListingFilter) -> Result<Vec<FileListing>, Error> {
+    async fn find(&mut self, (): ()) -> Result<Vec<FileListing>, Error> {
         let files = sqlx::query_as(concat!(
             "WITH uses AS (",
             include_str!("../../sql/file_uses.sql"),
@@ -74,14 +67,11 @@ impl<C: Connection> View<FileListing> for C {
              SELECT files.*, coalesce(use_totals.uses, 0) AS uses
              FROM files
              LEFT JOIN (
-                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses,
-                     bool_or(entity_kind IN ('product_version', 'variant') AND version_id = $1) AS used_by_version
+                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses
                  FROM uses GROUP BY file_id
              ) AS use_totals ON use_totals.file_id = files.id
-             WHERE $1::bigint IS NULL OR use_totals.used_by_version
              ORDER BY files.name, files.id",
         ))
-        .bind(filter.product_version_id)
         .fetch_all(self.executor())
         .await?;
 

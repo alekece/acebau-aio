@@ -8,11 +8,10 @@ use sqlx::{AssertSqlSafe, FromRow, Postgres, Row, postgres::PgRow, query::QueryA
 use struct_patch::Patch;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
+    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
-    handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
-    models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
+    models::{CurrentProfiles, FileId, PrintedPieceVersion, PrintedPieceVersionId},
     types::{NonBlank, Positive},
 };
 
@@ -343,21 +342,6 @@ impl<C: Connection> Repository<PrintedPiece> for C {
     }
 }
 
-impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
-    /// The files of the versions of the piece `id`, each once; none when it does not exist.
-    pub async fn files(mut self, id: PrintedPieceId) -> Result<Vec<Record<File>>, Error> {
-        let records = sqlx::query_as(
-            "SELECT * FROM files WHERE id IN \
-             (SELECT file_id FROM printed_piece_versions WHERE printed_piece_id = $1) ORDER BY name, id",
-        )
-        .bind(id)
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(records)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
@@ -365,7 +349,7 @@ mod tests {
     use super::*;
     use crate::{
         Database, Item, ItemKind, ReferenceField,
-        models::PrintedPieceVersion,
+        models::{File, PrintedPieceVersion},
         testing::{
             assert_deletion_impact_contract, assert_expanded_repository_contract, assert_repository_contract, file,
             name, piece, store_catalogue, touched,
