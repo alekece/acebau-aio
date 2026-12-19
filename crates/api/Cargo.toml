@@ -14,7 +14,6 @@ acebau-database = { workspace = true, features = ["serde", "utoipa"] }
 acebau-storage.workspace = true
 acebau-unit = { workspace = true, features = ["serde", "utoipa"] }
 axum = { version = "0.8.9", features = ["macros", "multipart"] }
-backon = { version = "1.7.1", default-features = false, features = ["std"] }
 clap = { version = "4.6.10", features = ["derive", "env"] }
 clap-config-fallback = { version = "0.3.0", features = ["derive"] }
 color-eyre = "0.6.5"
@@ -32,7 +31,7 @@ thiserror = "2.0.21"
 time = { version = "0.3.47", default-features = false, features = ["std"] }
 tokio = { version = "1.54.1", features = ["macros", "rt-multi-thread", "signal", "net"] }
 tokio-util = { version = "0.7.18", features = ["io"] }
-tower = { version = "0.5.3", features = ["util"] }
+tower = { version = "0.5.3", features = ["retry", "util"] }
 tower-http = { version = "0.7.1", features = ["trace"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }

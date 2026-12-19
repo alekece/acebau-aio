@@ -24,10 +24,11 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     api::{ApiDoc, ApiState},
+    buffered_body::BufferBodyLayer,
     cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
-    retry::{Backoff, RetryLayer},
+    retry::{Backoff, RetryPolicy},
 };
 
 /// Every route of the API and its OpenAPI description.
@@ -221,7 +222,9 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
-            .layer(RetryLayer::new(3, Backoff::exponential(Duration::from_millis(20))))
+            .layer(
+                RetryPolicy::new(3, Backoff::exponential(Duration::from_millis(20))).layer(BufferBodyLayer::default()),
+            )
             .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)

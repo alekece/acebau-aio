@@ -1,6 +1,7 @@
 //! REST API of the Acebau back office, described by an OpenAPI document.
 
 mod api;
+mod buffered_body;
 mod config;
 mod cross_origin;
 mod error;
@@ -18,8 +19,9 @@ mod time;
 
 pub use crate::{
     api::Api,
+    buffered_body::{BufferBody, BufferBodyLayer},
     config::{ApiConfig, DatabaseConfig, FilesConfig},
     error::Error,
-    retry::{Backoff, Retry, RetryLayer},
+    retry::{Backoff, RetryPolicy},
     routes::Routes,
 };
