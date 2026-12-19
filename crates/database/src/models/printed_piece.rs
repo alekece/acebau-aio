@@ -218,12 +218,14 @@ impl<C: Connection> Repository<PrintedPiece> for C {
             sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('printed_piece_versions', 'id'))")
                 .fetch_one(transaction.executor())
                 .await?;
+
         let piece = PrintedPiece {
             reference: new.reference.clone(),
             current_version_id,
             last_version_number: Positive::new(1)?,
         }
         .validate(&())?;
+
         let record: Record<PrintedPiece> = sqlx::query_as(
             "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
              VALUES ($1, $2, $3) RETURNING *",
@@ -241,6 +243,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
             file_id: new.file_id,
         }
         .validate(&())?;
+
         sqlx::query(
             "INSERT INTO printed_piece_versions (id, printed_piece_id, number, description, file_id) \
              VALUES ($1, $2, $3, $4, $5)",
@@ -297,9 +300,11 @@ impl<C: Connection> Repository<PrintedPiece> for C {
             .bind(id)
             .execute(self.executor())
             .await?;
+
         if result.rows_affected() == 0 {
             return Err(Error::NotFound);
         }
+
         Ok(())
     }
 

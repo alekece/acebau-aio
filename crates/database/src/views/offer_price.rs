@@ -134,6 +134,7 @@ mod tests {
             .await
             .unwrap()
             .id;
+
         let changed_on = OffsetDateTime::UNIX_EPOCH.date();
 
         sqlx::query("UPDATE offer_prices SET changed_on = $1")

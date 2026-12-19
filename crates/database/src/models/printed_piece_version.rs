@@ -156,21 +156,27 @@ impl<C: Connection> ChildRepository<PrintedPieceVersion> for Scoped<'_, C, Print
         let mut transaction = self.connection.begin().await?;
 
         let stored = transaction.repository::<PrintedPieceVersion>().lock(id).await?;
+
         if stored.printed_piece_id != self.parent {
             return Err(Error::NotFound);
         }
+
         let record = transaction.repository::<PrintedPieceVersion>().patch(id, patch).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         self.delete_or_replace(id, None).await?;
+
         Ok(())
     }
 
     async fn replace(&mut self, id: PrintedPieceVersionId, replacement_id: PrintedPieceVersionId) -> Result<(), Error> {
         self.delete_or_replace(id, Some(replacement_id)).await?;
+
         Ok(())
     }
 
@@ -288,6 +294,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
                 .and_then(|source| source.description.clone()),
         }
         .validate(&())?;
+
         let record: Record<PrintedPieceVersion> = sqlx::query_as(
             "INSERT INTO printed_piece_versions (printed_piece_id, number, description, file_id) \
              SELECT id, $2, $3, $4 FROM printed_pieces WHERE id = $1 \

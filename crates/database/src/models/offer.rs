@@ -367,6 +367,7 @@ impl<C: Connection> ChildRepository<Offer> for Scoped<'_, C, Offer> {
 
     async fn insert(&mut self, new: &NewOffer) -> Result<Record<Offer>, Error> {
         let offer = new.clone().offer(self.parent).validate(&())?;
+
         self.connection.repository::<Offer>().insert_validated(&offer).await
     }
 
@@ -374,11 +375,15 @@ impl<C: Connection> ChildRepository<Offer> for Scoped<'_, C, Offer> {
         let mut transaction = self.connection.begin().await?;
 
         let stored = transaction.repository::<Offer>().lock(id).await?;
+
         if stored.item != self.parent {
             return Err(Error::NotFound);
         }
+
         let record = transaction.repository::<Offer>().patch(id, patch).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 
@@ -520,6 +525,7 @@ impl<C: Connection> Repository<Offer> for C {
 
     async fn update(&mut self, id: OfferId, row: Validated<Offer>) -> Result<Record<Offer>, Error> {
         let mut transaction = self.begin().await?;
+
         let record: Record<Offer> = sqlx::query_as(
             "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6 \
              WHERE id = $1 RETURNING *",
@@ -533,8 +539,10 @@ impl<C: Connection> Repository<Offer> for C {
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
+
         record.append_to_price_history(&mut transaction).await?;
         transaction.commit().await?;
+
         Ok(record)
     }
 

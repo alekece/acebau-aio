@@ -167,6 +167,7 @@ impl<C: Connection> Repository<Environment> for C {
                      fixed_costs = $5, \
                      labour_rate = $6 \
                      WHERE id = $1 RETURNING *";
+
         sqlx::query_as(query)
             .bind(id)
             .bind(&row.name)

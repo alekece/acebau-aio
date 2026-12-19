@@ -151,6 +151,7 @@ impl<C: Connection> Repository<MachineModel> for C {
                      average_lifetime = $5, \
                      maintenance_cost = $6 \
                      WHERE id = $1 RETURNING *";
+
         sqlx::query_as(query)
             .bind(id)
             .bind(&row.brand)

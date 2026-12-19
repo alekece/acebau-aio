@@ -125,6 +125,7 @@ pub async fn create_filament(
     let mut transaction = database.begin().await?;
     let id = transaction.repository::<Filament>().insert(&new).await?.id;
     let filament = transaction.repository::<Expanded<Filament>>().fetch_by_id(id).await?;
+
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(filament.into())))
@@ -204,11 +205,14 @@ pub async fn update_filament(
     Json(patch): Json<FilamentPatchRequest>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     transaction.repository::<Filament>().ensure_exists(filament_id).await?;
+
     let kind_id = match patch.kind {
         Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
         None => None,
     };
+
     let patch = FilamentPatch {
         kind_id,
         brand: patch.brand,
@@ -216,11 +220,14 @@ pub async fn update_filament(
         shade: patch.shade,
         note: patch.note,
     };
+
     let record = transaction.repository::<Filament>().patch(filament_id, patch).await?;
+
     let record = transaction
         .repository::<Expanded<Filament>>()
         .fetch_by_id(record.id)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(record.into()))
@@ -378,6 +385,7 @@ pub async fn update_filament_offer(
         .of(OfferItem::Filament(filament_id))
         .patch(offer_id, patch)
         .await?;
+
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
     transaction.commit().await?;

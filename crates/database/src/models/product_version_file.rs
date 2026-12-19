@@ -169,16 +169,21 @@ impl<C: Connection> Handle<'_, C, ProductVersionFile, AsRepository> {
         patch: ProductVersionFilePatch,
     ) -> Result<Record<ProductVersionFile>, Error> {
         let mut transaction = self.begin().await?;
+
         transaction
             .repository::<crate::models::ProductVersion>()
             .fetch_of(product_id, product_version_id)
             .await?;
         let stored = transaction.repository::<ProductVersionFile>().lock(id).await?;
+
         if stored.product_version_id != product_version_id {
             return Err(Error::NotFound);
         }
+
         let record = transaction.repository::<ProductVersionFile>().patch(id, patch).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 

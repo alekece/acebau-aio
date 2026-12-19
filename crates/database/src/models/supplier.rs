@@ -139,6 +139,7 @@ impl<C: Connection> Repository<Supplier> for C {
     async fn update(&mut self, id: SupplierId, row: Validated<Supplier>) -> Result<Record<Supplier>, Error> {
         let query =
             "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1 RETURNING *";
+
         sqlx::query_as(query)
             .bind(id)
             .bind(&row.name)

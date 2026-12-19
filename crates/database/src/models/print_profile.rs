@@ -236,17 +236,22 @@ impl<C: Connection> ChildRepository<PrintProfile> for Scoped<'_, C, PrintProfile
 
     async fn patch(&mut self, id: PrintProfileId, patch: PrintProfilePatch) -> Result<Record<PrintProfile>, Error> {
         let mut transaction = self.connection.begin().await?;
+
         transaction
             .repository::<crate::models::PrintedPieceVersion>()
             .of(self.parent.0)
             .fetch_by_id(self.parent.1)
             .await?;
         let stored = transaction.repository::<PrintProfile>().lock(id).await?;
+
         if stored.printed_piece_version_id != self.parent.1 {
             return Err(Error::NotFound);
         }
+
         let record = transaction.repository::<PrintProfile>().patch(id, patch).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 

@@ -483,6 +483,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
             .context(None, &version)
             .await?;
         let version = version.validate(&())?.into_inner();
+
         let id = sqlx::query_scalar(
             "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
              description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
@@ -538,10 +539,12 @@ impl<C: Connection> Repository<ProductVersion> for C {
                 .fetch_optional(self.executor())
                 .await?
                 .ok_or(Error::ForeignKeyViolation)?;
+
             if !file.is_3d_model() {
                 return Err(ProductVersionError::InvalidModel.into());
             }
         }
+
         Ok(())
     }
 
@@ -616,11 +619,15 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         let mut transaction = self.begin().await?;
 
         let stored = transaction.repository::<ProductVersion>().fetch_by_id(id).await?;
+
         if stored.product_id != product_id {
             return Err(Error::NotFound);
         }
+
         let record = transaction.repository::<ProductVersion>().patch(id, patch).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 

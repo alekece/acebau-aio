@@ -328,6 +328,7 @@ impl<C: Connection> Repository<Referential> for C {
         if id.is_some() && matches!(row.kind, ReferentialKind::Builtin(_)) {
             return Err(ReferentialError::Builtin.into());
         }
+
         Ok(())
     }
 
@@ -335,6 +336,7 @@ impl<C: Connection> Repository<Referential> for C {
         let ReferentialKind::Custom(name) = &row.kind else {
             return Err(ReferentialError::Builtin.into());
         };
+
         sqlx::query_as("UPDATE referentials SET name = $2 WHERE id = $1 RETURNING *")
             .bind(id)
             .bind(name)

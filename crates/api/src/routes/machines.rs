@@ -90,6 +90,7 @@ pub async fn create_machine(
     let mut transaction = database.begin().await?;
     let id = transaction.repository::<Machine>().insert(&entity).await?.id;
     let machine = transaction.repository::<Expanded<Machine>>().fetch_by_id(id).await?;
+
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(MachineResponse::new(machine, &settings))))
@@ -143,11 +144,14 @@ pub async fn update_machine(
 ) -> Result<Json<MachineResponse>, ErrorResponse> {
     let settings = database.singleton::<Settings>().fetch().await?;
     let mut transaction = database.begin().await?;
+
     transaction.repository::<Machine>().patch(machine_id, patch).await?;
+
     let machine = transaction
         .repository::<Expanded<Machine>>()
         .fetch_by_id(machine_id)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(MachineResponse::new(machine, &settings)))

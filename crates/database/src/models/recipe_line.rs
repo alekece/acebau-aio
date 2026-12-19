@@ -532,6 +532,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
             packaging,
         }
         .validate(&())?;
+
         let columns = RecipeElementColumns::from(line.element);
 
         let id = sqlx::query_scalar(
@@ -563,11 +564,13 @@ impl<C: Connection> Repository<RecipeLine> for C {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)?;
+
         Ok(self.repository::<RecipeLine>().fetch_by_id(id).await?.data)
     }
 
     async fn update(&mut self, id: RecipeLineId, row: Validated<RecipeLine>) -> Result<Record<RecipeLine>, Error> {
         let columns = RecipeElementColumns::from(row.element);
+
         let updated = sqlx::query(
             "UPDATE recipe_lines SET printed_piece_version_id=$2, filament_id=$3, count=$4, quantity=$5 WHERE id=$1",
         )
@@ -578,9 +581,11 @@ impl<C: Connection> Repository<RecipeLine> for C {
         .bind(columns.quantity)
         .execute(self.executor())
         .await?;
+
         if updated.rows_affected() == 0 {
             return Err(Error::NotFound);
         }
+
         Ok(Record {
             id,
             data: row.into_inner(),

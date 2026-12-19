@@ -119,10 +119,12 @@ pub async fn create_printed_piece(
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
     let id = transaction.repository::<PrintedPiece>().insert(&new).await?.id;
+
     let piece = transaction
         .repository::<Expanded<PrintedPiece>>()
         .fetch_by_id(id)
         .await?;
+
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(piece.into())))
@@ -174,14 +176,17 @@ pub async fn update_printed_piece(
     Json(patch): Json<PrintedPiecePatch>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     transaction
         .repository::<PrintedPiece>()
         .patch(printed_piece_id, patch)
         .await?;
+
     let piece = transaction
         .repository::<Expanded<PrintedPiece>>()
         .fetch_by_id(printed_piece_id)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(piece.into()))
@@ -589,6 +594,7 @@ mod tests {
         transaction.commit().await.unwrap();
 
         let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+
         assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
 
         let (status, _, content) = app.download(&format!("/api/files/{}/content", copy.id.0)).await;
@@ -704,6 +710,7 @@ mod tests {
         for kept in [file, copied_file.clone()] {
             assert_eq!(app.get(&format!("/api/files/{kept}")).await.0, StatusCode::OK);
         }
+
         assert_eq!(stored_contents(&app), 2);
     }
 

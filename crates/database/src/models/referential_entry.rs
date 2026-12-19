@@ -351,6 +351,7 @@ impl struct_patch::Patch<ReferentialEntryPatch> for ReferentialEntry {
         if let Some(name) = patch.name {
             self.name = name;
         }
+
         match &mut self.shape {
             ReferentialEntryShape::Plain => {}
             ReferentialEntryShape::Code(code) => {
@@ -362,6 +363,7 @@ impl struct_patch::Patch<ReferentialEntryPatch> for ReferentialEntry {
                 if let Some(new) = patch.code {
                     *code = new;
                 }
+
                 if let Some(new) = patch.shade {
                     *shade = new;
                 }
@@ -609,11 +611,13 @@ impl<C: Connection> ChildRepository<ReferentialEntry> for Scoped<'_, C, Referent
 
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
         self.delete_or_replace(id, None).await?;
+
         Ok(())
     }
 
     async fn replace(&mut self, id: ReferentialEntryId, replacement_id: ReferentialEntryId) -> Result<(), Error> {
         self.delete_or_replace(id, Some(replacement_id)).await?;
+
         Ok(())
     }
 
@@ -682,11 +686,15 @@ impl<C: Connection> ChildRepository<ReferentialEntry> for Scoped<'_, C, Referent
         let mut transaction = self.connection.begin().await?;
 
         let stored = transaction.repository::<ReferentialEntry>().lock(id).await?;
+
         if stored.referential_id != self.parent {
             return Err(Error::NotFound);
         }
+
         let record = transaction.repository::<ReferentialEntry>().patch(id, patch).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 

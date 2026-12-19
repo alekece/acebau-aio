@@ -61,6 +61,7 @@ impl Entity for File {
         if *used_as_model && !self.is_3d_model() {
             return Err(ProductVersionError::InvalidModel.into());
         }
+
         Ok(Validated::new(self))
     }
     type New = Self;
@@ -118,6 +119,7 @@ impl<C: Connection> Repository<File> for C {
     async fn insert(&mut self, new: &File) -> Result<Record<File>, Error> {
         let context = self.repository::<File>().context(None, new).await?;
         let file = new.clone().validate(&context)?;
+
         let record =
             sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key) VALUES ($1, $2, $3, $4) RETURNING *")
                 .bind(&file.name)
@@ -134,6 +136,7 @@ impl<C: Connection> Repository<File> for C {
         if id.is_none() || row.is_3d_model() {
             return Ok(false);
         }
+
         Ok(
             sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE model_file_id = $1)")
                 .bind(id)
@@ -203,6 +206,7 @@ mod tests {
                 size: DataSize::from_bytes(12),
                 added_at: OffsetDateTime::UNIX_EPOCH,
             };
+
             (file.clone(), file)
         });
 

@@ -126,6 +126,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
             struct_patch::Patch::apply(&mut row, patch);
 
             let context = transaction.repository::<E>().context(Some(id), &row).await?;
+
             let record = transaction
                 .repository::<E>()
                 .update(id, row.validate(&context)?)

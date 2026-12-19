@@ -90,6 +90,7 @@ pub async fn create_material(
     let mut transaction = database.begin().await?;
     let id = transaction.repository::<Material>().insert(&new).await?.id;
     let material = transaction.repository::<Expanded<Material>>().fetch_by_id(id).await?;
+
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(material.into())))
@@ -142,12 +143,15 @@ pub async fn update_material(
     Json(patch): Json<MaterialPatchRequest>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     transaction.repository::<Material>().ensure_exists(material_id).await?;
+
     let category_id = match patch.category {
         Some(Some(term)) => Some(Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?)),
         Some(None) => Some(None),
         None => None,
     };
+
     let patch = MaterialPatch {
         category_id,
         name: patch.name,
@@ -155,11 +159,14 @@ pub async fn update_material(
         kind: patch.kind,
         note: patch.note,
     };
+
     let record = transaction.repository::<Material>().patch(material_id, patch).await?;
+
     let record = transaction
         .repository::<Expanded<Material>>()
         .fetch_by_id(record.id)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(record.into()))

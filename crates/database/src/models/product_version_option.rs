@@ -132,11 +132,14 @@ impl struct_patch::Patch<ProductVersionOptionPatch> for ProductVersionOption {
             if self.referential_id != attribute {
                 self.value_ids.clear();
             }
+
             self.referential_id = attribute;
         }
+
         if let Some(name) = patch.name {
             self.name = name;
         }
+
         if let Some(values) = patch.value_ids {
             self.value_ids = values;
         }
@@ -335,14 +338,18 @@ impl<C: Connection> Handle<'_, C, ProductVersionOption, AsRepository> {
             .fetch_of(product_id, product_version_id)
             .await?;
         let stored = transaction.repository::<ProductVersionOption>().fetch_by_id(id).await?;
+
         if stored.product_version_id != product_version_id {
             return Err(Error::NotFound);
         }
+
         let record = transaction
             .repository::<ProductVersionOption>()
             .patch(id, patch)
             .await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 
@@ -509,6 +516,7 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)?;
+
         Ok(self.repository::<ProductVersionOption>().fetch_by_id(id).await?.data)
     }
 
@@ -518,6 +526,7 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
         row: Validated<ProductVersionOption>,
     ) -> Result<Record<ProductVersionOption>, Error> {
         let mut transaction = self.begin().await?;
+
         sqlx::query(
             "UPDATE product_version_options SET referential_id = $2, name = $3 \
              WHERE id = $1 AND product_version_id = $4 RETURNING id",
@@ -543,7 +552,9 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
             .add_values(id, &row)
             .await?;
         let record = transaction.repository::<ProductVersionOption>().fetch_by_id(id).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 

@@ -120,6 +120,7 @@ impl Entity for Product {
     type Context = Option<Code>;
     fn validate(mut self, code: &Self::Context) -> Result<Validated<Self>, Error> {
         self.code = self.name.as_ref().and(code.clone());
+
         Ok(Validated::new(self))
     }
     type New = NewProduct;
@@ -222,6 +223,7 @@ impl<C: Connection> Repository<Product> for C {
             current_version_id: None,
             last_version_number: None,
         };
+
         let context = transaction.repository::<Product>().context(None, &product).await?;
         let product = product.validate(&context)?;
 
@@ -282,9 +284,11 @@ impl<C: Connection> Repository<Product> for C {
             .bind(id)
             .execute(self.executor())
             .await?;
+
         if result.rows_affected() == 0 {
             return Err(Error::NotFound);
         }
+
         Ok(())
     }
 

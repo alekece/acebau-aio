@@ -414,6 +414,7 @@ impl<C: Connection> Repository<Machine> for C {
                      printed_time = $9, \
                      state = $10 \
                      WHERE id = $1 RETURNING *";
+
         sqlx::query_as(query)
             .bind(id)
             .bind(&row.nickname)
@@ -705,6 +706,7 @@ mod tests {
         let new = machine(549, 45, 0).validate(&()).unwrap();
 
         let id = database.repository::<Machine>().insert(&new).await.unwrap().id;
+
         let inserted = database
             .repository::<Expanded<Machine>>()
             .fetch_by_id(id)
@@ -726,6 +728,7 @@ mod tests {
             .await
             .unwrap()
             .id;
+
         let updated = database
             .repository::<Expanded<Machine>>()
             .fetch_by_id(id)
@@ -745,6 +748,7 @@ mod tests {
         let mut transaction = database.begin().await.unwrap();
 
         let id = transaction.repository::<Machine>().insert(&new).await.unwrap().id;
+
         let inserted = transaction
             .repository::<Expanded<Machine>>()
             .fetch_by_id(id)
@@ -764,6 +768,7 @@ mod tests {
             .await
             .unwrap()
             .id;
+
         let updated = transaction
             .repository::<Expanded<Machine>>()
             .fetch_by_id(id)

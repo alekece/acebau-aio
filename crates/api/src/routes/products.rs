@@ -163,22 +163,28 @@ pub async fn update_product(
     Json(patch): Json<ProductPatchRequest>,
 ) -> Result<Json<ProductRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     transaction.repository::<Product>().ensure_exists(product_id).await?;
+
     let category_id = match patch.category {
         Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
         None => None,
     };
+
     let collection_id = match patch.collection {
         Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
         None => None,
     };
+
     let patch = ProductPatch {
         category_id,
         collection_id,
         name: patch.name,
         current_version_id: patch.current_version_id,
     };
+
     let record = transaction.repository::<Product>().patch(product_id, patch).await?;
+
     transaction.commit().await?;
 
     Ok(Json(record))
@@ -568,6 +574,7 @@ pub async fn update_product_version_file(
     Json(patch): Json<ProductVersionFilePatchRequest>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     transaction
         .repository::<ProductVersion>()
         .fetch_of(product_id, product_version_id)
@@ -582,11 +589,14 @@ pub async fn update_product_version_file(
         Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
         None => None,
     };
+
     let patch = ProductVersionFilePatch { file_type_id };
+
     let record = transaction
         .repository::<ProductVersionFile>()
         .patch(file_id, patch)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(record))
@@ -1404,19 +1414,24 @@ pub async fn update_recipe_line(
     Json(patch): Json<RecipeLinePatch>,
 ) -> Result<Json<RecipeLineRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     transaction
         .repository::<ProductVariant>()
         .fetch_of(product_id, product_version_id, product_variant_id)
         .await?;
     let line = transaction.repository::<RecipeLine>().lock(recipe_line_id).await?;
+
     if line.product_variant_id != product_variant_id {
         return Err(Error::NotFound.into());
     }
+
     patch.apply(line.element).map_err(Error::from)?;
+
     let record = transaction
         .repository::<RecipeLine>()
         .patch(recipe_line_id, patch)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(record))
@@ -3196,9 +3211,11 @@ mod tests {
         assert_eq!(error["code"], "invalid_input", "values missing an option make no SKU");
 
         let (_, before) = app.get(&variant_uri).await;
+
         let (status, kept) = app
             .json("PATCH", &variant_uri, &json!({ "values": before["values"] }))
             .await;
+
         assert_eq!(status, StatusCode::OK, "{kept}");
         assert_eq!(
             kept["values"], before["values"],
@@ -4017,9 +4034,11 @@ mod tests {
         for gone in [product_uri, version_uri, variant_uri] {
             assert_eq!(app.get(&gone).await.0, StatusCode::NOT_FOUND, "{gone}");
         }
+
         for kept in [model, notice, photo] {
             assert_eq!(app.get(&format!("/api/files/{kept}")).await.0, StatusCode::OK);
         }
+
         assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 3);
     }
 

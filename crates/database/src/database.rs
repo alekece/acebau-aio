@@ -229,11 +229,13 @@ mod tests {
         let mut database = Database::from(pool);
         let other = crate::testing::store_catalogue(&mut database).await;
         let mut transaction = database.begin().await.unwrap();
+
         let product = transaction
             .repository::<Product>()
             .insert(&product("Shelf"))
             .await
             .unwrap();
+
         let piece = transaction
             .repository::<PrintedPiece>()
             .insert(&piece("Foot"))
@@ -244,6 +246,7 @@ mod tests {
             current_version_id: Some(ProductVersionId(other.product_version)),
             ..Default::default()
         };
+
         assert!(matches!(
             transaction
                 .repository::<Product>()
@@ -256,6 +259,7 @@ mod tests {
             current_version_id: Some(PrintedPieceVersionId(other.printed_piece_version)),
             ..Default::default()
         };
+
         assert!(matches!(
             transaction
                 .repository::<PrintedPiece>()
@@ -308,6 +312,7 @@ mod tests {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()
         };
+
         let updated = transaction.repository::<Environment>().patch(id, patch).await.unwrap();
 
         assert_eq!(updated.data.name, NonBlank::new("Brest").unwrap());
@@ -358,6 +363,7 @@ mod tests {
     async fn a_handle_reads_and_writes_the_values_of_the_type_it_is_asked_for(pool: PgPool) {
         let mut database = Database::from(pool);
         let lorient = environment("Lorient").validate(&()).unwrap();
+
         let patch = EnvironmentPatch {
             name: Some(NonBlank::new("Brest").unwrap()),
             ..Default::default()

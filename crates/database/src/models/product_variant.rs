@@ -267,14 +267,17 @@ impl Entity for ProductVariant {
     fn validate(mut self, context: &Self::Context) -> Result<Validated<Self>, Error> {
         self.values.sort_by_key(|value| value.option_id);
         let (stored, options, taken) = context;
+
         if stored.as_ref() != Some(&self.values) {
             self.values = options
                 .sort_values(&self.values)?
                 .ok_or(ProductVariantError::InvalidValues)?;
+
             if taken.contains(&self.values) {
                 return Err(Error::UniqueViolation(UniqueViolationKind::VariantValues));
             }
         }
+
         Ok(Validated::new(self))
     }
     type New = (ProductVersionId, NewProductVariant);
@@ -586,11 +589,15 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .fetch_of(product_id, product_version_id)
             .await?;
         let stored = transaction.repository::<ProductVariant>().fetch_by_id(id).await?;
+
         if stored.product_version_id != product_version_id {
             return Err(Error::NotFound);
         }
+
         let record = transaction.repository::<ProductVariant>().patch(id, patch).await?;
+
         transaction.commit().await?;
+
         Ok(record)
     }
 
@@ -629,6 +636,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             .bind(ids)
             .execute(self.executor())
             .await?;
+
         Ok(())
     }
 
@@ -740,6 +748,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .repository::<ProductVariant>()
             .context(None, &variant)
             .await?;
+
         let variant = variant.validate(&context)?.into_inner();
         let id = transaction.repository::<ProductVariant>().store(&variant).await?;
 
@@ -763,6 +772,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
 
     async fn lock(&mut self, id: ProductVariantId) -> Result<ProductVariant, Error> {
         let (_, version_id) = self.repository::<ProductVariant>().parents_of(id).await?;
+
         self.repository::<ProductVariant>()
             .lock_version(None, version_id)
             .await?;
@@ -771,6 +781,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)?;
+
         Ok(self.repository::<ProductVariant>().fetch_by_id(id).await?.data)
     }
 
@@ -791,24 +802,29 @@ impl<C: Connection> Repository<ProductVariant> for C {
             }
             None => None,
         };
+
         if stored.as_ref().is_some_and(|values| {
             values.len() == row.values.len() && values.iter().all(|value| row.values.contains(value))
         }) {
             return Ok((stored, Vec::new(), Vec::new()));
         }
+
         let options = self
             .repository::<ProductVersionOption>()
             .find(ProductVersionOptionFilter::from_product_version(row.product_version_id))
             .await?;
+
         let variants = self
             .repository::<ProductVariant>()
             .find(ProductVariantFilter::from_product_version(row.product_version_id))
             .await?;
+
         let taken = variants
             .into_iter()
             .filter(|variant| Some(variant.id) != id)
             .map(|variant| variant.data.values)
             .collect();
+
         Ok((stored, options, taken))
     }
 
@@ -818,6 +834,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
         row: Validated<ProductVariant>,
     ) -> Result<Record<ProductVariant>, Error> {
         let mut transaction = self.begin().await?;
+
         let result = sqlx::query(
             "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, \
              height = $7, weight = $8, archived = $9 WHERE id = $1 AND product_version_id = $10",
@@ -844,6 +861,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .set_values(id, &row.values)
             .await?;
         transaction.commit().await?;
+
         Ok(Record {
             id,
             data: row.into_inner(),
@@ -880,6 +898,7 @@ mod tests {
         let mut transaction = database.begin().await.unwrap();
         let id = ProductVariantId(catalogue.product_variant);
         let mut variant = transaction.repository::<ProductVariant>().lock(id).await.unwrap();
+
         let other = transaction
             .repository::<ProductVersion>()
             .insert(&(
@@ -891,6 +910,7 @@ mod tests {
             ))
             .await
             .unwrap();
+
         variant.product_version_id = other.id;
 
         assert!(matches!(

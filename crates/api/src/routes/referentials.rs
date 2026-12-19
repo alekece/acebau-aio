@@ -119,10 +119,12 @@ pub async fn create_referential(
 ) -> Result<(StatusCode, Json<ReferentialResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
     let id = transaction.repository::<Referential>().insert(&new).await?.id;
+
     let record = transaction
         .repository::<Expanded<Referential>>()
         .fetch_by_id(id)
         .await?;
+
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
@@ -174,14 +176,17 @@ pub async fn update_referential(
     Json(patch): Json<ReferentialPatch>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     transaction
         .repository::<Referential>()
         .patch(referential_id, patch)
         .await?;
+
     let record = transaction
         .repository::<Expanded<Referential>>()
         .fetch_by_id(referential_id)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(record.into()))
@@ -375,9 +380,11 @@ pub async fn update_entry(
             .repository::<ReferentialEntry>()
             .lock(referential_entry_id)
             .await?;
+
         if entry.referential_id != referential_id {
             return Err(Error::NotFound.into());
         }
+
         ReferentialEntryShape::new(
             entry.shape.shape(),
             patch.code.clone().or_else(|| entry.shape.code().cloned()),

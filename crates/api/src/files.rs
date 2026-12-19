@@ -45,6 +45,7 @@ impl Files {
     /// Saves `file` as a new file.
     pub async fn create(&mut self, file: ReceivedFile) -> Result<Record<File>, ErrorResponse> {
         let key = StorageKey::generate();
+
         let new = File {
             name: file.name,
             size: DataSize::from_bytes(Decimal::from(file.content.size())),

@@ -296,6 +296,7 @@ impl<C: Connection> Repository<Material> for C {
     /// [`Error::UnitInUse`] when it changes the unit of a material that has offers or recipe lines.
     async fn update(&mut self, id: MaterialId, row: Validated<Material>) -> Result<Record<Material>, Error> {
         let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1 RETURNING *";
+
         sqlx::query_as(query)
             .bind(id)
             .bind(&row.name)

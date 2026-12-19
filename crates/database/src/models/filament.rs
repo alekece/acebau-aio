@@ -263,6 +263,7 @@ impl<C: Connection> Repository<Filament> for C {
     /// when they lack it. Fails as [`Repository::insert`] does too.
     async fn update(&mut self, id: FilamentId, row: Validated<Filament>) -> Result<Record<Filament>, Error> {
         let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1 RETURNING *";
+
         sqlx::query_as(query)
             .bind(id)
             .bind(&row.brand)
