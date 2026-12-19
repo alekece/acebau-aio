@@ -53,6 +53,35 @@ pub enum FileUse {
     },
 }
 
+/// Which file's uses to find; by default, all uses.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FileUseFilter {
+    pub file_id: Option<FileId>,
+}
+
+impl<C: Connection> View<FileListing> for C {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<FileListing>, Error> {
+        let files = sqlx::query_as(concat!(
+            "WITH uses AS (",
+            include_str!("../../sql/file_uses.sql"),
+            ")
+             SELECT files.id, files.name, files.size, files.added_at, coalesce(use_totals.uses, 0) AS uses
+             FROM files
+             LEFT JOIN (
+                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses
+                 FROM uses GROUP BY file_id
+             ) AS use_totals ON use_totals.file_id = files.id
+             ORDER BY files.name, files.id",
+        ))
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(files)
+    }
+}
+
 impl FromRow<'_, PgRow> for FileUse {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
         match row.try_get("kind")? {
@@ -79,35 +108,6 @@ impl FromRow<'_, PgRow> for FileUse {
             }),
         }
     }
-}
-
-impl<C: Connection> View<FileListing> for C {
-    type Filter = ();
-
-    async fn find(&mut self, (): ()) -> Result<Vec<FileListing>, Error> {
-        let files = sqlx::query_as(concat!(
-            "WITH uses AS (",
-            include_str!("../../sql/file_uses.sql"),
-            ")
-             SELECT files.id, files.name, files.size, files.added_at, coalesce(use_totals.uses, 0) AS uses
-             FROM files
-             LEFT JOIN (
-                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses
-                 FROM uses GROUP BY file_id
-             ) AS use_totals ON use_totals.file_id = files.id
-             ORDER BY files.name, files.id",
-        ))
-        .fetch_all(self.executor())
-        .await?;
-
-        Ok(files)
-    }
-}
-
-/// Which file's uses to find; by default, all uses.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct FileUseFilter {
-    pub file_id: Option<FileId>,
 }
 
 impl<C: Connection> View<FileUse> for C {
