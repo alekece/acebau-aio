@@ -1,11 +1,11 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileId, PrintProfilePatch,
-        PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion, PrintedPieceVersionId,
-        PrintedPieceVersionPatch,
+        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
+        PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
+        PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     types::{NonBlank, Positive},
 };
@@ -91,10 +91,7 @@ pub async fn list_printed_pieces(
     State(mut database): State<Database>,
     Query(query): Query<PageQuery>,
 ) -> Result<Json<PrintedPiecePage>, ErrorResponse> {
-    let pieces = database
-        .repository::<Expanded<PrintedPiece>>()
-        .fetch_page(query)
-        .await?;
+    let pieces = database.repository::<PrintedPiece>().expand().fetch_page(query).await?;
 
     Ok(Json(pieces.map(PrintedPieceResponse::from)))
 }
@@ -117,15 +114,7 @@ pub async fn create_printed_piece(
     State(mut database): State<Database>,
     Json(new): Json<NewPrintedPiece>,
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-    let id = transaction.repository::<PrintedPiece>().insert(&new).await?.id;
-
-    let piece = transaction
-        .repository::<Expanded<PrintedPiece>>()
-        .fetch_by_id(id)
-        .await?;
-
-    transaction.commit().await?;
+    let piece = database.repository::<PrintedPiece>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(piece.into())))
 }
@@ -147,7 +136,8 @@ pub async fn get_printed_piece(
     Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
     let piece = database
-        .repository::<Expanded<PrintedPiece>>()
+        .repository::<PrintedPiece>()
+        .expand()
         .fetch_by_id(printed_piece_id)
         .await?;
 
@@ -175,19 +165,11 @@ pub async fn update_printed_piece(
     Path(printed_piece_id): Path<PrintedPieceId>,
     Json(patch): Json<PrintedPiecePatch>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    transaction
+    let piece = database
         .repository::<PrintedPiece>()
+        .expand()
         .patch(printed_piece_id, patch)
         .await?;
-
-    let piece = transaction
-        .repository::<Expanded<PrintedPiece>>()
-        .fetch_by_id(printed_piece_id)
-        .await?;
-
-    transaction.commit().await?;
 
     Ok(Json(piece.into()))
 }
@@ -251,8 +233,7 @@ pub async fn list_printed_piece_versions(
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
     let versions = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
-        .find()
+        .find(PrintedPieceVersionFilter::from_printed_piece(printed_piece_id))
         .await?;
 
     // A piece always has a version.
@@ -293,8 +274,7 @@ pub async fn add_printed_piece_version(
 
     let version = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
-        .insert(&new)
+        .insert(&(printed_piece_id, new))
         .await?;
 
     Ok((StatusCode::CREATED, Json(version)))
@@ -324,7 +304,7 @@ pub async fn update_printed_piece_version(
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let version = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .patch(printed_piece_version_id, patch)
         .await?;
 
@@ -354,7 +334,7 @@ pub async fn get_printed_piece_version_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .deletion_impact(printed_piece_version_id)
         .await?;
 
@@ -386,11 +366,12 @@ pub async fn delete_printed_piece_version(
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Query(query): Query<crud::Replacement<PrintedPieceVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
-        .delete_or_replace(printed_piece_version_id, query.replacement_id)
-        .await?;
+    let versions = database.repository::<PrintedPieceVersion>().child(printed_piece_id);
+
+    match query.replacement_id {
+        Some(replacement_id) => versions.replace(printed_piece_version_id, replacement_id).await?,
+        None => versions.delete(printed_piece_version_id).await?,
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -418,14 +399,13 @@ pub async fn list_print_profiles(
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .fetch_by_id(printed_piece_version_id)
         .await?;
 
     let profiles = transaction
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
-        .find()
+        .find(PrintProfileFilter::from_printed_piece_version(printed_piece_version_id))
         .await?;
 
     transaction.commit().await?;
@@ -456,11 +436,20 @@ pub async fn add_print_profile(
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(new): Json<NewPrintProfile>,
 ) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
-    let profile = database
-        .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
-        .insert(&new)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<PrintedPieceVersion>()
+        .child(printed_piece_id)
+        .lock(printed_piece_version_id)
         .await?;
+
+    let profile = transaction
+        .repository::<PrintProfile>()
+        .insert(&(printed_piece_version_id, new))
+        .await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(profile)))
 }
@@ -494,11 +483,21 @@ pub async fn update_print_profile(
     )>,
     Json(patch): Json<PrintProfilePatch>,
 ) -> Result<Json<PrintProfileRecord>, ErrorResponse> {
-    let profile = database
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<PrintedPieceVersion>()
+        .child(printed_piece_id)
+        .lock(printed_piece_version_id)
+        .await?;
+
+    let profile = transaction
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
+        .child(printed_piece_version_id)
         .patch(print_profile_id, patch)
         .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(profile))
 }
@@ -527,11 +526,19 @@ pub async fn delete_print_profile(
         PrintProfileId,
     )>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<PrintedPieceVersion>()
+        .child(printed_piece_id)
+        .lock(printed_piece_version_id)
+        .await?;
+    transaction
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
+        .child(printed_piece_version_id)
         .delete(print_profile_id)
         .await?;
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

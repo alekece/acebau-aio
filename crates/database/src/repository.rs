@@ -113,7 +113,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
 
     /// Changes the fields of the record `id` that `patch` holds and keeps the others, atomically: concurrent updates
     /// of other fields are kept. Fails with [`Error::NotFound`] when it does not exist, [`Error::InvalidValue`] when
-    /// the changed record breaks one of its rules, and as [`Repository::insert`] does.
+    /// the patch cannot fit the record or the changed record breaks one of its rules, and as [`Repository::insert`] does.
     fn patch(&mut self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send
     where
         Self: Connection,
@@ -123,7 +123,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
             let mut transaction = self.begin().await?;
             let mut row = transaction.repository::<E>().lock(id).await?;
 
-            struct_patch::Patch::apply(&mut row, patch);
+            row.try_apply(patch)?;
 
             let context = transaction.repository::<E>().context(Some(id), &row).await?;
 

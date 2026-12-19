@@ -11,11 +11,12 @@ use sqlx::{
     postgres::{PgArguments, PgRow},
     query::QueryAs,
 };
+use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
+    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
+    IsolationLevel, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{
@@ -68,7 +69,7 @@ pub struct ResellerDivider(Decimal);
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[derive(struct_patch::Patch)]
+#[derive(Patch)]
 #[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 #[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
@@ -228,6 +229,7 @@ impl Identity for ProductVersion {
 
 impl Entity for ProductVersion {
     const TABLE: &'static str = "product_versions";
+
     type Context = ();
     type New = (ProductId, NewProductVersion);
     type Patch = ProductVersionPatch;
@@ -235,6 +237,14 @@ impl Entity for ProductVersion {
 
 impl Expandable for ProductVersion {
     type Metadata = ProductVersionMetadata;
+}
+
+impl ChildOf for ProductVersion {
+    type Parent = Product;
+
+    fn parent_id(&self) -> ProductId {
+        self.product_id
+    }
 }
 
 impl ProductVersion {
@@ -310,22 +320,9 @@ impl FromRow<'_, PgRow> for ProductVersionMetadata {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
-    /// The version `id` of the product `product_id`. Fails with [`Error::NotFound`] when the product has no such
-    /// version.
-    pub async fn fetch_of(
-        mut self,
-        product_id: ProductId,
-        id: ProductVersionId,
-    ) -> Result<Record<ProductVersion>, Error> {
-        ProductVersion::query(ProductVersionFilter::from_product(product_id), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     /// The current version of the product `product_id`, locked until the transaction ends so its variants stay as
     /// they are; none when it has no version.
-    async fn current_of(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
+    async fn current(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
         let version = sqlx::query_as(
             "SELECT product_versions.* FROM product_versions \
              JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1 \
@@ -436,10 +433,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
         let product = transaction.repository::<Product>().lock(*product_id).await?;
         let number = Positive::new(product.last_version_number.map_or(0, |number| *number) + 1)?;
 
-        let source = transaction
-            .repository::<ProductVersion>()
-            .current_of(*product_id)
-            .await?;
+        let source = transaction.repository::<ProductVersion>().current(*product_id).await?;
 
         let copied = source.as_ref().filter(|_| new.copy_files);
 
@@ -482,7 +476,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
             .repository::<ProductVersion>()
             .context(None, &version)
             .await?;
-        let version = version.validate(&())?.into_inner();
+        let version = version.validate(&Default::default())?.into_inner();
 
         let id = sqlx::query_scalar(
             "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
@@ -576,122 +570,36 @@ impl<C: Connection> Repository<ProductVersion> for C {
     /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
     /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
-        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
-
-        self.repository::<ProductVersion>()
-            .delete_of(product_id, id, None)
-            .await?;
-
-        Ok(())
-    }
-
-    /// Its variants, which are part of it, and its product when it is the product's last version.
-    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
-        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
-
-        self.repository::<ProductVersion>()
-            .deletion_impact_of(product_id, id)
-            .await
-    }
-
-    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
-    /// it with its variants.
-    async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
-        let product_id = self.repository::<ProductVersion>().fetch_by_id(id).await?.product_id;
-
-        self.repository::<ProductVersion>()
-            .delete_of(product_id, id, Some(replacement_id))
-            .await?;
-
-        Ok(())
-    }
-}
-
-impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
-    /// Changes the version `id` of the product `product_id` as [`Repository::update`] does. Fails with
-    /// [`Error::NotFound`] when the product has no such version.
-    pub async fn update_of(
-        mut self,
-        product_id: ProductId,
-        id: ProductVersionId,
-        patch: ProductVersionPatch,
-    ) -> Result<Record<ProductVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        let stored = transaction.repository::<ProductVersion>().fetch_by_id(id).await?;
-
-        if stored.product_id != product_id {
-            return Err(Error::NotFound);
-        }
-
-        let record = transaction.repository::<ProductVersion>().patch(id, patch).await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
-    }
-
-    /// Deletes the version `id` of the product `product_id` as [`Repository::delete`] does, or as
-    /// [`Repository::replace`] does when `replacement_id` is set. Fails with [`Error::NotFound`] when the product has
-    /// no such version, and with [`ReplacementError::Unknown`] when the replacement is no other version of the
-    /// product.
-    pub async fn delete_of(
-        mut self,
-        product_id: ProductId,
-        id: ProductVersionId,
-        replacement_id: Option<ProductVersionId>,
-    ) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
+        let product_id = transaction
+            .repository::<ProductVersion>()
+            .fetch_by_id(id)
+            .await?
+            .product_id;
         let product = transaction.repository::<Product>().lock(product_id).await?;
 
-        sqlx::query("SELECT FROM product_versions WHERE id = $1 AND product_id = $2 FOR UPDATE")
-            .bind(id)
-            .bind(product_id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+        transaction.repository::<ProductVersion>().lock(id).await?;
 
-        let is_current = product.current_version_id == Some(id);
-
-        match replacement_id {
-            Some(replacement_id) => {
-                let found = transaction
-                    .repository::<ProductVersion>()
-                    .fetch_of(product_id, replacement_id);
-                Replacement::check(id, replacement_id, found).await?;
-
-                if is_current {
-                    sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
-                        .bind(product_id)
-                        .bind(replacement_id)
-                        .execute(transaction.executor())
-                        .await?;
-                }
-            }
-            None if is_current => {
-                let has_others: bool = sqlx::query_scalar(
-                    "SELECT EXISTS (SELECT FROM product_versions WHERE product_id = $1 AND id <> $2)",
-                )
-                .bind(product_id)
-                .bind(id)
-                .fetch_one(transaction.executor())
-                .await?;
-
-                if has_others {
-                    let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
-                        "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
-                    )))
+        if product.current_version_id == Some(id) {
+            let has_others: bool =
+                sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE product_id = $1 AND id <> $2)")
+                    .bind(product_id)
                     .bind(id)
                     .fetch_one(transaction.executor())
                     .await?;
 
-                    return Err(ReplacementError::Required(vec![version.into()]).into());
-                }
-            }
-            None => {}
-        }
+            if has_others {
+                let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
+                    "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
+                )))
+                .bind(id)
+                .fetch_one(transaction.executor())
+                .await?;
 
-        if is_current && replacement_id.is_none() {
+                return Err(ReplacementError::Required(vec![version.into()]).into());
+            }
+
             sqlx::query("DELETE FROM products WHERE id = $1")
                 .bind(product_id)
                 .execute(transaction.executor())
@@ -703,24 +611,18 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
                 .await?;
         }
 
-        transaction.commit().await?;
-
-        Ok(())
+        transaction.commit().await
     }
 
-    /// What deleting the version `id` of the product `product_id` deletes with it, as
-    /// [`Repository::deletion_impact`] lists it. Fails with [`Error::NotFound`] when the product has no such version.
-    pub async fn deletion_impact_of(
-        mut self,
-        product_id: ProductId,
-        id: ProductVersionId,
-    ) -> Result<Vec<DeletionImpact>, Error> {
+    /// Its variants, which are part of it, and its product when it is the product's last version.
+    async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
-        transaction
+        let product_id = transaction
             .repository::<ProductVersion>()
-            .fetch_of(product_id, id)
-            .await?;
+            .fetch_by_id(id)
+            .await?
+            .product_id;
 
         let rows = sqlx::query_as(AssertSqlSafe(format!(
             "WITH {IMPACT_ITEMS_SQL} SELECT items.*, 'deleted' AS effect, NULL AS field FROM impact_items AS items \
@@ -740,6 +642,44 @@ impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
         transaction.commit().await?;
 
         Ok(DeletionImpact::from_rows(rows))
+    }
+
+    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
+    /// it with its variants. Fails with [`ReplacementError::Unknown`] when the replacement is no other version of its
+    /// product.
+    async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        let product_id = transaction
+            .repository::<ProductVersion>()
+            .fetch_by_id(id)
+            .await?
+            .product_id;
+        let product = transaction.repository::<Product>().lock(product_id).await?;
+
+        transaction.repository::<ProductVersion>().lock(id).await?;
+
+        let found = transaction
+            .repository::<ProductVersion>()
+            .child(product_id)
+            .fetch_by_id(replacement_id);
+
+        Replacement::check(id, replacement_id, found).await?;
+
+        if product.current_version_id == Some(id) {
+            sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
+                .bind(product_id)
+                .bind(replacement_id)
+                .execute(transaction.executor())
+                .await?;
+        }
+
+        sqlx::query("DELETE FROM product_versions WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await
     }
 }
 
@@ -837,7 +777,8 @@ mod tests {
 
         database
             .repository::<ProductVersion>()
-            .delete_of(desk.id, v1.id, None)
+            .child(desk.id)
+            .delete(v1.id)
             .await
             .unwrap();
 

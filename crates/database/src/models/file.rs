@@ -9,8 +9,8 @@ use struct_patch::Patch;
 use time::OffsetDateTime;
 
 use crate::{
-    Connection, Database, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated, handle::AsRepository, models::ProductVersionError, types::FileName,
+    Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    handle::AsRepository, models::ProductVersionError, types::FileName,
 };
 
 /// The identifier of a file.
@@ -39,6 +39,24 @@ pub struct File {
     pub storage_key: String,
 }
 
+/// Whether a file is the model of a product version, which only a 3D model can be.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FileUsage {
+    model: bool,
+}
+
+impl FileUsage {
+    /// A file no product version takes as its model.
+    pub const fn other() -> Self {
+        Self { model: false }
+    }
+
+    /// A file a product version takes as its model.
+    pub const fn model() -> Self {
+        Self { model: true }
+    }
+}
+
 impl File {
     /// Whether it is a 3D model, a 3MF, STEP or STL file, as its name's extension tells.
     pub fn is_3d_model(&self) -> bool {
@@ -56,16 +74,19 @@ impl Identity for File {
 
 impl Entity for File {
     const TABLE: &'static str = "files";
-    type Context = bool;
-    fn validate(self, used_as_model: &bool) -> Result<Validated<Self>, Error> {
-        if *used_as_model && !self.is_3d_model() {
+
+    type Context = FileUsage;
+    type New = Self;
+    type Patch = FilePatch;
+
+    /// Fails with [`ProductVersionError::InvalidModel`] when it is a product version's model but no 3D model.
+    fn validate(self, usage: &FileUsage) -> Result<Validated<Self>, Error> {
+        if usage.model && !self.is_3d_model() {
             return Err(ProductVersionError::InvalidModel.into());
         }
 
         Ok(Validated::new(self))
     }
-    type New = Self;
-    type Patch = FilePatch;
 }
 
 impl<C: Connection> ReadOnlyRepository<File> for C {
@@ -132,17 +153,22 @@ impl<C: Connection> Repository<File> for C {
         Ok(record)
     }
 
-    async fn context(&mut self, id: Option<FileId>, row: &File) -> Result<bool, Error> {
+    async fn context(&mut self, id: Option<FileId>, row: &File) -> Result<FileUsage, Error> {
         if id.is_none() || row.is_3d_model() {
-            return Ok(false);
+            return Ok(FileUsage::other());
         }
 
-        Ok(
+        let is_model: bool =
             sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE model_file_id = $1)")
                 .bind(id)
                 .fetch_one(self.executor())
-                .await?,
-        )
+                .await?;
+
+        Ok(if is_model {
+            FileUsage::model()
+        } else {
+            FileUsage::other()
+        })
     }
 
     async fn update(&mut self, id: FileId, row: Validated<File>) -> Result<Record<File>, Error> {
@@ -187,8 +213,6 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         .ok_or(Error::NotFound)
     }
 }
-
-impl Handle<'_, Database, File, AsRepository> {}
 
 #[cfg(test)]
 mod tests {

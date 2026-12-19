@@ -2435,8 +2435,8 @@ export interface components {
 		ProductVersionOptionId: number;
 		/**
 		 * @description The fields of an option to change; a field left out keeps its value, and `null` gives the option back its
-		 *     attribute's name. Choosing another attribute without values leaves the option without values. The variants taking
-		 *     a value the option stops using are deleted.
+		 *     attribute's name. Changing the attribute clears the option's values, which the patch may give anew. The variants
+		 *     taking a value the option stops using are deleted.
 		 */
 		ProductVersionOptionPatch: {
 			name?: components['schemas']['NonBlank'] | null;

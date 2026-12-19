@@ -65,6 +65,7 @@ impl Identity for MachineModel {
 
 impl Entity for MachineModel {
     const TABLE: &'static str = "machine_models";
+
     type Context = ();
     type New = Validated<Self>;
     type Patch = MachineModelPatch;

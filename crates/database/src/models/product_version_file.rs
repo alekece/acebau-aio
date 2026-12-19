@@ -5,15 +5,17 @@ use std::num::NonZeroUsize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use struct_patch::Patch;
 
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
     Validated,
     handle::AsRepository,
     models::{
-        File, FileId, FileTypes, ProductId, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
+        File, FileId, FileTypes, ProductVersion, ProductVersionId, ReferentialEntry, ReferentialEntryId,
+        ReferentialEntryRef,
     },
 };
 
@@ -22,7 +24,7 @@ use crate::{
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[derive(struct_patch::Patch)]
+#[derive(Patch)]
 #[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct ProductVersionFile {
     /// The version it belongs to; it never changes.
@@ -44,24 +46,6 @@ pub struct NewProductVersionFile {
     /// Its type, an entry of the file types, which gain an entry given by a name they lack.
     #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryRefSchema))]
     pub file_type: ReferentialEntryRef<FileTypes>,
-}
-
-/// The fields of a product version's file to change; a field left out keeps its value.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "utoipa", schema(as = ProductVersionFilePatch))]
-pub struct ProductVersionFilePatchRequest {
-    /// Its type, as [`NewProductVersionFile::file_type`] gives it.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(
-        feature = "utoipa",
-        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
-    )]
-    pub file_type: Option<ReferentialEntryRef<FileTypes>>,
 }
 
 /// Which files of product versions to find: every one, or only those of a version.
@@ -90,9 +74,18 @@ impl Identity for ProductVersionFile {
 
 impl Entity for ProductVersionFile {
     const TABLE: &'static str = "product_version_files";
+
     type Context = ();
     type New = (ProductVersionId, NewProductVersionFile);
     type Patch = ProductVersionFilePatch;
+}
+
+impl ChildOf for ProductVersionFile {
+    type Parent = ProductVersion;
+
+    fn parent_id(&self) -> ProductVersionId {
+        self.product_version_id
+    }
 }
 
 impl ProductVersionFile {
@@ -119,19 +112,6 @@ impl ProductVersionFile {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersionFile, AsRepository> {
-    /// The product and the version whose list holds the file `id`. Fails with [`Error::NotFound`] when it does not exist.
-    async fn parents_of(mut self, id: FileId) -> Result<(ProductId, ProductVersionId), Error> {
-        sqlx::query_as(
-            "SELECT product_versions.product_id, product_versions.id FROM product_version_files \
-             JOIN product_versions ON product_versions.id = product_version_files.product_version_id \
-             WHERE product_version_files.file_id = $1",
-        )
-        .bind(id)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)
-    }
-
     /// Gives the version `to` a copy of each file of the version `from`, with its type, sharing its content.
     pub(super) async fn copy_all(mut self, from: ProductVersionId, to: ProductVersionId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
@@ -151,66 +131,6 @@ impl<C: Connection> Handle<'_, C, ProductVersionFile, AsRepository> {
             .bind(file.file_type_id)
             .execute(transaction.executor())
             .await?;
-        }
-
-        transaction.commit().await?;
-
-        Ok(())
-    }
-
-    /// Changes the file `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::update`] does. Fails with [`Error::NotFound`] when the product has no such version or the version
-    /// no such file.
-    pub async fn update_of(
-        mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
-        id: FileId,
-        patch: ProductVersionFilePatch,
-    ) -> Result<Record<ProductVersionFile>, Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction
-            .repository::<crate::models::ProductVersion>()
-            .fetch_of(product_id, product_version_id)
-            .await?;
-        let stored = transaction.repository::<ProductVersionFile>().lock(id).await?;
-
-        if stored.product_version_id != product_version_id {
-            return Err(Error::NotFound);
-        }
-
-        let record = transaction.repository::<ProductVersionFile>().patch(id, patch).await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
-    }
-
-    /// Deletes the file `id` of the version `product_version_id` of the product `product_id` as
-    /// [`Repository::delete`] does. Fails with [`Error::NotFound`] when the product has no such version or the
-    /// version no such file.
-    pub async fn delete_of(
-        mut self,
-        product_id: ProductId,
-        product_version_id: ProductVersionId,
-        id: FileId,
-    ) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let deleted = sqlx::query(
-            "DELETE FROM product_version_files USING product_versions \
-             WHERE product_version_files.file_id = $1 AND product_version_id = $2 \
-             AND product_versions.id = product_version_files.product_version_id AND product_versions.product_id = $3",
-        )
-        .bind(id)
-        .bind(product_version_id)
-        .bind(product_id)
-        .execute(transaction.executor())
-        .await?;
-
-        if deleted.rows_affected() == 0 {
-            return Err(Error::NotFound);
         }
 
         transaction.commit().await?;
@@ -283,7 +203,7 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
             product_version_id: *product_version_id,
             file_type_id: Some(file_type_id),
         }
-        .validate(&())?;
+        .validate(&Default::default())?;
 
         sqlx::query(
             "INSERT INTO product_version_files (file_id, product_version_id, file_type_id) VALUES ($1, $2, $3)",
@@ -329,16 +249,14 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
 
     /// Removes the file from its version for good.
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let (product_id, product_version_id) = transaction.repository::<ProductVersionFile>().parents_of(id).await?;
-
-        transaction
-            .repository::<ProductVersionFile>()
-            .delete_of(product_id, product_version_id, id)
+        let result = sqlx::query("DELETE FROM product_version_files WHERE file_id = $1")
+            .bind(id)
+            .execute(self.executor())
             .await?;
 
-        transaction.commit().await?;
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
 
         Ok(())
     }

@@ -13,7 +13,7 @@ pub trait Identity {
 /// A database entity, what creates it and the patch that changes it.
 pub trait Entity:
     Identity<Id: Copy + Send + Sync + for<'q> Encode<'q, Postgres> + Type<Postgres>>
-    + Patch<Self::Patch>
+    + TryPatch<Self::Patch>
     + for<'r> FromRow<'r, PgRow>
     + Send
     + Sync
@@ -35,6 +35,21 @@ pub trait Entity:
         Self: Sized,
     {
         Ok(Validated::new(self))
+    }
+}
+
+/// Applies a patch that may not fit the value, such as a field the value's kind cannot hold.
+pub trait TryPatch<P> {
+    /// Applies `patch`, or fails and leaves the value as it is when the patch cannot fit it.
+    fn try_apply(&mut self, patch: P) -> Result<(), Error>;
+}
+
+/// A patch that fits every value never fails.
+impl<T: Patch<P>, P> TryPatch<P> for T {
+    fn try_apply(&mut self, patch: P) -> Result<(), Error> {
+        self.apply(patch);
+
+        Ok(())
     }
 }
 
@@ -79,7 +94,7 @@ where
 {
     fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         E::deserialize(deserializer)?
-            .validate(&())
+            .validate(&Default::default())
             .map_err(serde::de::Error::custom)
     }
 }

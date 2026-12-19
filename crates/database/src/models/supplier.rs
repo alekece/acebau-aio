@@ -63,6 +63,7 @@ impl Identity for Supplier {
 
 impl Entity for Supplier {
     const TABLE: &'static str = "suppliers";
+
     type Context = ();
     type New = Validated<Self>;
     type Patch = SupplierPatch;

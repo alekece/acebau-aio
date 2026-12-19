@@ -142,7 +142,8 @@ pub(crate) async fn assert_expanded_repository_contract<E>(
 
     for record in records {
         let row = database
-            .repository::<Expanded<E>>()
+            .repository::<E>()
+            .expand()
             .fetch_by_id(record.id)
             .await
             .unwrap();
@@ -533,7 +534,7 @@ pub(crate) fn name(text: &str) -> NonBlank {
 }
 
 pub(crate) fn validated<E: Entity<Context = ()> + Clone>(entity: E) -> (Validated<E>, E) {
-    (entity.clone().validate(&()).unwrap(), entity)
+    (entity.clone().validate(&Default::default()).unwrap(), entity)
 }
 
 /// A file named `label`, whose content the storage keeps under `label`.
@@ -574,7 +575,7 @@ pub(crate) async fn store_environment(database: &mut Database, label: &str) -> E
 
     database
         .repository::<Environment>()
-        .insert(&environment.validate(&()).unwrap())
+        .insert(&environment.validate(&Default::default()).unwrap())
         .await
         .unwrap()
         .id
@@ -636,7 +637,7 @@ pub(crate) async fn store_offers(database: &mut Database, offers: &[Offer]) -> V
     let mut ids = Vec::new();
 
     for offer in offers {
-        let validated = offer.clone().validate(&()).unwrap();
+        let validated = offer.clone().validate(&Default::default()).unwrap();
 
         ids.push(database.repository::<Offer>().insert(&validated).await.unwrap().id);
     }

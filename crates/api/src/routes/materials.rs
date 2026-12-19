@@ -1,15 +1,17 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        Material, MaterialId, MaterialPatch, MaterialPatchRequest, NewMaterial, NewOffer, Offer, OfferId, OfferItem,
-        OfferPatch, ReferentialEntry,
+        Material, MaterialCategories, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial, NewOffer,
+        Offer, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
+        ReferentialEntryRefSchema,
     },
+    types::NonBlank,
 };
 use acebau_unit::Price;
 use axum::{extract::State, http::StatusCode};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use crate::{
     json::Json,
@@ -33,6 +35,28 @@ pub struct MaterialResponse {
     /// large to be calculated.
     #[schema(required = true)]
     pub best_price: Option<Price>,
+}
+
+/// The fields of a material to change; a field left out keeps its value, and `null` clears an optional one.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, utoipa::ToSchema)]
+#[schema(as = MaterialPatch)]
+pub struct MaterialPatchRequest {
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub name: Option<NonBlank>,
+    /// Its category, as [`NewMaterial::category`] gives it.
+    #[serde(default, with = "serde_with::rust::double_option")]
+    #[schema(nullable = true, value_type = Option<ReferentialEntryRefSchema>)]
+    pub category: Option<Option<ReferentialEntryRef<MaterialCategories>>>,
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub unit: Option<MaterialUnit>,
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub kind: Option<MaterialKind>,
+    #[serde(default, with = "serde_with::rust::double_option")]
+    #[schema(nullable = true)]
+    pub note: Option<Option<NonBlank>>,
 }
 
 impl From<Record<Expanded<Material>>> for MaterialResponse {
@@ -64,7 +88,7 @@ pub async fn list_materials(
     State(mut database): State<Database>,
     Query(query): Query<PageQuery>,
 ) -> Result<Json<MaterialPage>, ErrorResponse> {
-    let materials = database.repository::<Expanded<Material>>().fetch_page(query).await?;
+    let materials = database.repository::<Material>().expand().fetch_page(query).await?;
 
     Ok(Json(materials.map(MaterialResponse::from)))
 }
@@ -87,11 +111,7 @@ pub async fn create_material(
     State(mut database): State<Database>,
     Json(new): Json<NewMaterial>,
 ) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
-    let mut transaction = database.begin().await?;
-    let id = transaction.repository::<Material>().insert(&new).await?.id;
-    let material = transaction.repository::<Expanded<Material>>().fetch_by_id(id).await?;
-
-    transaction.commit().await?;
+    let material = database.repository::<Material>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(material.into())))
 }
@@ -113,7 +133,8 @@ pub async fn get_material(
     Path(material_id): Path<MaterialId>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
     let material = database
-        .repository::<Expanded<Material>>()
+        .repository::<Material>()
+        .expand()
         .fetch_by_id(material_id)
         .await?;
 
@@ -160,11 +181,10 @@ pub async fn update_material(
         note: patch.note,
     };
 
-    let record = transaction.repository::<Material>().patch(material_id, patch).await?;
-
     let record = transaction
-        .repository::<Expanded<Material>>()
-        .fetch_by_id(record.id)
+        .repository::<Material>()
+        .expand()
+        .patch(material_id, patch)
         .await?;
 
     transaction.commit().await?;
@@ -239,8 +259,10 @@ pub async fn list_material_offers(
 
     let offers = transaction
         .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
-        .find()
+        .find(OfferFilter {
+            material_id: Some(material_id),
+            ..OfferFilter::default()
+        })
         .await?;
 
     transaction.commit().await?;
@@ -267,11 +289,16 @@ pub async fn add_material_offer(
     Path(material_id): Path<MaterialId>,
     Json(new): Json<NewOffer>,
 ) -> Result<(StatusCode, Json<OfferResponse>), ErrorResponse> {
-    let offer = database
-        .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
-        .insert(&new)
-        .await?;
+    let offer = new
+        .offer(OfferItem::Material(material_id))
+        .validate(&Default::default())?;
+    let mut transaction = database.begin().await?;
+
+    transaction.repository::<Material>().lock(material_id).await?;
+
+    let offer = transaction.repository::<Offer>().insert(&offer).await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(offer.into())))
 }
@@ -300,11 +327,15 @@ pub async fn update_material_offer(
     Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<OfferResponse>, ErrorResponse> {
-    let offer = database
-        .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
-        .patch(offer_id, patch)
-        .await?;
+    let mut transaction = database.begin().await?;
+
+    if transaction.repository::<Offer>().lock(offer_id).await?.item != OfferItem::Material(material_id) {
+        return Err(Error::NotFound.into());
+    }
+
+    let offer = transaction.repository::<Offer>().patch(offer_id, patch).await?;
+
+    transaction.commit().await?;
 
     Ok(Json(offer.into()))
 }
@@ -328,11 +359,14 @@ pub async fn delete_material_offer(
     State(mut database): State<Database>,
     Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<Offer>()
-        .of(OfferItem::Material(material_id))
-        .delete(offer_id)
-        .await?;
+    let mut transaction = database.begin().await?;
+
+    if transaction.repository::<Offer>().lock(offer_id).await?.item != OfferItem::Material(material_id) {
+        return Err(Error::NotFound.into());
+    }
+
+    transaction.repository::<Offer>().delete(offer_id).await?;
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

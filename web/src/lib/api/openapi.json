@@ -10857,7 +10857,7 @@
       },
       "ProductVersionOptionPatch": {
         "type": "object",
-        "description": "The fields of an option to change; a field left out keeps its value, and `null` gives the option back its\nattribute's name. Choosing another attribute without values leaves the option without values. The variants taking\na value the option stops using are deleted.",
+        "description": "The fields of an option to change; a field left out keeps its value, and `null` gives the option back its\nattribute's name. Changing the attribute clears the option's values, which the patch may give anew. The variants\ntaking a value the option stops using are deleted.",
         "properties": {
           "name": {
             "oneOf": [

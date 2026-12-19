@@ -12,7 +12,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository, Record,
     ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
-    models::{ProductId, ProductVersion, ProductVersionId},
+    models::{ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
 };
 
@@ -76,6 +76,7 @@ impl Identity for Environment {
 
 impl Entity for Environment {
     const TABLE: &'static str = "environments";
+
     type Context = ();
     type New = Validated<Self>;
     type Patch = EnvironmentPatch;
@@ -186,11 +187,7 @@ impl<C: Connection> Repository<Environment> for C {
     async fn delete(&mut self, id: EnvironmentId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
-        sqlx::query("SELECT FROM environments WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+        transaction.repository::<Environment>().lock(id).await?;
 
         let rows: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
             "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
@@ -213,8 +210,8 @@ impl<C: Connection> Repository<Environment> for C {
         }
 
         // A current version goes last, so a product whose versions are all made here has no other left by then.
-        let versions: Vec<(ProductId, ProductVersionId)> = sqlx::query_as(
-            "SELECT versions.product_id, versions.id \
+        let version_ids: Vec<ProductVersionId> = sqlx::query_scalar(
+            "SELECT versions.id \
              FROM product_versions AS versions JOIN products ON products.id = versions.product_id \
              WHERE versions.environment_id = $1 ORDER BY versions.id = products.current_version_id, versions.id",
         )
@@ -222,11 +219,8 @@ impl<C: Connection> Repository<Environment> for C {
         .fetch_all(transaction.executor())
         .await?;
 
-        for (product_id, version_id) in versions {
-            transaction
-                .repository::<ProductVersion>()
-                .delete_of(product_id, version_id, None)
-                .await?;
+        for version_id in version_ids {
+            transaction.repository::<ProductVersion>().delete(version_id).await?;
         }
 
         sqlx::query("DELETE FROM environments WHERE id = $1")
@@ -330,10 +324,10 @@ mod tests {
 
     #[test]
     fn environments_are_valid_only_with_a_usage_above_0() {
-        assert!(environment(dec!(0.001)).validate(&()).is_ok());
-        assert!(environment(dec!(1)).validate(&()).is_ok());
+        assert!(environment(dec!(0.001)).validate(&Default::default()).is_ok());
+        assert!(environment(dec!(1)).validate(&Default::default()).is_ok());
         assert!(matches!(
-            environment(dec!(0)).validate(&()),
+            environment(dec!(0)).validate(&Default::default()),
             Err(Error::InvalidValue(_))
         ));
     }

@@ -2,24 +2,26 @@
 //! recipes, what they cost to make and the margins they leave.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
-        Filament, FileId, Material, NewProduct, NewProductVariant, NewProductVersion, NewProductVersionFile,
-        NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductId, ProductPatch,
-        ProductPatchRequest, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
+        Collections, Filament, FileId, FileTypes, Material, NewProduct, NewProductVariant, NewProductVersion,
+        NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductCategories,
+        ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
         ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
-        ProductVersionFilePatch, ProductVersionFilePatchRequest, ProductVersionFilter, ProductVersionId,
-        ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
-        ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
-        RecipeLinePatch, ReferentialEntry, SkuPreview, SkuPreviewRequest,
+        ProductVersionFilePatch, ProductVersionFilter, ProductVersionId, ProductVersionOption,
+        ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptionsExt,
+        ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
+        ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema, SkuPreview, SkuPreviewRequest,
     },
-    types::SkuBuilder,
+    types::{NonBlank, SkuBuilder},
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
         ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter,
     },
 };
 use axum::{extract::State, http::StatusCode};
+use serde::Deserialize;
+use utoipa::ToSchema;
 
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
@@ -30,6 +32,38 @@ type ProductVersionFileRecord = Record<ProductVersionFile>;
 type ProductVersionOptionRecord = Record<ProductVersionOption>;
 type ProductVariantRecord = Record<ProductVariant>;
 type RecipeLineRecord = Record<RecipeLine>;
+
+/// The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[schema(as = ProductPatch)]
+pub struct ProductPatchRequest {
+    /// Its category, as [`NewProduct::category`] gives it.
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)]
+    pub category: Option<ReferentialEntryRef<ProductCategories>>,
+    /// Its collection, as [`NewProduct::collection`] gives it.
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)]
+    pub collection: Option<ReferentialEntryRef<Collections>>,
+    /// Its own name. A renamed product keeps its code; a product given its first name gets one.
+    #[serde(default, with = "serde_with::rust::double_option")]
+    #[schema(nullable = true)]
+    pub name: Option<Option<NonBlank>>,
+    /// One of the product's versions, which becomes current.
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub current_version_id: Option<ProductVersionId>,
+}
+
+/// The fields of a product version's file to change; a field left out keeps its value.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+#[schema(as = ProductVersionFilePatch)]
+pub struct ProductVersionFilePatchRequest {
+    /// Its type, as [`NewProductVersionFile::file_type`] gives it.
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)]
+    pub file_type: Option<ReferentialEntryRef<FileTypes>>,
+}
 
 /// Prices a proposed recipe element in the version's environment without saving it.
 #[utoipa::path(
@@ -49,10 +83,13 @@ pub async fn preview_recipe_cost(
     Json(element): Json<RecipeElement>,
 ) -> Result<Json<RecipeCostPreview>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
     let version = transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, version_id)
+        .child(product_id)
+        .fetch_by_id(version_id)
         .await?;
+
     match element {
         RecipeElement::Material { material_id, .. } => {
             transaction.repository::<Material>().ensure_exists(material_id).await?
@@ -65,17 +102,20 @@ pub async fn preview_recipe_cost(
         } => {
             transaction
                 .repository::<PrintedPieceVersion>()
-                .of(printed_piece_id)
+                .child(printed_piece_id)
                 .fetch_by_id(printed_piece_version_id)
                 .await?;
             transaction.repository::<Filament>().ensure_exists(filament_id).await?;
         }
     }
+
     let preview = transaction
         .view::<ProductVariantCost>()
         .preview(element, version.environment_id)
         .await?;
+
     transaction.commit().await?;
+
     Ok(Json(preview))
 }
 
@@ -315,7 +355,8 @@ pub async fn get_product_version(
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let record = database
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     Ok(Json(record))
@@ -346,7 +387,8 @@ pub async fn update_product_version(
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let record = database
         .repository::<ProductVersion>()
-        .update_of(product_id, product_version_id, patch)
+        .child(product_id)
+        .patch(product_version_id, patch)
         .await?;
 
     Ok(Json(record))
@@ -374,7 +416,8 @@ pub async fn get_product_version_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<ProductVersion>()
-        .deletion_impact_of(product_id, product_version_id)
+        .child(product_id)
+        .deletion_impact(product_version_id)
         .await?;
 
     Ok(Json(impacts))
@@ -403,10 +446,12 @@ pub async fn delete_product_version(
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Query(query): Query<crud::Replacement<ProductVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<ProductVersion>()
-        .delete_of(product_id, product_version_id, query.replacement_id)
-        .await?;
+    let versions = database.repository::<ProductVersion>().child(product_id);
+
+    match query.replacement_id {
+        Some(replacement_id) => versions.replace(product_version_id, replacement_id).await?,
+        None => versions.delete(product_version_id).await?,
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -458,7 +503,8 @@ pub async fn get_product_version_figures(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let version_figures = transaction
@@ -496,7 +542,8 @@ pub async fn list_product_version_files(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let files = transaction
@@ -537,7 +584,8 @@ pub async fn add_product_version_file(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
 
     let record = transaction
@@ -577,13 +625,14 @@ pub async fn update_product_version_file(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
-    let attachment = transaction.repository::<ProductVersionFile>().lock(file_id).await?;
-
-    if attachment.product_version_id != product_version_id {
-        return Err(Error::NotFound.into());
-    }
+    transaction
+        .repository::<ProductVersionFile>()
+        .child(product_version_id)
+        .lock(file_id)
+        .await?;
 
     let file_type_id = match patch.file_type {
         Some(term) => Some(transaction.repository::<ReferentialEntry>().resolve(&term).await?),
@@ -622,10 +671,19 @@ pub async fn delete_product_version_file(
     State(mut database): State<Database>,
     Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<ProductVersionFile>()
-        .delete_of(product_id, product_version_id, file_id)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
+    transaction
+        .repository::<ProductVersionFile>()
+        .child(product_version_id)
+        .delete(file_id)
+        .await?;
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -653,7 +711,8 @@ pub async fn list_product_version_options(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let options = transaction
@@ -692,7 +751,8 @@ pub async fn add_product_version_option(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
 
     let record = transaction
@@ -734,10 +794,21 @@ pub async fn update_product_version_option(
     )>,
     Json(patch): Json<ProductVersionOptionPatch>,
 ) -> Result<Json<ProductVersionOptionRecord>, ErrorResponse> {
-    let record = database
-        .repository::<ProductVersionOption>()
-        .update_of(product_id, product_version_id, product_version_option_id, patch)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
+
+    let record = transaction
+        .repository::<ProductVersionOption>()
+        .child(product_version_id)
+        .patch(product_version_option_id, patch)
+        .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(record))
 }
@@ -767,10 +838,19 @@ pub async fn delete_product_version_option(
         ProductVersionOptionId,
     )>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<ProductVersionOption>()
-        .delete_of(product_id, product_version_id, product_version_option_id)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
+    transaction
+        .repository::<ProductVersionOption>()
+        .child(product_version_id)
+        .delete(product_version_option_id)
+        .await?;
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -803,7 +883,8 @@ pub async fn list_product_variants(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let variants = transaction
@@ -848,7 +929,8 @@ pub async fn add_product_variant(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
 
     let options = transaction
@@ -925,7 +1007,8 @@ pub async fn preview_product_variant_sku(
 
     transaction
         .repository::<ProductVersion>()
-        .fetch_of(product_id, product_version_id)
+        .child(product_id)
+        .fetch_by_id(product_version_id)
         .await?;
 
     let options = transaction
@@ -998,8 +1081,15 @@ pub async fn copy_product_variant(
     let mut transaction = database.begin().await?;
 
     transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
+        .await?;
+
+    transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .child(product_version_id)
+        .lock(product_variant_id)
         .await?;
 
     let options = transaction
@@ -1038,7 +1128,7 @@ pub async fn copy_product_variant(
 
     let record = transaction
         .repository::<ProductVariant>()
-        .copy_of(product_id, product_version_id, product_variant_id, copy)
+        .copy(product_variant_id, copy)
         .await?;
 
     transaction.commit().await?;
@@ -1068,9 +1158,16 @@ pub async fn get_product_variant(
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .fetch_by_id(product_version_id)
+        .await?;
+
     let record = transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .child(product_version_id)
+        .fetch_by_id(product_variant_id)
         .await?;
 
     transaction.commit().await?;
@@ -1105,10 +1202,21 @@ pub async fn update_product_variant(
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
-    let record = database
-        .repository::<ProductVariant>()
-        .update_of(product_id, product_version_id, product_variant_id, patch)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
+
+    let record = transaction
+        .repository::<ProductVariant>()
+        .child(product_version_id)
+        .patch(product_variant_id, patch)
+        .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(record))
 }
@@ -1133,10 +1241,19 @@ pub async fn delete_product_variant(
     State(mut database): State<Database>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<ProductVariant>()
-        .delete_of(product_id, product_version_id, product_variant_id)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
+    transaction
+        .repository::<ProductVariant>()
+        .child(product_version_id)
+        .delete(product_variant_id)
+        .await?;
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -1166,9 +1283,16 @@ pub async fn regenerate_product_variant_sku(
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
+        .await?;
+
     let variant = transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .child(product_version_id)
+        .lock(product_variant_id)
         .await?;
 
     let options = transaction
@@ -1203,7 +1327,8 @@ pub async fn regenerate_product_variant_sku(
 
     let record = transaction
         .repository::<ProductVariant>()
-        .update_of(product_id, product_version_id, product_variant_id, patch)
+        .child(product_version_id)
+        .patch(product_variant_id, patch)
         .await?;
 
     transaction.commit().await?;
@@ -1241,8 +1366,15 @@ pub async fn get_product_variant_cost(
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .fetch_by_id(product_version_id)
+        .await?;
+
+    transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .child(product_version_id)
+        .fetch_by_id(product_variant_id)
         .await?;
 
     let variant_cost = transaction
@@ -1284,8 +1416,15 @@ pub async fn get_product_variant_figures(
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .fetch_by_id(product_version_id)
+        .await?;
+
+    transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .child(product_version_id)
+        .fetch_by_id(product_variant_id)
         .await?;
 
     let variant_figures = transaction
@@ -1324,8 +1463,15 @@ pub async fn list_recipe_lines(
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
     transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .fetch_by_id(product_version_id)
+        .await?;
+
+    transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .child(product_version_id)
+        .fetch_by_id(product_variant_id)
         .await?;
 
     let lines = transaction
@@ -1367,8 +1513,15 @@ pub async fn add_recipe_line(
     let mut transaction = database.begin().await?;
 
     transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
+        .await?;
+
+    transaction
         .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .child(product_version_id)
+        .lock(product_variant_id)
         .await?;
 
     let record = transaction
@@ -1416,19 +1569,20 @@ pub async fn update_recipe_line(
     let mut transaction = database.begin().await?;
 
     transaction
-        .repository::<ProductVariant>()
-        .fetch_of(product_id, product_version_id, product_variant_id)
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
-    let line = transaction.repository::<RecipeLine>().lock(recipe_line_id).await?;
 
-    if line.product_variant_id != product_variant_id {
-        return Err(Error::NotFound.into());
-    }
-
-    patch.apply(line.element).map_err(Error::from)?;
+    transaction
+        .repository::<ProductVariant>()
+        .child(product_version_id)
+        .lock(product_variant_id)
+        .await?;
 
     let record = transaction
         .repository::<RecipeLine>()
+        .child(product_variant_id)
         .patch(recipe_line_id, patch)
         .await?;
 
@@ -1463,10 +1617,25 @@ pub async fn delete_recipe_line(
         RecipeLineId,
     )>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
-        .repository::<RecipeLine>()
-        .delete_of(product_id, product_version_id, product_variant_id, recipe_line_id)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .lock(product_version_id)
         .await?;
+
+    transaction
+        .repository::<ProductVariant>()
+        .child(product_version_id)
+        .lock(product_variant_id)
+        .await?;
+    transaction
+        .repository::<RecipeLine>()
+        .child(product_variant_id)
+        .delete(recipe_line_id)
+        .await?;
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

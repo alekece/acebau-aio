@@ -5,6 +5,7 @@ use std::num::NonZeroUsize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
+use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
@@ -26,7 +27,7 @@ pub struct PrintedPieceId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[derive(struct_patch::Patch)]
+#[derive(Patch)]
 #[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 #[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
@@ -81,6 +82,7 @@ impl Identity for PrintedPiece {
 
 impl Entity for PrintedPiece {
     const TABLE: &'static str = "printed_pieces";
+
     type Context = ();
     type New = NewPrintedPiece;
     type Patch = PrintedPiecePatch;
@@ -224,7 +226,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
             current_version_id,
             last_version_number: Positive::new(1)?,
         }
-        .validate(&())?;
+        .validate(&Default::default())?;
 
         let record: Record<PrintedPiece> = sqlx::query_as(
             "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
@@ -242,7 +244,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
             description: new.description.clone(),
             file_id: new.file_id,
         }
-        .validate(&())?;
+        .validate(&Default::default())?;
 
         sqlx::query(
             "INSERT INTO printed_piece_versions (id, printed_piece_id, number, description, file_id) \
@@ -261,6 +263,7 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(record)
     }
 
+    /// Fails with [`Error::ForeignKeyViolation`] when the current version of the piece `id` is none of its own.
     async fn context(&mut self, id: Option<PrintedPieceId>, row: &PrintedPiece) -> Result<(), Error> {
         if let Some(piece_id) = id {
             sqlx::query("SELECT FROM printed_piece_versions WHERE printed_piece_id = $1 AND id = $2 FOR KEY SHARE")
@@ -274,8 +277,8 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(())
     }
 
-    /// Changes the piece as [`Repository::update`] does. Fails with [`Error::ForeignKeyViolation`] when the current
-    /// version is none of its own, and [`Error::UniqueViolation`] when another piece has its reference.
+    /// Stores the piece's reference and current version. Fails with [`Error::UniqueViolation`] when another piece has
+    /// its reference.
     async fn update(
         &mut self,
         id: PrintedPieceId,

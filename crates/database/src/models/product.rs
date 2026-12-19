@@ -5,6 +5,7 @@ use std::{collections::HashSet, num::NonZeroUsize};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
+use struct_patch::Patch;
 
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
@@ -32,7 +33,7 @@ pub struct ProductId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[derive(struct_patch::Patch)]
+#[derive(Patch)]
 #[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct Product {
     /// An entry of the product categories, such as Lampe.
@@ -72,59 +73,22 @@ pub struct NewProduct {
     pub name: Option<NonBlank>,
 }
 
-/// The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-#[cfg_attr(feature = "utoipa", schema(as = ProductPatch))]
-pub struct ProductPatchRequest {
-    /// Its category, as [`NewProduct::category`] gives it.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(
-        feature = "utoipa",
-        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
-    )]
-    pub category: Option<ReferentialEntryRef<ProductCategories>>,
-    /// Its collection, as [`NewProduct::collection`] gives it.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(
-        feature = "utoipa",
-        schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)
-    )]
-    pub collection: Option<ReferentialEntryRef<Collections>>,
-    /// Its own name. A renamed product keeps its code; a product given its first name gets one.
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub name: Option<Option<NonBlank>>,
-    /// One of the product's versions, which becomes current.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub current_version_id: Option<ProductVersionId>,
-}
-
 impl Identity for Product {
     type Id = ProductId;
 }
 
 impl Entity for Product {
     const TABLE: &'static str = "products";
+
     type Context = Option<Code>;
+    type New = NewProduct;
+    type Patch = ProductPatch;
+
     fn validate(mut self, code: &Self::Context) -> Result<Validated<Self>, Error> {
         self.code = self.name.as_ref().and(code.clone());
 
         Ok(Validated::new(self))
     }
-    type New = NewProduct;
-    type Patch = ProductPatch;
 }
 
 impl Product {
@@ -154,7 +118,7 @@ impl Product {
 impl<C: Connection> Handle<'_, C, Product, AsRepository> {
     /// The code of a product newly named `name`: its abbreviation, numbered when another product has it. Fails with
     /// [`Error::InvalidValue`] when `name` has no letter to make a code from.
-    async fn code_of(mut self, name: &NonBlank) -> Result<Code, Error> {
+    async fn code(mut self, name: &NonBlank) -> Result<Code, Error> {
         let taken: HashSet<Code> = sqlx::query_scalar("SELECT code FROM products WHERE code IS NOT NULL")
             .fetch_all(self.executor())
             .await?
@@ -245,6 +209,9 @@ impl<C: Connection> Repository<Product> for C {
         })
     }
 
+    /// The code of the product's name, a new one when it gets its first name. Fails with
+    /// [`Error::ForeignKeyViolation`] when the current version of the product `id` is none of its own, and
+    /// [`Error::InvalidValue`] when its first name has no letter to make a code from.
     async fn context(&mut self, id: Option<ProductId>, row: &Product) -> Result<Option<Code>, Error> {
         if let (Some(product_id), Some(version_id)) = (id, row.current_version_id) {
             sqlx::query("SELECT FROM product_versions WHERE product_id = $1 AND id = $2 FOR KEY SHARE")
@@ -256,7 +223,7 @@ impl<C: Connection> Repository<Product> for C {
         }
 
         match (&row.name, &row.code) {
-            (Some(name), None) => Ok(Some(self.repository::<Product>().code_of(name).await?)),
+            (Some(name), None) => Ok(Some(self.repository::<Product>().code(name).await?)),
             _ => Ok(row.code.clone()),
         }
     }

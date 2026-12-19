@@ -282,6 +282,7 @@ impl Expandable for Machine {
 
 impl Entity for Machine {
     const TABLE: &'static str = "machines";
+
     type Context = ();
     type New = Validated<Self>;
     type Patch = MachinePatch;
@@ -703,15 +704,11 @@ mod tests {
         .unwrap();
 
         let mut database = Database::from(pool);
-        let new = machine(549, 45, 0).validate(&()).unwrap();
+        let new = machine(549, 45, 0).validate(&Default::default()).unwrap();
 
         let id = database.repository::<Machine>().insert(&new).await.unwrap().id;
 
-        let inserted = database
-            .repository::<Expanded<Machine>>()
-            .fetch_by_id(id)
-            .await
-            .unwrap();
+        let inserted = database.repository::<Machine>().expand().fetch_by_id(id).await.unwrap();
 
         assert_eq!(inserted.entity.nickname, NonBlank::new("Bambi").unwrap());
         assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P1S").unwrap());
@@ -729,16 +726,13 @@ mod tests {
             .unwrap()
             .id;
 
-        let updated = database
-            .repository::<Expanded<Machine>>()
-            .fetch_by_id(id)
-            .await
-            .unwrap();
+        let updated = database.repository::<Machine>().expand().fetch_by_id(id).await.unwrap();
 
         assert_eq!(updated.entity.nickname, NonBlank::new("Pool machine").unwrap());
 
         let fetched = database
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .fetch_by_id(inserted.id)
             .await
             .unwrap();
@@ -750,7 +744,8 @@ mod tests {
         let id = transaction.repository::<Machine>().insert(&new).await.unwrap().id;
 
         let inserted = transaction
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .fetch_by_id(id)
             .await
             .unwrap();
@@ -770,7 +765,8 @@ mod tests {
             .id;
 
         let updated = transaction
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .fetch_by_id(id)
             .await
             .unwrap();
@@ -778,7 +774,8 @@ mod tests {
         assert_eq!(updated.entity.nickname, NonBlank::new("Transaction machine").unwrap());
 
         let fetched = transaction
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .fetch_by_id(inserted.id)
             .await
             .unwrap();
@@ -801,7 +798,7 @@ mod tests {
         .unwrap();
 
         let mut database = Database::from(pool);
-        let new = machine(549, 45, 0).validate(&()).unwrap();
+        let new = machine(549, 45, 0).validate(&Default::default()).unwrap();
 
         let inserted = database.repository::<Machine>().insert(&new).await.unwrap();
 
@@ -842,13 +839,15 @@ mod tests {
         let page_size = NonZeroUsize::new(2).unwrap();
 
         let many = database
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .fetch_many(&[ids[2], ids[0], MachineId(0)])
             .await
             .unwrap();
 
         let first = database
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .fetch_page(PageQuery::Page {
                 limit: page_size,
                 offset: 0,
@@ -857,7 +856,8 @@ mod tests {
             .unwrap();
 
         let last = database
-            .repository::<Expanded<Machine>>()
+            .repository::<Machine>()
+            .expand()
             .fetch_page(PageQuery::Page {
                 limit: page_size,
                 offset: 2,
@@ -898,7 +898,7 @@ mod tests {
                         name: name(city),
                         ..environment(dec!(0.2), dec!(0.35), 0)
                     }
-                    .validate(&())
+                    .validate(&Default::default())
                     .unwrap(),
                 )
                 .await
@@ -909,7 +909,7 @@ mod tests {
 
         let printer = database
             .repository::<MachineModel>()
-            .insert(&machine_model(100, 500, 0).validate(&()).unwrap())
+            .insert(&machine_model(100, 500, 0).validate(&Default::default()).unwrap())
             .await
             .unwrap();
 

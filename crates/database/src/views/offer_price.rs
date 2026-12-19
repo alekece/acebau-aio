@@ -130,7 +130,7 @@ mod tests {
 
         let filament_offer_id = database
             .repository::<Offer>()
-            .insert(&filament_offer.clone().validate(&()).unwrap())
+            .insert(&filament_offer.clone().validate(&Default::default()).unwrap())
             .await
             .unwrap()
             .id;
