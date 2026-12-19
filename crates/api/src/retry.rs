@@ -61,7 +61,7 @@ pub struct RetryPolicy {
 }
 
 impl RetryPolicy {
-    /// Sends each request up to `attempts` times, waiting as `backoff` says before each new attempt.
+    /// Sends each request up to `attempts` times, and at least once, waiting as `backoff` says before each new attempt.
     pub fn new(attempts: usize, backoff: Backoff) -> Self {
         Self {
             attempts_left: attempts.saturating_sub(1),
