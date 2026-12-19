@@ -15,9 +15,8 @@ use acebau_database::{
     },
     types::{NonBlank, SkuBuilder, SkuPattern},
     views::{
-        FileListing, FileListingFilter, ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures,
-        ProductVariantFiguresFilter, ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec,
-        SkuSpecFilter,
+        ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
+        ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -364,23 +363,11 @@ pub async fn create_product_version(
     Json(new): Json<NewProductVersion>,
 ) -> Result<(StatusCode, Json<ProductVersionRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
-    let inherits_files = new.copy_files || new.copy_variants;
+    let input = (product_id, new);
 
-    let record = transaction
-        .repository::<ProductVersion>()
-        .insert(&(product_id, new))
-        .await?;
+    let record = transaction.repository::<ProductVersion>().insert(&input).await?;
 
-    if inherits_files {
-        let filter = FileListingFilter {
-            product_version_id: Some(record.id),
-        };
-
-        for listing in transaction.view::<FileListing>().find(filter).await? {
-            files.require_content(&listing.file).await?;
-        }
-    }
-
+    files.check_version_copy(&mut transaction, &record, &input.1).await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))

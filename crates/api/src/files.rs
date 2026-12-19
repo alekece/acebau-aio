@@ -5,7 +5,10 @@ use std::collections::HashMap;
 
 use acebau_database::{
     Connection, Database, Error, Record,
-    models::{File, FileField, FileId, FilePatch, FileType},
+    models::{
+        File, FileField, FileId, FilePatch, FileType, NewProductVersion, ProductVariant, ProductVariantFilter,
+        ProductVersion, ProductVersionFile, ProductVersionFileFilter,
+    },
     views::FileListing,
 };
 use acebau_storage::{Error as StorageError, Storage, StorageKey};
@@ -154,8 +157,45 @@ impl Files {
         Ok(())
     }
 
+    /// Checks the content inherited by a new product version before its creation commits.
+    pub async fn check_version_copy(
+        &self,
+        transaction: &mut impl Connection,
+        version: &Record<ProductVersion>,
+        new: &NewProductVersion,
+    ) -> Result<(), ErrorResponse> {
+        let mut ids = Vec::new();
+
+        if new.copy_files {
+            let attachments = transaction
+                .repository::<ProductVersionFile>()
+                .find(ProductVersionFileFilter::from_product_version(version.id))
+                .await?;
+
+            ids.extend(version.model_file_id);
+            ids.extend(attachments.iter().map(|link| link.file_id));
+        }
+
+        if new.copy_variants {
+            let variants = transaction
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::from_product_version(version.id))
+                .await?;
+
+            ids.extend(variants.iter().filter_map(|variant| variant.photo_file_id));
+        }
+
+        if !ids.is_empty() {
+            for file in transaction.repository::<File>().fetch_many(&ids).await? {
+                self.require_content(&file).await?;
+            }
+        }
+
+        Ok(())
+    }
+
     /// An inherited or selected reference is valid only while its content is available.
-    pub async fn require_content(&self, file: &File) -> Result<(), ErrorResponse> {
+    async fn require_content(&self, file: &File) -> Result<(), ErrorResponse> {
         if Self::content(&self.storage, file).await?.is_none() {
             return Err(ErrorResponse::unknown_reference());
         }
