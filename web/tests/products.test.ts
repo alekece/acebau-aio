@@ -1154,7 +1154,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 		await api.POST('/api/machine-models', {
 			body: {
 				brand: 'Bolt Lab',
-				name: 'P1S',
+				name: 'P200',
 				power_consumption: '1000',
 				average_lifetime: '36000000',
 				maintenance_cost: '0'
@@ -1164,7 +1164,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	created(
 		await api.POST('/api/machines', {
 			body: {
-				nickname: 'Bambi',
+				nickname: 'Basil',
 				machine_model_id: machineModel.id,
 				environment_id: 1,
 				purchase_price: '0',

@@ -463,7 +463,7 @@ mod tests {
     /// A machine bought `price` € with `parts` € of parts, having printed `printed` hours.
     fn machine(price: u32, parts: u32, printed: u32) -> Machine {
         Machine {
-            nickname: NonBlank::new("Bambi").unwrap(),
+            nickname: NonBlank::new("Basil").unwrap(),
             machine_model_id: MachineModelId(1),
             environment_id: EnvironmentId(1),
             purchase_price: NonNegative::new(Price::from_euros(price)).unwrap(),
@@ -479,7 +479,7 @@ mod tests {
     fn machine_model(power: u32, lifetime: u32, maintenance: u32) -> MachineModel {
         MachineModel {
             brand: NonBlank::new("Bolt Lab").unwrap(),
-            name: NonBlank::new("P1S").unwrap(),
+            name: NonBlank::new("P200").unwrap(),
             power_consumption: Positive::new(Power::from_watts(power)).unwrap(),
             average_lifetime: Positive::new(Time::from_hours(lifetime)).unwrap(),
             maintenance_cost: Some(NonNegative::new(PricePerPeriod::from_euros_per_year(maintenance)).unwrap()),
@@ -518,21 +518,21 @@ mod tests {
 
     #[test]
     fn hourly_cost_adds_the_machine_and_its_share_of_the_fixed_costs() {
-        let bambi = machine(549, 45, 0);
-        let p1s = machine_model(110, 21_900, 55);
+        let basil = machine(549, 45, 0);
+        let p200 = machine_model(110, 21_900, 55);
         let lodge = environment(dec!(0.21), dec!(0.35), 450);
         let overhead = Settings::default().overhead_rate;
 
-        let shared = expanded(bambi.clone(), p1s.clone(), lodge.clone(), 2)
+        let shared = expanded(basil.clone(), p200.clone(), lodge.clone(), 2)
             .hourly_cost(overhead)
             .and_then(|cost| cost.carried())
             .unwrap();
-        let alone = expanded(bambi.clone(), p1s.clone(), lodge, 1)
+        let alone = expanded(basil.clone(), p200.clone(), lodge, 1)
             .hourly_cost(overhead)
             .and_then(|cost| cost.carried())
             .unwrap();
 
-        let machine_only = expanded(bambi, p1s, environment(dec!(0.21), dec!(0.35), 0), 2)
+        let machine_only = expanded(basil, p200, environment(dec!(0.21), dec!(0.35), 0), 2)
             .hourly_cost(overhead)
             .and_then(|cost| cost.carried())
             .unwrap();
@@ -573,17 +573,17 @@ mod tests {
 
     #[test]
     fn hourly_cost_counts_undefined_values_as_0() {
-        let mut bambi = machine(8760, 0, 0);
+        let mut basil = machine(8760, 0, 0);
         let mut model = machine_model(100, 8760, 0);
         let mut place = environment(dec!(0.2), dec!(1), 0);
         let overhead = NonNegative::new(Scalar::from_number(1)).unwrap();
 
-        bambi.additional_parts = None;
+        basil.additional_parts = None;
         model.maintenance_cost = None;
         place.fixed_costs = None;
 
         assert_eq!(
-            expanded(bambi, model, place, 1)
+            expanded(basil, model, place, 1)
                 .hourly_cost(overhead)
                 .and_then(|cost| cost.carried()),
             Ok(PricePerTime::from_euros_per_hour(dec!(2.04)))
@@ -645,12 +645,12 @@ mod tests {
     #[test]
     fn machines_deserialize_only_when_valid_with_optional_fields_left_out_defaulting() {
         let machine: Machine = serde_json::from_str(
-            r#"{"nickname": " Bambi ", "machine_model_id": 1, "environment_id": 2, "purchase_price": "549",
+            r#"{"nickname": " Basil ", "machine_model_id": 1, "environment_id": 2, "purchase_price": "549",
                 "nozzle_diameter": "400", "purchase_date": "2025-03-14", "printed_time": "8000"}"#,
         )
         .unwrap();
 
-        assert_eq!(machine.nickname.as_str(), "Bambi");
+        assert_eq!(machine.nickname.as_str(), "Basil");
         assert_eq!(machine.environment_id, EnvironmentId(2));
         assert_eq!(machine.additional_parts, None);
         assert_eq!(machine.state, MachineState::Available);
@@ -695,7 +695,7 @@ mod tests {
     async fn accessors_insert_update_and_read_expanded_machines(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P200', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) \
              VALUES ('Lodge', 0.2, 0.5, 20)",
         )
@@ -708,8 +708,8 @@ mod tests {
 
         let inserted = database.repository::<Machine>().expand().insert(&new).await.unwrap();
 
-        assert_eq!(inserted.entity.nickname, NonBlank::new("Bambi").unwrap());
-        assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P1S").unwrap());
+        assert_eq!(inserted.entity.nickname, NonBlank::new("Basil").unwrap());
+        assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P200").unwrap());
         assert_eq!(inserted.metadata.environment.name, NonBlank::new("Lodge").unwrap());
 
         let patch = MachinePatch {
@@ -771,7 +771,7 @@ mod tests {
     async fn deleting_a_machine_touches_nothing(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P200', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) \
              VALUES ('Lodge', 0.2, 0.5, 20)",
         )
@@ -802,7 +802,7 @@ mod tests {
     async fn expanded_machines_are_read_by_their_ids_and_page_by_page(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P200', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) VALUES ('Lodge', 0.2, 0.5, 20)",
         )
         .execute(&pool)
@@ -811,7 +811,7 @@ mod tests {
 
         let ids: Vec<MachineId> = sqlx::query_scalar(
             "INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
-             printed_time) SELECT n, 1, 1, 0, 400, 0 FROM unnest(ARRAY['Bambi', 'Alpha', 'Zeta']) AS n RETURNING id",
+             printed_time) SELECT n, 1, 1, 0, 400, 0 FROM unnest(ARRAY['Basil', 'Alpha', 'Zeta']) AS n RETURNING id",
         )
         .fetch_all(&pool)
         .await
@@ -854,13 +854,13 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        assert_eq!(nicknames(&many), ["Bambi", "Zeta"]);
+        assert_eq!(nicknames(&many), ["Basil", "Zeta"]);
         assert_eq!(
             many[0].metadata.machines_in_environment.get(),
             3,
             "the count spans every machine of the environment"
         );
-        assert_eq!(nicknames(&first.records), ["Alpha", "Bambi"]);
+        assert_eq!(nicknames(&first.records), ["Alpha", "Basil"]);
         assert_eq!(nicknames(&last.records), ["Zeta"]);
         assert_eq!((first.total, last.total), (3, 3));
         assert_eq!((first.next, last.next), (Some(2), None));

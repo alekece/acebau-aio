@@ -1758,7 +1758,7 @@ export interface components {
 		 * @description The identifier of a machine.
 		 */
 		MachineId: number;
-		/** @description A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT. */
+		/** @description A printer model machines are bought as, such as the Bolt Lab H500. Prices exclude VAT. */
 		MachineModel: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
 			average_lifetime: components['schemas']['Positive_Time'];

@@ -345,7 +345,7 @@ mod tests {
 
         let machine_model_id = sqlx::query_scalar(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 200, 78840000) RETURNING id",
+             VALUES ('Bolt Lab', 'P200', 200, 78840000) RETURNING id",
         )
         .fetch_one(database.executor())
         .await
@@ -398,7 +398,7 @@ mod tests {
 
         let profiles: Vec<PrintProfileId> = sqlx::query_scalar(
             "WITH model AS (INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 200, 78840000) RETURNING id) \
+             VALUES ('Bolt Lab', 'P200', 200, 78840000) RETURNING id) \
              INSERT INTO print_profiles (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, \
              filament_mass, pieces_per_plate, quality) \
              SELECT $1, model.id, diameter, 5040, 70, 1, 5 FROM model, unnest(ARRAY[400, 600]) AS diameter \

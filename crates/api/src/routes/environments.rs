@@ -536,11 +536,11 @@ mod tests {
         let annex = app.create("/api/environments", &environment("Annexe")).await;
         let uri = format!("/api/environments/{}", workshop["id"]);
         let model =
-            json!({ "brand": "Bolt Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
+            json!({ "brand": "Bolt Lab", "name": "P200", "power_consumption": "200", "average_lifetime": "78840000" });
         let model = app.create("/api/machine-models", &model).await;
         let mut machines = Vec::new();
 
-        for nickname in ["Bambi", "Alpha"] {
+        for nickname in ["Basil", "Alpha"] {
             let machine = json!({
                 "nickname": nickname,
                 "machine_model_id": model["id"],
@@ -613,7 +613,7 @@ mod tests {
                 {
                     "kind": "machine",
                     "id": machines[0]["id"],
-                    "label": "Bambi",
+                    "label": "Basil",
                     "parents": [],
                     "effect": "deleted",
                     "field": "environment_id",
@@ -734,10 +734,10 @@ mod tests {
         let uri = format!("/api/environments/{environment_id}");
         let annex = app.create("/api/environments", &environment("Annexe")).await;
         let model =
-            json!({ "brand": "Bolt Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
+            json!({ "brand": "Bolt Lab", "name": "P200", "power_consumption": "200", "average_lifetime": "78840000" });
         let model = app.create("/api/machine-models", &model).await;
         let machine = json!({
-            "nickname": "Bambi",
+            "nickname": "Basil",
             "machine_model_id": model["id"],
             "environment_id": environment_id,
             "purchase_price": "549",

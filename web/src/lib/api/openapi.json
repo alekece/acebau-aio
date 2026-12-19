@@ -8901,7 +8901,7 @@
       },
       "MachineModel": {
         "type": "object",
-        "description": "A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT.",
+        "description": "A printer model machines are bought as, such as the Bolt Lab H500. Prices exclude VAT.",
         "required": [
           "brand",
           "name",
@@ -8998,7 +8998,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT.",
+            "description": "A printer model machines are bought as, such as the Bolt Lab H500. Prices exclude VAT.",
             "required": [
               "brand",
               "name",

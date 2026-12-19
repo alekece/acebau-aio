@@ -8,9 +8,9 @@ type NewMachineModel = components['schemas']['MachineModel'];
 
 const LIST = '/machines?tab=models';
 
-const p1s: NewMachineModel = {
+const p200: NewMachineModel = {
 	brand: 'Bolt Lab',
-	name: 'P1S',
+	name: 'P200',
 	power_consumption: '110',
 	average_lifetime: '90000000',
 	maintenance_cost: '55'
@@ -58,16 +58,16 @@ function rows(page: Page) {
 
 test('lists models with sorting, search and pages of 15 rows', async ({ page, api }) => {
 	await addModels(api, [
-		p1s,
+		p200,
 		{
 			brand: 'Printwell',
-			name: 'MK3S+',
+			name: 'M30+',
 			power_consumption: '80',
 			average_lifetime: '108000000',
 			maintenance_cost: '80'
 		},
 		...Array.from({ length: 15 }, (_, index) => ({
-			...p1s,
+			...p200,
 			brand: 'Cubeprint',
 			name: `K${String(index + 1).padStart(2, '0')}`,
 			power_consumption: String(200 + index)
@@ -90,7 +90,7 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page, ap
 
 	await page.getByPlaceholder('Rechercher…').fill('printwell');
 	await expect(rows(page)).toHaveCount(1);
-	await expect(rows(page).first()).toContainText('MK3S+');
+	await expect(rows(page).first()).toContainText('M30+');
 	await expect(rows(page).first()).toContainText(/30\s000\sh/);
 });
 
@@ -99,11 +99,11 @@ test('searches models in the units they are shown in and sorts close decimals ex
 	api
 }) => {
 	await addModels(api, [
-		{ ...p1s, brand: 'Anvil', name: 'Higher', power_consumption: '200.000000000000001' },
+		{ ...p200, brand: 'Anvil', name: 'Higher', power_consumption: '200.000000000000001' },
 		{
-			...p1s,
+			...p200,
 			brand: 'Bolt Lab',
-			name: 'H2D',
+			name: 'H500',
 			power_consumption: '200',
 			average_lifetime: '78840000'
 		}
@@ -114,12 +114,12 @@ test('searches models in the units they are shown in and sorts close decimals ex
 	for (const shown of ['21900', '21 900', '21 900 h']) {
 		await page.getByPlaceholder('Rechercher…').fill(shown);
 		await expect(rows(page)).toHaveCount(1);
-		await expect(rows(page).first()).toContainText('H2D');
+		await expect(rows(page).first()).toContainText('H500');
 	}
 
 	await page.getByPlaceholder('Rechercher…').fill('');
 	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
-	await expect(rows(page).first()).toContainText('H2D');
+	await expect(rows(page).first()).toContainText('H500');
 	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
 	await expect(rows(page).first()).toContainText('Higher');
 });
@@ -128,7 +128,7 @@ test('shows the last page left when deleting the only row of a page', async ({ p
 	await addModels(
 		api,
 		Array.from({ length: 16 }, (_, index) => ({
-			...p1s,
+			...p200,
 			name: `K${String(index + 1).padStart(2, '0')}`
 		}))
 	);
@@ -147,7 +147,7 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	page,
 	api
 }) => {
-	await addModels(api, [p1s]);
+	await addModels(api, [p200]);
 
 	const saved = savedModels(page);
 	let startRename!: () => void;
@@ -166,7 +166,7 @@ test('reopening a model waits for its save from the page left, so no save undoes
 		return route.fallback();
 	});
 
-	await page.locator('#model-name').fill('P1S Combo');
+	await page.locator('#model-name').fill('P200 Plus');
 	await page.locator('#model-name').press('Tab');
 	await renameStarted;
 	await page.getByRole('link', { name: 'Modèles' }).click();
@@ -176,15 +176,15 @@ test('reopening a model waits for its save from the page left, so no save undoes
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
 	finishRename();
 
-	await expect(page.locator('#model-name')).toHaveValue('P1S Combo');
+	await expect(page.locator('#model-name')).toHaveValue('P200 Plus');
 	await page.locator('#model-maintenance').fill('70');
 	await page.locator('#model-maintenance').press('Tab');
 
 	await expect.poll(() => saved.length).toBe(2);
-	expect(saved).toEqual([{ name: 'P1S Combo' }, { maintenance_cost: '70' }]);
+	expect(saved).toEqual([{ name: 'P200 Plus' }, { maintenance_cost: '70' }]);
 	await expect
 		.poll(async () => model(api, 1))
-		.toMatchObject({ name: 'P1S Combo', maintenance_cost: '70' });
+		.toMatchObject({ name: 'P200 Plus', maintenance_cost: '70' });
 });
 
 test('adds a model in kilowatts, edits it on its page and deletes it from the list', async ({
@@ -201,7 +201,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	const dialog = page.getByRole('dialog');
 
 	await dialog.locator('#model-brand').fill('Bolt Lab');
-	await dialog.locator('#model-name').fill('H2D');
+	await dialog.locator('#model-name').fill('H500');
 	await dialog.getByRole('button', { name: 'W', exact: true }).click();
 	await page.getByRole('menuitemradio', { name: 'kW' }).click();
 	await dialog.locator('#model-power').fill('0.2');
@@ -210,7 +210,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
-	await expect(page.getByRole('heading', { name: 'Bolt Lab H2D' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Bolt Lab H500' })).toBeVisible();
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
 	expect(saved[0]).toMatchObject({
 		power_consumption: '200',
@@ -230,18 +230,18 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 
 	await page.getByRole('link', { name: 'Modèles' }).click();
 
-	const h2d = rows(page).filter({ hasText: 'H2D' });
+	const h500 = rows(page).filter({ hasText: 'H500' });
 
-	await expect(h2d).toContainText(/200\sW/);
-	await expect(h2d).toContainText(/21\s900\sh/);
-	await h2d.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(h500).toContainText(/200\sW/);
+	await expect(h500).toContainText(/21\s900\sh/);
+	await h500.getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText('La suppression est définitive.');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(h2d).toHaveCount(0);
+	await expect(h500).toHaveCount(0);
 	expect(await models(api)).toHaveLength(0);
 });
 
@@ -254,7 +254,7 @@ test('saves a cleared maintenance as null on creation and on the page', async ({
 	const dialog = page.getByRole('dialog');
 
 	await dialog.locator('#model-brand').fill('Bolt Lab');
-	await dialog.locator('#model-name').fill('H2D');
+	await dialog.locator('#model-name').fill('H500');
 	await dialog.locator('#model-power').fill('200');
 	await dialog.locator('#model-lifetime').fill('21900');
 	await dialog.locator('#model-maintenance').fill('');
@@ -278,29 +278,29 @@ test('saves a cleared maintenance as null on creation and on the page', async ({
 });
 
 test('duplicates a model through the dialog, then opens the copy', async ({ page, api }) => {
-	await addModels(api, [p1s]);
+	await addModels(api, [p200]);
 
 	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 
 	const dialog = page.getByRole('dialog');
 
-	await expect(dialog.locator('#model-name')).toHaveValue('P1S (copie)');
+	await expect(dialog.locator('#model-name')).toHaveValue('P200 (copie)');
 	await expect(dialog.locator('#model-lifetime')).toHaveValue('25000');
 	await expect(dialog.locator('#model-maintenance')).toHaveValue('55');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/models\/2$/);
-	await expect(page.getByRole('heading', { name: 'Bolt Lab P1S (copie)' })).toBeVisible();
-	expect(await model(api, 2)).toMatchObject({ ...p1s, name: 'P1S (copie)' });
+	await expect(page.getByRole('heading', { name: 'Bolt Lab P200 (copie)' })).toBeVisible();
+	expect(await model(api, 2)).toMatchObject({ ...p200, name: 'P200 (copie)' });
 });
 
 test('says why a model request failed from its error code', async ({ page, api }) => {
-	await addModels(api, [p1s, { ...p1s, name: 'H2D' }]);
+	await addModels(api, [p200, { ...p200, name: 'H500' }]);
 
 	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
-	await page.getByRole('dialog').locator('#model-name').fill('P1S');
+	await page.getByRole('dialog').locator('#model-name').fill('P200');
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
@@ -308,11 +308,11 @@ test('says why a model request failed from its error code', async ({ page, api }
 	expect(await models(api)).toHaveLength(2);
 
 	await page.goto('/machines/models/2');
-	await page.locator('#model-name').fill('P1S');
+	await page.locator('#model-name').fill('P200');
 	await page.locator('#model-name').press('Tab');
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Bolt Lab H2D' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Bolt Lab H500' })).toBeVisible();
 
 	await page.goto('/machines/models/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();

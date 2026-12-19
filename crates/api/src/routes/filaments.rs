@@ -501,7 +501,7 @@ mod tests {
             .json(
                 "PATCH",
                 &uri,
-                &json!({ "kind": { "name": "PLA Galaxy" }, "shade": "#5c4033", "note": "Bobine carton" }),
+                &json!({ "kind": { "name": "PLA Glitter" }, "shade": "#5c4033", "note": "Bobine carton" }),
             )
             .await;
 
@@ -509,7 +509,7 @@ mod tests {
         assert_eq!(updated["colour"], "Café", "fields left out keep their value");
         assert_eq!(
             updated["kind_id"],
-            filament_kind(&app, "PLA Galaxy").await,
+            filament_kind(&app, "PLA Glitter").await,
             "a new kind joins the filament kinds"
         );
         assert_eq!(updated["shade"], "#5c4033");

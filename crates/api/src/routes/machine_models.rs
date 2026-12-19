@@ -197,18 +197,18 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn machine_models_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let app = TestApp::new(pool);
-        let h2d = model(" Bolt Lab ", " H2D ");
+        let h500 = model(" Bolt Lab ", " H500 ");
 
-        let (status, created) = app.json("POST", "/api/machine-models", &h2d).await;
+        let (status, created) = app.json("POST", "/api/machine-models", &h500).await;
 
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(created["brand"], "Bolt Lab");
-        assert_eq!(created["name"], "H2D");
+        assert_eq!(created["name"], "H500");
         assert_eq!(created["power_consumption"], "200");
         assert_eq!(created["average_lifetime"], "78840000");
         assert_eq!(created["maintenance_cost"], Value::Null);
 
-        for body in [model("Printwell", "MK3S+"), model("Bolt Lab", "P1S")] {
+        for body in [model("Printwell", "M30+"), model("Bolt Lab", "P200")] {
             let (status, _) = app.json("POST", "/api/machine-models", &body).await;
 
             assert_eq!(status, StatusCode::CREATED);
@@ -226,9 +226,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                json!(["Bolt Lab", "H2D"]),
-                json!(["Bolt Lab", "P1S"]),
-                json!(["Printwell", "MK3S+"])
+                json!(["Bolt Lab", "H500"]),
+                json!(["Bolt Lab", "P200"]),
+                json!(["Printwell", "M30+"])
             ]
         );
 
@@ -238,7 +238,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(updated["maintenance_cost"], "165.50");
         assert_eq!(updated["power_consumption"], "200", "fields left out keep their value");
-        assert_eq!(updated["name"], "H2D");
+        assert_eq!(updated["name"], "H500");
 
         let (status, unchanged) = app.json("PATCH", &uri, &json!({})).await;
 
@@ -282,7 +282,7 @@ mod tests {
         ];
 
         for (field, value) in &invalid_values {
-            let mut body = model("Bolt Lab", "H2D");
+            let mut body = model("Bolt Lab", "H500");
 
             body[field] = value.clone();
             let (status, error) = app.json("POST", "/api/machine-models", &body).await;
@@ -295,8 +295,8 @@ mod tests {
 
         assert_eq!(list, json!({ "records": [], "total": 0 }));
 
-        let h2d = model("Bolt Lab", "H2D");
-        let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;
+        let h500 = model("Bolt Lab", "H500");
+        let (_, created) = app.json("POST", "/api/machine-models", &h500).await;
         let uri = format!("/api/machine-models/{}", created["id"]);
 
         for (field, value) in invalid_values {
@@ -324,15 +324,15 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn model_brands_and_names_are_unique_together(pool: PgPool) {
         let app = TestApp::new(pool);
-        let h2d = model("Bolt Lab", "H2D");
-        let cubeprint = model("Cubeprint", "H2D");
-        let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;
+        let h500 = model("Bolt Lab", "H500");
+        let cubeprint = model("Cubeprint", "H500");
+        let (_, created) = app.json("POST", "/api/machine-models", &h500).await;
         let (status, other) = app.json("POST", "/api/machine-models", &cubeprint).await;
 
         assert_eq!(status, StatusCode::CREATED, "another brand may use the same name");
 
-        let spaced_h2d = model(" Bolt Lab ", " H2D ");
-        let (status, error) = app.json("POST", "/api/machine-models", &spaced_h2d).await;
+        let spaced_h500 = model(" Bolt Lab ", " H500 ");
+        let (status, error) = app.json("POST", "/api/machine-models", &spaced_h500).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
@@ -373,14 +373,14 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_a_model_lists_then_deletes_its_machines_and_print_profiles(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = app.create("/api/machine-models", &model("Bolt Lab", "P1S")).await;
-        let a1 = app.create("/api/machine-models", &model("Bolt Lab", "A1")).await;
-        let p1s_uri = format!("/api/machine-models/{}", p1s["id"]);
+        let p200 = app.create("/api/machine-models", &model("Bolt Lab", "P200")).await;
+        let a100 = app.create("/api/machine-models", &model("Bolt Lab", "A100")).await;
+        let p200_uri = format!("/api/machine-models/{}", p200["id"]);
         let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
         let environment = app.create("/api/environments", &environment).await;
         let machine = json!({
-            "nickname": "Bambi",
-            "machine_model_id": p1s["id"],
+            "nickname": "Basil",
+            "machine_model_id": p200["id"],
             "environment_id": environment["id"],
             "purchase_price": "549",
             "nozzle_diameter": "400",
@@ -393,19 +393,19 @@ mod tests {
         let piece_version = &piece["current_version"]["id"];
         let profiles_uri = format!("/api/printed-pieces/{}/versions/{piece_version}/profiles", piece["id"]);
         let profile = json!({
-            "machine_model_id": p1s["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
+            "machine_model_id": p200["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
         });
         let profile = app.create(&profiles_uri, &profile).await;
 
         assert_eq!(
-            app.get(&format!("{p1s_uri}/deletion-impact")).await,
+            app.get(&format!("{p200_uri}/deletion-impact")).await,
             (
                 StatusCode::OK,
                 json!([
                     {
                         "kind": "machine",
                         "id": machine["id"],
-                        "label": "Bambi",
+                        "label": "Basil",
                         "parents": [],
                         "effect": "deleted",
                         "field": "machine_model_id",
@@ -414,7 +414,7 @@ mod tests {
                     {
                         "kind": "print_profile",
                         "id": profile["id"],
-                        "label": "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
+                        "label": "DESK-FOOT v1 · Bolt Lab P200 · 0.4 mm",
                         "parents": [
                             { "kind": "printed_piece", "id": piece["id"] },
                             { "kind": "printed_piece_version", "id": piece_version },
@@ -427,11 +427,11 @@ mod tests {
             )
         );
         assert_eq!(
-            app.get(&format!("/api/machine-models/{}/deletion-impact", a1["id"]))
+            app.get(&format!("/api/machine-models/{}/deletion-impact", a100["id"]))
                 .await,
             (StatusCode::OK, json!([]))
         );
-        assert_eq!(app.delete(&p1s_uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.delete(&p200_uri).await.0, StatusCode::NO_CONTENT);
         assert_eq!(
             app.get(&format!("/api/machines/{}", machine["id"])).await.0,
             StatusCode::NOT_FOUND
@@ -444,14 +444,14 @@ mod tests {
         pool: PgPool,
     ) {
         let app = TestApp::new(pool);
-        let p1s = app.create("/api/machine-models", &model("Bolt Lab", "P1S")).await;
-        let a1 = app.create("/api/machine-models", &model("Bolt Lab", "A1")).await;
-        let p1s_uri = format!("/api/machine-models/{}", p1s["id"]);
+        let p200 = app.create("/api/machine-models", &model("Bolt Lab", "P200")).await;
+        let a100 = app.create("/api/machine-models", &model("Bolt Lab", "A100")).await;
+        let p200_uri = format!("/api/machine-models/{}", p200["id"]);
         let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
         let environment = app.create("/api/environments", &environment).await;
         let machine = json!({
-            "nickname": "Bambi",
-            "machine_model_id": p1s["id"],
+            "nickname": "Basil",
+            "machine_model_id": p200["id"],
             "environment_id": environment["id"],
             "purchase_price": "549",
             "nozzle_diameter": "400",
@@ -468,9 +468,9 @@ mod tests {
                 "machine_model_id": model["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
             })
         };
-        let p1s_profile = app.create(&profiles_uri, &profile(&p1s)).await;
-        let a1_profile = app.create(&profiles_uri, &profile(&a1)).await;
-        let replaced_uri = format!("{p1s_uri}?replacement_id={}", a1["id"]);
+        let p200_profile = app.create(&profiles_uri, &profile(&p200)).await;
+        let a100_profile = app.create(&profiles_uri, &profile(&a100)).await;
+        let replaced_uri = format!("{p200_uri}?replacement_id={}", a100["id"]);
         let (status, error) = app.delete(&replaced_uri).await;
 
         assert_eq!(status, StatusCode::CONFLICT, "{error}");
@@ -479,8 +479,8 @@ mod tests {
             error["items"],
             json!([{
                     "kind": "print_profile",
-                    "id": p1s_profile["id"],
-                    "label": "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
+                    "id": p200_profile["id"],
+                    "label": "DESK-FOOT v1 · Bolt Lab P200 · 0.4 mm",
                     "parents": [
                         { "kind": "printed_piece", "id": piece["id"] },
                         { "kind": "printed_piece_version", "id": piece_version },
@@ -488,29 +488,29 @@ mod tests {
             }])
         );
         assert_eq!(
-            app.get(&p1s_uri).await.0,
+            app.get(&p200_uri).await.0,
             StatusCode::OK,
             "a refused replacement changes nothing"
         );
         assert_eq!(
-            app.delete(&format!("{profiles_uri}/{}", a1_profile["id"])).await.0,
+            app.delete(&format!("{profiles_uri}/{}", a100_profile["id"])).await.0,
             StatusCode::NO_CONTENT
         );
 
         let (status, body) = app.delete(&replaced_uri).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
-        assert_eq!(app.get(&p1s_uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(app.get(&p200_uri).await.0, StatusCode::NOT_FOUND);
         assert_eq!(
             app.get(&format!("/api/machines/{}", machine["id"])).await.1["machine_model_id"],
-            a1["id"]
+            a100["id"]
         );
 
         let (_, profiles) = app.get(&profiles_uri).await;
 
         assert_eq!(
             (&profiles[0]["id"], &profiles[0]["machine_model_id"]),
-            (&p1s_profile["id"], &a1["id"]),
+            (&p200_profile["id"], &a100["id"]),
             "the profile moves to the replacement"
         );
     }

@@ -674,8 +674,8 @@ pub(crate) struct Catalogue {
 }
 
 /// Stores a catalogue where the first of each pair of items is used and the second is not: the machine models 1, Bolt
-/// Lab P1S, and 2, A1; the materials 1, Câble textile in metres, and 2, Box by the piece; the filaments of
-/// [`store_filaments`]; and the suppliers 1, Loft Depot, and 2, Allshop. The P1S has the machine Bambi and the print
+/// Lab P200, and 2, A100; the materials 1, Câble textile in metres, and 2, Box by the piece; the filaments of
+/// [`store_filaments`]; and the suppliers 1, Loft Depot, and 2, Allshop. The P200 has the machine Basil and the print
 /// profile at a 0.4 mm nozzle of the first version of the piece DESK-FOOT. Loft Depot offers the material 1 and the
 /// filament 1, and the variant DESK-A of the first version of the product Lamp Orbit Desk takes the material 1 and the
 /// piece printed in the filament 1.
@@ -719,10 +719,10 @@ pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
     let (machine, print_profile, material_offer, filament_offer, material_line, piece_line) = sqlx::query_as(
         "WITH models AS ( \
              INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 1, 1), ('Bolt Lab', 'A1', 1, 1) RETURNING id \
+             VALUES ('Bolt Lab', 'P200', 1, 1), ('Bolt Lab', 'A100', 1, 1) RETURNING id \
          ), machine AS ( \
              INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
-             printed_time) SELECT 'Bambi', min(id), $1, 0, 400, 0 FROM models RETURNING id \
+             printed_time) SELECT 'Basil', min(id), $1, 0, 400, 0 FROM models RETURNING id \
          ), profile AS ( \
              INSERT INTO print_profiles (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, \
              filament_mass, pieces_per_plate, quality) SELECT $3, min(id), 400, 1, 1, 1, 1 FROM models RETURNING id \

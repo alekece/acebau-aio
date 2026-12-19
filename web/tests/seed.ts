@@ -67,7 +67,7 @@ export async function seed(baseUrl: string): Promise<void> {
 		await api.POST('/api/machine-models', {
 			body: {
 				brand: 'Bolt Lab',
-				name: 'X1 Carbon',
+				name: 'X300 Pro',
 				power_consumption: '350',
 				average_lifetime: '18000000',
 				maintenance_cost: '150'

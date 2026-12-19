@@ -432,9 +432,9 @@ mod tests {
 
         let machine_id: i64 = sqlx::query_scalar(
             "WITH model AS (INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 1, 1) RETURNING id) \
+             VALUES ('Bolt Lab', 'P200', 1, 1) RETURNING id) \
              INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
-             printed_time) SELECT 'Bambi', id, $1, 0, 400, 0 FROM model RETURNING id",
+             printed_time) SELECT 'Basil', id, $1, 0, 400, 0 FROM model RETURNING id",
         )
         .bind(workshop)
         .fetch_one(database.executor())
@@ -556,7 +556,7 @@ mod tests {
             Some(unused),
             workshop,
             &[
-                referring(ItemKind::Machine, machine_id, "Bambi", vec![], vec![]),
+                referring(ItemKind::Machine, machine_id, "Basil", vec![], vec![]),
                 referring(
                     ItemKind::ProductVersion,
                     desk_v1.0,
