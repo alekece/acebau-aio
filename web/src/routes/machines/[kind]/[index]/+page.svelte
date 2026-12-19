@@ -435,8 +435,15 @@
 
 <main class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
-		<div class="flex items-center gap-2">
+		<div class="flex flex-wrap items-center gap-3">
 			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+			{#if machine}
+				<StateSelect
+					state={machine.state}
+					{states}
+					onchange={(state: MachineState) => machine && changeState(machine, state)}
+				/>
+			{/if}
 		</div>
 		{#if autosave.status === 'failed'}
 			<p class="text-sm text-destructive">
@@ -448,16 +455,7 @@
 	</div>
 
 	{#if machine}
-		<section class="grid gap-3 sm:grid-cols-3">
-			<Figure label={m.state()}>
-				<span>
-					<StateSelect
-						state={machine.state}
-						{states}
-						onchange={(state: MachineState) => machine && changeState(machine, state)}
-					/>
-				</span>
-			</Figure>
+		<section class="grid gap-3 sm:grid-cols-2">
 			<!-- Figures are rounded for display only; the API calculates them exactly. -->
 			<Figure
 				label={m.machine_cost()}

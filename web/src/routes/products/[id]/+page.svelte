@@ -78,6 +78,7 @@
 		copyVariant,
 		deleteOption,
 		deleteVariant,
+		DEFAULT_ATTACHMENT_TYPE,
 		entryName,
 		listAttributes,
 		listEnvironments,
@@ -150,10 +151,9 @@
 	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
 	let environments = $state<Environment[]>([]);
 	// The names the fields offer, which a name typed in them joins.
-	let names = $state<{ categories: string[]; collections: string[]; fileTypes: string[] }>({
+	let names = $state<{ categories: string[]; collections: string[] }>({
 		categories: [],
-		collections: [],
-		fileTypes: []
+		collections: []
 	});
 	let form = $state<ProductForm>({
 		category: '',
@@ -215,7 +215,6 @@
 	const creatable = $derived(skuPreview?.status === 'free' || skuPreview?.status === 'numbered');
 	let addingFile = $state(false);
 	let newFile = $state<File | null>(null);
-	let fileType = $state('');
 	let addingVersion = $state(false);
 	let copyDetails = $state(true);
 	let copyVariants = $state(true);
@@ -269,8 +268,7 @@
 		vocabularies = read;
 		names = {
 			categories: read.categories.map((entry) => entry.name),
-			collections: read.collections.map((entry) => entry.name),
-			fileTypes: read.fileTypes.map((entry) => entry.name)
+			collections: read.collections.map((entry) => entry.name)
 		};
 	}
 
@@ -798,22 +796,19 @@
 
 	function startFile() {
 		newFile = null;
-		fileType = names.fileTypes[0] ?? '';
 		addingFile = true;
 	}
 
-	/** Adds the chosen file to the current version with its type. */
+	/** Adds the chosen file to the current version. */
 	async function addFile() {
 		const file = newFile;
-		const type = fileType;
 		const current = shown?.current;
 
 		if (!file || !current) return;
 
 		await change(async (id) => {
-			await addVersionFile(id, current.id, file, type);
+			await addVersionFile(id, current.id, file);
 			await refresh(id);
-			showVocabularies(await listVocabularies());
 		}).catch(failed);
 		setTimeout(() => (addingFile = false), 500);
 	}
@@ -1015,7 +1010,7 @@
 												<span
 													class="flex flex-wrap items-center gap-1 text-xs whitespace-normal text-muted-foreground"
 												>
-													{#if type}
+													{#if type && type !== DEFAULT_ATTACHMENT_TYPE}
 														<Badge variant="secondary">{type}</Badge>
 													{/if}
 													{m.piece_file_details({
@@ -1273,17 +1268,6 @@
 					onfile={(file: File) => (newFile = file)}
 				/>
 			</Field.Field>
-			<Field.Field>
-				<Field.Label for="file-kind" required>{m.product_file_kind()}</Field.Label>
-				<CreatableCombobox
-					required
-					id="file-kind"
-					bind:value={fileType}
-					options={names.fileTypes}
-					placeholder={m.product_file_kind_choose()}
-					oncreate={(name: string) => names.fileTypes.push(name)}
-				/>
-			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
@@ -1291,7 +1275,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addFile} disabled={!newFile || !fileType}>{m.create()}</ActionButton>
+			<ActionButton action={addFile} disabled={!newFile}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

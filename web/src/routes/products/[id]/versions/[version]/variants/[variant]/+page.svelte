@@ -712,7 +712,6 @@
 						problem
 						hint={m.figure_incomplete()}
 					/>{/if}
-				<!-- Shown only when the values no longer make the SKU and the one they make is free. -->
 				{#if skuPreview?.status === 'free' && skuPreview.sku !== variant.sku}
 					<Button variant="outline" class="ml-auto" onclick={regenerate}>
 						<RefreshCwIcon />{m.variant_sku_regenerate()}
