@@ -85,7 +85,10 @@
 {/snippet}
 
 {#if onadd || ondelete}
-	<InputGroup.Root class="w-auto">
+	<!-- The group shows the picker's keyboard focus, as it does for the inputs it holds. -->
+	<InputGroup.Root
+		class="w-auto has-[[data-slot=select-trigger]:focus-visible]:border-ring has-[[data-slot=select-trigger]:focus-visible]:ring-3 has-[[data-slot=select-trigger]:focus-visible]:ring-ring/50"
+	>
 		{@render picker('border-0 shadow-none focus-visible:ring-0 dark:bg-transparent')}
 		<InputGroup.Addon align="inline-end" class="gap-0 self-stretch border-l pr-0.5 pl-0.5">
 			{#if onadd}
