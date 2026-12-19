@@ -8,7 +8,7 @@ use acebau_unit::{PricePerTime, Scalar};
 use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 /// A machine with its figures, calculated each time it is read, never entered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -164,10 +164,12 @@ pub async fn update_machine(
     ),
 )]
 pub async fn delete_machine(
-    database: State<Database>,
-    machine_id: Path<MachineId>,
+    State(mut database): State<Database>,
+    Path(machine_id): Path<MachineId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Machine>(database, machine_id).await
+    database.repository::<Machine>().delete(machine_id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]

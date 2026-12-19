@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     json::Json,
     path::Path,
-    query::Query,
+    query::{Query, Replacement},
     response::ErrorResponse,
-    routes::{crud, offers::OfferResponse},
+    routes::offers::OfferResponse,
 };
 
 type MaterialPage = Page<MaterialResponse>;
@@ -85,10 +85,12 @@ impl From<Record<Expanded<Material>>> for MaterialResponse {
     ),
 )]
 pub async fn list_materials(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<MaterialPage>, ErrorResponse> {
-    crud::list_expanded::<Material, _>(database, query).await
+    let page = database.repository::<Material>().expand().fetch_page(query).await?;
+
+    Ok(Json(page.map(Into::into)))
 }
 
 /// Creates a material. Its category is a material category given by its identifier, or by its name, which the
@@ -106,10 +108,12 @@ pub async fn list_materials(
     ),
 )]
 pub async fn create_material(
-    database: State<Database>,
-    new: Json<NewMaterial>,
+    State(mut database): State<Database>,
+    Json(new): Json<NewMaterial>,
 ) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
-    crud::create_expanded::<Material, _>(database, new).await
+    let record = database.repository::<Material>().expand().insert(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(record.into())))
 }
 
 /// Reads a material.
@@ -125,10 +129,16 @@ pub async fn create_material(
     ),
 )]
 pub async fn get_material(
-    database: State<Database>,
-    material_id: Path<MaterialId>,
+    State(mut database): State<Database>,
+    Path(material_id): Path<MaterialId>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
-    crud::get_expanded::<Material, _>(database, material_id).await
+    let record = database
+        .repository::<Material>()
+        .expand()
+        .fetch_by_id(material_id)
+        .await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name
@@ -196,10 +206,12 @@ pub async fn update_material(
     ),
 )]
 pub async fn get_material_deletion_impact(
-    database: State<Database>,
-    material_id: Path<MaterialId>,
+    State(mut database): State<Database>,
+    Path(material_id): Path<MaterialId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<Material>(database, material_id).await
+    let impacts = database.repository::<Material>().deletion_impact(material_id).await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes a material for good, with its offers and the recipe lines using it, unless a replacement takes the lines.
@@ -220,11 +232,21 @@ pub async fn get_material_deletion_impact(
     ),
 )]
 pub async fn delete_material(
-    database: State<Database>,
-    material_id: Path<MaterialId>,
-    replacement: Query<crud::Replacement<MaterialId>>,
+    State(mut database): State<Database>,
+    Path(material_id): Path<MaterialId>,
+    Query(query): Query<Replacement<MaterialId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_or_replace::<Material>(database, material_id, replacement).await
+    match query.replacement_id {
+        Some(replacement_id) => {
+            database
+                .repository::<Material>()
+                .replace(material_id, replacement_id)
+                .await?
+        }
+        None => database.repository::<Material>().delete(material_id).await?,
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the offers of a material, from the oldest.

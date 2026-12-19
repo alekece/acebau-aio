@@ -6,7 +6,12 @@ use acebau_database::{
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    query::{Query, Replacement},
+    response::ErrorResponse,
+};
 
 type EnvironmentRecord = Record<Environment>;
 type EnvironmentPage = Page<Record<Environment>>;
@@ -24,10 +29,10 @@ type EnvironmentPage = Page<Record<Environment>>;
     ),
 )]
 pub async fn list_environments(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<EnvironmentPage>, ErrorResponse> {
-    crud::list::<Environment>(database, query).await
+    Ok(Json(database.repository::<Environment>().fetch_page(query).await?))
 }
 
 /// Creates an environment.
@@ -44,10 +49,12 @@ pub async fn list_environments(
     ),
 )]
 pub async fn create_environment(
-    database: State<Database>,
-    entity: Json<Validated<Environment>>,
+    State(mut database): State<Database>,
+    Json(entity): Json<Validated<Environment>>,
 ) -> Result<(StatusCode, Json<EnvironmentRecord>), ErrorResponse> {
-    crud::create::<Environment>(database, entity).await
+    let record = database.repository::<Environment>().insert(&entity).await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
 }
 
 /// Reads an environment.
@@ -63,10 +70,12 @@ pub async fn create_environment(
     ),
 )]
 pub async fn get_environment(
-    database: State<Database>,
-    environment_id: Path<EnvironmentId>,
+    State(mut database): State<Database>,
+    Path(environment_id): Path<EnvironmentId>,
 ) -> Result<Json<EnvironmentRecord>, ErrorResponse> {
-    crud::get::<Environment>(database, environment_id).await
+    let record = database.repository::<Environment>().fetch_by_id(environment_id).await?;
+
+    Ok(Json(record))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
@@ -86,11 +95,16 @@ pub async fn get_environment(
     ),
 )]
 pub async fn update_environment(
-    database: State<Database>,
-    environment_id: Path<EnvironmentId>,
-    patch: Json<EnvironmentPatch>,
+    State(mut database): State<Database>,
+    Path(environment_id): Path<EnvironmentId>,
+    Json(patch): Json<EnvironmentPatch>,
 ) -> Result<Json<EnvironmentRecord>, ErrorResponse> {
-    crud::update::<Environment>(database, environment_id, patch).await
+    let record = database
+        .repository::<Environment>()
+        .patch(environment_id, patch)
+        .await?;
+
+    Ok(Json(record))
 }
 
 /// Lists what deleting an environment deletes with it: its machines and the product versions made there, each naming
@@ -109,10 +123,15 @@ pub async fn update_environment(
     ),
 )]
 pub async fn get_environment_deletion_impact(
-    database: State<Database>,
-    environment_id: Path<EnvironmentId>,
+    State(mut database): State<Database>,
+    Path(environment_id): Path<EnvironmentId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<Environment>(database, environment_id).await
+    let impacts = database
+        .repository::<Environment>()
+        .deletion_impact(environment_id)
+        .await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes an environment for good, with its machines and the product versions made there, as deleting each version
@@ -136,18 +155,17 @@ pub async fn get_environment_deletion_impact(
 pub async fn delete_environment(
     State(mut database): State<Database>,
     Path(environment_id): Path<EnvironmentId>,
-    Query(query): Query<crud::Replacement<EnvironmentId>>,
+    Query(query): Query<Replacement<EnvironmentId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    if let Some(replacement_id) = query.replacement_id {
-        database
-            .repository::<Environment>()
-            .replace(environment_id, replacement_id)
-            .await?;
-
-        return Ok(StatusCode::NO_CONTENT);
+    match query.replacement_id {
+        Some(replacement_id) => {
+            database
+                .repository::<Environment>()
+                .replace(environment_id, replacement_id)
+                .await?
+        }
+        None => database.repository::<Environment>().delete(environment_id).await?,
     }
-
-    database.repository::<Environment>().delete(environment_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -7,7 +7,12 @@ use acebau_database::{
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{
+    json::Json,
+    path::Path,
+    query::{Query, Replacement},
+    response::ErrorResponse,
+};
 
 type MachineModelRecord = Record<MachineModel>;
 type MachineModelPage = Page<Record<MachineModel>>;
@@ -25,10 +30,10 @@ type MachineModelPage = Page<Record<MachineModel>>;
     ),
 )]
 pub async fn list_machine_models(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<MachineModelPage>, ErrorResponse> {
-    crud::list::<MachineModel>(database, query).await
+    Ok(Json(database.repository::<MachineModel>().fetch_page(query).await?))
 }
 
 /// Creates a model.
@@ -45,10 +50,12 @@ pub async fn list_machine_models(
     ),
 )]
 pub async fn create_machine_model(
-    database: State<Database>,
-    entity: Json<Validated<MachineModel>>,
+    State(mut database): State<Database>,
+    Json(entity): Json<Validated<MachineModel>>,
 ) -> Result<(StatusCode, Json<MachineModelRecord>), ErrorResponse> {
-    crud::create::<MachineModel>(database, entity).await
+    let record = database.repository::<MachineModel>().insert(&entity).await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
 }
 
 /// Reads a model.
@@ -64,10 +71,15 @@ pub async fn create_machine_model(
     ),
 )]
 pub async fn get_machine_model(
-    database: State<Database>,
-    machine_model_id: Path<MachineModelId>,
+    State(mut database): State<Database>,
+    Path(machine_model_id): Path<MachineModelId>,
 ) -> Result<Json<MachineModelRecord>, ErrorResponse> {
-    crud::get::<MachineModel>(database, machine_model_id).await
+    let record = database
+        .repository::<MachineModel>()
+        .fetch_by_id(machine_model_id)
+        .await?;
+
+    Ok(Json(record))
 }
 
 /// Changes the fields the body holds and keeps the others. An empty JSON object changes nothing and answers the
@@ -87,11 +99,16 @@ pub async fn get_machine_model(
     ),
 )]
 pub async fn update_machine_model(
-    database: State<Database>,
-    machine_model_id: Path<MachineModelId>,
-    patch: Json<MachineModelPatch>,
+    State(mut database): State<Database>,
+    Path(machine_model_id): Path<MachineModelId>,
+    Json(patch): Json<MachineModelPatch>,
 ) -> Result<Json<MachineModelRecord>, ErrorResponse> {
-    crud::update::<MachineModel>(database, machine_model_id, patch).await
+    let record = database
+        .repository::<MachineModel>()
+        .patch(machine_model_id, patch)
+        .await?;
+
+    Ok(Json(record))
 }
 
 /// Lists what deleting a model deletes with it: its machines and the print profiles for it, each naming
@@ -108,10 +125,15 @@ pub async fn update_machine_model(
     ),
 )]
 pub async fn get_machine_model_deletion_impact(
-    database: State<Database>,
-    machine_model_id: Path<MachineModelId>,
+    State(mut database): State<Database>,
+    Path(machine_model_id): Path<MachineModelId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<MachineModel>(database, machine_model_id).await
+    let impacts = database
+        .repository::<MachineModel>()
+        .deletion_impact(machine_model_id)
+        .await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes a model for good, with its machines and the print profiles for it, unless a replacement takes them.
@@ -132,11 +154,21 @@ pub async fn get_machine_model_deletion_impact(
     ),
 )]
 pub async fn delete_machine_model(
-    database: State<Database>,
-    machine_model_id: Path<MachineModelId>,
-    replacement: Query<crud::Replacement<MachineModelId>>,
+    State(mut database): State<Database>,
+    Path(machine_model_id): Path<MachineModelId>,
+    Query(query): Query<Replacement<MachineModelId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_or_replace::<MachineModel>(database, machine_model_id, replacement).await
+    match query.replacement_id {
+        Some(replacement_id) => {
+            database
+                .repository::<MachineModel>()
+                .replace(machine_model_id, replacement_id)
+                .await?
+        }
+        None => database.repository::<MachineModel>().delete(machine_model_id).await?,
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the print profiles of a model, named by printed piece reference and version number, which deleting the model

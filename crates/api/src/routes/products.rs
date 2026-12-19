@@ -23,7 +23,13 @@ use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{
+    files::Files,
+    json::Json,
+    path::Path,
+    query::{Query, Replacement},
+    response::ErrorResponse,
+};
 
 type ProductRecord = Record<Product>;
 type ProductPage = Page<Record<Product>>;
@@ -168,10 +174,10 @@ pub async fn preview_recipe_cost(
     ),
 )]
 pub async fn list_products(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<ProductPage>, ErrorResponse> {
-    crud::list::<Product>(database, query).await
+    Ok(Json(database.repository::<Product>().fetch_page(query).await?))
 }
 
 /// Creates a product. Its category and its collection are entries of the product categories and of the collections,
@@ -190,10 +196,12 @@ pub async fn list_products(
     ),
 )]
 pub async fn create_product(
-    database: State<Database>,
-    new: Json<NewProduct>,
+    State(mut database): State<Database>,
+    Json(new): Json<NewProduct>,
 ) -> Result<(StatusCode, Json<ProductRecord>), ErrorResponse> {
-    crud::create::<Product>(database, new).await
+    let record = database.repository::<Product>().insert(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
 }
 
 /// Reads a product.
@@ -209,10 +217,10 @@ pub async fn create_product(
     ),
 )]
 pub async fn get_product(
-    database: State<Database>,
-    product_id: Path<ProductId>,
+    State(mut database): State<Database>,
+    Path(product_id): Path<ProductId>,
 ) -> Result<Json<ProductRecord>, ErrorResponse> {
-    crud::get::<Product>(database, product_id).await
+    Ok(Json(database.repository::<Product>().fetch_by_id(product_id).await?))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears the name and its code. A category or a
@@ -279,10 +287,12 @@ pub async fn update_product(
     ),
 )]
 pub async fn get_product_deletion_impact(
-    database: State<Database>,
-    product_id: Path<ProductId>,
+    State(mut database): State<Database>,
+    Path(product_id): Path<ProductId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<Product>(database, product_id).await
+    let impacts = database.repository::<Product>().deletion_impact(product_id).await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes a product for good, with its versions and their variants and recipes.
@@ -496,7 +506,7 @@ pub async fn get_product_version_deletion_impact(
 pub async fn delete_product_version(
     State(mut database): State<Database>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
-    Query(query): Query<crud::Replacement<ProductVersionId>>,
+    Query(query): Query<Replacement<ProductVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
     let versions = database.repository::<ProductVersion>().child(product_id);
 
