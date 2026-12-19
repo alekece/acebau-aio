@@ -62,7 +62,7 @@ services:
     command: ["http"]
     environment:
       ACEBAU_API_URL: http://api:8080
-      ACEBAU_MAX_FILE_SIZE:
+      ACEBAU_MCP_MAX_MESSAGE_SIZE:
       ACEBAU_MCP_ALLOWED_HOSTS: ${ACEBAU_STAGING_HOST:?Set the host name or IP address browsers open}
     depends_on:
       api:

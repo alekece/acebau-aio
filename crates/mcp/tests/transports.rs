@@ -62,7 +62,7 @@ impl TestApi {
         command
             .arg("--api-url")
             .arg(format!("http://{address}"))
-            .env("ACEBAU_MAX_FILE_SIZE", "16 MiB")
+            .env("ACEBAU_MCP_MAX_MESSAGE_SIZE", "24 MiB")
             .kill_on_drop(true);
 
         Ok(command)
@@ -187,4 +187,17 @@ async fn a_client_over_http_can_transfer_files_and_get_tool_errors() {
     })
     .await
     .expect("HTTP server did not finish in time");
+}
+
+#[tokio::test]
+async fn a_zero_message_size_is_rejected_at_startup() {
+    let output = Command::new(env!("CARGO_BIN_EXE_acebau-mcp"))
+        .args(["stdio", "--max-message-size", "0 B"])
+        .stdin(Stdio::null())
+        .output()
+        .await
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("--max-message-size must be at least one byte"));
 }

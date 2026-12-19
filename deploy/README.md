@@ -9,7 +9,8 @@
 | `ACEBAU_STAGING_HOST` | The host name or IP address the HTTPS certificate is issued for. |
 | `ACEBAU_BIND_ADDRESS` | The address HTTPS listens on. |
 | `ACEBAU_HTTPS_PORT` | Optional: the port HTTPS listens on, 443 by default. |
-| `ACEBAU_MAX_FILE_SIZE` | Optional: shared file limit for the API and the MCP server. Set it here when changing the default file limit for the stack. |
+| `ACEBAU_MAX_FILE_SIZE` | Optional: the API's limit on decoded file size. |
+| `ACEBAU_MCP_MAX_MESSAGE_SIZE` | Optional: the MCP server's limit on incoming messages, including any base64 content. |
 | `ACEBAU_DATABASE_VOLUME` | Optional: the database volume, `acebau-staging-database` by default. |
 | `ACEBAU_STORAGE_VOLUME` | Optional: the stored files' volume, `acebau-staging-storage` by default. |
 | `ACEBAU_CADDY_VOLUME` | Optional: Caddy's volume, `acebau-staging-caddy` by default. |

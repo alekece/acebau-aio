@@ -6,7 +6,6 @@ mod server;
 
 use std::io;
 
-use acebau_api::FilesConfig;
 use acebau_unit::DataSize;
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
@@ -21,9 +20,9 @@ struct Cli {
     #[arg(long, global = true, env = "ACEBAU_API_URL", default_value = "http://127.0.0.1:8080")]
     api_url: Url,
 
-    /// The API's file size limit, used to size incoming MCP messages.
-    #[arg(long, global = true, env = "ACEBAU_MAX_FILE_SIZE", default_value = FilesConfig::DEFAULT_MAX_FILE_SIZE)]
-    max_file_size: DataSize,
+    /// The largest incoming MCP message, including any base64 file content.
+    #[arg(long, global = true, env = "ACEBAU_MCP_MAX_MESSAGE_SIZE", default_value = "343 MiB")]
+    max_message_size: DataSize,
 
     #[command(subcommand)]
     transport: Transport,
@@ -41,7 +40,11 @@ async fn main() -> eyre::Result<()> {
 
     let cli = Cli::parse();
 
+    let max_message_bytes = usize::try_from(cli.max_message_size.canonicalize()?.value().trunc())?;
+
+    eyre::ensure!(max_message_bytes > 0, "--max-message-size must be at least one byte");
+
     McpServer::new(cli.api_url)?
-        .serve(cli.transport, FilesConfig::max_json_upload_bytes(cli.max_file_size))
+        .serve(cli.transport, max_message_bytes)
         .await
 }

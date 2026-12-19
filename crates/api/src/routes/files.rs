@@ -1,5 +1,7 @@
 //! The file library: immutable uploads, their editable metadata and the entities using them.
 
+use std::convert::Infallible;
+
 use acebau_database::{
     Connection, Database, IsolationLevel, Record,
     models::{File, FileField, FileId, FilePatch, FileType},
@@ -8,8 +10,8 @@ use acebau_database::{
 };
 use axum::{
     body::Body,
-    extract::State,
-    http::{HeaderValue, StatusCode, header},
+    extract::{FromRequestParts, State},
+    http::{HeaderValue, StatusCode, header, request::Parts},
     response::{IntoResponse, Response},
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
@@ -24,7 +26,7 @@ use utoipa::{
 
 use crate::{
     files::{FileDetail, FileUpload, Files, JsonFile, LibraryEntry},
-    json::{AcceptsJson, Json},
+    json::Json,
     path::Path,
     query::Query,
     response::ErrorResponse,
@@ -76,6 +78,18 @@ pub struct FileContent {
     content: tokio::fs::File,
 }
 
+/// The download representation requested by the caller.
+pub enum FileRepr {
+    Binary,
+    Json,
+}
+
+/// A named file to download in the requested representation.
+pub enum FileResponse {
+    Binary(FileContent),
+    Json(JsonFile),
+}
+
 impl FileContent {
     /// The `Content-Disposition` header downloading the content under its name: as is for clients that read UTF-8,
     /// with every character outside printable ASCII, quote and backslash replaced by `_` for the others.
@@ -122,6 +136,47 @@ impl IntoResponse for FileContent {
         ];
 
         (headers, Body::from_stream(ReaderStream::new(self.content))).into_response()
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for FileRepr {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let accepts_json = parts
+            .headers
+            .get(header::ACCEPT)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+
+        Ok(if accepts_json { Self::Json } else { Self::Binary })
+    }
+}
+
+impl FileResponse {
+    /// Prepares the file for download. For JSON, fails if the file exceeds the size limit or cannot be read.
+    async fn from_file(file: FileContent, repr: FileRepr, max_file_bytes: usize) -> Result<Self, ErrorResponse> {
+        match repr {
+            FileRepr::Binary => Ok(Self::Binary(file)),
+            FileRepr::Json => JsonFile::from_file(file.name, file.content, max_file_bytes)
+                .await
+                .map(Self::Json),
+        }
+    }
+}
+
+impl IntoResponse for FileResponse {
+    fn into_response(self) -> Response {
+        let mut response = match self {
+            Self::Binary(file) => file.into_response(),
+            Self::Json(file) => Json(file).into_response(),
+        };
+
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Accept"));
+
+        response
     }
 }
 
@@ -184,22 +239,15 @@ pub async fn get_file(
 pub async fn download_file(
     State(mut files): State<Files>,
     Path(file_id): Path<FileId>,
-    AcceptsJson(accepts_json): AcceptsJson,
-) -> Result<Response, ErrorResponse> {
+    repr: FileRepr,
+) -> Result<FileResponse, ErrorResponse> {
     let (file, content) = files.read(file_id).await?;
-    let name = file.data.name;
-
-    let mut response = if accepts_json {
-        Json(JsonFile::from_file(name, content, files.max_file_bytes()).await?).into_response()
-    } else {
-        FileContent { name, content }.into_response()
+    let file = FileContent {
+        name: file.data.name,
+        content,
     };
 
-    response
-        .headers_mut()
-        .insert(header::VARY, HeaderValue::from_static("Accept"));
-
-    Ok(response)
+    FileResponse::from_file(file, repr, files.max_file_bytes()).await
 }
 
 /// Changes a file's name or library classification, leaving its contents unchanged.

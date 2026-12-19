@@ -367,7 +367,10 @@ where
 
     async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
         let files = Files::from_ref(state);
-        let limit = FilesConfig::max_json_upload_bytes(files.multipart.limit);
+        // Allow space for the name and JSON framing in addition to the encoded bytes.
+        let limit = base64::encoded_len(files.max_file_bytes(), true)
+            .unwrap_or(usize::MAX)
+            .saturating_add(1024 * 1024);
 
         let body = to_bytes(request.into_body(), limit).await.map_err(|error| {
             if std::error::Error::source(&error).is_some_and(|source| source.is::<LengthLimitError>()) {

@@ -78,22 +78,8 @@ pub struct FilesConfig {
     pub storage_dir: PathBuf,
 
     /// The largest file the API receives, 256 MiB by default.
-    #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = FilesConfig::DEFAULT_MAX_FILE_SIZE)]
+    #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "256 MiB")]
     pub max_file_size: DataSize,
-}
-
-impl FilesConfig {
-    /// The file limit when no setting is supplied.
-    pub const DEFAULT_MAX_FILE_SIZE: &str = "256 MiB";
-
-    /// The largest JSON body that can hold the named file, including its base64 encoding and message framing.
-    pub fn max_json_upload_bytes(max_file_size: DataSize) -> usize {
-        let bytes = crate::multipart::MultipartOptions { limit: max_file_size }.max_file_bytes();
-
-        base64::encoded_len(bytes, true)
-            .unwrap_or(usize::MAX)
-            .saturating_add(1024 * 1024)
-    }
 }
 
 /// How the API uses its database connections; an unset value keeps the database's default.
