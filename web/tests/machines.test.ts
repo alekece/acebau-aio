@@ -245,6 +245,8 @@ test('changes a state from the list and from the page, through the machine patch
 	const saved = savedMachines(page);
 
 	await page.goto(LIST);
+	await expect(page.getByRole('columnheader').nth(1)).toHaveText('Modèle');
+	await expect(page.getByRole('columnheader').nth(2)).toHaveText('État');
 	await changeState(page, rows(page).filter({ hasText: 'Bambi' }), 'En panne');
 
 	await expect.poll(async () => (await readMachine(api, 1)).state).toBe('broken');

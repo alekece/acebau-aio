@@ -48,7 +48,7 @@
 		type Model
 	} from '../../machines.js';
 	import ModelFields from '../../ModelFields.svelte';
-	import StateBadge from '../../StateBadge.svelte';
+	import StateSelect from '#lib/components/StateSelect.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
 	type ModelPatch = components['schemas']['MachineModelPatch'];
@@ -435,8 +435,15 @@
 
 <main class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
-		<div class="flex items-center gap-2">
+		<div class="flex flex-wrap items-center gap-3">
 			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+			{#if machine}
+				<StateSelect
+					state={machine.state}
+					{states}
+					onchange={(state: MachineState) => machine && changeState(machine, state)}
+				/>
+			{/if}
 		</div>
 		{#if autosave.status === 'failed'}
 			<p class="text-sm text-destructive">
@@ -448,15 +455,7 @@
 	</div>
 
 	{#if machine}
-		<section class="grid gap-3 sm:grid-cols-3">
-			<Figure label={m.machine_state()}>
-				<span>
-					<StateBadge
-						state={machine.state}
-						onchange={(state: MachineState) => machine && changeState(machine, state)}
-					/>
-				</span>
-			</Figure>
+		<section class="grid gap-3 sm:grid-cols-2">
 			<!-- Figures are rounded for display only; the API calculates them exactly. -->
 			<Figure
 				label={m.machine_cost()}
@@ -562,12 +561,7 @@
 								label={m.machine_nozzle()}
 								class="w-24"
 							/>
-							<SortableHead
-								view={attachedView}
-								column="state"
-								label={m.machine_state()}
-								class="w-44"
-							/>
+							<SortableHead view={attachedView} column="state" label={m.state()} class="w-44" />
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -582,8 +576,9 @@
 								<Table.Cell>{otherName(item)}</Table.Cell>
 								<Table.Cell class="tabular-nums">{nozzleText(item)}</Table.Cell>
 								<Table.Cell>
-									<StateBadge
+									<StateSelect
 										state={item.state}
+										{states}
 										onchange={(state: MachineState) => changeAttachedState(item, state)}
 									/>
 								</Table.Cell>

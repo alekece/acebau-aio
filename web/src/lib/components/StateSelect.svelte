@@ -1,4 +1,4 @@
-<script lang="ts">
+<script lang="ts" generics="State extends string">
 	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
@@ -6,26 +6,35 @@
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { states, type MachineState } from './machines.js';
+	const dots = {
+		success: 'bg-success',
+		warning: 'bg-warning',
+		destructive: 'bg-destructive',
+		muted: 'bg-muted-foreground'
+	};
 
 	let {
 		state,
+		states,
+		disabled = false,
 		onchange
 	}: {
-		state: MachineState;
-		/** Called with each state picked, even the one shown. */
-		onchange: (state: MachineState) => void;
+		state: State;
+		states: Record<State, { label: () => string; variant: keyof typeof dots }>;
+		disabled?: boolean;
+		onchange: (state: State) => void;
 	} = $props();
 
 	const shown = $derived(states[state]);
-
-	// The state reads like the other colours of the app: a dot of its colour, then its name.
-	const dots = { success: 'bg-success', warning: 'bg-warning', destructive: 'bg-destructive' };
+	const options = $derived.by(() => {
+		const keys: State[] = [];
+		for (const key in states) keys.push(key);
+		return keys;
+	});
 </script>
 
-<!-- The state is changed where it is shown, without opening the machine. -->
 <DropdownMenu.Root>
-	<DropdownMenu.Trigger aria-label={m.machine_state_change()}>
+	<DropdownMenu.Trigger aria-label={m.state_change()} {disabled}>
 		{#snippet child({ props })}
 			<Button {...props} variant="ghost" size="sm" class="-ml-2 gap-2 font-normal">
 				<SwatchDot class={dots[shown.variant]} />
@@ -35,8 +44,9 @@
 	</DropdownMenu.Trigger>
 	<DropdownMenu.Content align="start" class="w-auto">
 		<DropdownMenu.RadioGroup value={state}>
-			{#each Object.entries(states) as [key, option] (key)}
-				<DropdownMenu.RadioItem value={key} onSelect={() => onchange(key as MachineState)}>
+			{#each options as key (key)}
+				{@const option = states[key]}
+				<DropdownMenu.RadioItem value={key} onSelect={() => onchange(key)}>
 					<SwatchDot class={dots[option.variant]} />
 					{option.label()}
 				</DropdownMenu.RadioItem>

@@ -43,6 +43,7 @@
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
+	import StateSelect from '#lib/components/StateSelect.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import ValuePicker from '#lib/components/ValuePicker.svelte';
@@ -73,9 +74,11 @@
 		addVersionFile,
 		attachModel,
 		changeOption,
+		changeVariant,
 		copyVariant,
 		deleteOption,
 		deleteVariant,
+		DEFAULT_ATTACHMENT_TYPE,
 		entryName,
 		listAttributes,
 		listEnvironments,
@@ -94,6 +97,7 @@
 		valueNames,
 		variantOptions,
 		variantPage,
+		variantStates,
 		type Attribute,
 		type ProductForm,
 		type ProductRecord,
@@ -147,10 +151,9 @@
 	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
 	let environments = $state<Environment[]>([]);
 	// The names the fields offer, which a name typed in them joins.
-	let names = $state<{ categories: string[]; collections: string[]; fileTypes: string[] }>({
+	let names = $state<{ categories: string[]; collections: string[] }>({
 		categories: [],
-		collections: [],
-		fileTypes: []
+		collections: []
 	});
 	let form = $state<ProductForm>({
 		category: '',
@@ -182,9 +185,11 @@
 		{
 			sku: (variant) => variant.sku,
 			options: (variant) => optionsOf(variant),
+			state: (variant) => variantStates[variant.archived ? 'archived' : 'active'].label(),
 			price: (variant) => new Big(figuresOf(variant)?.price ?? '0')
 		},
-		'table'
+		'table',
+		(variant) => Number(variant.archived)
 	);
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
@@ -210,7 +215,6 @@
 	const creatable = $derived(skuPreview?.status === 'free' || skuPreview?.status === 'numbered');
 	let addingFile = $state(false);
 	let newFile = $state<File | null>(null);
-	let fileType = $state('');
 	let addingVersion = $state(false);
 	let copyDetails = $state(true);
 	let copyVariants = $state(true);
@@ -264,8 +268,7 @@
 		vocabularies = read;
 		names = {
 			categories: read.categories.map((entry) => entry.name),
-			collections: read.collections.map((entry) => entry.name),
-			fileTypes: read.fileTypes.map((entry) => entry.name)
+			collections: read.collections.map((entry) => entry.name)
 		};
 	}
 
@@ -771,6 +774,13 @@
 		openVariant(created);
 	}
 
+	function setVariantState(variant: ProductVariant, archived: boolean) {
+		void change(async (id) => {
+			await changeVariant(id, variant.product_version_id, variant.id, { archived });
+			await refresh(id);
+		});
+	}
+
 	/** Asks to delete the variant for good. */
 	function askVariantDeletion(variant: ProductVariant) {
 		askDeletion({
@@ -786,22 +796,19 @@
 
 	function startFile() {
 		newFile = null;
-		fileType = names.fileTypes[0] ?? '';
 		addingFile = true;
 	}
 
-	/** Adds the chosen file to the current version with its type. */
+	/** Adds the chosen file to the current version. */
 	async function addFile() {
 		const file = newFile;
-		const type = fileType;
 		const current = shown?.current;
 
 		if (!file || !current) return;
 
 		await change(async (id) => {
-			await addVersionFile(id, current.id, file, type);
+			await addVersionFile(id, current.id, file);
 			await refresh(id);
-			showVocabularies(await listVocabularies());
 		}).catch(failed);
 		setTimeout(() => (addingFile = false), 500);
 	}
@@ -945,20 +952,20 @@
 						/>
 					</Field.Group>
 				</Section>
-				<Section title={m.product_options()} class="xl:col-span-2">
+				<Section title={m.product_options()} class="min-w-0 xl:col-span-2">
 					<Table.Root>
 						<Table.Header>
 							<Table.Row>
-								<Table.Head class="w-56 min-w-56">
+								<Table.Head class="w-40 min-w-32">
 									{m.option_source()}
 								</Table.Head>
-								<Table.Head class="w-56 min-w-56">
+								<Table.Head class="w-40 min-w-32">
 									<Field.Label for="option-0-name" hint={m.option_name_hint()}>
 										{m.option_name()}
 									</Field.Label>
 								</Table.Head>
-								<Table.Head class="min-w-64">{m.option_values()}</Table.Head>
-								<Table.Head class="w-28 min-w-28">
+								<Table.Head class="min-w-44">{m.option_values()}</Table.Head>
+								<Table.Head class="w-24 min-w-24">
 									<span class="sr-only">{m.row_actions()}</span>
 								</Table.Head>
 							</Table.Row>
@@ -983,7 +990,7 @@
 						</Table.Body>
 					</Table.Root>
 				</Section>
-				<Section title={m.product_files()}>
+				<Section title={m.product_files()} class="min-w-0">
 					{#snippet actions()}
 						<Button variant="outline" onclick={startFile}>
 							<PlusIcon />{m.product_file_add()}
@@ -992,7 +999,7 @@
 					<FilePicker bind:input={fileInput} label={m.replace()} onfile={replaceVersionFile} />
 					{#if shown.files.length}
 						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
-						<Table.Root>
+						<Table.Root class="min-w-60 table-fixed">
 							<Table.Body>
 								{#each shown.files as file (file.id)}
 									{@const type = entryName(vocabularies.fileTypes, file.typeId)}
@@ -1000,8 +1007,10 @@
 										<Table.Cell>
 											<span class="flex min-w-0 flex-col gap-1">
 												<span class="truncate font-medium">{file.name}</span>
-												<span class="flex items-center gap-2 text-xs text-muted-foreground">
-													{#if type}
+												<span
+													class="flex flex-wrap items-center gap-1 text-xs whitespace-normal text-muted-foreground"
+												>
+													{#if type && type !== DEFAULT_ATTACHMENT_TYPE}
 														<Badge variant="secondary">{type}</Badge>
 													{/if}
 													{m.piece_file_details({
@@ -1011,7 +1020,7 @@
 												</span>
 											</span>
 										</Table.Cell>
-										<Table.Cell class="w-28">
+										<Table.Cell class="w-36">
 											<RowEditActions pending={false} onremove={() => askFileRemoval(file)}>
 												<IconButton label={m.download()} href={fileContent(file.id)} download="">
 													<DownloadIcon />
@@ -1052,6 +1061,7 @@
 							</Table.Head>
 							<SortableHead view={variantView} column="sku" label={m.variant_sku()} />
 							<SortableHead view={variantView} column="options" label={m.product_options()} />
+							<SortableHead view={variantView} column="state" label={m.state()} />
 							<SortableHead
 								view={variantView}
 								column="price"
@@ -1073,7 +1083,9 @@
 						{#each variantView.rows as variant (variant.id)}
 							{@const figures = figuresOf(variant)}
 							<Table.Row
-								class="cursor-pointer"
+								class={variant.archived
+									? 'cursor-pointer bg-muted/40 text-muted-foreground'
+									: 'cursor-pointer'}
 								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
 							>
 								<Table.Cell>
@@ -1089,6 +1101,14 @@
 									</span>
 								</Table.Cell>
 								<Table.Cell>{optionsOf(variant)}</Table.Cell>
+								<Table.Cell>
+									<StateSelect
+										state={variant.archived ? 'archived' : 'active'}
+										states={variantStates}
+										disabled={autosave.status === 'saving'}
+										onchange={(state) => setVariantState(variant, state === 'archived')}
+									/>
+								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									<FigureValue value={figures?.price} />
 								</Table.Cell>
@@ -1107,7 +1127,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={8} icon={LayersIcon} label={m.product_no_variant()} />
+							<EmptyRow columns={9} icon={LayersIcon} label={m.product_no_variant()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -1248,17 +1268,6 @@
 					onfile={(file: File) => (newFile = file)}
 				/>
 			</Field.Field>
-			<Field.Field>
-				<Field.Label for="file-kind" required>{m.product_file_kind()}</Field.Label>
-				<CreatableCombobox
-					required
-					id="file-kind"
-					bind:value={fileType}
-					options={names.fileTypes}
-					placeholder={m.product_file_kind_choose()}
-					oncreate={(name: string) => names.fileTypes.push(name)}
-				/>
-			</Field.Field>
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
@@ -1266,7 +1275,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addFile} disabled={!newFile || !fileType}>{m.create()}</ActionButton>
+			<ActionButton action={addFile} disabled={!newFile}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

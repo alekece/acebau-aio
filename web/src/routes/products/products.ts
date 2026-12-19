@@ -25,6 +25,11 @@ export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
 export type VersionFigures = components['schemas']['ProductVersionFigures'];
 export type VariantFigures = components['schemas']['ProductVariantFigures'];
 
+export const variantStates = {
+	active: { label: m.variant_active, variant: 'success' },
+	archived: { label: m.variant_archived, variant: 'muted' }
+} as const;
+
 /** The sales channel's margin target as a label hint, once the settings have loaded. */
 export function marginTarget(channel: 'direct' | 'reseller') {
 	const target = display[`${channel}_target_margin`];
@@ -253,14 +258,16 @@ export async function listVersionFiles(id: number, version: number): Promise<Ver
 		.toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
-/** Stores `file` and adds it to the version `version` of the product `id` with the type named `type`. */
-export async function addVersionFile(id: number, version: number, file: File, type: string) {
+export const DEFAULT_ATTACHMENT_TYPE = 'Fichier';
+
+/** Stores `file` as an attachment to the product version. */
+export async function addVersionFile(id: number, version: number, file: File) {
 	const stored = await uploadFile(file);
 
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/files', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { file_id: stored.id, file_type: { name: type } }
+			body: { file_id: stored.id, file_type: { name: DEFAULT_ATTACHMENT_TYPE } }
 		})
 	);
 }

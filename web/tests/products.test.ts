@@ -199,14 +199,13 @@ async function choose(page: Page, id: string, name: string) {
 		.click();
 }
 
-/** Adds a file of the type `type` to the version shown. */
-async function addFile(page: Page, content: ReturnType<typeof file>, type: string) {
+/** Adds a file to the version shown. */
+async function addFile(page: Page, content: ReturnType<typeof file>) {
 	await page.getByRole('button', { name: 'Ajouter un fichier' }).click();
 
 	const dialog = page.getByRole('dialog', { name: 'Ajouter un fichier' });
 
 	await dialog.locator('#file-input').setInputFiles(content);
-	await choose(page, '#file-kind', type);
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(dialog).toBeHidden();
 }
@@ -347,7 +346,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 
 	await page.getByLabel(MODEL_DROP, { exact: true }).setInputFiles(file('ondra.3mf', SAMPLE));
 	await expect(page.getByText('ondra.3mf')).toBeVisible();
-	await addFile(page, file('notice.pdf', 'notice'), 'Notice');
+	await addFile(page, file('notice.pdf', 'notice'));
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
@@ -370,7 +369,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 
 	expect(v2).toMatchObject({ number: 2, price: '157.5' });
 	expect(v2.model_file_id).not.toBe(v1.model_file_id);
-	expect(await filesOf(api, 1, v2.id)).toEqual([{ name: 'notice.pdf', type: 'Notice' }]);
+	expect(await filesOf(api, 1, v2.id)).toEqual([{ name: 'notice.pdf', type: 'Fichier' }]);
 
 	await chooseVersion(page, 'v1');
 	await expect.poll(async () => (await currentVersionOf(api, 1))?.number).toBe(1);
@@ -480,8 +479,8 @@ test('replaces and removes a file', async ({ page, api }) => {
 	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
 
 	await page.goto('/products/1');
-	await addFile(page, file('notice.pdf', 'v1'), 'Notice');
-	await addFile(page, file('visuel.png', 'png'), 'Visuel');
+	await addFile(page, file('notice.pdf', 'v1'));
+	await addFile(page, file('visuel.png', 'png'));
 
 	const notice = page.getByRole('row').filter({ hasText: 'notice.pdf' });
 	const chooser = page.waitForEvent('filechooser');
@@ -500,7 +499,7 @@ test('replaces and removes a file', async ({ page, api }) => {
 
 	const current = (await currentVersionOf(api, 1))!;
 
-	expect(await filesOf(api, 1, current.id)).toEqual([{ name: 'notice-v2.pdf', type: 'Notice' }]);
+	expect(await filesOf(api, 1, current.id)).toEqual([{ name: 'notice-v2.pdf', type: 'Fichier' }]);
 });
 
 test('a new version can start from another price, without the files', async ({ page, api }) => {
@@ -509,7 +508,7 @@ test('a new version can start from another price, without the files', async ({ p
 	await page.goto('/products/1');
 	await page.locator('#product-description').fill('Première version.');
 	await page.locator('#product-name').click();
-	await addFile(page, file('notice.pdf', 'v1'), 'Notice');
+	await addFile(page, file('notice.pdf', 'v1'));
 
 	await addVersion(page, false, '139');
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
@@ -528,7 +527,7 @@ test('a new version can change the price and keep the description and files', as
 	await page.goto('/products/1');
 	await page.locator('#product-description').fill('Première version.');
 	await page.locator('#product-name').click();
-	await addFile(page, file('notice.pdf', 'v1'), 'Notice');
+	await addFile(page, file('notice.pdf', 'v1'));
 
 	await addVersion(page, true, '139');
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
@@ -1011,6 +1010,36 @@ async function pickValue(page: Page, scope: Locator, option: string, value: stri
 function variantRow(page: Page, sku: string) {
 	return page.getByRole('row').filter({ has: page.getByRole('link', { name: sku, exact: true }) });
 }
+
+test('changes a variant state from the table and next to its SKU', async ({ page, api }) => {
+	await seedLamp(api, [
+		['L', 'Blé'],
+		['M', 'Lin']
+	]);
+
+	const sku = 'NUV-LAM-L-BL';
+	const row = variantRow(page, sku);
+	const stateInRow = row.getByRole('button', { name: "Changer l'état" });
+
+	await page.goto('/products/1');
+	await stateInRow.click();
+	await page.getByRole('menuitemradio', { name: 'Archivé' }).click();
+	await expect(stateInRow).toHaveText('Archivé');
+	await expect(page.getByRole('row').last()).toContainText(sku);
+
+	await row.getByRole('link', { name: sku }).click();
+	const stateByTitle = page.getByRole('heading', { name: sku }).locator('..').getByRole('button', {
+		name: "Changer l'état"
+	});
+
+	await expect(stateByTitle).toHaveText('Archivé');
+	await stateByTitle.click();
+	await page.getByRole('menuitemradio', { name: 'Actif' }).click();
+	await expect(stateByTitle).toHaveText('Actif');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0]?.archived).toBe(false);
+	await page.goto('/products/1');
+	await expect(stateInRow).toHaveText('Actif');
+});
 
 test('shows API figures, explains incomplete costs and warns only for flagged margins', async ({
 	page,
