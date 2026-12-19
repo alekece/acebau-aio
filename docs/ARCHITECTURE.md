@@ -56,8 +56,7 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
 - PostgreSQL 19, accessed through SQLx.
 - Money and quantities are exact `NUMERIC` values.
 - As text, such as in the configuration, a quantity is a number followed by its unit's symbols (`5 s`, `450 €/mo`).
-- Migrations run at startup. Editing the migration of a table no deployed release has included means a
-  development database may need to be recreated.
+- Migrations run at startup.
 - Migrations hold only what carries data: tables, constraints and indexes. A query that several operations share
   lives in a SQL file of `acebau-database` rather than in a view.
 - Files, such as the 3MF models of printed pieces, are kept by `acebau-storage` on disk, in a directory set in the
@@ -77,6 +76,9 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
   `127.0.0.1:8080`. PostgreSQL is also published on `127.0.0.1:5432` for development, while the API is reachable
   only inside Docker. `docker compose up --build` runs the whole app, while development runs the database alone
   and the API and Vite outside Docker.
+- Each commit of `main` that passes CI is published as public images on GitHub's container registry and becomes
+  staging, which never moves back to an older commit. `deploy/compose.yml` runs staging over HTTPS with Caddy's own
+  certificate authority.
 
 ## Rejected for now
 

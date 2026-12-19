@@ -1,0 +1,125 @@
+# The staging stack: the app at the `:staging` images, served over HTTPS. It reads its secrets from the environment;
+# deploy/README.md lists what it needs.
+name: acebau-staging
+
+x-runtime: &runtime
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+services:
+  database:
+    <<: *runtime
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_USER: acebau
+      POSTGRES_DB: acebau
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set the database password}
+    volumes:
+      - database:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U acebau -d acebau"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api:
+    <<: *runtime
+    image: ghcr.io/alekece/acebau-api:staging
+    environment:
+      ACEBAU_CONFIG: /etc/acebau/config.toml
+      ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
+    volumes:
+      - storage:/var/lib/acebau/storage
+      - type: bind
+        source: ${ACEBAU_CONFIG_FILE:-/etc/acebau/config.toml}
+        target: /etc/acebau/config.toml
+        read_only: true
+        bind:
+          create_host_path: false
+    healthcheck:
+      # Asks the health route for 204 No Content.
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080
+          && printf 'GET /api/health HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3
+          && head -n 1 <&3 | grep -q ' 204 '
+      interval: 5s
+      timeout: 3s
+      start_period: 30s
+      retries: 10
+    depends_on:
+      database:
+        condition: service_healthy
+
+  web:
+    <<: *runtime
+    image: ghcr.io/alekece/acebau-web:staging
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      api:
+        condition: service_healthy
+
+  # Serves the web app over HTTPS, with a certificate signed by Caddy's own authority.
+  proxy:
+    <<: *runtime
+    image: caddy:2-alpine
+    environment:
+      ACEBAU_STAGING_HOST: ${ACEBAU_STAGING_HOST:?Set the host name or IP address browsers open}
+    ports:
+      - "${ACEBAU_BIND_ADDRESS:?Set the address to listen on}:443:443"
+    configs:
+      - source: caddyfile
+        target: /etc/caddy/Caddyfile
+    volumes:
+      - caddy:/data
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      web:
+        condition: service_healthy
+
+configs:
+  caddyfile:
+    content: |
+      {
+      	admin off
+      	persist_config off
+      	auto_https disable_redirects
+      	# The certificate served to clients that send no server name.
+      	default_sni {$$ACEBAU_STAGING_HOST}
+      }
+
+      https://{$$ACEBAU_STAGING_HOST} {
+      	tls internal
+      	reverse_proxy web:8080
+      }
+
+      http://:8081 {
+      	respond /health 200
+      }
+
+# Volumes created outside the stack, which removing it keeps. The Caddy volume holds its certificate authority.
+volumes:
+  database:
+    external: true
+    name: ${ACEBAU_DATABASE_VOLUME:-acebau-staging-database}
+  storage:
+    external: true
+    name: ${ACEBAU_STORAGE_VOLUME:-acebau-staging-storage}
+  caddy:
+    external: true
+    name: ${ACEBAU_CADDY_VOLUME:-acebau-staging-caddy}

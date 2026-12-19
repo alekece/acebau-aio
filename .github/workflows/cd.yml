@@ -1,0 +1,137 @@
+name: Continuous Deployment
+
+# Publishes the images of each commit of `main` that passed CI, then moves staging to it.
+on:
+  workflow_run:
+    workflows: ["Continuous Integration"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  image:
+    name: Publish the ${{ matrix.name }} image
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: api
+            context: .
+          - name: web
+            context: web
+    env:
+      IMAGE: ghcr.io/alekece/acebau-${{ matrix.name }}
+      REVISION: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.REVISION }}
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Look for an image of this commit
+        id: existing
+        run: |
+          if inspection=$(docker buildx imagetools inspect "$IMAGE:sha-$REVISION" 2>&1); then
+            echo "Reusing $IMAGE:sha-$REVISION"
+            echo build=false >> "$GITHUB_OUTPUT"
+          elif grep -Eiq '(^|[^0-9])404([^0-9]|$)|manifest unknown|not found' <<< "$inspection"; then
+            echo build=true >> "$GITHUB_OUTPUT"
+          else
+            printf '%s\n' "$inspection" >&2
+            exit 1
+          fi
+      - name: Name the version
+        if: steps.existing.outputs.build == 'true'
+        id: version
+        run: echo "version=$(jq -r '."."' .release-please-manifest.json)+${REVISION::7}" >> "$GITHUB_OUTPUT"
+      - if: steps.existing.outputs.build == 'true'
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ${{ matrix.context }}
+          push: true
+          tags: ${{ env.IMAGE }}:sha-${{ env.REVISION }}
+          build-args: ACEBAU_VERSION=${{ steps.version.outputs.version }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.REVISION }}
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+          # CI's build cache.
+          cache-from: type=gha,scope=${{ matrix.name }}
+          cache-to: type=gha,scope=${{ matrix.name }},mode=max
+
+  staging:
+    name: Point staging at the commit
+    needs: image
+    runs-on: ubuntu-latest
+    # Promotes one commit at a time, in turn; staging never moves to an older commit.
+    concurrency:
+      group: staging
+      queue: max
+    permissions:
+      contents: write
+      packages: write
+    env:
+      CANDIDATE: ${{ github.event.workflow_run.head_sha }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.CANDIDATE }}
+          fetch-depth: 0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Move the staging Git tag forward
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          if git ls-remote --exit-code origin refs/tags/staging > /dev/null; then
+            git fetch --force origin refs/tags/staging:refs/tags/staging
+            current_ref=$(git rev-parse refs/tags/staging)
+            current_commit=$(git rev-parse 'refs/tags/staging^{commit}')
+
+            if [[ "$current_commit" == "$CANDIDATE" ]]; then
+              echo "staging already points to $CANDIDATE"
+            elif git merge-base --is-ancestor "$current_commit" "$CANDIDATE"; then
+              git tag --force staging "$CANDIDATE"
+              git push --force-with-lease="refs/tags/staging:$current_ref" origin refs/tags/staging:refs/tags/staging
+            elif git merge-base --is-ancestor "$CANDIDATE" "$current_commit"; then
+              echo "staging already points to a newer commit"
+            else
+              echo "staging and $CANDIDATE have diverged" >&2
+              exit 1
+            fi
+          else
+            status=$?
+            # 2 means the tag does not exist yet.
+            [[ $status -eq 2 ]] || exit "$status"
+            git tag staging "$CANDIDATE"
+            git push origin refs/tags/staging:refs/tags/staging
+          fi
+      - name: Move the staging image tags
+        run: |
+          if [[ $(git rev-parse 'refs/tags/staging^{commit}') != "$CANDIDATE" ]]; then
+            echo "staging points to a newer commit; its image tags stay"
+            exit 0
+          fi
+
+          for image in acebau-api acebau-web; do
+            docker buildx imagetools create --tag "ghcr.io/alekece/$image:staging" "ghcr.io/alekece/$image:sha-$CANDIDATE"
+          done

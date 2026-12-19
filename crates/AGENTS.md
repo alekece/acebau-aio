@@ -42,8 +42,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   for a single use.
 - One responsibility per crate: the data model with its persistence; exact units; stored file contents; only the
   HTTP layer knows HTTP. Serialization and API descriptions stay optional features.
-- A new table gets its own migration. A change to a table that no deployed release has yet edits the migration
-  that created it; once a release is deployed, its migrations never change and a new one changes its tables.
+- A new table gets its own migration. A migration merged on `main` never changes: a change to a table adds a new
+  one.
 - Every failed API request answers with the shared error response and its stable code.
 
 ## Conventions
