@@ -26,7 +26,7 @@ pub struct Backoff {
 }
 
 impl Backoff {
-    /// Waits `delay` before each new attempt.
+    /// Waits exactly `delay` before each new attempt, with no random part.
     pub fn constant(delay: Duration) -> Self {
         Self { min: delay, max: delay }
     }
