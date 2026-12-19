@@ -111,7 +111,7 @@ impl Error {
                 Self::UniqueViolation(UniqueViolationKind::Profile)
             }
             (ErrorKind::UniqueViolation, "product_variants_sku_key") => Self::UniqueViolation(UniqueViolationKind::Sku),
-            (ErrorKind::UniqueViolation, "product_version_files_pkey") => {
+            (ErrorKind::UniqueViolation, "product_version_files_product_version_id_file_id_key") => {
                 Self::UniqueViolation(UniqueViolationKind::File)
             }
             (
@@ -320,7 +320,7 @@ mod tests {
             ),
             (
                 UniqueViolation,
-                &["product_version_files_pkey"],
+                &["product_version_files_product_version_id_file_id_key"],
                 Error::UniqueViolation(UniqueViolationKind::File),
             ),
             (

@@ -349,6 +349,16 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await addFile(page, file('notice.pdf', 'notice'));
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
+	const model = (await currentVersionOf(api, 1))!.model_file_id!;
+	created(
+		await api.PATCH('/api/files/{file_id}', {
+			params: { path: { file_id: model } },
+			body: { name: 'Ondra assembled' }
+		})
+	);
+	await page.reload();
+	await expect(page.getByText('Ondra assembled')).toBeVisible();
+
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
 	await expect(
 		page
@@ -362,13 +372,13 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 
 	await addVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	await expect(page.getByText('ondra.3mf')).toBeVisible();
+	await expect(page.getByText('Ondra assembled')).toBeVisible();
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
 	const [v1, v2] = await productVersions(api, 1);
 
 	expect(v2).toMatchObject({ number: 2, price: '157.5' });
-	expect(v2.model_file_id).not.toBe(v1.model_file_id);
+	expect(v2.model_file_id).toBe(v1.model_file_id);
 	expect(await filesOf(api, 1, v2.id)).toEqual([{ name: 'notice.pdf', type: 'Fichier' }]);
 
 	await chooseVersion(page, 'v1');
@@ -1358,7 +1368,7 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	const second = list.find((variant) => variant.id === 2)!;
 
 	expect(second).toMatchObject({ price: '189', weight: '1100' });
-	expect(second.photo_file_id).not.toBe(first.photo_file_id);
+	expect(second.photo_file_id).toBe(first.photo_file_id);
 
 	// L Café becomes L Lin: its SKU stays, and the one its values make is free.
 	await page.goto('/products/1/versions/2/variants/1');

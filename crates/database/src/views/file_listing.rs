@@ -1,25 +1,22 @@
 //! The file catalogue and the records that hold its files.
 
-use acebau_unit::DataSize;
 use sqlx::{FromRow, Row, postgres::PgRow};
-use time::OffsetDateTime;
 
 use crate::{
-    Connection, Error, View,
-    models::{FileId, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariantId, ProductVersionId},
-    types::FileName,
+    Connection, Error, Record, View,
+    models::{File, FileId, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariantId, ProductVersionId},
 };
+
+type FileRecord = Record<File>;
 
 /// A file with the number of records that hold it.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct FileListing {
-    pub id: FileId,
-    pub name: FileName,
-    pub size: DataSize,
-    #[cfg_attr(feature = "serde", serde(serialize_with = "time::serde::rfc3339::serialize"))]
-    pub added_at: OffsetDateTime,
+    #[sqlx(flatten)]
+    #[cfg_attr(feature = "serde", serde(flatten))]
+    pub file: FileRecord,
     /// A record that takes the file for more than one purpose counts once.
     #[cfg_attr(feature = "utoipa", schema(minimum = 0))]
     pub uses: i64,
@@ -59,22 +56,32 @@ pub struct FileUseFilter {
     pub file_id: Option<FileId>,
 }
 
-impl<C: Connection> View<FileListing> for C {
-    type Filter = ();
+/// Which library files to list; by default, all files.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct FileListingFilter {
+    /// Only files used by this product version or its variants. Use counts still cover the whole library.
+    pub product_version_id: Option<ProductVersionId>,
+}
 
-    async fn find(&mut self, (): ()) -> Result<Vec<FileListing>, Error> {
+impl<C: Connection> View<FileListing> for C {
+    type Filter = FileListingFilter;
+
+    async fn find(&mut self, filter: FileListingFilter) -> Result<Vec<FileListing>, Error> {
         let files = sqlx::query_as(concat!(
             "WITH uses AS (",
             include_str!("../../sql/file_uses.sql"),
             ")
-             SELECT files.id, files.name, files.size, files.added_at, coalesce(use_totals.uses, 0) AS uses
+             SELECT files.*, coalesce(use_totals.uses, 0) AS uses
              FROM files
              LEFT JOIN (
-                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses
+                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses,
+                     bool_or(entity_kind IN ('product_version', 'variant') AND version_id = $1) AS used_by_version
                  FROM uses GROUP BY file_id
              ) AS use_totals ON use_totals.file_id = files.id
+             WHERE $1::bigint IS NULL OR use_totals.used_by_version
              ORDER BY files.name, files.id",
         ))
+        .bind(filter.product_version_id)
         .fetch_all(self.executor())
         .await?;
 

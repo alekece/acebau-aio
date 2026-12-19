@@ -18,7 +18,7 @@ use crate::Error;
 pub use crate::views::{
     filament_brand::FilamentBrand,
     filament_colour::FilamentColour,
-    file_listing::{FileListing, FileUse, FileUseFilter},
+    file_listing::{FileListing, FileListingFilter, FileUse, FileUseFilter},
     machine_model_print_profile::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
     offer_price::{OfferPrice, OfferPriceFilter},
     product_variant_cost::{

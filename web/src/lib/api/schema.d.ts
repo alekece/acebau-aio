@@ -229,14 +229,16 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Reads a file's name, size and date added. */
+		/** Reads the library metadata and content availability of a file. */
 		get: operations['get_file'];
 		put?: never;
 		post?: never;
-		delete?: never;
+		/** Deletes a library file and detaches it from every entity using it. */
+		delete: operations['delete_file'];
 		options?: never;
 		head?: never;
-		patch?: never;
+		/** Changes a file's name or library classification, leaving its contents unchanged. */
+		patch: operations['patch_file'];
 		trace?: never;
 	};
 	'/api/files/{file_id}/content': {
@@ -248,8 +250,7 @@ export interface paths {
 		};
 		/** Downloads a file's content, named as the file. */
 		get: operations['download_file'];
-		/** Replaces a file's content and name with the file sent; every other file stays as it is. */
-		put: operations['replace_file'];
+		put?: never;
 		post?: never;
 		delete?: never;
 		options?: never;
@@ -593,8 +594,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,
-		 *     and makes it current. A copied file is a copy sharing its content, which either can replace without changing the
-		 *     other, and a copy starts with copies of the print profiles unless asked not to.
+		 *     and makes it current. A copy links the same file and starts with copies of the print profiles unless asked not to.
 		 */
 		post: operations['add_printed_piece_version'];
 		delete?: never;
@@ -779,11 +779,10 @@ export interface paths {
 		 * Adds a version to a product, numbered one more than the last number the product gave, which becomes its current
 		 *     version. A field the body leaves out takes the value of the current version until then, or for the first version,
 		 *     no description, a reseller divider of 2.2 and, when there is exactly one environment, that one. With `copy_files`,
-		 *     it starts with copies of the files and the 3D model of the current version, sharing their content, which either
-		 *     version can replace without changing the other. With `copy_options`, it starts with copies of the options of the
+		 *     it links the same files and assembled model as the current version. With `copy_options`, it starts with copies of the options of the
 		 *     current version, with their values. With `copy_variants`, it starts with copies of the variants of the current
 		 *     version, which keep their SKUs and their recipes, along with copies of its options whose values they take, and their
-		 *     photos as copies sharing their content.
+		 *     links to the same photos.
 		 */
 		post: operations['create_product_version'];
 		delete?: never;
@@ -894,7 +893,7 @@ export interface paths {
 		delete: operations['delete_product_version_file'];
 		options?: never;
 		head?: never;
-		/** Changes the type of a product version's file; a type given by a name the file types lack is added to them. */
+		/** Changes the file or purpose of a product version's attachment. */
 		patch: operations['update_product_version_file'];
 		trace?: never;
 	};
@@ -1045,8 +1044,8 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
-		 *     new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
-		 *     copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
+		 *     new variant does. The copy takes its source's price unless `copy_price` is `false`, and links the same photo
+		 *     and keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
 		 *     its recipe lines unless `copy_recipe` is `false`.
 		 */
 		post: operations['copy_product_variant'];
@@ -1593,6 +1592,10 @@ export interface components {
 			total: number;
 		};
 		FileContent: string;
+		/** @description File metadata, including whether the content is still available. */
+		FileDetail: components['schemas']['FileRecord'] & {
+			missing_content: boolean;
+		};
 		/** @description A multipart form holding one file. */
 		FileForm: {
 			/** @description The file, sent with its name. */
@@ -1604,12 +1607,7 @@ export interface components {
 		 */
 		FileId: number;
 		/** @description A file with the number of records that hold it. */
-		FileListing: {
-			/** Format: date-time */
-			added_at: string;
-			id: components['schemas']['FileId'];
-			name: components['schemas']['FileName'];
-			size: components['schemas']['DataSize'];
+		FileListing: components['schemas']['FileRecord'] & {
 			/**
 			 * Format: int64
 			 * @description A record that takes the file for more than one purpose counts once.
@@ -1621,19 +1619,31 @@ export interface components {
 		 *     and without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included.
 		 */
 		FileName: string;
+		FilePatch: {
+			file_type?: components['schemas']['FileType'];
+			name?: components['schemas']['FileName'];
+		};
 		FileRecord: {
 			/**
 			 * Format: date-time
 			 * @description When its content was received, as an RFC 3339 date and time.
 			 */
 			added_at: string;
-			/** @description The name it was received with, and is downloaded with. */
+			/** @description The original format's lower-case extension, independent of the editable name and classification. */
+			extension?: string | null;
+			file_type: components['schemas']['FileType'];
+			/** @description Its library and download name. */
 			name: components['schemas']['FileName'];
 			/** @description The size of its content. */
 			size: components['schemas']['DataSize'];
 		} & {
 			id: components['schemas']['FileId'];
 		};
+		/**
+		 * @description A library classification independent of the field using the file.
+		 * @enum {string}
+		 */
+		FileType: 'model' | 'image' | 'file';
 		/** @description One purpose for which a record holds a file. */
 		FileUse:
 			| {
@@ -1694,6 +1704,11 @@ export interface components {
 			| 'recipe_line'
 			| 'referential'
 			| 'referential_entry';
+		/** @description A library entry, including whether another available upload has the same contents. */
+		LibraryEntry: components['schemas']['FileListing'] & {
+			duplicate: boolean;
+			missing_content: boolean;
+		};
 		/**
 		 * @description How much of its average lifetime a machine has printed.
 		 * @enum {string}
@@ -1942,10 +1957,7 @@ export interface components {
 		NewPrintedPieceVersion: {
 			/** @description Whether a copy starts with the description of the version it copies; `true` by default. */
 			copy_description?: boolean;
-			/**
-			 * @description Whether a copy starts with the file of the version it copies, as a copy sharing its content; `true` by
-			 *     default.
-			 */
+			/** @description Whether a copy links the same library file as its source; `true` by default. */
 			copy_file?: boolean;
 			copy_from?: components['schemas']['PrintedPieceVersionId'] | null;
 			/** @description Whether a copy starts with copies of the print profiles of the version it copies; `true` by default. */
@@ -1977,10 +1989,7 @@ export interface components {
 		 *     is exactly one environment, that one.
 		 */
 		NewProductVersion: {
-			/**
-			 * @description Whether it starts with the files and the assembled 3D model of the current version, as copies sharing their
-			 *     content that either version can replace without changing the other; `false` by default.
-			 */
+			/** @description Whether it links the files and assembled 3D model of the current version; `false` by default. */
 			copy_files?: boolean;
 			/** @description Whether it starts with copies of the options of the current version, with their values; `false` by default. */
 			copy_options?: boolean;
@@ -2353,10 +2362,7 @@ export interface components {
 		};
 		/** @description A copy of a variant to add to its version, with values of its own, which gets the SKU they make. */
 		ProductVariantCopy: {
-			/**
-			 * @description Whether it takes its source's photo, as a copy sharing its content that either variant can replace without
-			 *     changing the other, and its packed dimensions and weight; `true` by default.
-			 */
+			/** @description Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default. */
 			copy_characteristics?: boolean;
 			/** @description Whether it takes its source's price; `true` by default. */
 			copy_price?: boolean;
@@ -2472,15 +2478,16 @@ export interface components {
 		};
 		/** @description The fields of a product version's file to change; a field left out keeps its value. */
 		ProductVersionFilePatch: {
+			/** @description Another library file to link in place of this one, keeping its purpose. */
+			file_id?: components['schemas']['FileId'];
 			/** @description Its type, as [`NewProductVersionFile::file_type`] gives it. */
 			file_type?: components['schemas']['ReferentialEntryRef'];
 		};
+		/** @description A library file identified within a product version, with its purpose on that version. */
 		ProductVersionFileRecord: {
 			file_type_id?: components['schemas']['ReferentialEntryId'] | null;
-			/** @description The version it belongs to; it never changes. */
-			product_version_id: components['schemas']['ProductVersionId'];
-		} & {
 			id: components['schemas']['FileId'];
+			product_version_id: components['schemas']['ProductVersionId'];
 		};
 		/**
 		 * Format: int64
@@ -3773,13 +3780,13 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The files and their use counts, by name */
+			/** @description Library files, their use counts and content status, by name */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['FileListing'][];
+					'application/json': components['schemas']['LibraryEntry'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -3795,7 +3802,10 @@ export interface operations {
 	};
 	upload_file: {
 		parameters: {
-			query?: never;
+			query?: {
+				/** @description Classification supplied by the importing field; otherwise inferred from the name. */
+				file_type?: components['schemas']['FileType'];
+			};
 			header?: never;
 			path?: never;
 			cookie?: never;
@@ -3824,7 +3834,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character, or the file is a product version's 3D model and the name sent is not a 3MF, STEP or STL file */
+			/** @description Invalid classification, missing file field or invalid file name */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -3862,7 +3872,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['FileRecord'];
+					'application/json': components['schemas']['FileDetail'];
 				};
 			};
 			/** @description No file has this identifier */
@@ -3874,7 +3884,100 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The database cannot be reached */
+			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	delete_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The file's identifier */
+				file_id: components['schemas']['FileId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description File deleted */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description No file has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	patch_file: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The file's identifier */
+				file_id: components['schemas']['FileId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['FilePatch'];
+			};
+		};
+		responses: {
+			/** @description The updated metadata */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileRecord'];
+				};
+			};
+			/** @description No file has this identifier or its content is missing */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid metadata */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or the storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -3908,69 +4011,6 @@ export interface operations {
 			};
 			/** @description No file has this identifier */
 			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database or the storage cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	replace_file: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path: {
-				/** @description The file's identifier */
-				file_id: components['schemas']['FileId'];
-			};
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'multipart/form-data': components['schemas']['FileForm'];
-			};
-		};
-		responses: {
-			/** @description The file as replaced */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['FileRecord'];
-				};
-			};
-			/** @description No file has this identifier */
-			404: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB */
-			413: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character */
-			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -5478,7 +5518,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed */
+			/** @description The body is malformed or the model to copy has missing or incompatible content */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -6259,7 +6299,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, the first version lacks a required field, the environment does not exist, or an inherited file has missing content (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -6596,7 +6636,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The file already belongs to a version's list (`name_taken`) */
+			/** @description The file already belongs to this version's list (`name_taken`) */
 			409: {
 				headers: {
 					[name: string]: unknown;

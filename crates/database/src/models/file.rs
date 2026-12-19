@@ -10,7 +10,7 @@ use time::OffsetDateTime;
 
 use crate::{
     Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
-    handle::AsRepository, models::ProductVersionError, types::FileName,
+    handle::AsRepository, types::FileName,
 };
 
 /// The identifier of a file.
@@ -20,51 +20,99 @@ use crate::{
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct FileId(pub i64);
 
+/// A library classification independent of the field using the file.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "file_type", rename_all = "lowercase")]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "lowercase"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum FileType {
+    Model,
+    Image,
+    File,
+}
+
+impl FileType {
+    /// The default classification when importing outside a typed field.
+    pub fn from_extension(extension: Option<&str>) -> Self {
+        match extension {
+            Some("3mf" | "stl" | "step" | "stp") => Self::Model,
+            Some("png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "tif" | "tiff" | "avif" | "heic") => {
+                Self::Image
+            }
+            _ => Self::File,
+        }
+    }
+}
+
+/// The role for which a library file is selected.
+pub enum FileField {
+    PrintedModel,
+    AssembledModel,
+    Photo,
+    Attachment,
+}
+
+impl FileField {
+    /// Whether a file's original format fits this field.
+    pub fn accepts(self, file: &File) -> bool {
+        let extension = file.extension.as_deref();
+
+        match self {
+            Self::PrintedModel => extension == Some("3mf"),
+            Self::AssembledModel => file.is_3d_model(),
+            Self::Photo => FileType::from_extension(extension) == FileType::Image,
+            Self::Attachment => true,
+        }
+    }
+}
+
 /// A file, such as a piece's 3MF model, as last received.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[patch(attribute(derive(Debug, Default)))]
+#[cfg_attr(feature = "serde", patch(attribute(derive(Deserialize))))]
+#[cfg_attr(feature = "serde", patch(attribute(serde(deny_unknown_fields))))]
+#[cfg_attr(feature = "utoipa", patch(attribute(derive(utoipa::ToSchema))))]
 pub struct File {
-    /// The name it was received with, and is downloaded with.
+    /// Its library and download name.
+    #[patch(attribute(cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub name: FileName,
+    #[patch(attribute(cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
+    pub file_type: FileType,
+    /// The original format's lower-case extension, independent of the editable name and classification.
+    #[patch(skip)]
+    pub extension: Option<String>,
+    #[patch(skip)]
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "utoipa", schema(ignore))]
+    pub content_hash: Option<Vec<u8>>,
     /// The size of its content.
+    #[patch(skip)]
     pub size: DataSize,
     /// When its content was received, as an RFC 3339 date and time.
     #[cfg_attr(feature = "serde", serde(serialize_with = "time::serde::rfc3339::serialize"))]
+    #[patch(skip)]
     pub added_at: OffsetDateTime,
     /// The key the storage keeps its content under.
     #[cfg_attr(feature = "serde", serde(skip))]
     #[cfg_attr(feature = "utoipa", schema(ignore))]
+    #[patch(skip)]
     pub storage_key: String,
 }
 
-/// Whether a file is the model of a product version, which only a 3D model can be.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-pub struct FileUsage {
-    model: bool,
-}
-
-impl FileUsage {
-    /// A file no product version takes as its model.
-    pub const fn other() -> Self {
-        Self { model: false }
-    }
-
-    /// A file a product version takes as its model.
-    pub const fn model() -> Self {
-        Self { model: true }
-    }
-}
-
 impl File {
-    /// Whether it is a 3D model, a 3MF, STEP or STL file, as its name's extension tells.
+    /// Whether its original format is 3MF, STEP or STL, regardless of its library name and classification.
     pub fn is_3d_model(&self) -> bool {
-        let name = self.name.as_str().to_lowercase();
-
-        [".3mf", ".step", ".stp", ".stl"]
-            .iter()
-            .any(|extension| name.ends_with(extension))
+        FileType::from_extension(self.extension.as_deref()) == FileType::Model
     }
 }
 
@@ -75,18 +123,9 @@ impl Identity for File {
 impl Entity for File {
     const TABLE: &'static str = "files";
 
-    type Context = FileUsage;
+    type Context = ();
     type New = Self;
     type Patch = FilePatch;
-
-    /// Fails with [`ProductVersionError::InvalidModel`] when it is a product version's model but no 3D model.
-    fn validate(self, usage: &FileUsage) -> Result<Validated<Self>, Error> {
-        if usage.model && !self.is_3d_model() {
-            return Err(ProductVersionError::InvalidModel.into());
-        }
-
-        Ok(Validated::new(self))
-    }
 }
 
 impl<C: Connection> ReadOnlyRepository<File> for C {
@@ -138,51 +177,31 @@ impl<C: Connection> ReadOnlyRepository<File> for C {
 
 impl<C: Connection> Repository<File> for C {
     async fn insert(&mut self, new: &File) -> Result<Record<File>, Error> {
-        let context = self.repository::<File>().context(None, new).await?;
-        let file = new.clone().validate(&context)?;
+        let file = new.clone().validate(&())?;
 
         let record =
-            sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key) VALUES ($1, $2, $3, $4) RETURNING *")
+            sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key, file_type, content_hash, extension) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *")
                 .bind(&file.name)
                 .bind(file.size)
                 .bind(file.added_at)
                 .bind(&file.storage_key)
+                .bind(file.file_type)
+                .bind(&file.content_hash)
+                .bind(&file.extension)
                 .fetch_one(self.executor())
                 .await?;
 
         Ok(record)
     }
 
-    async fn context(&mut self, id: Option<FileId>, row: &File) -> Result<FileUsage, Error> {
-        if id.is_none() || row.is_3d_model() {
-            return Ok(FileUsage::other());
-        }
-
-        let is_model: bool =
-            sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE model_file_id = $1)")
-                .bind(id)
-                .fetch_one(self.executor())
-                .await?;
-
-        Ok(if is_model {
-            FileUsage::model()
-        } else {
-            FileUsage::other()
-        })
-    }
-
     async fn update(&mut self, id: FileId, row: Validated<File>) -> Result<Record<File>, Error> {
-        sqlx::query_as(
-            "UPDATE files SET name = $2, size = $3, added_at = $4, storage_key = $5 WHERE id = $1 RETURNING *",
-        )
-        .bind(id)
-        .bind(&row.name)
-        .bind(row.size)
-        .bind(row.added_at)
-        .bind(&row.storage_key)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)
+        sqlx::query_as("UPDATE files SET name = $2, file_type = $3 WHERE id = $1 RETURNING *")
+            .bind(id)
+            .bind(&row.name)
+            .bind(row.file_type)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
     }
 
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
@@ -200,17 +219,33 @@ impl<C: Connection> Repository<File> for C {
 }
 
 impl<C: Connection> Handle<'_, C, File, AsRepository> {
-    /// Stores a copy of the file `id`, which shares its content until either is replaced. Fails with
-    /// [`Error::NotFound`] when it does not exist.
-    pub async fn copy(mut self, id: FileId) -> Result<Record<File>, Error> {
-        sqlx::query_as(
-            "INSERT INTO files (name, size, added_at, storage_key) \
-             SELECT name, size, added_at, storage_key FROM files WHERE id = $1 FOR SHARE RETURNING *",
-        )
+    /// Reads a file for a reference, preventing its deletion until the caller's transaction ends.
+    /// Fails with [`Error::ForeignKeyViolation`] when the file does not exist.
+    pub async fn for_reference(mut self, id: FileId) -> Result<File, Error> {
+        sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR KEY SHARE")
+            .bind(id)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::ForeignKeyViolation)
+    }
+
+    /// Remembers the digest of a library file imported before content hashes were recorded.
+    pub async fn remember_digest(mut self, id: FileId, hash: &[u8]) -> Result<(), Error> {
+        sqlx::query("UPDATE files SET content_hash = $2 WHERE id = $1 AND content_hash IS NULL")
+            .bind(id)
+            .bind(hash)
+            .execute(self.executor())
+            .await?;
+
+        Ok(())
+    }
+
+    /// Locks all rows sharing the content of `id`, including copies predating the library.
+    pub async fn content_owners(mut self, id: FileId) -> Result<Vec<Record<File>>, Error> {
+        Ok(sqlx::query_as("SELECT * FROM files WHERE storage_key = (SELECT storage_key FROM files WHERE id=$1) ORDER BY id FOR UPDATE")
         .bind(id)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)
+        .fetch_all(self.executor())
+        .await?)
     }
 }
 
@@ -226,6 +261,9 @@ mod tests {
         let files = ["tmp", "base", "arm"].map(|label| {
             let file = File {
                 name: FileName::new(label).unwrap(),
+                file_type: FileType::File,
+                extension: None,
+                content_hash: None,
                 storage_key: label.to_owned(),
                 size: DataSize::from_bytes(12),
                 added_at: OffsetDateTime::UNIX_EPOCH,
@@ -239,10 +277,10 @@ mod tests {
             files,
             Clone::clone,
             || FilePatch {
-                size: Some(DataSize::from_bytes(42)),
+                file_type: Some(FileType::Model),
                 ..Default::default()
             },
-            |row| row.size = DataSize::from_bytes(42),
+            |row| row.file_type = FileType::Model,
             |row| &row.name,
         )
         .await;

@@ -1,11 +1,10 @@
-//! Files, such as the 3MF models of printed pieces: received, read and replaced whole. The database holds their
-//! metadata and the storage their content.
+//! The file library: immutable uploads, their editable metadata and the entities using them.
 
 use acebau_database::{
     Connection, Database, IsolationLevel, Record,
-    models::{File, FileId},
+    models::{File, FileId, FilePatch, FileType},
     types::FileName,
-    views::{FileListing, FileUse, FileUseFilter},
+    views::{FileUse, FileUseFilter},
 };
 use axum::{
     body::Body,
@@ -23,9 +22,23 @@ use utoipa::{
     },
 };
 
-use crate::{files::Files, json::Json, multipart::Multipart, path::Path, response::ErrorResponse};
+use crate::{
+    files::{FileDetail, Files, LibraryEntry},
+    json::Json,
+    multipart::Multipart,
+    path::Path,
+    query::Query,
+    response::ErrorResponse,
+};
 
 type FileRecord = Record<File>;
+
+#[derive(serde::Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ImportQuery {
+    /// Classification supplied by the importing field; otherwise inferred from the name.
+    file_type: Option<FileType>,
+}
 
 /// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
 const ATTR_CHAR_ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
@@ -111,39 +124,41 @@ impl IntoResponse for FileContent {
     post,
     path = "/api/files",
     tag = "files",
+    params(ImportQuery),
     request_body(content = FileForm, content_type = "multipart/form-data"),
     responses(
         (status = CREATED, description = "The received file", body = FileRecord),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character, or the file is a product version's 3D model and the name sent is not a 3MF, STEP or STL file", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid classification, missing file field or invalid file name", body = ErrorResponse),
         (status = PAYLOAD_TOO_LARGE, description = "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn upload_file(
     State(mut files): State<Files>,
+    Query(query): Query<ImportQuery>,
     form: Multipart,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
     let file = files.receive(form).await?;
 
-    Ok((StatusCode::CREATED, Json(files.create(file).await?)))
+    Ok((StatusCode::CREATED, Json(files.create(file, query.file_type).await?)))
 }
 
-/// Reads a file's name, size and date added.
+/// Reads the library metadata and content availability of a file.
 #[utoipa::path(
     get,
     path = "/api/files/{file_id}",
     tag = "files",
     params(("file_id" = FileId, Path, description = "The file's identifier")),
     responses(
-        (status = OK, description = "The file", body = FileRecord),
+        (status = OK, description = "The file", body = FileDetail),
         (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn get_file(
     State(mut files): State<Files>,
     Path(file_id): Path<FileId>,
-) -> Result<Json<FileRecord>, ErrorResponse> {
+) -> Result<Json<FileDetail>, ErrorResponse> {
     Ok(Json(files.get(file_id).await?))
 }
 
@@ -171,29 +186,38 @@ pub async fn download_file(
     })
 }
 
-/// Replaces a file's content and name with the file sent; every other file stays as it is.
+/// Changes a file's name or library classification, leaving its contents unchanged.
 #[utoipa::path(
-    put,
-    path = "/api/files/{file_id}/content",
+    patch,
+    path = "/api/files/{file_id}",
     tag = "files",
     params(("file_id" = FileId, Path, description = "The file's identifier")),
-    request_body(content = FileForm, content_type = "multipart/form-data"),
+    request_body = FilePatch,
     responses(
-        (status = OK, description = "The file as replaced", body = FileRecord),
-        (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character", body = ErrorResponse),
-        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB", body = ErrorResponse),
+        (status = OK, description = "The updated metadata", body = FileRecord),
+        (status = NOT_FOUND, description = "No file has this identifier or its content is missing", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid metadata", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn replace_file(
+pub async fn patch_file(
     State(mut files): State<Files>,
     Path(file_id): Path<FileId>,
-    form: Multipart,
+    Json(patch): Json<FilePatch>,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
-    let file = files.receive(form).await?;
+    Ok(Json(files.patch(file_id, patch).await?))
+}
 
-    Ok(Json(files.replace(file_id, file).await?))
+/// Deletes a library file and detaches it from every entity using it.
+#[utoipa::path(delete, path = "/api/files/{file_id}", tag = "files",
+    params(("file_id" = FileId, Path, description = "The file's identifier")),
+    responses((status = NO_CONTENT, description = "File deleted"),
+    (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
+    (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse)))]
+pub async fn delete_file(State(mut files): State<Files>, Path(id): Path<FileId>) -> Result<StatusCode, ErrorResponse> {
+    files.delete(id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the files with the number of records that hold each file, by name.
@@ -202,12 +226,12 @@ pub async fn replace_file(
     path = "/api/files",
     tag = "files",
     responses(
-        (status = OK, description = "The files and their use counts, by name", body = Vec<FileListing>),
+        (status = OK, description = "Library files, their use counts and content status, by name", body = Vec<LibraryEntry>),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_files(State(mut database): State<Database>) -> Result<Json<Vec<FileListing>>, ErrorResponse> {
-    Ok(Json(database.view::<FileListing>().fetch_all().await?))
+pub async fn list_files(State(mut files): State<Files>) -> Result<Json<Vec<LibraryEntry>>, ErrorResponse> {
+    Ok(Json(files.list().await?))
 }
 
 /// Lists the records that hold a file and what each record uses it as.
@@ -255,13 +279,14 @@ mod tests {
     const MODEL: &[u8] = b"PK\x03\x04\x14\x00\x00\x00\x08\x00\xff\xfe3D/3dmodel.model";
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn files_are_downloaded_as_uploaded_and_replaced_one_at_a_time(pool: PgPool) {
+    async fn renaming_and_classifying_a_file_preserves_its_content(pool: PgPool) {
         let app = TestApp::new(pool);
 
         let (status, socle) = app.upload("POST", "/api/files", "ONDRA-SOCLE-M.3mf", MODEL).await;
 
         assert_eq!(status, StatusCode::CREATED);
         assert_eq!(socle["name"], "ONDRA-SOCLE-M.3mf");
+        assert_eq!(socle["file_type"], "model");
         assert_eq!(socle["size"], MODEL.len().to_string());
         assert!(socle["added_at"].is_string());
 
@@ -282,23 +307,24 @@ mod tests {
         );
 
         let (status, replaced) = app
-            .upload(
-                "PUT",
-                &format!("{socle_uri}/content"),
-                "Socle corrigé.3mf",
-                b"corrected",
+            .json(
+                "PATCH",
+                &socle_uri,
+                &json!({"name":"Socle corrigé.3mf","file_type":"file"}),
             )
             .await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(replaced["id"], socle["id"]);
         assert_eq!(replaced["name"], "Socle corrigé.3mf");
-        assert_eq!(replaced["size"], "9");
+        assert_eq!(replaced["size"], socle["size"]);
+        assert_eq!(replaced["added_at"], socle["added_at"]);
+        assert_eq!(replaced["file_type"], "file");
 
         let (status, headers, content) = app.download(&format!("{socle_uri}/content")).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(content, b"corrected");
+        assert_eq!(content, MODEL);
         assert_eq!(
             headers[header::CONTENT_DISPOSITION],
             "attachment; filename=\"Socle corrig_.3mf\"; filename*=UTF-8''Socle%20corrig%C3%A9.3mf"
@@ -306,17 +332,18 @@ mod tests {
 
         let (_, read) = app.get(&socle_uri).await;
 
-        assert_eq!(read, replaced);
+        assert_eq!(read["missing_content"], false);
+        assert_eq!(read["name"], replaced["name"]);
 
         let (_, _, content) = app.download(&format!("{abat_jour_uri}/content")).await;
         let (_, read) = app.get(&abat_jour_uri).await;
 
         assert_eq!(content, b"abat-jour", "replacing a file never touches another");
-        assert_eq!(read, abat_jour);
+        assert_eq!(read["name"], abat_jour["name"]);
         assert_eq!(
             fs::read_dir(app.storage_dir()).unwrap().count(),
-            3,
-            "replacing a file retains the previous content"
+            2,
+            "metadata edits do not create new content"
         );
     }
 
@@ -331,10 +358,9 @@ mod tests {
             assert_eq!(body["code"], "not_found", "{uri}");
         }
 
-        let (status, body) = app.upload("PUT", "/api/files/1/content", "socle.3mf", MODEL).await;
+        let (status, _) = app.upload("PUT", "/api/files/1/content", "socle.3mf", MODEL).await;
 
-        assert_eq!(status, StatusCode::NOT_FOUND);
-        assert_eq!(body["code"], "not_found");
+        assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
 
         for name in ["", "..", "socle\t.3mf"] {
             let (status, body) = app.upload("POST", "/api/files", name, MODEL).await;
@@ -364,7 +390,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn an_incomplete_replacement_keeps_the_previous_file(pool: PgPool) {
+    async fn an_incomplete_upload_keeps_the_previous_file(pool: PgPool) {
         let app = TestApp::new(pool);
         let (_, file) = app.upload("POST", "/api/files", "socle.3mf", MODEL).await;
         let boundary = "acebau-test-boundary";
@@ -372,9 +398,10 @@ mod tests {
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; \
              filename=\"replacement.3mf\"\r\n\r\nreplacement\r\n--{boundary}"
         );
+
         let request = Request::builder()
-            .method("PUT")
-            .uri(format!("/api/files/{}/content", file["id"]))
+            .method("POST")
+            .uri("/api/files")
             .header(
                 header::CONTENT_TYPE,
                 format!("multipart/form-data; boundary={boundary}"),
@@ -387,6 +414,136 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(content, MODEL);
+        assert_eq!(app.get("/api/files").await.1.as_array().unwrap().len(), 1);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn the_library_marks_duplicates_and_missing_content_and_can_delete_both(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let first = app.upload_file("a.png", b"one").await;
+        let second = app.upload_file("b.txt", b"one").await;
+        let (_, other) = app.upload("POST", "/api/files?file_type=image", "c.bin", b"two").await;
+
+        assert_eq!(other["file_type"], "image");
+
+        sqlx::query("UPDATE files SET content_hash = NULL WHERE id = $1")
+            .bind(first.as_i64().unwrap())
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let (_, files) = app.get("/api/files").await;
+
+        assert_eq!(
+            [&files[0]["duplicate"], &files[1]["duplicate"], &files[2]["duplicate"]],
+            [&json!(true), &json!(true), &json!(false)]
+        );
+
+        let key: String = sqlx::query_scalar("SELECT storage_key FROM files WHERE id=$1")
+            .bind(first.as_i64().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        fs::remove_file(app.storage_dir().join(key)).unwrap();
+
+        let uri = format!("/api/files/{first}");
+        let (_, detail) = app.get(&uri).await;
+
+        assert_eq!(detail["missing_content"], true);
+        assert_eq!(
+            app.json("PATCH", &uri, &json!({"name":"renamed"})).await.0,
+            StatusCode::NOT_FOUND
+        );
+
+        let (_, files) = app.get("/api/files").await;
+
+        assert_eq!(files[0]["missing_content"], true);
+        assert_eq!(files[1]["duplicate"], false);
+        assert_eq!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.delete(&format!("/api/files/{second}")).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(fs::read_dir(app.storage_dir()).unwrap().count(), 1);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn legacy_copies_keep_shared_content_until_their_last_entry_is_deleted(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let original = app.upload_file("old.3mf", MODEL).await;
+
+        let copy: i64 = sqlx::query_scalar(
+            "INSERT INTO files (name, size, added_at, storage_key)
+            SELECT name, size, added_at, storage_key FROM files WHERE id = $1 RETURNING id",
+        )
+        .bind(original.as_i64().unwrap())
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            app.delete(&format!("/api/files/{original}")).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(app.download(&format!("/api/files/{copy}/content")).await.2, MODEL);
+        assert_eq!(
+            app.delete(&format!("/api/files/{copy}")).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_interrupted_deletion_leaves_a_marked_entry_that_can_only_be_deleted(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let model = app.upload_file("model.3mf", MODEL).await;
+        let uri = format!("/api/files/{model}");
+
+        let piece = app
+            .create("/api/printed-pieces", &json!({"reference":"Original","file_id":model}))
+            .await;
+
+        sqlx::raw_sql(
+            "CREATE TABLE deletion_guard (file_id bigint REFERENCES files);
+            INSERT INTO deletion_guard SELECT id FROM files",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        assert_ne!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&uri).await.1["missing_content"], true);
+        assert_eq!(app.download(&format!("{uri}/content")).await.0, StatusCode::NOT_FOUND);
+
+        let (status, error) = app
+            .json(
+                "POST",
+                "/api/printed-pieces",
+                &json!({"reference":"Missing","file_id":model}),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference");
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("/api/printed-pieces/{}/versions", piece["id"]),
+                &json!({"copy_from":piece["current_version"]["id"]}),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference");
+        assert_eq!(app.get(&format!("{uri}/uses")).await.1.as_array().unwrap().len(), 1);
+
+        sqlx::query("DELETE FROM deletion_guard").execute(&pool).await.unwrap();
+
+        assert_eq!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&uri).await.0, StatusCode::NOT_FOUND);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -524,5 +681,23 @@ mod tests {
 
         assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
         assert_eq!(error["code"], "not_found");
+        assert_eq!(
+            app.delete(&format!("/api/files/{model}")).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(app.get(&version_uri).await.1["model_file_id"], json!(null));
+        assert_eq!(app.get(&format!("{version_uri}/files")).await.1, json!([]));
+        assert_eq!(
+            app.get(&format!("/api/printed-pieces/{}", piece["id"])).await.1["current_version"]["file_id"],
+            json!(null)
+        );
+        assert_eq!(
+            app.delete(&format!("/api/files/{photo}")).await.0,
+            StatusCode::NO_CONTENT
+        );
+        assert_eq!(
+            app.get(&format!("{version_uri}/variants/{}", variant["id"])).await.1["photo_file_id"],
+            json!(null)
+        );
     }
 }

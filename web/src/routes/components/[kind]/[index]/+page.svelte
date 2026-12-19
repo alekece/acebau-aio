@@ -110,7 +110,6 @@
 		profileReady,
 		profileUnits,
 		readFile,
-		replaceFile,
 		type PieceForm,
 		type PrintedPieceVersion,
 		type ProfileForm,
@@ -1081,9 +1080,9 @@
 	let fileInput = $state<HTMLInputElement | null>(null);
 
 	/** Puts `file` in place of the shown version's file, keeping the version. */
-	function replaceShownFile(stored: StoredFile, file: File) {
+	function replaceShownFile(version: number, file: File) {
 		changePiece(async (id) => {
-			await replaceFile(stored.id, file);
+			await attachFile(id, version, file);
 			await refreshPiece(id);
 		});
 	}
@@ -1158,6 +1157,7 @@
 				<Section title={m.section_model()}>
 					{#if piece.file}
 						{@const shown = piece.file}
+						{@const version = piece.current}
 						<ModelCard
 							file={shown.name}
 							size={fileSize(Number(shown.size))}
@@ -1171,7 +1171,7 @@
 							bind:input={fileInput}
 							accept=".3mf"
 							label={m.replace()}
-							onfile={(file: File) => replaceShownFile(shown, file)}
+							onfile={(file: File) => replaceShownFile(version.id, file)}
 						/>
 					{:else}
 						{@const version = piece.current}
@@ -1551,7 +1551,7 @@
 		{#if piece?.file}
 			<ModelViewer
 				url={fileContent(piece.file.id)}
-				format={modelFormat(piece.file.name) ?? '3mf'}
+				format={modelFormat(piece.file.extension) ?? '3mf'}
 				label={previewTitle}
 				class="aspect-video"
 			/>

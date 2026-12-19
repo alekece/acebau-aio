@@ -34,6 +34,13 @@ impl FileName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    /// The lower-case suffix after the final dot, if present.
+    pub fn extension(&self) -> Option<String> {
+        let (_, extension) = self.as_str().rsplit_once('.')?;
+
+        (!extension.is_empty()).then(|| extension.to_ascii_lowercase())
+    }
 }
 
 impl<DB: Database> Type<DB> for FileName

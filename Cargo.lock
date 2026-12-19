@@ -65,6 +65,7 @@ name = "acebau-storage"
 version = "0.1.0"
 dependencies = [
  "fastrand",
+ "sha2",
  "tempfile",
  "thiserror",
  "tokio",

@@ -4,34 +4,53 @@
 use acebau_database::{
     Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
-        Collections, Filament, FileId, FileTypes, Material, NewProduct, NewProductVariant, NewProductVersion,
-        NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductCategories,
-        ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
-        ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion, ProductVersionFile,
-        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        Collections, Filament, FileField, FileId, FileTypes, Material, NewProduct, NewProductVariant,
+        NewProductVersion, NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product,
+        ProductCategories, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
+        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
+        ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
         ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
         RecipeLinePatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema, SkuPreview,
     },
     types::{NonBlank, SkuBuilder, SkuPattern},
     views::{
-        ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
-        ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter,
+        FileListing, FileListingFilter, ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures,
+        ProductVariantFiguresFilter, ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec,
+        SkuSpecFilter,
     },
 };
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use utoipa::ToSchema;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type ProductRecord = Record<Product>;
 type ProductPage = Page<Record<Product>>;
 type ProductVersionRecord = Record<ProductVersion>;
-type ProductVersionFileRecord = Record<ProductVersionFile>;
 type ProductVersionOptionRecord = Record<ProductVersionOption>;
 type ProductVariantRecord = Record<ProductVariant>;
 type RecipeLineRecord = Record<RecipeLine>;
+
+/// A library file identified within a product version, with its purpose on that version.
+#[derive(serde::Serialize, ToSchema)]
+pub struct ProductVersionFileRecord {
+    id: FileId,
+    product_version_id: ProductVersionId,
+    #[schema(value_type = Option<acebau_database::models::ReferentialEntryId>)]
+    file_type_id: Option<acebau_database::models::ReferentialEntryId<FileTypes>>,
+}
+
+impl From<Record<ProductVersionFile>> for ProductVersionFileRecord {
+    fn from(file: Record<ProductVersionFile>) -> Self {
+        Self {
+            id: file.file_id,
+            product_version_id: file.product_version_id,
+            file_type_id: file.file_type_id,
+        }
+    }
+}
 
 /// The values of a variant whose SKU to preview, the pattern to make it from, and the variant to leave out of the
 /// checks.
@@ -73,6 +92,10 @@ pub struct ProductPatchRequest {
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, ToSchema)]
 #[schema(as = ProductVersionFilePatch)]
 pub struct ProductVersionFilePatchRequest {
+    /// Another library file to link in place of this one, keeping its purpose.
+    #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
+    #[schema(nullable = false)]
+    pub file_id: Option<FileId>,
     /// Its type, as [`NewProductVersionFile::file_type`] gives it.
     #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
     #[schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)]
@@ -317,11 +340,10 @@ pub async fn list_product_versions(
 /// Adds a version to a product, numbered one more than the last number the product gave, which becomes its current
 /// version. A field the body leaves out takes the value of the current version until then, or for the first version,
 /// no description, a reseller divider of 2.2 and, when there is exactly one environment, that one. With `copy_files`,
-/// it starts with copies of the files and the 3D model of the current version, sharing their content, which either
-/// version can replace without changing the other. With `copy_options`, it starts with copies of the options of the
+/// it links the same files and assembled model as the current version. With `copy_options`, it starts with copies of the options of the
 /// current version, with their values. With `copy_variants`, it starts with copies of the variants of the current
 /// version, which keep their SKUs and their recipes, along with copies of its options whose values they take, and their
-/// photos as copies sharing their content.
+/// links to the same photos.
 #[utoipa::path(
     post,
     path = "/api/products/{product_id}/versions",
@@ -331,19 +353,35 @@ pub async fn list_product_versions(
     responses(
         (status = CREATED, description = "The created version", body = ProductVersionRecord),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the first version lacks a required field, the environment does not exist, or an inherited file has missing content (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn create_product_version(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path(product_id): Path<ProductId>,
     Json(new): Json<NewProductVersion>,
 ) -> Result<(StatusCode, Json<ProductVersionRecord>), ErrorResponse> {
-    let record = database
+    let mut transaction = database.begin().await?;
+    let inherits_files = new.copy_files || new.copy_variants;
+
+    let record = transaction
         .repository::<ProductVersion>()
         .insert(&(product_id, new))
         .await?;
+
+    if inherits_files {
+        let filter = FileListingFilter {
+            product_version_id: Some(record.id),
+        };
+
+        for listing in transaction.view::<FileListing>().find(filter).await? {
+            files.require_content(&listing.file).await?;
+        }
+    }
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -396,14 +434,27 @@ pub async fn get_product_version(
 )]
 pub async fn update_product_version(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(patch): Json<ProductVersionPatch>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
-    let record = database
+    let mut transaction = database.begin().await?;
+
+    files
+        .check_selection(
+            &mut transaction,
+            patch.model_file_id.flatten(),
+            FileField::AssembledModel,
+        )
+        .await?;
+
+    let record = transaction
         .repository::<ProductVersion>()
         .child(product_id)
         .patch(product_version_id, patch)
         .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(record))
 }
@@ -567,7 +618,7 @@ pub async fn list_product_version_files(
 
     transaction.commit().await?;
 
-    Ok(Json(files))
+    Ok(Json(files.into_iter().map(Into::into).collect()))
 }
 
 /// Adds a received file to a product version with its type; a type given by a name the file types lack is added to
@@ -584,17 +635,22 @@ pub async fn list_product_version_files(
     responses(
         (status = CREATED, description = "The added file", body = ProductVersionFileRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
-        (status = CONFLICT, description = "The file already belongs to a version's list (`name_taken`)", body = ErrorResponse),
+        (status = CONFLICT, description = "The file already belongs to this version's list (`name_taken`)", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the file does not exist or the type is no file type (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn add_product_version_file(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVersionFile>,
 ) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
+
+    files
+        .check_selection(&mut transaction, Some(new.file_id), FileField::Attachment)
+        .await?;
 
     transaction
         .repository::<ProductVersion>()
@@ -609,10 +665,10 @@ pub async fn add_product_version_file(
 
     transaction.commit().await?;
 
-    Ok((StatusCode::CREATED, Json(record)))
+    Ok((StatusCode::CREATED, Json(record.into())))
 }
 
-/// Changes the type of a product version's file; a type given by a name the file types lack is added to them.
+/// Changes the file or purpose of a product version's attachment.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/files/{file_id}",
@@ -632,20 +688,25 @@ pub async fn add_product_version_file(
 )]
 pub async fn update_product_version_file(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
     Json(patch): Json<ProductVersionFilePatchRequest>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
+    files
+        .check_selection(&mut transaction, patch.file_id, FileField::Attachment)
+        .await?;
 
     transaction
         .repository::<ProductVersion>()
         .child(product_id)
         .lock(product_version_id)
         .await?;
-    transaction
+
+    let attachment = transaction
         .repository::<ProductVersionFile>()
-        .child(product_version_id)
-        .lock(file_id)
+        .attachment(product_version_id, file_id)
         .await?;
 
     let file_type_id = match patch.file_type {
@@ -653,16 +714,19 @@ pub async fn update_product_version_file(
         None => None,
     };
 
-    let patch = ProductVersionFilePatch { file_type_id };
+    let patch = ProductVersionFilePatch {
+        file_id: patch.file_id,
+        file_type_id,
+    };
 
     let record = transaction
         .repository::<ProductVersionFile>()
-        .patch(file_id, patch)
+        .patch(attachment, patch)
         .await?;
 
     transaction.commit().await?;
 
-    Ok(Json(record))
+    Ok(Json(record.into()))
 }
 
 /// Removes a file from a product version for good.
@@ -692,10 +756,16 @@ pub async fn delete_product_version_file(
         .child(product_id)
         .lock(product_version_id)
         .await?;
+
+    let attachment = transaction
+        .repository::<ProductVersionFile>()
+        .attachment(product_version_id, file_id)
+        .await?;
+
     transaction
         .repository::<ProductVersionFile>()
         .child(product_version_id)
-        .delete(file_id)
+        .delete(attachment)
         .await?;
     transaction.commit().await?;
 
@@ -936,10 +1006,15 @@ pub async fn list_product_variants(
 )]
 pub async fn add_product_variant(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVariant>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
+
+    files
+        .check_selection(&mut transaction, new.photo_file_id, FileField::Photo)
+        .await?;
 
     transaction
         .repository::<ProductVersion>()
@@ -1066,8 +1141,8 @@ pub async fn preview_product_variant_sku(
 }
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
-/// new variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a
-/// copy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
+/// new variant does. The copy takes its source's price unless `copy_price` is `false`, and links the same photo
+/// and keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
 /// its recipe lines unless `copy_recipe` is `false`.
 #[utoipa::path(
     post,
@@ -1089,6 +1164,7 @@ pub async fn preview_product_variant_sku(
 )]
 pub async fn copy_product_variant(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
@@ -1145,6 +1221,9 @@ pub async fn copy_product_variant(
         .copy(product_variant_id, copy)
         .await?;
 
+    files
+        .check_selection(&mut transaction, record.photo_file_id, FileField::Photo)
+        .await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
@@ -1213,10 +1292,15 @@ pub async fn get_product_variant(
 )]
 pub async fn update_product_variant(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
+    files
+        .check_selection(&mut transaction, patch.photo_file_id.flatten(), FileField::Photo)
+        .await?;
 
     transaction
         .repository::<ProductVersion>()
@@ -2239,6 +2323,34 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_missing_photo_blocks_only_a_version_copy_that_inherits_it(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let (product_uri, version_uri, _) = lampe_ondra_with_files(&app).await;
+        let photo = app.upload_file("photo.png", b"PNG").await;
+
+        add_variant(&app, &version_uri, json!({"values": [], "photo_file_id": photo})).await;
+
+        let key: String = sqlx::query_scalar("SELECT storage_key FROM files WHERE id = $1")
+            .bind(photo.as_i64().unwrap())
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        std::fs::remove_file(app.storage_dir().join(key)).unwrap();
+
+        let versions_uri = format!("{product_uri}/versions");
+        let (status, error) = app.json("POST", &versions_uri, &json!({"copy_variants": true})).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference");
+
+        let (status, copy) = app.json("POST", &versions_uri, &json!({"copy_files": true})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{copy}");
+        assert_eq!(copy["number"], 2);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_new_version_keeps_copies_of_the_files_and_the_model_of_the_current_one(pool: PgPool) {
         let app = TestApp::new(pool);
         let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
@@ -2255,7 +2367,7 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v2}");
-        assert_ne!(v2["model_file_id"], v1["model_file_id"], "the model is a copy");
+        assert_eq!(v2["model_file_id"], v1["model_file_id"], "the model is shared");
         assert_eq!(
             content(&app, &v2["model_file_id"]).await,
             MODEL,
@@ -2268,7 +2380,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{v2_files}");
         assert_eq!(v2_files.as_array().unwrap().len(), 1);
         assert_eq!(copied_notice["file_type_id"], notice["file_type_id"]);
-        assert_ne!(copied_notice["id"], notice["id"], "the notice is a copy");
+        assert_eq!(copied_notice["id"], notice["id"], "the notice is shared");
         assert_eq!(content(&app, &copied_notice["id"]).await, b"%PDF notice");
         assert_eq!(
             entries(&app, "file_type").await,
@@ -2276,16 +2388,19 @@ mod tests {
             "the copied notice counts one more use of its type"
         );
 
-        let (status, _) = app
-            .upload(
-                "PUT",
-                &format!("/api/files/{}/content", copied_notice["id"]),
-                "Notice Ondra v2.pdf",
-                b"%PDF notice v2",
+        let replacement = app.upload_file("Notice Ondra v2.pdf", b"%PDF notice v2").await;
+
+        let (status, attachment) = app
+            .json(
+                "PATCH",
+                &format!("{product_uri}/versions/{}/files/{}", v2["id"], notice["id"]),
+                &json!({"file_id": replacement}),
             )
             .await;
 
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(attachment["id"], replacement);
+        assert_eq!(attachment["file_type_id"], notice["file_type_id"]);
         assert_eq!(
             content(&app, &notice["id"]).await,
             b"%PDF notice",
@@ -2311,21 +2426,21 @@ mod tests {
         let (_, v1) = app.get(&v1_uri).await;
         let notice_uri = format!("{v1_uri}/files/{}", notice["id"]);
         let model_id = v1["model_file_id"].clone();
-        let model_uri = format!("/api/files/{model_id}/content");
+        let model_uri = format!("/api/files/{model_id}");
 
-        let (status, error) = app.upload("PUT", &model_uri, "Lampe Ondra.pdf", b"%PDF").await;
+        let (status, renamed) = app.json("PATCH", &model_uri, &json!({"name":"Lampe Ondra.pdf"})).await;
 
+        assert_eq!(status, StatusCode::OK, "{renamed}");
         assert_eq!(
-            status,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "a model cannot be renamed to a PDF: {error}"
+            renamed["extension"], "3mf",
+            "renaming a model does not change its format"
         );
         assert_eq!(content(&app, &model_id).await, MODEL, "the model is unchanged");
 
-        let (status, replaced) = app.upload("PUT", &model_uri, "Lampe Ondra.stl", b"solid").await;
+        let (status, replaced) = app.json("PATCH", &model_uri, &json!({"name":"Lampe Ondra.stl"})).await;
 
         assert_eq!(status, StatusCode::OK, "{replaced}");
-        assert_eq!(content(&app, &model_id).await, b"solid");
+        assert_eq!(content(&app, &model_id).await, MODEL);
 
         let (status, error) = app
             .json("PATCH", &v1_uri, &json!({ "model_file_id": notice["id"] }))
@@ -2392,11 +2507,13 @@ mod tests {
         );
 
         let file_types = app.referential("file_type").await;
-        assert_eq!(
-            app.touched(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
-                .await,
-            [("product_version_file".to_owned(), notice["id"].as_i64().unwrap())]
-        );
+
+        let impacts = app
+            .touched(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
+            .await;
+
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].0, "product_version_file");
 
         let (status, _) = app
             .delete(&format!(
@@ -2414,7 +2531,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_file_belongs_to_one_version_only(pool: PgPool) {
+    async fn a_file_can_be_attached_once_to_each_version(pool: PgPool) {
         let app = TestApp::new(pool);
         let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
         let (status, v2) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
@@ -2436,10 +2553,22 @@ mod tests {
             )
             .await;
 
-        for (status, error) in [same_version, other_version] {
-            assert_eq!(status, StatusCode::CONFLICT, "{error}");
-            assert_eq!(error["code"], "name_taken", "{error}");
-        }
+        assert_eq!(same_version.0, StatusCode::CONFLICT, "{}", same_version.1);
+        assert_eq!(same_version.1["code"], "name_taken");
+        assert_eq!(other_version.0, StatusCode::CREATED, "{}", other_version.1);
+        assert_eq!(other_version.1["id"], notice["id"]);
+
+        let file_types = app.referential("file_type").await;
+
+        let impacts = app
+            .touched(&format!("{file_types}/entries/{}", notice["file_type_id"]))
+            .await;
+
+        assert_eq!(impacts.len(), 2);
+        assert_ne!(
+            impacts[0], impacts[1],
+            "the two attachment links have distinct identities"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -3726,10 +3855,7 @@ mod tests {
             (&l_ble["price"], &l_ble["length"], &l_ble["weight"]),
             "a copy takes its source's price and characteristics by default"
         );
-        assert_ne!(
-            l_lin["photo_file_id"], photo,
-            "a copy takes a copy of its source's photo"
-        );
+        assert_eq!(l_lin["photo_file_id"], photo, "a copy links its source's photo");
         assert_eq!(content(&app, &l_lin["photo_file_id"]).await, b"PNG");
 
         let (status, l_cafe) = app
@@ -3810,9 +3936,9 @@ mod tests {
             "the copied variants take the copied options' values"
         );
         assert_eq!(v3_variants[0]["price"], l_ble["price"]);
-        assert_ne!(
+        assert_eq!(
             v3_variants[0]["photo_file_id"], photo,
-            "a copied variant takes a copy of its photo"
+            "a copied variant links its source's photo"
         );
 
         let (status, _) = app

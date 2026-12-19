@@ -1,9 +1,12 @@
 //! Files, such as the 3MF models of printed pieces: their metadata in the database and their content in the
 //! storage.
 
+use std::collections::HashMap;
+
 use acebau_database::{
-    Connection, Database, Record,
-    models::{File, FileId, FilePatch},
+    Connection, Database, Error, Record,
+    models::{File, FileField, FileId, FilePatch, FileType},
+    views::FileListing,
 };
 use acebau_storage::{Error as StorageError, Storage, StorageKey};
 use acebau_unit::{DataSize, Decimal};
@@ -15,12 +18,31 @@ use crate::{
     response::ErrorResponse,
 };
 
+type FileRecord = Record<File>;
+
 /// The files the API keeps, with how it receives them.
 #[derive(Clone)]
 pub struct Files {
     database: Database,
     storage: Storage,
     multipart: MultipartOptions,
+}
+
+/// A library entry, including whether another available upload has the same contents.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub struct LibraryEntry {
+    #[serde(flatten)]
+    listing: FileListing,
+    missing_content: bool,
+    duplicate: bool,
+}
+
+/// File metadata, including whether the content is still available.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+pub struct FileDetail {
+    #[serde(flatten)]
+    file: FileRecord,
+    missing_content: bool,
 }
 
 impl Files {
@@ -43,10 +65,18 @@ impl Files {
     }
 
     /// Saves `file` as a new file.
-    pub async fn create(&mut self, file: ReceivedFile) -> Result<Record<File>, ErrorResponse> {
+    pub async fn create(
+        &mut self,
+        file: ReceivedFile,
+        file_type: Option<FileType>,
+    ) -> Result<Record<File>, ErrorResponse> {
         let key = StorageKey::generate();
+        let extension = file.name.extension();
 
         let new = File {
+            file_type: file_type.unwrap_or_else(|| FileType::from_extension(extension.as_deref())),
+            extension,
+            content_hash: Some(file.content.digest()),
             name: file.name,
             size: DataSize::from_bytes(Decimal::from(file.content.size())),
             added_at: OffsetDateTime::now_utc(),
@@ -62,35 +92,134 @@ impl Files {
         Ok(record)
     }
 
-    /// Replaces the file `id` with `file`.
-    /// Fails with not found when the file does not exist.
-    pub async fn replace(&mut self, id: FileId, file: ReceivedFile) -> Result<Record<File>, ErrorResponse> {
-        let key = StorageKey::generate();
-        let patch = FilePatch {
-            name: Some(file.name),
-            size: Some(DataSize::from_bytes(Decimal::from(file.content.size()))),
-            added_at: Some(OffsetDateTime::now_utc()),
-            storage_key: Some(key.to_string()),
-        };
-
+    /// Edits an available file's library metadata without changing its content.
+    pub async fn patch(&mut self, id: FileId, patch: FilePatch) -> Result<Record<File>, ErrorResponse> {
         let mut transaction = self.database.begin().await?;
+        let file = transaction.repository::<File>().lock(id).await?;
+
+        if Self::content(&self.storage, &file).await?.is_none() {
+            return Err(ErrorResponse::not_found());
+        }
+
         let record = transaction.repository::<File>().patch(id, patch).await?;
 
-        self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;
 
         Ok(record)
     }
 
+    /// Removes the content before its last library entry. A missing content does not prevent deletion.
+    pub async fn delete(&mut self, id: FileId) -> Result<(), ErrorResponse> {
+        let mut transaction = self.database.begin().await?;
+        let owners = transaction.repository::<File>().content_owners(id).await?;
+        let file = owners.iter().find(|file| file.id == id).ok_or(Error::NotFound)?;
+
+        if owners.len() == 1 {
+            self.storage.delete(&file.storage_key.parse()?).await?;
+        }
+
+        transaction.repository::<File>().delete(id).await?;
+        transaction.commit().await?;
+
+        Ok(())
+    }
+
+    async fn content(storage: &Storage, file: &File) -> Result<Option<tokio::fs::File>, ErrorResponse> {
+        match storage.read(&file.storage_key.parse()?).await {
+            Ok(content) => Ok(Some(content)),
+            Err(StorageError::NotFound(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// Checks that a newly selected file has content compatible with its field.
+    pub async fn check_selection(
+        &self,
+        transaction: &mut impl Connection,
+        id: Option<FileId>,
+        field: FileField,
+    ) -> Result<(), ErrorResponse> {
+        let Some(id) = id else {
+            return Ok(());
+        };
+
+        let file = transaction.repository::<File>().for_reference(id).await?;
+
+        self.require_content(&file).await?;
+
+        if !field.accepts(&file) {
+            return Err(ErrorResponse::invalid_input());
+        }
+
+        Ok(())
+    }
+
+    /// An inherited or selected reference is valid only while its content is available.
+    pub async fn require_content(&self, file: &File) -> Result<(), ErrorResponse> {
+        if Self::content(&self.storage, file).await?.is_none() {
+            return Err(ErrorResponse::unknown_reference());
+        }
+
+        Ok(())
+    }
+
+    /// Library metadata for each upload, by name.
+    pub async fn list(&mut self) -> Result<Vec<LibraryEntry>, ErrorResponse> {
+        let listings = self.database.view::<FileListing>().fetch_all().await?;
+        let mut entries: Vec<LibraryEntry> = Vec::with_capacity(listings.len());
+        let mut hashes = HashMap::<Vec<u8>, usize>::new();
+
+        for mut listing in listings {
+            let content = Self::content(&self.storage, &listing.file).await?;
+            let missing_content = content.is_none();
+            let mut duplicate = false;
+
+            if let Some(content) = content {
+                let hash = match listing.file.data.content_hash.take() {
+                    Some(hash) => hash,
+                    None => {
+                        let hash = Storage::digest(content).await?;
+
+                        self.database
+                            .repository::<File>()
+                            .remember_digest(listing.file.id, &hash)
+                            .await?;
+
+                        hash
+                    }
+                };
+
+                if let Some(previous) = hashes.insert(hash, entries.len()) {
+                    entries[previous].duplicate = true;
+                    duplicate = true;
+                }
+            }
+
+            entries.push(LibraryEntry {
+                listing,
+                missing_content,
+                duplicate,
+            });
+        }
+
+        Ok(entries)
+    }
+
     /// The file `id`. Fails with not found when it does not exist.
-    pub async fn get(&mut self, id: FileId) -> Result<Record<File>, ErrorResponse> {
-        Ok(self.database.repository::<File>().fetch_by_id(id).await?)
+    pub async fn get(&mut self, id: FileId) -> Result<FileDetail, ErrorResponse> {
+        let file = self.database.repository::<File>().fetch_by_id(id).await?;
+        let missing_content = Self::content(&self.storage, &file).await?.is_none();
+
+        Ok(FileDetail { file, missing_content })
     }
 
     /// The file `id` with its content. Fails with not found when the file does not exist.
     pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, tokio::fs::File), ErrorResponse> {
-        let file = self.get(id).await?;
-        let content = self.storage.read(&file.data.storage_key.parse()?).await?;
+        let file = self.database.repository::<File>().fetch_by_id(id).await?;
+
+        let content = Self::content(&self.storage, &file)
+            .await?
+            .ok_or_else(ErrorResponse::not_found)?;
 
         Ok((file, content))
     }

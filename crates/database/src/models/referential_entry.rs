@@ -711,7 +711,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
              JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id WHERE filaments.kind_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'file_type_id' FROM impact_items AS items \
              JOIN product_version_files AS version_files \
-             ON items.kind = 'product_version_file' AND items.id = version_files.file_id \
+             ON items.kind = 'product_version_file' AND items.id = version_files.id \
              WHERE version_files.file_type_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'value_ids' FROM impact_items AS items \
              JOIN product_version_option_values AS option_values \
@@ -1032,13 +1032,13 @@ mod tests {
             (ItemKind::ProductVersion, catalogue.product_version),
         ];
 
-        let file_id: i64 = sqlx::query_scalar(
+        let attachment_id: i64 = sqlx::query_scalar(
             "WITH file AS ( \
                  INSERT INTO files (name, size, added_at, storage_key) VALUES ('notice.pdf', 1, now(), 'notice') \
                  RETURNING id \
              ) \
              INSERT INTO product_version_files (file_id, product_version_id, file_type_id) \
-             SELECT id, $1, $2 FROM file RETURNING file_id",
+             SELECT id, $1, $2 FROM file RETURNING id",
         )
         .bind(catalogue.product_version)
         .bind(notice)
@@ -1058,7 +1058,7 @@ mod tests {
             notice,
             &[cleared(
                 ItemKind::ProductVersionFile,
-                file_id,
+                attachment_id,
                 "notice.pdf",
                 &version_parents,
                 ReferenceField::FileTypeId,
@@ -1096,10 +1096,10 @@ mod tests {
         .await;
 
         let cleared_fields: (Option<i64>, Option<i64>, Option<i64>) = sqlx::query_as(
-            "SELECT (SELECT file_type_id FROM product_version_files WHERE file_id = $1), \
+            "SELECT (SELECT file_type_id FROM product_version_files WHERE id = $1), \
              (SELECT category_id FROM materials WHERE id = 1), (SELECT kind_id FROM filaments WHERE id = 1)",
         )
-        .bind(file_id)
+        .bind(attachment_id)
         .fetch_one(database.executor())
         .await
         .unwrap();

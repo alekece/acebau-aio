@@ -389,11 +389,15 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 	await expect(page.locator('#piece-description')).toHaveValue("À imprimer à l'envers.");
 
 	const [first, second, third] = await pieceVersions(api, 1);
+	expect(third.file_id).toBe(first.file_id);
 	const chooser = page.waitForEvent('filechooser');
 
 	await page.getByRole('button', { name: 'Remplacer' }).and(page.locator('button')).click();
 	await (await chooser).setFiles(file('socle-v3.3mf', 'v3'));
 	await expect(page.getByText('socle-v3.3mf')).toBeVisible();
+	const corrected = (await current(api)).file_id!;
+
+	expect(corrected).not.toBe(first.file_id);
 	expect(await fileText(api, first.file_id!)).toBe('v1');
 
 	await deleteVersion(page, 'v1');
@@ -416,7 +420,7 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
 	expect(await fileText(api, first.file_id!)).toBe('v1');
 	expect(await fileText(api, second.file_id!)).toBe('v2');
-	expect(await fileText(api, third.file_id!)).toBe('v3');
+	expect(await fileText(api, corrected)).toBe('v3');
 });
 
 test('refuses to delete a version whose recipe lines the replacement already has, naming the piece', async ({

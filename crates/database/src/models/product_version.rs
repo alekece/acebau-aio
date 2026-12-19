@@ -161,8 +161,7 @@ pub struct NewProductVersion {
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub description: Option<Option<NonBlank>>,
-    /// Whether it starts with the files and the assembled 3D model of the current version, as copies sharing their
-    /// content that either version can replace without changing the other; `false` by default.
+    /// Whether it links the files and assembled 3D model of the current version; `false` by default.
     #[cfg_attr(feature = "serde", serde(default))]
     pub copy_files: bool,
     /// Whether it starts with copies of the options of the current version, with their values; `false` by default.
@@ -435,10 +434,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
 
         let copied = source.as_ref().filter(|_| new.copy_files);
 
-        let model_file_id = match copied.and_then(|source| source.model_file_id) {
-            Some(source_model_file_id) => Some(transaction.repository::<File>().copy(source_model_file_id).await?.id),
-            None => None,
-        };
+        let model_file_id = copied.and_then(|source| source.model_file_id);
 
         let version = ProductVersion {
             product_id: *product_id,
@@ -526,11 +522,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
 
     async fn context(&mut self, _: Option<ProductVersionId>, row: &ProductVersion) -> Result<(), Error> {
         if let Some(id) = row.model_file_id {
-            let file: File = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR SHARE")
-                .bind(id)
-                .fetch_optional(self.executor())
-                .await?
-                .ok_or(Error::ForeignKeyViolation)?;
+            let file = self.repository::<File>().for_reference(id).await?;
 
             if !file.is_3d_model() {
                 return Err(ProductVersionError::InvalidModel.into());

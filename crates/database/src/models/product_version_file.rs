@@ -14,19 +14,18 @@ use crate::{
     Validated,
     handle::AsRepository,
     models::{
-        File, FileId, FileTypes, ProductVersion, ProductVersionId, ReferentialEntry, ReferentialEntryId,
-        ReferentialEntryRef,
+        FileId, FileTypes, ProductVersion, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
     },
 };
 
-/// A file of a product version, such as its notice, with its type, identified by the file itself: a file belongs to at
-/// most one version.
+/// The link between a product version and a library file, with its purpose on that version.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[derive(Patch)]
 #[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct ProductVersionFile {
+    pub file_id: FileId,
     /// The version it belongs to; it never changes.
     #[patch(skip)]
     pub product_version_id: ProductVersionId,
@@ -69,7 +68,7 @@ impl ProductVersionFileFilter {
 }
 
 impl Identity for ProductVersionFile {
-    type Id = FileId;
+    type Id = i64;
 }
 
 impl Entity for ProductVersionFile {
@@ -91,15 +90,15 @@ impl ProductVersionFile {
     /// `offset`, at most `limit`.
     fn query<'q>(
         filter: ProductVersionFileFilter,
-        ids: Option<&'q [FileId]>,
+        ids: Option<&'q [i64]>,
         offset: usize,
         limit: Option<NonZeroUsize>,
     ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
-            "SELECT product_version_files.file_id AS id, product_version_id, file_type_id FROM product_version_files \
+            "SELECT product_version_files.* FROM product_version_files \
              JOIN files ON files.id = product_version_files.file_id \
              WHERE ($1::bigint IS NULL OR product_version_id = $1) \
-             AND ($2::bigint[] IS NULL OR product_version_files.file_id = ANY($2)) \
+             AND ($2::bigint[] IS NULL OR product_version_files.id = ANY($2)) \
              ORDER BY product_version_id, files.name, product_version_files.file_id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_version)
@@ -110,28 +109,26 @@ impl ProductVersionFile {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersionFile, AsRepository> {
-    /// Gives the version `to` a copy of each file of the version `from`, with its type, sharing its content.
+    /// The attachment of `file` to `version`.
+    pub async fn attachment(mut self, version: ProductVersionId, file: FileId) -> Result<i64, Error> {
+        sqlx::query_scalar("SELECT id FROM product_version_files WHERE product_version_id = $1 AND file_id = $2")
+            .bind(version)
+            .bind(file)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
+    }
+
+    /// Gives the version `to` a link to each file of the version `from`, with its purpose.
     pub(super) async fn copy_all(mut self, from: ProductVersionId, to: ProductVersionId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let files = ProductVersionFile::query(ProductVersionFileFilter::from_product_version(from), None, 0, None)
-            .fetch_all(transaction.executor())
-            .await?;
-
-        for file in files {
-            let copy = transaction.repository::<File>().copy(file.id).await?;
-
-            sqlx::query(
-                "INSERT INTO product_version_files (file_id, product_version_id, file_type_id) VALUES ($1, $2, $3)",
-            )
-            .bind(copy.id)
-            .bind(to)
-            .bind(file.file_type_id)
-            .execute(transaction.executor())
-            .await?;
-        }
-
-        transaction.commit().await?;
+        sqlx::query(
+            "INSERT INTO product_version_files (file_id, product_version_id, file_type_id)
+            SELECT file_id, $2, file_type_id FROM product_version_files WHERE product_version_id = $1",
+        )
+        .bind(from)
+        .bind(to)
+        .execute(self.executor())
+        .await?;
 
         Ok(())
     }
@@ -146,14 +143,14 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionFile> for C {
             .await?)
     }
 
-    async fn fetch_by_id(&mut self, id: FileId) -> Result<Record<ProductVersionFile>, Error> {
+    async fn fetch_by_id(&mut self, id: i64) -> Result<Record<ProductVersionFile>, Error> {
         ProductVersionFile::query(ProductVersionFileFilter::default(), Some(&[id]), 0, None)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
-    async fn fetch_many(&mut self, ids: &[FileId]) -> Result<Vec<Record<ProductVersionFile>>, Error> {
+    async fn fetch_many(&mut self, ids: &[i64]) -> Result<Vec<Record<ProductVersionFile>>, Error> {
         Ok(
             ProductVersionFile::query(ProductVersionFileFilter::default(), Some(ids), 0, None)
                 .fetch_all(self.executor())
@@ -185,7 +182,7 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionFile> for C {
 impl<C: Connection> Repository<ProductVersionFile> for C {
     /// Adds a file to the version, adding a type given by name to the file types when they lack it. Fails with
     /// [`Error::ForeignKeyViolation`] when the version or the file does not exist, or the type is no file type, and
-    /// with [`Error::UniqueViolation`] when the file already belongs to a version.
+    /// with [`Error::UniqueViolation`] when the file is already attached to this version.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVersionFile),
@@ -198,56 +195,50 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
             .await?;
 
         let file = ProductVersionFile {
+            file_id: new.file_id,
             product_version_id: *product_version_id,
             file_type_id: Some(file_type_id),
         }
         .validate(&Default::default())?;
 
-        sqlx::query(
-            "INSERT INTO product_version_files (file_id, product_version_id, file_type_id) VALUES ($1, $2, $3)",
+        let id = sqlx::query_scalar(
+            "INSERT INTO product_version_files (file_id, product_version_id, file_type_id) VALUES ($1, $2, $3) RETURNING id",
         )
         .bind(new.file_id)
         .bind(file.product_version_id)
         .bind(file.file_type_id)
-        .execute(transaction.executor())
+        .fetch_one(transaction.executor())
         .await?;
 
         transaction.commit().await?;
 
         Ok(Record {
-            id: new.file_id,
+            id,
             data: file.into_inner(),
         })
     }
 
-    async fn lock(&mut self, id: FileId) -> Result<ProductVersionFile, Error> {
-        sqlx::query_as("SELECT * FROM product_version_files WHERE file_id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn update(
         &mut self,
-        id: FileId,
+        id: i64,
         row: Validated<ProductVersionFile>,
     ) -> Result<Record<ProductVersionFile>, Error> {
         sqlx::query_as(
-            "UPDATE product_version_files SET file_type_id = $3 WHERE file_id = $1 AND product_version_id = $2 \
-             RETURNING file_id AS id, product_version_id, file_type_id",
+            "UPDATE product_version_files SET file_type_id = $3, file_id = $4 WHERE id = $1 AND product_version_id = $2 \
+             RETURNING *",
         )
         .bind(id)
         .bind(row.product_version_id)
         .bind(row.file_type_id)
+        .bind(row.file_id)
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
     }
 
     /// Removes the file from its version for good.
-    async fn delete(&mut self, id: FileId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM product_version_files WHERE file_id = $1")
+    async fn delete(&mut self, id: i64) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM product_version_files WHERE id = $1")
             .bind(id)
             .execute(self.executor())
             .await?;
@@ -269,7 +260,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        models::{Product, ProductVersion},
+        models::{File, Product, ProductVersion},
         testing::{assert_repository_contract, file, first_version, name, product, store_environment},
     };
 
@@ -320,6 +311,7 @@ mod tests {
                     },
                 ),
                 ProductVersionFile {
+                    file_id: files[index].id,
                     product_version_id: version.id,
                     file_type_id: Some(notice_id),
                 },
@@ -331,6 +323,7 @@ mod tests {
             rows,
             Clone::clone,
             || ProductVersionFilePatch {
+                file_id: None,
                 file_type_id: LABEL_ID.with(Cell::get),
             },
             |row| row.file_type_id = LABEL_ID.with(Cell::get),

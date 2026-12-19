@@ -1097,13 +1097,13 @@
         "operationId": "list_files",
         "responses": {
           "200": {
-            "description": "The files and their use counts, by name",
+            "description": "Library files, their use counts and content status, by name",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/FileListing"
+                    "$ref": "#/components/schemas/LibraryEntry"
                   }
                 }
               }
@@ -1127,6 +1127,17 @@
         ],
         "summary": "Receives a file, kept with its name.",
         "operationId": "upload_file",
+        "parameters": [
+          {
+            "name": "file_type",
+            "in": "query",
+            "description": "Classification supplied by the importing field; otherwise inferred from the name.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FileType"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "multipart/form-data": {
@@ -1159,7 +1170,7 @@
             }
           },
           "422": {
-            "description": "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character, or the file is a product version's 3D model and the name sent is not a 3MF, STEP or STL file",
+            "description": "Invalid classification, missing file field or invalid file name",
             "content": {
               "application/json": {
                 "schema": {
@@ -1186,7 +1197,7 @@
         "tags": [
           "files"
         ],
-        "summary": "Reads a file's name, size and date added.",
+        "summary": "Reads the library metadata and content availability of a file.",
         "operationId": "get_file",
         "parameters": [
           {
@@ -1205,7 +1216,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileRecord"
+                  "$ref": "#/components/schemas/FileDetail"
                 }
               }
             }
@@ -1221,7 +1232,120 @@
             }
           },
           "503": {
-            "description": "The database cannot be reached",
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Deletes a library file and detaches it from every entity using it.",
+        "operationId": "delete_file",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "File deleted"
+          },
+          "404": {
+            "description": "No file has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "files"
+        ],
+        "summary": "Changes a file's name or library classification, leaving its contents unchanged.",
+        "operationId": "patch_file",
+        "parameters": [
+          {
+            "name": "file_id",
+            "in": "path",
+            "description": "The file's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/FileId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FilePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No file has this identifier or its content is missing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or the storage cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -1264,86 +1388,6 @@
           },
           "404": {
             "description": "No file has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database or the storage cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      },
-      "put": {
-        "tags": [
-          "files"
-        ],
-        "summary": "Replaces a file's content and name with the file sent; every other file stays as it is.",
-        "operationId": "replace_file",
-        "parameters": [
-          {
-            "name": "file_id",
-            "in": "path",
-            "description": "The file's identifier",
-            "required": true,
-            "schema": {
-              "$ref": "#/components/schemas/FileId"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "multipart/form-data": {
-              "schema": {
-                "$ref": "#/components/schemas/FileForm"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The file as replaced",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/FileRecord"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "No file has this identifier",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The body is not a multipart form with a `file` field, or the file's name is empty, `.` or `..`, or holds a slash, a backslash or a control character",
             "content": {
               "application/json": {
                 "schema": {
@@ -3227,7 +3271,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,\nand makes it current. A copied file is a copy sharing its content, which either can replace without changing the\nother, and a copy starts with copies of the print profiles unless asked not to.",
+        "summary": "Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,\nand makes it current. A copy links the same file and starts with copies of the print profiles unless asked not to.",
         "operationId": "add_printed_piece_version",
         "parameters": [
           {
@@ -3272,7 +3316,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed",
+            "description": "The body is malformed or the model to copy has missing or incompatible content",
             "content": {
               "application/json": {
                 "schema": {
@@ -4278,7 +4322,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description, a reseller divider of 2.2 and, when there is exactly one environment, that one. With `copy_files`,\nit starts with copies of the files and the 3D model of the current version, sharing their content, which either\nversion can replace without changing the other. With `copy_options`, it starts with copies of the options of the\ncurrent version, with their values. With `copy_variants`, it starts with copies of the variants of the current\nversion, which keep their SKUs and their recipes, along with copies of its options whose values they take, and their\nphotos as copies sharing their content.",
+        "summary": "Adds a version to a product, numbered one more than the last number the product gave, which becomes its current\nversion. A field the body leaves out takes the value of the current version until then, or for the first version,\nno description, a reseller divider of 2.2 and, when there is exactly one environment, that one. With `copy_files`,\nit links the same files and assembled model as the current version. With `copy_options`, it starts with copies of the options of the\ncurrent version, with their values. With `copy_variants`, it starts with copies of the variants of the current\nversion, which keep their SKUs and their recipes, along with copies of its options whose values they take, and their\nlinks to the same photos.",
         "operationId": "create_product_version",
         "parameters": [
           {
@@ -4323,7 +4367,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`)",
+            "description": "The body is malformed, a value breaks a rule, the first version lacks a required field, the environment does not exist, or an inherited file has missing content (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4802,7 +4846,7 @@
             }
           },
           "409": {
-            "description": "The file already belongs to a version's list (`name_taken`)",
+            "description": "The file already belongs to this version's list (`name_taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -4900,7 +4944,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the type of a product version's file; a type given by a name the file types lack is added to them.",
+        "summary": "Changes the file or purpose of a product version's attachment.",
         "operationId": "update_product_version_file",
         "parameters": [
           {
@@ -5856,7 +5900,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `copy_price` is `false`, and its source's photo, as a\ncopy sharing its content, and packed dimensions and weight unless `copy_characteristics` is `false`, and copies of\nits recipe lines unless `copy_recipe` is `false`.",
+        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `copy_price` is `false`, and links the same photo\nand keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of\nits recipe lines unless `copy_recipe` is `false`.",
         "operationId": "copy_product_variant",
         "parameters": [
           {
@@ -8421,6 +8465,25 @@
         "type": "string",
         "contentMediaType": "application/octet-stream"
       },
+      "FileDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FileRecord"
+          },
+          {
+            "type": "object",
+            "required": [
+              "missing_content"
+            ],
+            "properties": {
+              "missing_content": {
+                "type": "boolean"
+              }
+            }
+          }
+        ],
+        "description": "File metadata, including whether the content is still available."
+      },
       "FileForm": {
         "type": "object",
         "description": "A multipart form holding one file.",
@@ -8441,40 +8504,42 @@
         "description": "The identifier of a file."
       },
       "FileListing": {
-        "type": "object",
-        "description": "A file with the number of records that hold it.",
-        "required": [
-          "id",
-          "name",
-          "size",
-          "added_at",
-          "uses"
-        ],
-        "properties": {
-          "added_at": {
-            "type": "string",
-            "format": "date-time"
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FileRecord"
           },
-          "id": {
-            "$ref": "#/components/schemas/FileId"
-          },
-          "name": {
-            "$ref": "#/components/schemas/FileName"
-          },
-          "size": {
-            "$ref": "#/components/schemas/DataSize"
-          },
-          "uses": {
-            "type": "integer",
-            "format": "int64",
-            "description": "A record that takes the file for more than one purpose counts once.",
-            "minimum": 0
+          {
+            "type": "object",
+            "required": [
+              "uses"
+            ],
+            "properties": {
+              "uses": {
+                "type": "integer",
+                "format": "int64",
+                "description": "A record that takes the file for more than one purpose counts once.",
+                "minimum": 0
+              }
+            }
           }
-        }
+        ],
+        "description": "A file with the number of records that hold it."
       },
       "FileName": {
         "type": "string",
         "description": "The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,\nand without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included."
+      },
+      "FilePatch": {
+        "type": "object",
+        "properties": {
+          "file_type": {
+            "$ref": "#/components/schemas/FileType"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FileName"
+          }
+        },
+        "additionalProperties": false
       },
       "FileRecord": {
         "allOf": [
@@ -8483,6 +8548,7 @@
             "description": "A file, such as a piece's 3MF model, as last received.",
             "required": [
               "name",
+              "file_type",
               "size",
               "added_at"
             ],
@@ -8492,9 +8558,19 @@
                 "format": "date-time",
                 "description": "When its content was received, as an RFC 3339 date and time."
               },
+              "extension": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The original format's lower-case extension, independent of the editable name and classification."
+              },
+              "file_type": {
+                "$ref": "#/components/schemas/FileType"
+              },
               "name": {
                 "$ref": "#/components/schemas/FileName",
-                "description": "The name it was received with, and is downloaded with."
+                "description": "Its library and download name."
               },
               "size": {
                 "$ref": "#/components/schemas/DataSize",
@@ -8513,6 +8589,15 @@
               }
             }
           }
+        ]
+      },
+      "FileType": {
+        "type": "string",
+        "description": "A library classification independent of the field using the file.",
+        "enum": [
+          "model",
+          "image",
+          "file"
         ]
       },
       "FileUse": {
@@ -8663,6 +8748,29 @@
           "referential",
           "referential_entry"
         ]
+      },
+      "LibraryEntry": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FileListing"
+          },
+          {
+            "type": "object",
+            "required": [
+              "missing_content",
+              "duplicate"
+            ],
+            "properties": {
+              "duplicate": {
+                "type": "boolean"
+              },
+              "missing_content": {
+                "type": "boolean"
+              }
+            }
+          }
+        ],
+        "description": "A library entry, including whether another available upload has the same contents."
       },
       "LifetimeStatus": {
         "type": "string",
@@ -9452,7 +9560,7 @@
           },
           "copy_file": {
             "type": "boolean",
-            "description": "Whether a copy starts with the file of the version it copies, as a copy sharing its content; `true` by\ndefault."
+            "description": "Whether a copy links the same library file as its source; `true` by default."
           },
           "copy_from": {
             "oneOf": [
@@ -9595,7 +9703,7 @@
         "properties": {
           "copy_files": {
             "type": "boolean",
-            "description": "Whether it starts with the files and the assembled 3D model of the current version, as copies sharing their\ncontent that either version can replace without changing the other; `false` by default."
+            "description": "Whether it links the files and assembled 3D model of the current version; `false` by default."
           },
           "copy_options": {
             "type": "boolean",
@@ -10557,7 +10665,7 @@
         "properties": {
           "copy_characteristics": {
             "type": "boolean",
-            "description": "Whether it takes its source's photo, as a copy sharing its content that either variant can replace without\nchanging the other, and its packed dimensions and weight; `true` by default."
+            "description": "Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default."
           },
           "copy_price": {
             "type": "boolean",
@@ -11023,6 +11131,10 @@
         "type": "object",
         "description": "The fields of a product version's file to change; a field left out keeps its value.",
         "properties": {
+          "file_id": {
+            "$ref": "#/components/schemas/FileId",
+            "description": "Another library file to link in place of this one, keeping its purpose."
+          },
           "file_type": {
             "$ref": "#/components/schemas/ReferentialEntryRef",
             "description": "Its type, as [`NewProductVersionFile::file_type`] gives it."
@@ -11030,43 +11142,30 @@
         }
       },
       "ProductVersionFileRecord": {
-        "allOf": [
-          {
-            "type": "object",
-            "description": "A file of a product version, such as its notice, with its type, identified by the file itself: a file belongs to at\nmost one version.",
-            "required": [
-              "product_version_id"
-            ],
-            "properties": {
-              "file_type_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/ReferentialEntryId",
-                    "description": "An entry of the file types, such as Notice."
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+        "type": "object",
+        "description": "A library file identified within a product version, with its purpose on that version.",
+        "required": [
+          "id",
+          "product_version_id"
+        ],
+        "properties": {
+          "file_type_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferentialEntryId"
               },
-              "product_version_id": {
-                "$ref": "#/components/schemas/ProductVersionId",
-                "description": "The version it belongs to; it never changes."
+              {
+                "type": "null"
               }
-            }
+            ]
           },
-          {
-            "type": "object",
-            "required": [
-              "id"
-            ],
-            "properties": {
-              "id": {
-                "$ref": "#/components/schemas/FileId"
-              }
-            }
+          "id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "product_version_id": {
+            "$ref": "#/components/schemas/ProductVersionId"
           }
-        ]
+        }
       },
       "ProductVersionId": {
         "type": "integer",

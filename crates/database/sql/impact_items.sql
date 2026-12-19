@@ -45,7 +45,7 @@ SELECT 'product_variant', variants.id, variants.sku, ARRAY['product', 'product_v
 FROM product_variants AS variants
 JOIN versions ON versions.id = variants.product_version_id
 UNION ALL
-SELECT 'product_version_file', version_files.file_id, files.name, ARRAY['product', 'product_version'],
+SELECT 'product_version_file', version_files.id, files.name, ARRAY['product', 'product_version'],
     ARRAY[versions.product_id, versions.id]
 FROM product_version_files AS version_files
 JOIN files ON files.id = version_files.file_id
