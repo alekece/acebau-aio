@@ -413,6 +413,58 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn adding_a_version_to_an_unreadable_piece_or_one_out_of_numbers_fails_and_adds_none(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        let unreadable_id = database
+            .repository::<PrintedPiece>()
+            .insert(&piece("ONDRA-SOCLE"))
+            .await
+            .unwrap()
+            .id;
+
+        let exhausted_id = database
+            .repository::<PrintedPiece>()
+            .insert(&piece("ONDRA-ABAT"))
+            .await
+            .unwrap()
+            .id;
+
+        sqlx::query("UPDATE printed_pieces SET reference = ' ' WHERE id = $1")
+            .bind(unreadable_id)
+            .execute(database.executor())
+            .await
+            .unwrap();
+
+        sqlx::query("UPDATE printed_pieces SET last_version_number = 2147483647 WHERE id = $1")
+            .bind(exhausted_id)
+            .execute(database.executor())
+            .await
+            .unwrap();
+
+        let blank = NewPrintedPieceVersion {
+            copy_from: None,
+            copy_description: false,
+            copy_file: false,
+            copy_print_profiles: false,
+        };
+
+        let unreadable = database
+            .repository::<PrintedPieceVersion>()
+            .insert(&(unreadable_id, blank))
+            .await;
+
+        let exhausted = database
+            .repository::<PrintedPieceVersion>()
+            .insert(&(exhausted_id, blank))
+            .await;
+
+        assert!(matches!(unreadable, Err(Error::Query(_))), "{unreadable:?}");
+        assert!(matches!(exhausted, Err(Error::InvalidValue(_))), "{exhausted:?}");
+        assert_eq!(database.repository::<PrintedPieceVersion>().count().await.unwrap(), 2);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn deleting_a_piece_s_last_version_takes_its_profiles_its_recipe_lines_and_the_piece(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = store_catalogue(&mut database).await;
