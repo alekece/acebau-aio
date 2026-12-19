@@ -16,14 +16,13 @@ use thiserror::Error;
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
-    IsolationLevel, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
+    IsolationLevel, ItemKind, ReadOnlyRepository, Record, Repository, SqlCompat, Validated, Versioned,
     handle::AsRepository,
-    impact::{IMPACT_ITEMS_SQL, ItemRow},
+    impact::IMPACT_ITEMS_SQL,
     models::{
         Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
         ProductVersionOption,
     },
-    replacement::Replacement,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -239,8 +238,20 @@ impl Expandable for ProductVersion {
 }
 
 impl ChildOf<Product> for ProductVersion {
+    const PARENT_KEY: &'static str = "product_id";
+
     fn parent_id(&self) -> Option<ProductId> {
         Some(self.product_id)
+    }
+}
+
+impl Versioned for ProductVersion {
+    type Parent = Product;
+
+    const ITEM_KIND: ItemKind = ItemKind::ProductVersion;
+
+    fn current_version_id(product: &Product) -> Option<ProductVersionId> {
+        product.current_version_id
     }
 }
 
@@ -427,8 +438,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     ) -> Result<Record<ProductVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        let product = transaction.repository::<Product>().lock(*product_id).await?;
-        let number = Positive::new(product.last_version_number.map_or(0, |number| *number) + 1)?;
+        let number = ProductVersion::next_number(&mut transaction, *product_id).await?;
 
         let source = transaction.repository::<ProductVersion>().current(*product_id).await?;
 
@@ -508,12 +518,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
             }
         }
 
-        sqlx::query("UPDATE products SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
-            .bind(product_id)
-            .bind(id)
-            .bind(number)
-            .execute(transaction.executor())
-            .await?;
+        ProductVersion::make_current(&mut transaction, *product_id, id).await?;
 
         transaction.commit().await?;
 
@@ -555,53 +560,12 @@ impl<C: Connection> Repository<ProductVersion> for C {
         .ok_or(Error::NotFound)
     }
 
-    /// Deletes the version for good, with its variants; deleting the product's last version deletes the product.
-    /// Fails with [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
-    /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
-    /// [`Repository::replace`] deletes it.
+    /// Deletes the version for good, with its variants; deleting the product's last version deletes the product. Fails
+    /// with [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
+    /// [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the product's current
+    /// version and the product has others: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let product_id = transaction
-            .repository::<ProductVersion>()
-            .fetch_by_id(id)
-            .await?
-            .product_id;
-        let product = transaction.repository::<Product>().lock(product_id).await?;
-
-        transaction.repository::<ProductVersion>().lock(id).await?;
-
-        if product.current_version_id == Some(id) {
-            let has_others: bool =
-                sqlx::query_scalar("SELECT EXISTS (SELECT FROM product_versions WHERE product_id = $1 AND id <> $2)")
-                    .bind(product_id)
-                    .bind(id)
-                    .fetch_one(transaction.executor())
-                    .await?;
-
-            if has_others {
-                let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
-                    "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = 'product_version' AND id = $1",
-                )))
-                .bind(id)
-                .fetch_one(transaction.executor())
-                .await?;
-
-                return Err(ReplacementError::Required(vec![version.into()]).into());
-            }
-
-            sqlx::query("DELETE FROM products WHERE id = $1")
-                .bind(product_id)
-                .execute(transaction.executor())
-                .await?;
-        } else {
-            sqlx::query("DELETE FROM product_versions WHERE id = $1")
-                .bind(id)
-                .execute(transaction.executor())
-                .await?;
-        }
-
-        transaction.commit().await
+        ProductVersion::delete_version(self, id).await
     }
 
     /// Its variants, which are part of it, and its product when it is the product's last version.
@@ -634,42 +598,11 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(DeletionImpact::from_rows(rows))
     }
 
-    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
-    /// it with its variants. Fails with [`ReplacementError::Unknown`] when the replacement is no other version of its
-    /// product.
+    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes it
+    /// with its variants. Fails with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the
+    /// replacement is no other version of its product.
     async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let product_id = transaction
-            .repository::<ProductVersion>()
-            .fetch_by_id(id)
-            .await?
-            .product_id;
-        let product = transaction.repository::<Product>().lock(product_id).await?;
-
-        transaction.repository::<ProductVersion>().lock(id).await?;
-
-        let found = transaction
-            .repository::<ProductVersion>()
-            .child(product_id)
-            .fetch_by_id(replacement_id);
-
-        Replacement::check(id, replacement_id, found).await?;
-
-        if product.current_version_id == Some(id) {
-            sqlx::query("UPDATE products SET current_version_id = $2 WHERE id = $1")
-                .bind(product_id)
-                .bind(replacement_id)
-                .execute(transaction.executor())
-                .await?;
-        }
-
-        sqlx::query("DELETE FROM product_versions WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await
+        ProductVersion::replace_version(self, id, replacement_id, async |_, _| Ok(())).await
     }
 }
 
@@ -680,7 +613,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind,
+        Database, ItemKind, ReplacementError,
         models::{NewProductVariant, NewProductVersionFile, ProductPatch, ProductVariant, ReferentialEntryRef},
         testing::{
             assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, file,

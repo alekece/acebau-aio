@@ -207,12 +207,16 @@ impl Entity for Offer {
 }
 
 impl ChildOf<Material> for Offer {
+    const PARENT_KEY: &'static str = "material_id";
+
     fn parent_id(&self) -> Option<MaterialId> {
         self.item.material_id()
     }
 }
 
 impl ChildOf<Filament> for Offer {
+    const PARENT_KEY: &'static str = "filament_id";
+
     fn parent_id(&self) -> Option<FilamentId> {
         self.item.filament_id()
     }

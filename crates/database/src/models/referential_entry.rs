@@ -493,6 +493,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
 }
 
 impl ChildOf<Referential> for ReferentialEntry {
+    const PARENT_KEY: &'static str = "referential_id";
+
     fn parent_id(&self) -> Option<ReferentialId> {
         Some(self.referential_id)
     }

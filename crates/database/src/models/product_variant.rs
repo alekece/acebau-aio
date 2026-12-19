@@ -279,6 +279,8 @@ impl Entity for ProductVariant {
 }
 
 impl ChildOf<ProductVersion> for ProductVariant {
+    const PARENT_KEY: &'static str = "product_version_id";
+
     fn parent_id(&self) -> Option<ProductVersionId> {
         Some(self.product_version_id)
     }

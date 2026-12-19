@@ -80,6 +80,8 @@ impl Entity for ProductVersionFile {
 }
 
 impl ChildOf<ProductVersion> for ProductVersionFile {
+    const PARENT_KEY: &'static str = "product_version_id";
+
     fn parent_id(&self) -> Option<ProductVersionId> {
         Some(self.product_version_id)
     }

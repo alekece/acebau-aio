@@ -192,6 +192,8 @@ impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
 }
 
 impl ChildOf<PrintedPieceVersion> for PrintProfile {
+    const PARENT_KEY: &'static str = "printed_piece_version_id";
+
     fn parent_id(&self) -> Option<PrintedPieceVersionId> {
         Some(self.printed_piece_version_id)
     }
