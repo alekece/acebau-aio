@@ -2,16 +2,13 @@
 # deploy/README.md lists what it needs.
 name: acebau-staging
 
-x-logging: &logging
+x-runtime: &runtime
+  restart: unless-stopped
   logging:
     driver: json-file
     options:
       max-size: "10m"
       max-file: "3"
-
-x-runtime: &runtime
-  <<: *logging
-  restart: unless-stopped
 
 services:
   database:
@@ -29,28 +26,14 @@ services:
       timeout: 3s
       retries: 10
 
-  # Empties the database, deleting every table and record, each time Compose starts it, before `api` starts. A run
-  # while `api` keeps running empties the database under it.
-  reset:
-    <<: *logging
-    image: postgres:19-alpine
-    restart: "no"
-    environment:
-      ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
-    command:
-      - sh
-      - -c
-      - psql "$$ACEBAU_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
-    depends_on:
-      database:
-        condition: service_healthy
-
   api:
     <<: *runtime
     image: ghcr.io/alekece/acebau-api:staging
     environment:
       ACEBAU_CONFIG: /etc/acebau/config.toml
       ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
+      # Deletes every record and recreates the database at each start of the API.
+      ACEBAU_RESET_DATABASE: "true"
     # Stored files are kept in the container, and go with it.
     volumes:
       - type: bind
@@ -74,8 +57,8 @@ services:
       start_period: 30s
       retries: 10
     depends_on:
-      reset:
-        condition: service_completed_successfully
+      database:
+        condition: service_healthy
 
   web:
     <<: *runtime
