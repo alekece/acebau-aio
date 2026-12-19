@@ -18,6 +18,8 @@ Reviewers read this file from the base branch, never from the pull request under
   names its mechanism instead of what it does.
 - Documentation that names the current users or callers of what it documents instead of its contract, such as a
   generic error variant that lists the kinds raising it today.
+- Code the PR adds that breaks a convention of the area it touches, [Rust](crates/AGENTS.md#conventions) or
+  [web](web/AGENTS.md#conventions), reported once per convention with every place.
 
 Other style and naming are Nit at most.
 
