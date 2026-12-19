@@ -22,7 +22,7 @@ pub struct FileListing {
     pub added_at: OffsetDateTime,
     /// A record that takes the file for more than one purpose counts once.
     #[cfg_attr(feature = "utoipa", schema(minimum = 0))]
-    pub use_count: i64,
+    pub uses: i64,
 }
 
 /// One purpose for which a record holds a file.
@@ -89,10 +89,10 @@ impl<C: Connection> View<FileListing> for C {
             "WITH uses AS (",
             include_str!("../../sql/file_uses.sql"),
             ")
-             SELECT files.id, files.name, files.size, files.added_at, coalesce(use_totals.use_count, 0) AS use_count
+             SELECT files.id, files.name, files.size, files.added_at, coalesce(use_totals.uses, 0) AS uses
              FROM files
              LEFT JOIN (
-                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS use_count
+                 SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses
                  FROM uses GROUP BY file_id
              ) AS use_totals ON use_totals.file_id = files.id
              ORDER BY files.name, files.id",

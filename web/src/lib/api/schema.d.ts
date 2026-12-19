@@ -1622,7 +1622,7 @@ export interface components {
 			 * Format: int64
 			 * @description A record that takes the file for more than one purpose counts once.
 			 */
-			use_count: number;
+			uses: number;
 		};
 		/**
 		 * @description The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,

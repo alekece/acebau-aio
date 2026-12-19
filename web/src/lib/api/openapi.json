@@ -8441,7 +8441,7 @@
           "name",
           "size",
           "added_at",
-          "use_count"
+          "uses"
         ],
         "properties": {
           "added_at": {
@@ -8457,7 +8457,7 @@
           "size": {
             "$ref": "#/components/schemas/DataSize"
           },
-          "use_count": {
+          "uses": {
             "type": "integer",
             "format": "int64",
             "description": "A record that takes the file for more than one purpose counts once.",
