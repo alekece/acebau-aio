@@ -199,18 +199,18 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn suppliers_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let app = TestApp::new(pool);
-        let loft_depot = json!({ "name": " Loft Depot ", "phone": "02 97 00 00 00" });
+        let leroy_merlin = json!({ "name": " Leroy Merlin ", "phone": "02 97 00 00 00" });
 
-        let (status, created) = app.json("POST", "/api/suppliers", &loft_depot).await;
+        let (status, created) = app.json("POST", "/api/suppliers", &leroy_merlin).await;
 
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(created["name"], "Loft Depot");
+        assert_eq!(created["name"], "Leroy Merlin");
         assert_eq!(created["phone"], "+33297000000");
         assert_eq!(created["website"], Value::Null);
         assert_eq!(created["email"], Value::Null);
         assert_eq!(created["note"], Value::Null);
 
-        let (status, _) = app.json("POST", "/api/suppliers", &json!({ "name": "Allshop" })).await;
+        let (status, _) = app.json("POST", "/api/suppliers", &json!({ "name": "Amazon" })).await;
 
         assert_eq!(status, StatusCode::CREATED);
 
@@ -223,12 +223,12 @@ mod tests {
             .collect();
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(names, ["Allshop", "Loft Depot"]);
+        assert_eq!(names, ["Amazon", "Leroy Merlin"]);
 
         let uri = format!("/api/suppliers/{}", created["id"]);
         let changeset = json!({
-            "website": "https://www.loftdepot.fr",
-            "email": " contact@loftdepot.fr ",
+            "website": "https://www.leroymerlin.fr",
+            "email": " contact@leroymerlin.fr ",
             "phone": "+44 20 7946 0000",
             "note": "Free delivery from 50 €",
         });
@@ -236,9 +236,9 @@ mod tests {
         let (status, updated) = app.json("PATCH", &uri, &changeset).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(updated["name"], "Loft Depot", "fields left out keep their value");
-        assert_eq!(updated["website"], "https://www.loftdepot.fr");
-        assert_eq!(updated["email"], "contact@loftdepot.fr");
+        assert_eq!(updated["name"], "Leroy Merlin", "fields left out keep their value");
+        assert_eq!(updated["website"], "https://www.leroymerlin.fr");
+        assert_eq!(updated["email"], "contact@leroymerlin.fr");
         assert_eq!(updated["phone"], "+442079460000");
         assert_eq!(updated["note"], "Free delivery from 50 €");
 
@@ -252,7 +252,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(cleared["email"], Value::Null);
         assert_eq!(cleared["phone"], Value::Null);
-        assert_eq!(cleared["website"], "https://www.loftdepot.fr");
+        assert_eq!(cleared["website"], "https://www.leroymerlin.fr");
 
         let (status, body) = app.delete(&uri).await;
 
@@ -272,9 +272,9 @@ mod tests {
             ("name", json!(" ")),
             ("name", json!(null)),
             ("website", json!("")),
-            ("email", json!("loft@")),
-            ("email", json!("loft@loftdepot")),
-            ("email", json!("Loft <loft@loftdepot.fr>")),
+            ("email", json!("leroy@")),
+            ("email", json!("leroy@leroymerlin")),
+            ("email", json!("Leroy <leroy@leroymerlin.fr>")),
             ("phone", json!("02 97 00 00")),
             ("phone", json!("297000000")),
             ("phone", json!("+33 02 97 00 00 00")),
@@ -283,7 +283,7 @@ mod tests {
         ];
 
         for (field, value) in &invalid_values {
-            let mut body = json!({ "name": "Loft Depot" });
+            let mut body = json!({ "name": "Leroy Merlin" });
 
             body[field] = value.clone();
             let (status, error) = app.json("POST", "/api/suppliers", &body).await;
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(list, json!({ "records": [], "total": 0 }));
 
         let (_, created) = app
-            .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
+            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
             .await;
         let uri = format!("/api/suppliers/{}", created["id"]);
 
@@ -360,18 +360,18 @@ mod tests {
     async fn supplier_names_are_unique(pool: PgPool) {
         let app = TestApp::new(pool);
         let (_, created) = app
-            .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
+            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
             .await;
-        let (_, other) = app.json("POST", "/api/suppliers", &json!({ "name": "Allshop" })).await;
+        let (_, other) = app.json("POST", "/api/suppliers", &json!({ "name": "Amazon" })).await;
 
         let (status, error) = app
-            .json("POST", "/api/suppliers", &json!({ "name": " Loft Depot " }))
+            .json("POST", "/api/suppliers", &json!({ "name": " Leroy Merlin " }))
             .await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
-        let rename = json!({ "name": "Loft Depot" });
+        let rename = json!({ "name": "Leroy Merlin" });
         let uri = format!("/api/suppliers/{}", other["id"]);
         let (status, error) = app.json("PATCH", &uri, &rename).await;
 
@@ -388,7 +388,7 @@ mod tests {
     async fn suppliers_are_read_page_by_page_ordered_by_name(pool: PgPool) {
         let app = TestApp::new(pool);
 
-        for name in ["Loft Depot", "Allshop", "Crafthouse"] {
+        for name in ["Leroy Merlin", "Amazon", "Castorama"] {
             let (status, _) = app.json("POST", "/api/suppliers", &json!({ "name": name })).await;
 
             assert_eq!(status, StatusCode::CREATED);
@@ -406,27 +406,27 @@ mod tests {
         };
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(names(&first), ["Allshop", "Crafthouse"]);
+        assert_eq!(names(&first), ["Amazon", "Castorama"]);
         assert_eq!((&first["total"], &first["next"]), (&json!(3), &json!(2)));
-        assert_eq!(names(&last), ["Loft Depot"]);
+        assert_eq!(names(&last), ["Leroy Merlin"]);
         assert_eq!(last.get("next"), None, "the last page has no next offset");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_a_supplier_lists_then_deletes_its_offers(pool: PgPool) {
         let app = TestApp::new(pool);
-        let loft_depot = app.create("/api/suppliers", &json!({ "name": "Loft Depot" })).await;
-        let allshop = app.create("/api/suppliers", &json!({ "name": "Allshop" })).await;
-        let supplier_uri = format!("/api/suppliers/{}", loft_depot["id"]);
+        let leroy_merlin = app.create("/api/suppliers", &json!({ "name": "Leroy Merlin" })).await;
+        let amazon = app.create("/api/suppliers", &json!({ "name": "Amazon" })).await;
+        let supplier_uri = format!("/api/suppliers/{}", leroy_merlin["id"]);
         let cable = json!({ "name": "Câble textile", "unit": "metre" });
         let cable = app.create("/api/materials", &cable).await;
-        let filament = json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" });
+        let filament = json!({ "brand": "Elegoo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" });
         let filament = app.create("/api/filaments", &filament).await;
-        let cable_offer = json!({ "supplier_id": loft_depot["id"], "lot_price": "12.90", "quantity_per_lot": "10" });
+        let cable_offer = json!({ "supplier_id": leroy_merlin["id"], "lot_price": "12.90", "quantity_per_lot": "10" });
         let cable_offer = app
             .create(&format!("/api/materials/{}/offers", cable["id"]), &cable_offer)
             .await;
-        let filament_offer = json!({ "supplier_id": loft_depot["id"], "lot_price": "14.39" });
+        let filament_offer = json!({ "supplier_id": leroy_merlin["id"], "lot_price": "14.39" });
         let filament_offer = app
             .create(&format!("/api/filaments/{}/offers", filament["id"]), &filament_offer)
             .await;
@@ -439,7 +439,7 @@ mod tests {
                     {
                         "kind": "offer",
                         "id": cable_offer["id"],
-                        "label": "Câble textile · Loft Depot",
+                        "label": "Câble textile · Leroy Merlin",
                         "parents": [{ "kind": "material", "id": cable["id"] }],
                         "effect": "deleted",
                         "takes": [],
@@ -447,7 +447,7 @@ mod tests {
                     {
                         "kind": "offer",
                         "id": filament_offer["id"],
-                        "label": "Extrudo PLA Pearl · Loft Depot",
+                        "label": "Elegoo PLA Pearl · Leroy Merlin",
                         "parents": [{ "kind": "filament", "id": filament["id"] }],
                         "effect": "deleted",
                         "takes": [],
@@ -456,7 +456,7 @@ mod tests {
             )
         );
         assert_eq!(
-            app.get(&format!("/api/suppliers/{}/deletion-impact", allshop["id"]))
+            app.get(&format!("/api/suppliers/{}/deletion-impact", amazon["id"]))
                 .await,
             (StatusCode::OK, json!([]))
         );

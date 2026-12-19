@@ -21,7 +21,7 @@ use crate::{
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct SupplierId(pub i64);
 
-/// A shop or brand materials and filaments are bought from, such as Loft Depot.
+/// A shop or brand materials and filaments are bought from, such as Leroy Merlin.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -239,12 +239,12 @@ mod tests {
             &[
                 offer(
                     catalogue.material_offer,
-                    "Câble textile · Loft Depot",
+                    "Câble textile · Leroy Merlin",
                     (ItemKind::Material, 1),
                 ),
                 offer(
                     catalogue.filament_offer,
-                    "Plastica PLA Silver · Loft Depot",
+                    "Polymaker PLA Silver · Leroy Merlin",
                     (ItemKind::Filament, 1),
                 ),
             ],

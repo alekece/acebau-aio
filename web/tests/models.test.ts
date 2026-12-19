@@ -9,7 +9,7 @@ type NewMachineModel = components['schemas']['MachineModel'];
 const LIST = '/machines?tab=models';
 
 const p1s: NewMachineModel = {
-	brand: 'Bolt Lab',
+	brand: 'Bambu Lab',
 	name: 'P1S',
 	power_consumption: '110',
 	average_lifetime: '90000000',
@@ -60,7 +60,7 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page, ap
 	await addModels(api, [
 		p1s,
 		{
-			brand: 'Printwell',
+			brand: 'Prusa',
 			name: 'MK3S+',
 			power_consumption: '80',
 			average_lifetime: '108000000',
@@ -68,7 +68,7 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page, ap
 		},
 		...Array.from({ length: 15 }, (_, index) => ({
 			...p1s,
-			brand: 'Cubeprint',
+			brand: 'Creality',
 			name: `K${String(index + 1).padStart(2, '0')}`,
 			power_consumption: String(200 + index)
 		}))
@@ -77,7 +77,7 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page, ap
 	await page.goto(LIST);
 
 	await expect(rows(page)).toHaveCount(15);
-	await expect(rows(page).first()).toContainText('Bolt Lab');
+	await expect(rows(page).first()).toContainText('Bambu Lab');
 
 	await expect(rows(page).first()).toContainText(/110\sW/);
 	await expect(rows(page).first()).toContainText(/25\s000\sh/);
@@ -88,7 +88,7 @@ test('lists models with sorting, search and pages of 15 rows', async ({ page, ap
 	await page.getByRole('button', { name: 'Puissance moyenne' }).click();
 	await expect(rows(page).first()).toContainText('K15');
 
-	await page.getByPlaceholder('Rechercher…').fill('printwell');
+	await page.getByPlaceholder('Rechercher…').fill('prusa');
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('MK3S+');
 	await expect(rows(page).first()).toContainText(/30\s000\sh/);
@@ -99,10 +99,10 @@ test('searches models in the units they are shown in and sorts close decimals ex
 	api
 }) => {
 	await addModels(api, [
-		{ ...p1s, brand: 'Anvil', name: 'Higher', power_consumption: '200.000000000000001' },
+		{ ...p1s, brand: 'Anker', name: 'Higher', power_consumption: '200.000000000000001' },
 		{
 			...p1s,
-			brand: 'Bolt Lab',
+			brand: 'Bambu Lab',
 			name: 'H2D',
 			power_consumption: '200',
 			average_lifetime: '78840000'
@@ -200,7 +200,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 
 	const dialog = page.getByRole('dialog');
 
-	await dialog.locator('#model-brand').fill('Bolt Lab');
+	await dialog.locator('#model-brand').fill('Bambu Lab');
 	await dialog.locator('#model-name').fill('H2D');
 	await dialog.getByRole('button', { name: 'W', exact: true }).click();
 	await page.getByRole('menuitemradio', { name: 'kW' }).click();
@@ -210,7 +210,7 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
-	await expect(page.getByRole('heading', { name: 'Bolt Lab H2D' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Bambu Lab H2D' })).toBeVisible();
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
 	expect(saved[0]).toMatchObject({
 		power_consumption: '200',
@@ -253,7 +253,7 @@ test('saves a cleared maintenance as null on creation and on the page', async ({
 
 	const dialog = page.getByRole('dialog');
 
-	await dialog.locator('#model-brand').fill('Bolt Lab');
+	await dialog.locator('#model-brand').fill('Bambu Lab');
 	await dialog.locator('#model-name').fill('H2D');
 	await dialog.locator('#model-power').fill('200');
 	await dialog.locator('#model-lifetime').fill('21900');
@@ -291,7 +291,7 @@ test('duplicates a model through the dialog, then opens the copy', async ({ page
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/models\/2$/);
-	await expect(page.getByRole('heading', { name: 'Bolt Lab P1S (copie)' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Bambu Lab P1S (copie)' })).toBeVisible();
 	expect(await model(api, 2)).toMatchObject({ ...p1s, name: 'P1S (copie)' });
 });
 
@@ -312,7 +312,7 @@ test('says why a model request failed from its error code', async ({ page, api }
 	await page.locator('#model-name').press('Tab');
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Bolt Lab H2D' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Bambu Lab H2D' })).toBeVisible();
 
 	await page.goto('/machines/models/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();

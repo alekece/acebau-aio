@@ -231,7 +231,7 @@ as the interface describes.
 
 ### Filaments
 
-- A filament is one colour of a brand's range, such as Extrudo PLA Matte Café, since colours of the same range can
+- A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
   cost differently. Fields: brand, kind, colour and an optional one-line note. The colour is a value of a colour
   attribute, picked or added there by typing, so its shade is that value's. The brand is picked from those already
   used or typed anew. Kinds form a vocabulary,

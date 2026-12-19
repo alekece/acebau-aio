@@ -1092,11 +1092,11 @@ mod tests {
             None,
             pla,
             &[
-                cleared(ItemKind::Filament, 2, "Extrudo PLA Pearl", &[], ReferenceField::KindId),
+                cleared(ItemKind::Filament, 2, "Elegoo PLA Pearl", &[], ReferenceField::KindId),
                 cleared(
                     ItemKind::Filament,
                     1,
-                    "Plastica PLA Silver",
+                    "Polymaker PLA Silver",
                     &[],
                     ReferenceField::KindId,
                 ),
@@ -1154,7 +1154,7 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO filaments (brand, kind_id, colour, shade) VALUES ('Plastica', $1, 'Silver', '#cccccc')",
+            "INSERT INTO filaments (brand, kind_id, colour, shade) VALUES ('Polymaker', $1, 'Silver', '#cccccc')",
         )
         .bind(petg)
         .execute(database.executor())
@@ -1168,7 +1168,7 @@ mod tests {
 
         for (id, replacement_id, expected) in [
             (orbit, lumen, (ItemKind::Product, catalogue.product, "Lamp Orbit Desk")),
-            (petg, pla, (ItemKind::Filament, 3, "Plastica PETG+ Silver")),
+            (petg, pla, (ItemKind::Filament, 3, "Polymaker PETG+ Silver")),
         ] {
             let error = database
                 .repository::<ReferentialEntry>()

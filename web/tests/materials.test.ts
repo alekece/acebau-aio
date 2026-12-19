@@ -361,7 +361,7 @@ test('says why a material request failed from its error code', async ({ page, ap
 });
 
 test('adds a material with two offers, one from a supplier typed anew', async ({ page, api }) => {
-	await seedMaterials(api, [], [], ['Allshop']);
+	await seedMaterials(api, [], [], ['Amazon']);
 
 	const saved = savedOffers(page);
 
@@ -375,10 +375,10 @@ test('adds a material with two offers, one from a supplier typed anew', async ({
 	await expect(page.getByText('Aucune offre')).toBeVisible();
 
 	await addOffer(page, {
-		supplier: 'Allshop',
+		supplier: 'Amazon',
 		price: '12.90',
 		lot: '1000',
-		link: 'https://www.allshop.fr/cable'
+		link: 'https://www.amazon.fr/cable'
 	});
 	await expect(offerRows(page)).toHaveCount(1);
 	await addOffer(page, {
@@ -391,14 +391,14 @@ test('adds a material with two offers, one from a supplier typed anew', async ({
 
 	const suppliers = created(await api.GET('/api/suppliers')).records;
 
-	expect(suppliers.map((supplier) => supplier.name)).toEqual(['Allshop', 'Lumière & Co']);
+	expect(suppliers.map((supplier) => supplier.name)).toEqual(['Amazon', 'Lumière & Co']);
 	expect(saved).toEqual([
 		{
 			supplier_id: 1,
 			brand: null,
 			lot_price: '12.9',
 			quantity_per_lot: '10',
-			link: 'https://www.allshop.fr/cable'
+			link: 'https://www.amazon.fr/cable'
 		},
 		{
 			supplier_id: 2,
@@ -410,11 +410,11 @@ test('adds a material with two offers, one from a supplier typed anew', async ({
 	]);
 
 	await page.reload();
-	await expect(offerRows(page).filter({ hasText: 'Allshop' })).toContainText('1,29 €/m');
+	await expect(offerRows(page).filter({ hasText: 'Amazon' })).toContainText('1,29 €/m');
 	await expect(offerRows(page).filter({ hasText: 'Lumière & Co' })).toContainText('1,25 €/m');
 	await expect(page.locator('#offer-1-lot')).toHaveValue('2000');
 	for (const [supplier, link] of [
-		['Allshop', 'https://www.allshop.fr/cable'],
+		['Amazon', 'https://www.amazon.fr/cable'],
 		['Lumière & Co', 'https://lumiere.example/cable']
 	]) {
 		await expect(
@@ -434,7 +434,7 @@ test('edits offers in place, sorts, searches and pages them, and asks before rem
 	page,
 	api
 }) => {
-	await seedMaterials(api, [{ name: 'Câble textile', unit: 'metre' }], [], ['Allshop', 'Interio']);
+	await seedMaterials(api, [{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon', 'Ikea']);
 
 	for (let price = 11; price <= 21; price++) {
 		created(
@@ -473,7 +473,7 @@ test('edits offers in place, sorts, searches and pages them, and asks before rem
 	await expect.poll(async () => (await materialOffers(api, 1))[0].brand).toBe('Lumi');
 	expect(saved.at(-1)).toEqual({ brand: 'Lumi' });
 
-	await choose(page, '#offer-0-supplier', 'Interio');
+	await choose(page, '#offer-0-supplier', 'Ikea');
 	await expect.poll(async () => (await materialOffers(api, 1))[0].supplier_id).toBe(2);
 	expect(saved.at(-1)).toEqual({ supplier_id: 2 });
 
@@ -495,11 +495,11 @@ test('edits offers in place, sorts, searches and pages them, and asks before rem
 });
 
 test('saves a new offer once when its confirmation is clicked twice', async ({ page, api }) => {
-	await seedMaterials(api, [{ name: 'Câble textile', unit: 'metre' }], [], ['Allshop']);
+	await seedMaterials(api, [{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon']);
 
 	await page.goto('/components/materials/1');
 	await page.getByRole('button', { name: 'Nouvelle offre' }).click();
-	await choose(page, '#offer-new-supplier', 'Allshop');
+	await choose(page, '#offer-new-supplier', 'Amazon');
 	await page.locator('#offer-new-price').fill('12.90');
 	await page.locator('#offer-new-lot').fill('1000');
 	await page.getByRole('button', { name: 'Valider la ligne' }).dblclick();
@@ -509,12 +509,12 @@ test('saves a new offer once when its confirmation is clicked twice', async ({ p
 });
 
 test('keeps a new offer whose supplier no longer exists and says why', async ({ page, api }) => {
-	await seedMaterials(api, [{ name: 'Câble textile', unit: 'metre' }], [], ['Allshop']);
+	await seedMaterials(api, [{ name: 'Câble textile', unit: 'metre' }], [], ['Amazon']);
 
 	await page.goto('/components/materials/1');
 	await expect(page.getByText('Aucune offre')).toBeVisible();
 	await api.DELETE('/api/suppliers/{supplier_id}', { params: { path: { supplier_id: 1 } } });
-	await addOffer(page, { supplier: 'Allshop', price: '12.90', lot: '1000', link: '' });
+	await addOffer(page, { supplier: 'Amazon', price: '12.90', lot: '1000', link: '' });
 
 	await expect(page.getByText("Un élément choisi n'existe plus")).toBeVisible();
 	await expect(page.locator('#offer-new-price')).toHaveValue('12.90');

@@ -22,7 +22,7 @@ use crate::{
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct MachineModelId(pub i64);
 
-/// A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT.
+/// A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -266,11 +266,11 @@ mod tests {
     #[test]
     fn models_deserialize_only_when_valid_with_maintenance_defaulting_to_none() {
         let model: MachineModel = serde_json::from_str(
-            r#"{"brand": " Bolt Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "78840000"}"#,
+            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "78840000"}"#,
         )
         .unwrap();
 
-        assert_eq!(model.brand.as_str(), "Bolt Lab");
+        assert_eq!(model.brand.as_str(), "Bambu Lab");
         assert_eq!(model.name.as_str(), "H2D");
         assert_eq!(*model.power_consumption, Power::from_kilowatts(dec!(0.2)));
         assert_eq!(*model.average_lifetime, Time::from_hours(21_900));
@@ -312,7 +312,7 @@ mod tests {
 
     fn model(label: &str) -> MachineModel {
         MachineModel {
-            brand: name("Bolt Lab"),
+            brand: name("Bambu Lab"),
             name: name(label),
             power_consumption: Positive::new(Power::from_watts(100)).unwrap(),
             average_lifetime: Positive::new(Time::from_hours(500)).unwrap(),
@@ -356,7 +356,7 @@ mod tests {
                 touched(
                     ItemKind::PrintProfile,
                     catalogue.print_profile,
-                    "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
+                    "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
                     &[
                         (ItemKind::PrintedPiece, catalogue.printed_piece),
                         (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),

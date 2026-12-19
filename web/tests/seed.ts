@@ -66,7 +66,7 @@ export async function seed(baseUrl: string): Promise<void> {
 	const model = created(
 		await api.POST('/api/machine-models', {
 			body: {
-				brand: 'Bolt Lab',
+				brand: 'Bambu Lab',
 				name: 'X1 Carbon',
 				power_consumption: '350',
 				average_lifetime: '18000000',
@@ -117,7 +117,7 @@ export async function seed(baseUrl: string): Promise<void> {
 
 	const filament = created(
 		await api.POST('/api/filaments', {
-			body: { brand: 'Plastica', colour: 'Blanc coton', shade: '#f4f1ea', kind: { name: 'PLA' } }
+			body: { brand: 'Polymaker', colour: 'Blanc coton', shade: '#f4f1ea', kind: { name: 'PLA' } }
 		})
 	);
 	created(

@@ -432,7 +432,7 @@ mod tests {
 
         let machine_id: i64 = sqlx::query_scalar(
             "WITH model AS (INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bolt Lab', 'P1S', 1, 1) RETURNING id) \
+             VALUES ('Bambu Lab', 'P1S', 1, 1) RETURNING id) \
              INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
              printed_time) SELECT 'Bambi', id, $1, 0, 400, 0 FROM model RETURNING id",
         )

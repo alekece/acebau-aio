@@ -197,18 +197,18 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn machine_models_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let app = TestApp::new(pool);
-        let h2d = model(" Bolt Lab ", " H2D ");
+        let h2d = model(" Bambu Lab ", " H2D ");
 
         let (status, created) = app.json("POST", "/api/machine-models", &h2d).await;
 
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(created["brand"], "Bolt Lab");
+        assert_eq!(created["brand"], "Bambu Lab");
         assert_eq!(created["name"], "H2D");
         assert_eq!(created["power_consumption"], "200");
         assert_eq!(created["average_lifetime"], "78840000");
         assert_eq!(created["maintenance_cost"], Value::Null);
 
-        for body in [model("Printwell", "MK3S+"), model("Bolt Lab", "P1S")] {
+        for body in [model("Prusa", "MK3S+"), model("Bambu Lab", "P1S")] {
             let (status, _) = app.json("POST", "/api/machine-models", &body).await;
 
             assert_eq!(status, StatusCode::CREATED);
@@ -226,9 +226,9 @@ mod tests {
         assert_eq!(
             names,
             [
-                json!(["Bolt Lab", "H2D"]),
-                json!(["Bolt Lab", "P1S"]),
-                json!(["Printwell", "MK3S+"])
+                json!(["Bambu Lab", "H2D"]),
+                json!(["Bambu Lab", "P1S"]),
+                json!(["Prusa", "MK3S+"])
             ]
         );
 
@@ -271,7 +271,7 @@ mod tests {
         let app = TestApp::new(pool);
         let invalid_values = [
             ("brand", json!(" ")),
-            ("brand", json!("Bolt\u{0}Lab")),
+            ("brand", json!("Bambu\u{0}Lab")),
             ("name", json!("")),
             ("name", json!(null)),
             ("power_consumption", json!("0")),
@@ -282,7 +282,7 @@ mod tests {
         ];
 
         for (field, value) in &invalid_values {
-            let mut body = model("Bolt Lab", "H2D");
+            let mut body = model("Bambu Lab", "H2D");
 
             body[field] = value.clone();
             let (status, error) = app.json("POST", "/api/machine-models", &body).await;
@@ -295,7 +295,7 @@ mod tests {
 
         assert_eq!(list, json!({ "records": [], "total": 0 }));
 
-        let h2d = model("Bolt Lab", "H2D");
+        let h2d = model("Bambu Lab", "H2D");
         let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;
         let uri = format!("/api/machine-models/{}", created["id"]);
 
@@ -324,20 +324,20 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn model_brands_and_names_are_unique_together(pool: PgPool) {
         let app = TestApp::new(pool);
-        let h2d = model("Bolt Lab", "H2D");
-        let cubeprint = model("Cubeprint", "H2D");
+        let h2d = model("Bambu Lab", "H2D");
+        let creality = model("Creality", "H2D");
         let (_, created) = app.json("POST", "/api/machine-models", &h2d).await;
-        let (status, other) = app.json("POST", "/api/machine-models", &cubeprint).await;
+        let (status, other) = app.json("POST", "/api/machine-models", &creality).await;
 
         assert_eq!(status, StatusCode::CREATED, "another brand may use the same name");
 
-        let spaced_h2d = model(" Bolt Lab ", " H2D ");
+        let spaced_h2d = model(" Bambu Lab ", " H2D ");
         let (status, error) = app.json("POST", "/api/machine-models", &spaced_h2d).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
-        let rebrand = json!({ "brand": "Bolt Lab" });
+        let rebrand = json!({ "brand": "Bambu Lab" });
         let uri = format!("/api/machine-models/{}", other["id"]);
         let (status, error) = app.json("PATCH", &uri, &rebrand).await;
 
@@ -373,8 +373,8 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_a_model_lists_then_deletes_its_machines_and_print_profiles(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = app.create("/api/machine-models", &model("Bolt Lab", "P1S")).await;
-        let a1 = app.create("/api/machine-models", &model("Bolt Lab", "A1")).await;
+        let p1s = app.create("/api/machine-models", &model("Bambu Lab", "P1S")).await;
+        let a1 = app.create("/api/machine-models", &model("Bambu Lab", "A1")).await;
         let p1s_uri = format!("/api/machine-models/{}", p1s["id"]);
         let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
         let environment = app.create("/api/environments", &environment).await;
@@ -414,7 +414,7 @@ mod tests {
                     {
                         "kind": "print_profile",
                         "id": profile["id"],
-                        "label": "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
+                        "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
                         "parents": [
                             { "kind": "printed_piece", "id": piece["id"] },
                             { "kind": "printed_piece_version", "id": piece_version },
@@ -444,8 +444,8 @@ mod tests {
         pool: PgPool,
     ) {
         let app = TestApp::new(pool);
-        let p1s = app.create("/api/machine-models", &model("Bolt Lab", "P1S")).await;
-        let a1 = app.create("/api/machine-models", &model("Bolt Lab", "A1")).await;
+        let p1s = app.create("/api/machine-models", &model("Bambu Lab", "P1S")).await;
+        let a1 = app.create("/api/machine-models", &model("Bambu Lab", "A1")).await;
         let p1s_uri = format!("/api/machine-models/{}", p1s["id"]);
         let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
         let environment = app.create("/api/environments", &environment).await;
@@ -480,7 +480,7 @@ mod tests {
             json!([{
                     "kind": "print_profile",
                     "id": p1s_profile["id"],
-                    "label": "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
+                    "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
                     "parents": [
                         { "kind": "printed_piece", "id": piece["id"] },
                         { "kind": "printed_piece_version", "id": piece_version },

@@ -626,7 +626,7 @@ test('keeps the theme and language in the browser and the page sizes and units i
 	created(
 		await api.POST('/api/machine-models', {
 			body: {
-				brand: 'Bolt Lab',
+				brand: 'Bambu Lab',
 				name: 'P1S',
 				power_consumption: '1100',
 				average_lifetime: '78840000',
@@ -701,7 +701,7 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 	const model = created(
 		await api.POST('/api/machine-models', {
 			body: {
-				brand: 'Bolt Lab',
+				brand: 'Bambu Lab',
 				name: 'P1S',
 				power_consumption: '110',
 				average_lifetime: '78840000',

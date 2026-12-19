@@ -42,7 +42,7 @@ mod tests {
 
         store_filaments(&mut database).await;
 
-        let brands = ["Extrudo", "Plastica"].map(|brand| FilamentBrand { name: name(brand) });
+        let brands = ["Elegoo", "Polymaker"].map(|brand| FilamentBrand { name: name(brand) });
 
         assert_view_contract(&mut database, &brands, (), &brands).await;
     }

@@ -877,7 +877,7 @@ mod tests {
         let profile_item = json!({
             "kind": "print_profile",
             "id": profile["id"],
-            "label": "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
+            "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
             "parents": [
                 { "kind": "printed_piece", "id": piece["id"] },
                 { "kind": "printed_piece_version", "id": v1["id"] },
@@ -1269,7 +1269,7 @@ mod tests {
     /// Creates the machine model `name`, checking it is created, and returns its identifier.
     async fn create_machine_model(app: &TestApp, name: &str) -> Value {
         let body =
-            json!({ "brand": "Bolt Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
+            json!({ "brand": "Bambu Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
         let (status, model) = app.json("POST", "/api/machine-models", &body).await;
 
         assert_eq!(status, StatusCode::CREATED, "{model}");
