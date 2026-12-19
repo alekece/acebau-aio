@@ -9,8 +9,9 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { toast } from 'svelte-sonner';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
+	import type { LibraryEntry } from '#lib/files.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
-	import FilePicker from '#lib/components/FilePicker.svelte';
+	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
@@ -52,7 +53,6 @@
 	} from '../../../../../../components/materials.js';
 	import {
 		listPieces,
-		uploadFile,
 		type PrintedPiece,
 		type PrintedPieceVersion
 	} from '../../../../../../components/pieces.js';
@@ -182,7 +182,7 @@
 	let lineErrors = $state<Record<number, string>>({});
 	let deletion = $state<{ title: string; remove: () => Promise<unknown> }>();
 	let deleting = $state(false);
-	let photoInput = $state<HTMLInputElement | null>(null);
+	let pickingPhoto = $state(false);
 
 	// A new page starts from what the API saved.
 	$effect.pre(() => {
@@ -394,9 +394,9 @@
 			.then(() => showSkuPreview(target));
 	}
 
-	/** Stores the chosen picture as the variant's photo. */
-	function choosePhoto(file: File) {
-		void change(async () => ({ photo_file_id: (await uploadFile(file)).id }));
+	/** Links the chosen library image as the variant's photo. */
+	function choosePhoto(fileId: number) {
+		void change(() => ({ photo_file_id: fileId }));
 	}
 
 	// One heading per filament, its colours under it, so the type is seen at once and the colour picked in a click.
@@ -691,15 +691,15 @@
 					class="h-auto p-0 hover:opacity-80"
 					aria-label={m.variant_photo_choose()}
 					title={m.variant_photo_choose()}
-					onclick={() => photoInput?.click()}
+					onclick={() => (pickingPhoto = true)}
 				>
 					<Thumbnail src={photoOf(variant)} alt={variant.sku} class="size-12" />
 				</Button>
-				<FilePicker
-					bind:input={photoInput}
-					accept="image/*"
-					label={m.variant_photo_choose()}
-					onfile={choosePhoto}
+				<LibraryPicker
+					bind:open={pickingPhoto}
+					field="photo"
+					description={variant.sku}
+					onpick={([file]: LibraryEntry[]) => choosePhoto(file.id)}
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{variant.sku}</h1>
 				<StateSelect

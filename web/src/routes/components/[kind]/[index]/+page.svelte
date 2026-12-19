@@ -1,4 +1,7 @@
 <script lang="ts">
+	import BoxIcon from '@lucide/svelte/icons/box';
+	import FileUpIcon from '@lucide/svelte/icons/file-up';
+	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
@@ -13,17 +16,18 @@
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { fileSize } from '#lib/format.js';
+	import type { LibraryEntry } from '#lib/files.js';
 	import { modelFormat } from '#lib/model-format.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
-	import FilePicker from '#lib/components/FilePicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import FileDrop from '#lib/components/FileDrop.svelte';
+	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import IconButton from '#lib/components/IconButton.svelte';
@@ -96,10 +100,10 @@
 	import PieceFields from '../../PieceFields.svelte';
 	import {
 		addProfile as postProfile,
-		attachFile,
 		changeProfile,
 		deleteProfile,
 		fileContent,
+		linkPieceFile,
 		listProfiles,
 		newProfileForm,
 		pieceDescription,
@@ -1077,12 +1081,12 @@
 		await deletion?.remove();
 	}
 
-	let fileInput = $state<HTMLInputElement | null>(null);
+	let picking = $state(false);
 
-	/** Puts `file` in place of the shown version's file, keeping the version. */
-	function replaceShownFile(version: number, file: File) {
+	/** Links the library file `fileId` as the shown version's 3MF model, keeping the version. */
+	function linkShownFile(version: number, fileId: number) {
 		changePiece(async (id) => {
-			await attachFile(id, version, file);
+			await linkPieceFile(id, version, fileId);
 			await refreshPiece(id);
 		});
 	}
@@ -1155,40 +1159,30 @@
 					<PieceFields bind:piece={piece.form} fill />
 				</Section>
 				<Section title={m.section_model()}>
+					{#snippet actions()}
+						<Button variant="outline" onclick={() => (picking = true)}>
+							{#if piece?.file}<FileUpIcon />{m.replace()}{:else}<PlusIcon
+								/>{m.product_file_add()}{/if}
+						</Button>
+					{/snippet}
 					{#if piece.file}
 						{@const shown = piece.file}
-						{@const version = piece.current}
 						<ModelCard
 							file={shown.name}
 							size={fileSize(Number(shown.size))}
 							added={day.format(new Date(shown.added_at))}
 							download={fileContent(shown.id)}
 							onpreview={() => (previewing = true)}
-							onreplace={() => fileInput?.click()}
-						/>
-						<!-- Replacing the file corrects this version in place; a real change is a new version. -->
-						<FilePicker
-							bind:input={fileInput}
-							accept=".3mf"
-							label={m.replace()}
-							onfile={(file: File) => replaceShownFile(version.id, file)}
 						/>
 					{:else}
-						{@const version = piece.current}
-						<!-- A version may have no file yet: the one dropped becomes its file. -->
-						<div class="flex flex-1 p-3">
-							<FileDrop
-								class="min-h-64 flex-1"
-								accept=".3mf"
-								label={m.piece_version_file_drop()}
-								hint={m.file_formats_3mf()}
-								onfile={(file: File) =>
-									changePiece((id) =>
-										attachFile(id, version.id, file).then(() => refreshPiece(id))
-									)}
-							/>
-						</div>
+						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
 					{/if}
+					<LibraryPicker
+						bind:open={picking}
+						field="printed_model"
+						description={title}
+						onpick={([file]: LibraryEntry[]) => piece && linkShownFile(piece.current.id, file.id)}
+					/>
 				</Section>
 			</div>
 

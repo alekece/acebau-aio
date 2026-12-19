@@ -66,7 +66,6 @@
 	import PieceFields from './PieceFields.svelte';
 	import {
 		addProfile as postProfile,
-		attachFile,
 		durationText,
 		listPieces,
 		massText,
@@ -74,7 +73,7 @@
 		pieceDescription,
 		pieceForm,
 		profileReady,
-		type PieceDraft,
+		type PieceForm,
 		type PrintedPiece,
 		type ProfileForm
 	} from './pieces.js';
@@ -104,7 +103,7 @@
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Kind; copy: boolean } | null>(null);
-	let draft = $state<FilamentForm | MaterialForm | SupplierForm | PieceDraft>(filamentForm());
+	let draft = $state<FilamentForm | MaterialForm | SupplierForm | PieceForm>(filamentForm());
 	let draftInvalid = $state(false);
 	// The category a material copy keeps, until the dialog edits it.
 	let draftCategory = $state<number | null>(null);
@@ -300,7 +299,7 @@
 
 			return;
 		}
-		if (kind === 'pieces') draft = { reference: '', description: '', file: null };
+		if (kind === 'pieces') draft = { reference: '', description: '' };
 		else if (kind === 'materials')
 			draft = materialForm({ name: '', unit: 'piece', kind: 'component' });
 		else draft = supplierForm({ name: '' });
@@ -327,7 +326,7 @@
 	function startDuplicatingPiece(piece: PrintedPiece) {
 		const form = pieceForm(piece.reference, piece.current_version);
 
-		draft = { ...form, reference: m.copy_of({ name: form.reference }), file: null };
+		draft = { ...form, reference: m.copy_of({ name: form.reference }) };
 		creating = { kind: 'pieces', copy: true };
 	}
 
@@ -365,18 +364,12 @@
 		}
 
 		if (kind === 'pieces') {
-			const { file, ...form } = item as PieceDraft;
+			const form = item as PieceForm;
 			const body = { reference: form.reference, description: pieceDescription(form) };
 			const created = await ApiError.unwrap(api.POST('/api/printed-pieces', { body })).catch(
 				failed
 			);
 
-			// The piece exists by then: a file it refuses can be dropped again on its page.
-			if (file) {
-				await attachFile(created.id, created.current_version.id, file).catch((error: unknown) =>
-					toast.error(ApiError.message(error))
-				);
-			}
 			creating = null;
 			openRecord('pieces', created);
 
@@ -780,11 +773,7 @@
 		</Dialog.Header>
 		<Field.Group>
 			{#if creating?.kind === 'pieces'}
-				<PieceFields
-					bind:piece={draft as PieceDraft}
-					creating={!creating.copy}
-					onfile={(file: File) => ((draft as PieceDraft).file = file)}
-				/>
+				<PieceFields bind:piece={draft as PieceForm} />
 			{:else if creating?.kind === 'materials'}
 				<MaterialFields bind:material={draft as MaterialForm} onchange={() => {}} />
 			{:else if creating?.kind === 'filaments'}

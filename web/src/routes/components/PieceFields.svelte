@@ -1,5 +1,4 @@
 <script lang="ts">
-	import FileDrop from '#lib/components/FileDrop.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { Textarea } from '#lib/components/ui/textarea/index.js';
@@ -10,19 +9,13 @@
 	let {
 		wide = false,
 		piece = $bindable(),
-		creating = false,
-		fill = false,
-		onfile
+		fill = false
 	}: {
 		/** Puts the short fields side by side. */
 		wide?: boolean;
 		piece: PieceForm;
-		/** Offers to choose the 3MF file of the first version, which can also come later. */
-		creating?: boolean;
 		/** Lets the description grow to the height of its card. */
 		fill?: boolean;
-		/** Receives the file chosen for the first version. */
-		onfile?: (file: File) => void;
 	} = $props();
 </script>
 
@@ -38,18 +31,6 @@
 		</Field.Label>
 		<Input id="piece-reference" class="font-mono" required bind:value={piece.reference} />
 	</Field.Field>
-	{#if creating}
-		<Field.Field>
-			<Field.Label for="piece-file" hint={m.piece_file_hint()}>{m.piece_file()}</Field.Label>
-			<FileDrop
-				id="piece-file"
-				accept=".3mf"
-				label={m.file_drop()}
-				hint={m.file_formats_3mf()}
-				{onfile}
-			/>
-		</Field.Field>
-	{/if}
 	<Field.Field class="{wide ? 'lg:col-span-3' : ''} {fill ? 'h-full' : ''}">
 		<Field.Label for="piece-description">{m.description()}</Field.Label>
 		<Textarea

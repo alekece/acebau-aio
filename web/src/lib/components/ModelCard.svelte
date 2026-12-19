@@ -1,7 +1,6 @@
 <script lang="ts">
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import FileUpIcon from '@lucide/svelte/icons/file-up';
 
 	import IconButton from '#lib/components/IconButton.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -12,8 +11,7 @@
 		added,
 		thumbnail,
 		download,
-		onpreview,
-		onreplace
+		onpreview
 	}: {
 		file: string;
 		size: string;
@@ -24,8 +22,6 @@
 		download?: string;
 		/** Shows the model in 3D; a click on the picture does it. */
 		onpreview: () => void;
-		/** Takes another file in its place; without it, the model can only be seen and downloaded. */
-		onreplace?: () => void;
 	} = $props();
 </script>
 
@@ -53,8 +49,5 @@
 		<IconButton label={m.download()} href={download} download={download ? '' : undefined}>
 			<DownloadIcon />
 		</IconButton>
-		{#if onreplace}
-			<IconButton label={m.replace()} onclick={onreplace}><FileUpIcon /></IconButton>
-		{/if}
 	</div>
 </div>

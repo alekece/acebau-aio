@@ -11,11 +11,28 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 export type FileRecord = components['schemas']['FileRecord'];
 export type FileDetail = components['schemas']['FileDetail'];
 export type LibraryEntry = components['schemas']['LibraryEntry'];
+export type FileField = components['schemas']['FileField'];
 export type FileType = components['schemas']['FileType'];
 export type FilePatch = components['schemas']['FilePatch'];
 export type FileUse = components['schemas']['FileUse'];
 
 export const FILE_TYPES: readonly FileType[] = ['model', 'image', 'file'];
+
+/** The formats a field's file system picker offers, as a file input accepts them. */
+export const FILE_FIELD_ACCEPT: Record<FileField, string | undefined> = {
+	printed_model: '.3mf',
+	assembled_model: '.3mf,.step,.stp,.stl',
+	photo: 'image/*',
+	attachment: undefined
+};
+
+/** The library classification a file imported for a field receives. */
+export const FILE_FIELD_TYPE: Record<FileField, FileType> = {
+	printed_model: 'model',
+	assembled_model: 'model',
+	photo: 'image',
+	attachment: 'file'
+};
 
 const IMAGE_EXTENSIONS = new Set([
 	'png',
@@ -141,9 +158,11 @@ export function matchesFile(
 	);
 }
 
-/** Every file in the library, with use counts and content/duplicate status. */
-export function listFiles() {
-	return ApiError.unwrap(api.GET('/api/files'));
+/** Every file in the library, or those available and compatible with `field`, with use counts and content/duplicate status. */
+export function listFiles(field?: FileField) {
+	return ApiError.unwrap(
+		api.GET('/api/files', field ? { params: { query: { field } } } : undefined)
+	);
 }
 
 /** Reads one file's metadata and content availability. */

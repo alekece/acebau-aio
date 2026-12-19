@@ -7,7 +7,7 @@ import { exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
-import { fileContent, readFile, uploadFile, type StoredFile } from '../components/pieces.js';
+import { fileContent, readFile, type StoredFile } from '../components/pieces.js';
 import type { Environment } from '../machines/machines.js';
 import { listEntries, listReferentials, type Entry } from '../settings/referentials.js';
 
@@ -260,26 +260,22 @@ export async function listVersionFiles(id: number, version: number): Promise<Ver
 
 export const DEFAULT_ATTACHMENT_TYPE = 'Fichier';
 
-/** Uploads a new library file and changes only this attachment, keeping its purpose. */
-export async function relinkVersionFile(id: number, version: number, previous: number, file: File) {
-	const stored = await uploadFile(file);
-
+/** Links another library file in place of `previous` on the product version, keeping its purpose. */
+export function relinkVersionFile(id: number, version: number, previous: number, fileId: number) {
 	return ApiError.unwrap(
 		api.PATCH('/api/products/{product_id}/versions/{product_version_id}/files/{file_id}', {
 			params: { path: { product_id: id, product_version_id: version, file_id: previous } },
-			body: { file_id: stored.id }
+			body: { file_id: fileId }
 		})
 	);
 }
 
-/** Stores `file` as an attachment to the product version. */
-export async function addVersionFile(id: number, version: number, file: File) {
-	const stored = await uploadFile(file);
-
+/** Links the library file `fileId` as an attachment to the product version. */
+export function addVersionFile(id: number, version: number, fileId: number) {
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/files', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { file_id: stored.id, file_type: { name: DEFAULT_ATTACHMENT_TYPE } }
+			body: { file_id: fileId, file_type: { name: DEFAULT_ATTACHMENT_TYPE } }
 		})
 	);
 }
@@ -293,14 +289,12 @@ export function removeVersionFile(id: number, version: number, file: number) {
 	);
 }
 
-/** Stores `file` as the 3D model of the version `version` of the product `id`. */
-export async function attachModel(id: number, version: number, file: File) {
-	const stored = await uploadFile(file);
-
+/** Links the library file `fileId` as the 3D model of the version `version` of the product `id`. */
+export function attachModel(id: number, version: number, fileId: number) {
 	return ApiError.unwrap(
 		api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { model_file_id: stored.id }
+			body: { model_file_id: fileId }
 		})
 	);
 }
