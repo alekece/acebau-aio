@@ -35,8 +35,6 @@ Planned: an MCP server exposing the same operations as the REST API.
   [openapi-fetch](https://openapi-ts.dev/openapi-fetch/), so the Rust code stays the single source of the API's
   shape.
 - `POST` creates a record and `PATCH` changes only the fields its body holds.
-- Plain create, read, update and delete routes share generic handlers. Each resource keeps its own OpenAPI
-  contract, and its own handlers, holding no logic, when it needs operations of its own.
 - Route handlers stay thin: they convert input and output and delegate to domain operations.
 - In debug builds, a failed request's error body also carries a `context` of details for developers. Error causes
   are logged, never sent to the client.

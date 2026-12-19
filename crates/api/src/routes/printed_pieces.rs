@@ -13,7 +13,13 @@ use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{
+    files::Files,
+    json::Json,
+    path::Path,
+    query::{Query, Replacement},
+    response::ErrorResponse,
+};
 
 type PrintedPieceVersionRecord = Record<PrintedPieceVersion>;
 type PrintProfileRecord = Record<PrintProfile>;
@@ -87,10 +93,12 @@ impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
     ),
 )]
 pub async fn list_printed_pieces(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<PrintedPiecePage>, ErrorResponse> {
-    crud::list_expanded::<PrintedPiece, _>(database, query).await
+    let page = database.repository::<PrintedPiece>().expand().fetch_page(query).await?;
+
+    Ok(Json(page.map(Into::into)))
 }
 
 /// Creates a printed piece with its version 1, which is current, holding the description and the file received
@@ -138,10 +146,16 @@ pub async fn create_printed_piece(
     ),
 )]
 pub async fn get_printed_piece(
-    database: State<Database>,
-    printed_piece_id: Path<PrintedPieceId>,
+    State(mut database): State<Database>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    crud::get_expanded::<PrintedPiece, _>(database, printed_piece_id).await
+    let record = database
+        .repository::<PrintedPiece>()
+        .expand()
+        .fetch_by_id(printed_piece_id)
+        .await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Changes the fields the body holds and keeps the others: the reference, and the current version, one of the
@@ -161,11 +175,17 @@ pub async fn get_printed_piece(
     ),
 )]
 pub async fn update_printed_piece(
-    database: State<Database>,
-    printed_piece_id: Path<PrintedPieceId>,
-    patch: Json<PrintedPiecePatch>,
+    State(mut database): State<Database>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
+    Json(patch): Json<PrintedPiecePatch>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    crud::update_expanded::<PrintedPiece, _>(database, printed_piece_id, patch).await
+    let record = database
+        .repository::<PrintedPiece>()
+        .expand()
+        .patch(printed_piece_id, patch)
+        .await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print
@@ -182,10 +202,15 @@ pub async fn update_printed_piece(
     ),
 )]
 pub async fn get_printed_piece_deletion_impact(
-    database: State<Database>,
-    printed_piece_id: Path<PrintedPieceId>,
+    State(mut database): State<Database>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<PrintedPiece>(database, printed_piece_id).await
+    let impacts = database
+        .repository::<PrintedPiece>()
+        .deletion_impact(printed_piece_id)
+        .await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes a printed piece for good, with its versions, their print profiles and the recipe lines using them.
@@ -201,10 +226,12 @@ pub async fn get_printed_piece_deletion_impact(
     ),
 )]
 pub async fn delete_printed_piece(
-    database: State<Database>,
-    printed_piece_id: Path<PrintedPieceId>,
+    State(mut database): State<Database>,
+    Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<PrintedPiece>(database, printed_piece_id).await
+    database.repository::<PrintedPiece>().delete(printed_piece_id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the versions of a printed piece, from the first.
@@ -376,7 +403,7 @@ pub async fn get_printed_piece_version_deletion_impact(
 pub async fn delete_printed_piece_version(
     State(mut database): State<Database>,
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
-    Query(query): Query<crud::Replacement<PrintedPieceVersionId>>,
+    Query(query): Query<Replacement<PrintedPieceVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
     let versions = database.repository::<PrintedPieceVersion>().child(printed_piece_id);
 

@@ -12,7 +12,7 @@ use acebau_database::{
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 /// A referential with how many entries it holds, counted each time it is read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, utoipa::ToSchema)]
@@ -121,10 +121,12 @@ pub async fn list_referentials(
     ),
 )]
 pub async fn create_referential(
-    database: State<Database>,
-    new: Json<NewReferential>,
+    State(mut database): State<Database>,
+    Json(new): Json<NewReferential>,
 ) -> Result<(StatusCode, Json<ReferentialResponse>), ErrorResponse> {
-    crud::create_expanded::<Referential, _>(database, new).await
+    let record = database.repository::<Referential>().expand().insert(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(record.into())))
 }
 
 /// Reads a referential.
@@ -140,10 +142,16 @@ pub async fn create_referential(
     ),
 )]
 pub async fn get_referential(
-    database: State<Database>,
-    referential_id: Path<ReferentialId>,
+    State(mut database): State<Database>,
+    Path(referential_id): Path<ReferentialId>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
-    crud::get_expanded::<Referential, _>(database, referential_id).await
+    let record = database
+        .repository::<Referential>()
+        .expand()
+        .fetch_by_id(referential_id)
+        .await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Renames a referential created by the user, wherever it is used; its shape is kept. An empty JSON object changes
@@ -163,11 +171,17 @@ pub async fn get_referential(
     ),
 )]
 pub async fn update_referential(
-    database: State<Database>,
-    referential_id: Path<ReferentialId>,
-    patch: Json<ReferentialPatch>,
+    State(mut database): State<Database>,
+    Path(referential_id): Path<ReferentialId>,
+    Json(patch): Json<ReferentialPatch>,
 ) -> Result<Json<ReferentialResponse>, ErrorResponse> {
-    crud::update_expanded::<Referential, _>(database, referential_id, patch).await
+    let record = database
+        .repository::<Referential>()
+        .expand()
+        .patch(referential_id, patch)
+        .await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Lists what deleting a referential created by the user deletes with it: its values, which are part of it, and the
@@ -185,10 +199,15 @@ pub async fn update_referential(
     ),
 )]
 pub async fn get_referential_deletion_impact(
-    database: State<Database>,
-    referential_id: Path<ReferentialId>,
+    State(mut database): State<Database>,
+    Path(referential_id): Path<ReferentialId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<Referential>(database, referential_id).await
+    let impacts = database
+        .repository::<Referential>()
+        .deletion_impact(referential_id)
+        .await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes a referential created by the user for good, with its entries, the options using it as their attribute and
@@ -206,10 +225,12 @@ pub async fn get_referential_deletion_impact(
     ),
 )]
 pub async fn delete_referential(
-    database: State<Database>,
-    referential_id: Path<ReferentialId>,
+    State(mut database): State<Database>,
+    Path(referential_id): Path<ReferentialId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Referential>(database, referential_id).await
+    database.repository::<Referential>().delete(referential_id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists a referential's entries, in their order, from the first one created.

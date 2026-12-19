@@ -9,13 +9,7 @@ use acebau_database::{
 use axum::{extract::State, http::StatusCode};
 use serde::Serialize;
 
-use crate::{
-    json::Json,
-    path::Path,
-    query::Query,
-    response::ErrorResponse,
-    routes::{crud, offers::OfferResponse},
-};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::offers::OfferResponse};
 
 type SupplierRecord = Record<Supplier>;
 type SupplierPage = Page<Record<Supplier>>;
@@ -51,10 +45,10 @@ impl From<SupplierOffer> for SupplierOfferResponse {
     ),
 )]
 pub async fn list_suppliers(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<SupplierPage>, ErrorResponse> {
-    crud::list::<Supplier>(database, query).await
+    Ok(Json(database.repository::<Supplier>().fetch_page(query).await?))
 }
 
 /// Creates a supplier.
@@ -71,10 +65,12 @@ pub async fn list_suppliers(
     ),
 )]
 pub async fn create_supplier(
-    database: State<Database>,
-    entity: Json<Validated<Supplier>>,
+    State(mut database): State<Database>,
+    Json(entity): Json<Validated<Supplier>>,
 ) -> Result<(StatusCode, Json<SupplierRecord>), ErrorResponse> {
-    crud::create::<Supplier>(database, entity).await
+    let record = database.repository::<Supplier>().insert(&entity).await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
 }
 
 /// Reads a supplier.
@@ -90,10 +86,10 @@ pub async fn create_supplier(
     ),
 )]
 pub async fn get_supplier(
-    database: State<Database>,
-    supplier_id: Path<SupplierId>,
+    State(mut database): State<Database>,
+    Path(supplier_id): Path<SupplierId>,
 ) -> Result<Json<SupplierRecord>, ErrorResponse> {
-    crud::get::<Supplier>(database, supplier_id).await
+    Ok(Json(database.repository::<Supplier>().fetch_by_id(supplier_id).await?))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object
@@ -113,11 +109,11 @@ pub async fn get_supplier(
     ),
 )]
 pub async fn update_supplier(
-    database: State<Database>,
-    supplier_id: Path<SupplierId>,
-    patch: Json<SupplierPatch>,
+    State(mut database): State<Database>,
+    Path(supplier_id): Path<SupplierId>,
+    Json(patch): Json<SupplierPatch>,
 ) -> Result<Json<SupplierRecord>, ErrorResponse> {
-    crud::update::<Supplier>(database, supplier_id, patch).await
+    Ok(Json(database.repository::<Supplier>().patch(supplier_id, patch).await?))
 }
 
 /// Lists what deleting a supplier deletes with it: its offers, which are part of it.
@@ -133,10 +129,12 @@ pub async fn update_supplier(
     ),
 )]
 pub async fn get_supplier_deletion_impact(
-    database: State<Database>,
-    supplier_id: Path<SupplierId>,
+    State(mut database): State<Database>,
+    Path(supplier_id): Path<SupplierId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<Supplier>(database, supplier_id).await
+    let impacts = database.repository::<Supplier>().deletion_impact(supplier_id).await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes a supplier for good.
@@ -152,10 +150,12 @@ pub async fn get_supplier_deletion_impact(
     ),
 )]
 pub async fn delete_supplier(
-    database: State<Database>,
-    supplier_id: Path<SupplierId>,
+    State(mut database): State<Database>,
+    Path(supplier_id): Path<SupplierId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete::<Supplier>(database, supplier_id).await
+    database.repository::<Supplier>().delete(supplier_id).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the offers of a supplier, materials and filaments together, by item name.

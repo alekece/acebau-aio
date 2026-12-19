@@ -16,9 +16,9 @@ use serde::{Deserialize, Serialize};
 use crate::{
     json::Json,
     path::Path,
-    query::Query,
+    query::{Query, Replacement},
     response::ErrorResponse,
-    routes::{crud, offers::OfferResponse},
+    routes::offers::OfferResponse,
 };
 
 type FilamentPage = Page<FilamentResponse>;
@@ -120,10 +120,12 @@ impl FilamentOfferResponse {
     ),
 )]
 pub async fn list_filaments(
-    database: State<Database>,
-    query: Query<PageQuery>,
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
 ) -> Result<Json<FilamentPage>, ErrorResponse> {
-    crud::list_expanded::<Filament, _>(database, query).await
+    let page = database.repository::<Filament>().expand().fetch_page(query).await?;
+
+    Ok(Json(page.map(Into::into)))
 }
 
 /// Creates a filament.
@@ -140,10 +142,12 @@ pub async fn list_filaments(
     ),
 )]
 pub async fn create_filament(
-    database: State<Database>,
-    new: Json<NewFilament>,
+    State(mut database): State<Database>,
+    Json(new): Json<NewFilament>,
 ) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
-    crud::create_expanded::<Filament, _>(database, new).await
+    let record = database.repository::<Filament>().expand().insert(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(record.into())))
 }
 
 /// Lists the brands filaments already use, for a field to pick from.
@@ -156,8 +160,10 @@ pub async fn create_filament(
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_filament_brands(database: State<Database>) -> Result<Json<Vec<FilamentBrand>>, ErrorResponse> {
-    crud::view::<FilamentBrand>(database).await
+pub async fn list_filament_brands(
+    State(mut database): State<Database>,
+) -> Result<Json<Vec<FilamentBrand>>, ErrorResponse> {
+    Ok(Json(database.view::<FilamentBrand>().fetch_all().await?))
 }
 
 /// Lists the colour names filaments already use, each with every shade it shows, for a field to pick from.
@@ -170,8 +176,10 @@ pub async fn list_filament_brands(database: State<Database>) -> Result<Json<Vec<
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
-pub async fn list_filament_colours(database: State<Database>) -> Result<Json<Vec<FilamentColour>>, ErrorResponse> {
-    crud::view::<FilamentColour>(database).await
+pub async fn list_filament_colours(
+    State(mut database): State<Database>,
+) -> Result<Json<Vec<FilamentColour>>, ErrorResponse> {
+    Ok(Json(database.view::<FilamentColour>().fetch_all().await?))
 }
 
 /// Reads a filament.
@@ -187,10 +195,16 @@ pub async fn list_filament_colours(database: State<Database>) -> Result<Json<Vec
     ),
 )]
 pub async fn get_filament(
-    database: State<Database>,
-    filament_id: Path<FilamentId>,
+    State(mut database): State<Database>,
+    Path(filament_id): Path<FilamentId>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
-    crud::get_expanded::<Filament, _>(database, filament_id).await
+    let record = database
+        .repository::<Filament>()
+        .expand()
+        .fetch_by_id(filament_id)
+        .await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object
@@ -256,10 +270,12 @@ pub async fn update_filament(
     ),
 )]
 pub async fn get_filament_deletion_impact(
-    database: State<Database>,
-    filament_id: Path<FilamentId>,
+    State(mut database): State<Database>,
+    Path(filament_id): Path<FilamentId>,
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
-    crud::deletion_impact::<Filament>(database, filament_id).await
+    let impacts = database.repository::<Filament>().deletion_impact(filament_id).await?;
+
+    Ok(Json(impacts))
 }
 
 /// Deletes a filament for good, with its offers and the recipe lines using it, unless a replacement takes the lines.
@@ -280,11 +296,21 @@ pub async fn get_filament_deletion_impact(
     ),
 )]
 pub async fn delete_filament(
-    database: State<Database>,
-    filament_id: Path<FilamentId>,
-    replacement: Query<crud::Replacement<FilamentId>>,
+    State(mut database): State<Database>,
+    Path(filament_id): Path<FilamentId>,
+    Query(query): Query<Replacement<FilamentId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    crud::delete_or_replace::<Filament>(database, filament_id, replacement).await
+    match query.replacement_id {
+        Some(replacement_id) => {
+            database
+                .repository::<Filament>()
+                .replace(filament_id, replacement_id)
+                .await?
+        }
+        None => database.repository::<Filament>().delete(filament_id).await?,
+    }
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists the offers of a filament, from the oldest, each with its price history.
