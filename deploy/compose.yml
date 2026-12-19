@@ -30,10 +30,11 @@ services:
     <<: *runtime
     image: ghcr.io/alekece/acebau-api:staging
     environment:
-      ACEBAU_HOST: 0.0.0.0
-      ACEBAU_PORT: 8080
-      ACEBAU_STORAGE_DIR: /var/lib/acebau/storage
+      ACEBAU_CONFIG: /etc/acebau/config.toml
       ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
+    configs:
+      - source: api
+        target: /etc/acebau/config.toml
     volumes:
       - storage:/var/lib/acebau/storage
     healthcheck:
@@ -89,6 +90,9 @@ services:
         condition: service_healthy
 
 configs:
+  api:
+    file: ./config.toml
+
   caddyfile:
     content: |
       {

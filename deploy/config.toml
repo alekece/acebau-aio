@@ -1,0 +1,12 @@
+# The staging API's settings. Its database URL comes from `ACEBAU_DATABASE_URL`.
+
+[command.serve]
+host = "0.0.0.0"
+port = 8080
+storage_dir = "/var/lib/acebau/storage"
+# The largest file received, in bytes: 256 MiB.
+max_file_size = "268435456"
+
+[command.serve.database]
+max_connections = 10
+acquire_timeout = "5s"

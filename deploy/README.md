@@ -20,3 +20,7 @@ Created on the first start under these names, then reused.
 - `acebau-staging-database`, or `ACEBAU_DATABASE_VOLUME`: the database.
 - `acebau-staging-storage`, or `ACEBAU_STORAGE_VOLUME`: the content of stored files.
 - `acebau-staging-caddy`, or `ACEBAU_CADDY_VOLUME`: Caddy's data, with its certificate authority.
+
+## API settings
+
+`config.toml`, mounted at `/etc/acebau/config.toml`; the database URL comes from `ACEBAU_DATABASE_URL`.
