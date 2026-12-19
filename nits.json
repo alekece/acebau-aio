@@ -1,0 +1,128 @@
+{
+  "merged_until": "2026-12-19T12:39:26Z",
+  "nits": [
+    {
+      "id": "414-6423373887-0",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/414#pullrequestreview-6423373887",
+      "path": "web/src/routes/products/[id]/+page.svelte",
+      "line": 1069,
+      "reason": "variantView groups rows by Number(variant.archived) before comparing column keys, so clicking the State header flips sort arrows and aria-sort without ever changing row order.",
+      "suggestion": "Use a plain <Table.Head>{m.state()}</Table.Head> while keeping state in variantView's columns for search.",
+      "commit": "64edba728820a2ea8c87e96683a14414b78df819",
+      "cause": "Sortable header on a column whose sort a table group overrides"
+    },
+    {
+      "id": "414-6423373887-1",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/414#pullrequestreview-6423373887",
+      "path": "web/src/routes/products/[id]/+page.svelte",
+      "line": 780,
+      "reason": "change() re-rejects with the inner promise error after autosave.save() records it, so void change(...) leaves an unhandled promise rejection if archiving or refreshing fails.",
+      "suggestion": "Chain .catch(() => {}) on the change(...) call in setVariantState, matching the other fire-and-forget callers in this file.",
+      "commit": "64edba728820a2ea8c87e96683a14414b78df819",
+      "cause": "Fire-and-forget autosave call without a catch leaves an unhandled rejection"
+    },
+    {
+      "id": "413-6423230285-0",
+      "state": "proposed",
+      "ref": "refactor: stream the frame that takes a body over the replay limit without copying it"
+    },
+    {
+      "id": "413-6423245012-0",
+      "state": "proposed",
+      "ref": "refactor: say a retry policy sends each request at least once"
+    },
+    {
+      "id": "403-6423179475-0",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/403#pullrequestreview-6423179475",
+      "path": "crates/api/src/routes/materials.rs",
+      "line": 295,
+      "reason": "`crates/AGENTS.md` says: “A `let` whose value is a multi-line call chain or block stands alone, with a blank line before and after.” The transaction declaration directly follows such a chain.",
+      "suggestion": "Separate the offer construction from opening the transaction here and in add_filament_offer.",
+      "commit": "94e03eb7e71c78129367513d81a7bf295cf2ceae",
+      "cause": "Multi-line let not standing alone with blank lines around it (crates/AGENTS.md convention), widespread across crates"
+    },
+    {
+      "id": "402-6416145347-0",
+      "state": "fixed",
+      "ref": "46e4156",
+      "settled": "2026-12-19"
+    },
+    {
+      "id": "402-6416145347-1",
+      "state": "fixed",
+      "ref": "46e4156",
+      "settled": "2026-12-19"
+    },
+    {
+      "id": "401-6415815533-0",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/401#pullrequestreview-6415815533",
+      "path": "web/src/routes/products/[id]/+page.svelte",
+      "line": 222,
+      "reason": "The comment above `newPrice` says it is only for a new version that does not take the previous price, which is no longer true.",
+      "suggestion": "Update the comment to say it holds the price of the new version.",
+      "commit": "2ee298af0e88ff4ab8dc64d3e78e60606852d40c",
+      "cause": "Stale comment on newPrice in the product page"
+    },
+    {
+      "id": "372-6410134024-0",
+      "state": "fixed",
+      "ref": "eae32d8",
+      "settled": "2026-12-19"
+    },
+    {
+      "id": "366-6409471120-0",
+      "state": "proposed",
+      "ref": "The nits cleanup workflow sends fix pull requests to the chore template"
+    },
+    {
+      "id": "365-6409383621-0",
+      "state": "fixed",
+      "ref": "001407d",
+      "settled": "2026-12-19"
+    },
+    {
+      "id": "365-6409383621-1",
+      "state": "fixed",
+      "ref": "001407d",
+      "settled": "2026-12-19"
+    },
+    {
+      "id": "365-6409513382-0",
+      "state": "fixed",
+      "ref": "001407d",
+      "settled": "2026-12-19"
+    },
+    {
+      "id": "358-6408796451-0",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/358#pullrequestreview-6408796451",
+      "path": "web/tests/stack.ts",
+      "line": 74,
+      "reason": "`ps -o lstart=` formats the start time with the caller's locale and time zone: on this machine, `LANG=fr_FR.UTF-8` prints `ven. 18 déc. 11:28:31 2026` and `TZ=UTC` prints `10:28:31` for the same process. So when a stack is started from one shell and stopped from another with a different `LANG` or `TZ`, `isAlive` reports its running processes as stopped. `stop` then leaves them running on their ports and deletes the database from under the API, and the next `start` fails because the port is taken.",
+      "suggestion": "Run `ps` with a fixed environment, such as `env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }`, so the recorded start time and the one it is compared to always use the same format.",
+      "commit": "a91e8e1439f91d854299508f2b26b04e0a8a428a",
+      "cause": "ps start time depends on caller locale and time zone"
+    },
+    {
+      "id": "356-6408768744-0",
+      "state": "fixed",
+      "ref": "e113d5e",
+      "settled": "2026-12-19"
+    },
+    {
+      "id": "329-6409333600-0",
+      "state": "proposed",
+      "ref": "The review rule on public names reads as covering generic infrastructure names"
+    },
+    {
+      "id": "329-6409356117-0",
+      "state": "fixed",
+      "ref": "dd7f016",
+      "settled": "2026-12-19"
+    }
+  ]
+}
