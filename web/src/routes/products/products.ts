@@ -25,6 +25,11 @@ export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
 export type VersionFigures = components['schemas']['ProductVersionFigures'];
 export type VariantFigures = components['schemas']['ProductVariantFigures'];
 
+export const variantStates = {
+	active: { label: m.variant_active, variant: 'success' },
+	archived: { label: m.variant_archived, variant: 'muted' }
+} as const;
+
 /** The sales channel's margin target as a label hint, once the settings have loaded. */
 export function marginTarget(channel: 'direct' | 'reseller') {
 	const target = display[`${channel}_target_margin`];

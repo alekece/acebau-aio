@@ -19,6 +19,7 @@
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
+	import StateSelect from '#lib/components/StateSelect.svelte';
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
@@ -77,6 +78,7 @@
 		regenerateSku,
 		variantForm,
 		variantOptions,
+		variantStates,
 		type SkuPreview,
 		type ProductVariant,
 		type ProductVariantPatch,
@@ -682,7 +684,7 @@
 	{@const variant = shown.variant}
 	<main class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
-			<div class="flex items-center gap-3">
+			<div class="flex flex-wrap items-center gap-3">
 				<!-- The photo is changed where it shows: a click opens the file picker. -->
 				<Button
 					variant="ghost"
@@ -700,6 +702,12 @@
 					onfile={choosePhoto}
 				/>
 				<h1 class="font-mono text-xl font-semibold tracking-tight">{variant.sku}</h1>
+				<StateSelect
+					state={variant.archived ? 'archived' : 'active'}
+					states={variantStates}
+					disabled={autosave.status === 'saving'}
+					onchange={(state) => change(() => ({ archived: state === 'archived' }))}
+				/>
 				{#if shown.pricing?.figures.complete === false}<Hint
 						problem
 						hint={m.figure_incomplete()}

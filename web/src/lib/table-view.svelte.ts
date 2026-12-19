@@ -22,20 +22,23 @@ export class TableView<Row> {
 	readonly #rows: () => readonly Row[];
 	readonly #columns: Record<string, Column<Row>>;
 	readonly #placement: 'list' | 'table' | 'whole';
+	readonly #group: (row: Row) => number;
 
 	/**
 	 * `columns` gives each sortable column's key and text; the search looks in the texts of all of them. A `list` is
 	 * a screen's own list and a `table` one inside a page, each showing as many rows at once as its display setting
-	 * says; a `whole` table shows every row at once.
+	 * says; a `whole` table shows every row at once. A column sort keeps lower-ranked groups first.
 	 */
 	constructor(
 		rows: () => readonly Row[],
 		columns: Record<string, Column<Row>>,
-		placement: 'list' | 'table' | 'whole' = 'list'
+		placement: 'list' | 'table' | 'whole' = 'list',
+		group: (row: Row) => number = () => 0
 	) {
 		this.#rows = rows;
 		this.#columns = columns;
 		this.#placement = placement;
+		this.#group = group;
 	}
 
 	/** How many rows show at once. */
@@ -82,6 +85,9 @@ export class TableView<Row> {
 		const key = typeof sortKey === 'function' ? sortKey : sortKey.key;
 
 		return matching.toSorted((a, b) => {
+			const groupOrder = this.#group(a) - this.#group(b);
+			if (groupOrder !== 0) return groupOrder;
+
 			const left = key(a);
 			const right = key(b);
 			const order =

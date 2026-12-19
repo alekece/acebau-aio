@@ -56,7 +56,7 @@
 		newMachine
 	} from './machines.js';
 	import ModelFields from './ModelFields.svelte';
-	import StateBadge from './StateBadge.svelte';
+	import StateSelect from '#lib/components/StateSelect.svelte';
 
 	type Tab = 'machines' | 'models' | 'environments';
 	type NewEnvironment = components['schemas']['Environment'];
@@ -468,12 +468,7 @@
 								column="environment"
 								label={m.machine_environment()}
 							/>
-							<SortableHead
-								view={views.machines}
-								column="state"
-								label={m.machine_state()}
-								class="w-40"
-							/>
+							<SortableHead view={views.machines} column="state" label={m.state()} class="w-40" />
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -492,8 +487,9 @@
 								</Table.Cell>
 								<Table.Cell>{environmentNames.get(machine.environment_id)}</Table.Cell>
 								<Table.Cell>
-									<StateBadge
+									<StateSelect
 										state={machine.state}
+										{states}
 										onchange={(state: MachineState) => changeState(machine, state)}
 									/>
 								</Table.Cell>

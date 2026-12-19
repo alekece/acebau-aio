@@ -48,7 +48,7 @@
 		type Model
 	} from '../../machines.js';
 	import ModelFields from '../../ModelFields.svelte';
-	import StateBadge from '../../StateBadge.svelte';
+	import StateSelect from '#lib/components/StateSelect.svelte';
 
 	type Kind = 'machines' | 'models' | 'environments';
 	type ModelPatch = components['schemas']['MachineModelPatch'];
@@ -449,10 +449,11 @@
 
 	{#if machine}
 		<section class="grid gap-3 sm:grid-cols-3">
-			<Figure label={m.machine_state()}>
+			<Figure label={m.state()}>
 				<span>
-					<StateBadge
+					<StateSelect
 						state={machine.state}
+						{states}
 						onchange={(state: MachineState) => machine && changeState(machine, state)}
 					/>
 				</span>
@@ -562,12 +563,7 @@
 								label={m.machine_nozzle()}
 								class="w-24"
 							/>
-							<SortableHead
-								view={attachedView}
-								column="state"
-								label={m.machine_state()}
-								class="w-44"
-							/>
+							<SortableHead view={attachedView} column="state" label={m.state()} class="w-44" />
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -582,8 +578,9 @@
 								<Table.Cell>{otherName(item)}</Table.Cell>
 								<Table.Cell class="tabular-nums">{nozzleText(item)}</Table.Cell>
 								<Table.Cell>
-									<StateBadge
+									<StateSelect
 										state={item.state}
+										{states}
 										onchange={(state: MachineState) => changeAttachedState(item, state)}
 									/>
 								</Table.Cell>
