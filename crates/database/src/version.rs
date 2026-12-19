@@ -21,20 +21,33 @@ pub(crate) trait Versioned: ChildOf<Self::Parent, Id: PartialEq> {
 
     /// Locks the parent `parent_id` until the transaction ends and gives the number of the version to add to it, one
     /// more than the last number it gave, which it keeps as given. Fails with [`Error::NotFound`] when the parent does
-    /// not exist.
+    /// not exist, and with [`Error::InvalidValue`] when the number would not fit.
     async fn next_number(
-        connection: &mut impl Connection,
+        connection: &mut (impl Connection + Repository<Self::Parent>),
         parent_id: <Self::Parent as Identity>::Id,
     ) -> Result<Positive<i32>, Error> {
-        sqlx::query_scalar(AssertSqlSafe(format!(
-            "UPDATE {} SET last_version_number = COALESCE(last_version_number, 0) + 1 WHERE id = $1 \
-             RETURNING last_version_number",
+        connection.repository::<Self::Parent>().lock(parent_id).await?;
+
+        let last_number: Option<i32> = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT last_version_number FROM {} WHERE id = $1",
             Self::Parent::TABLE,
         )))
         .bind(parent_id)
-        .fetch_optional(connection.executor())
-        .await?
-        .ok_or(Error::NotFound)
+        .fetch_one(connection.executor())
+        .await?;
+
+        let number = Positive::new(last_number.unwrap_or(0).checked_add(1).unwrap_or(0))?;
+
+        sqlx::query(AssertSqlSafe(format!(
+            "UPDATE {} SET last_version_number = $2 WHERE id = $1",
+            Self::Parent::TABLE,
+        )))
+        .bind(parent_id)
+        .bind(number)
+        .execute(connection.executor())
+        .await?;
+
+        Ok(number)
     }
 
     /// Makes the version `id` the current version of its parent `parent_id`.

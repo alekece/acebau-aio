@@ -558,10 +558,10 @@ impl<C: Connection> Repository<ProductVersion> for C {
         .ok_or(Error::NotFound)
     }
 
-    /// Deletes the version for good, with its variants; deleting the product's last version deletes the product.
-    /// Fails with [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
-    /// [`ReplacementError::Required`] naming it when it is the product's current version and the product has others:
-    /// [`Repository::replace`] deletes it.
+    /// Deletes the version for good, with its variants; deleting the product's last version deletes the product. Fails
+    /// with [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
+    /// [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the product's current
+    /// version and the product has others: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         ProductVersion::delete_version(self, id).await
     }
@@ -596,9 +596,9 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(DeletionImpact::from_rows(rows))
     }
 
-    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes
-    /// it with its variants. Fails with [`ReplacementError::Unknown`] when the replacement is no other version of its
-    /// product.
+    /// Makes the replacement version, another version of its product, current when the deleted one was, then deletes it
+    /// with its variants. Fails with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the
+    /// replacement is no other version of its product.
     async fn replace(&mut self, id: ProductVersionId, replacement_id: ProductVersionId) -> Result<(), Error> {
         ProductVersion::replace_version(self, id, replacement_id, async |_, _| Ok(())).await
     }

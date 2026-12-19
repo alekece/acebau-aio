@@ -267,8 +267,8 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
     /// Deletes the version for good, with its print profiles, the recipe lines using it; deleting the piece's last
     /// version deletes the piece. Fails with [`Error::NotFound`] when it does not exist, including when it is deleted
-    /// meanwhile, and with [`ReplacementError::Required`] naming it when it is the piece's current version and the
-    /// piece has others: [`Repository::replace`] deletes it.
+    /// meanwhile, and with [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the
+    /// piece's current version and the piece has others: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         PrintedPieceVersion::delete_version(self, id).await
     }
@@ -303,9 +303,11 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     }
 
     /// Gives the recipe lines using it the replacement version, another version of its piece, which becomes current
-    /// when it was, then deletes it with its print profiles. Fails with [`ReplacementError::Duplicates`] naming its
-    /// recipe lines in a variant that has a line of the replacement in the same filament, and with
-    /// [`ReplacementError::Unknown`] when the replacement is no other version of its piece.
+    /// when it was, then deletes it with its print profiles. Fails with
+    /// [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming its recipe lines in a variant that
+    /// has a line of the replacement in the same filament, and with
+    /// [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is no other version of its
+    /// piece.
     async fn replace(&mut self, id: PrintedPieceVersionId, replacement_id: PrintedPieceVersionId) -> Result<(), Error> {
         PrintedPieceVersion::replace_version(self, id, replacement_id, async |transaction, replacement| {
             replacement
