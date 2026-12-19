@@ -15,6 +15,8 @@ pub mod referentials;
 pub mod settings;
 pub mod suppliers;
 
+use std::time::Duration;
+
 use axum::{Router, extract::DefaultBodyLimit, middleware, routing::get};
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
@@ -25,7 +27,7 @@ use crate::{
     cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
-    retry::DeadlockRetryLayer,
+    retry::{Backoff, RetryLayer},
 };
 
 /// Every route of the API and its OpenAPI description.
@@ -219,7 +221,7 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
-            .layer(DeadlockRetryLayer)
+            .layer(RetryLayer::new(3, Backoff::exponential(Duration::from_millis(20))))
             .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)

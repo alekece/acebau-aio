@@ -20,5 +20,6 @@ pub use crate::{
     api::Api,
     config::{ApiConfig, DatabaseConfig, FilesConfig},
     error::Error,
+    retry::{Backoff, Retry, RetryLayer},
     routes::Routes,
 };

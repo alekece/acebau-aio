@@ -74,6 +74,13 @@ pub enum ErrorCode {
     CrossOriginRequest,
 }
 
+impl ErrorCode {
+    /// Whether sending the same request again may succeed.
+    pub fn is_retryable(self) -> bool {
+        self == Self::ConflictRetry
+    }
+}
+
 impl PartialSchema for ErrorCode {
     fn schema() -> RefOr<Schema> {
         let schema = Self::VARIANTS.iter().fold(OneOfBuilder::new(), |schema, code| {
