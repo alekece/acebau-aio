@@ -260,12 +260,13 @@ pub async fn list_printed_piece_versions(
     responses(
         (status = CREATED, description = "The added version, now current", body = PrintedPieceVersionRecord),
         (status = NOT_FOUND, description = "No printed piece has this identifier, or the version to copy is none of its own", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or the model to copy has missing or incompatible content", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn add_printed_piece_version(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path(printed_piece_id): Path<PrintedPieceId>,
     Json(body): Json<NewPrintedPieceVersionBody>,
 ) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
@@ -276,10 +277,17 @@ pub async fn add_printed_piece_version(
         copy_print_profiles: body.copy_print_profiles,
     };
 
-    let version = database
+    let mut transaction = database.begin().await?;
+
+    let version = transaction
         .repository::<PrintedPieceVersion>()
         .insert(&(printed_piece_id, new))
         .await?;
+
+    files
+        .check_selection(&mut transaction, version.file_id, FileField::PrintedModel)
+        .await?;
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(version)))
 }

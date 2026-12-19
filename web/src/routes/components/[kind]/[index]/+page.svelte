@@ -1551,7 +1551,7 @@
 		{#if piece?.file}
 			<ModelViewer
 				url={fileContent(piece.file.id)}
-				format={modelFormat(piece.file.name) ?? '3mf'}
+				format={modelFormat(piece.file.extension) ?? '3mf'}
 				label={previewTitle}
 				class="aspect-video"
 			/>

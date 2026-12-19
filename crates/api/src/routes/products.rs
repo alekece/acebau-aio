@@ -352,19 +352,31 @@ pub async fn list_product_versions(
     responses(
         (status = CREATED, description = "The created version", body = ProductVersionRecord),
         (status = NOT_FOUND, description = "No product has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, the first version lacks a required field, the environment does not exist, or an inherited file has missing content (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn create_product_version(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path(product_id): Path<ProductId>,
     Json(new): Json<NewProductVersion>,
 ) -> Result<(StatusCode, Json<ProductVersionRecord>), ErrorResponse> {
-    let record = database
+    let mut transaction = database.begin().await?;
+    let inherits_files = new.copy_files || new.copy_variants;
+
+    let record = transaction
         .repository::<ProductVersion>()
         .insert(&(product_id, new))
         .await?;
+
+    if inherits_files {
+        for file in transaction.repository::<ProductVersion>().files(record.id).await? {
+            files.require_content(&file).await?;
+        }
+    }
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -1139,6 +1151,7 @@ pub async fn preview_product_variant_sku(
 )]
 pub async fn copy_product_variant(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
@@ -1195,6 +1208,9 @@ pub async fn copy_product_variant(
         .copy(product_variant_id, copy)
         .await?;
 
+    files
+        .check_selection(&mut transaction, record.photo_file_id, FileField::Photo)
+        .await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
@@ -2448,11 +2464,12 @@ mod tests {
         );
 
         let file_types = app.referential("file_type").await;
-        assert_eq!(
-            app.touched(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
-                .await,
-            [("product_version_file".to_owned(), notice["id"].as_i64().unwrap())]
-        );
+        let impacts = app
+            .touched(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
+            .await;
+
+        assert_eq!(impacts.len(), 1);
+        assert_eq!(impacts[0].0, "product_version_file");
 
         let (status, _) = app
             .delete(&format!(
@@ -2496,6 +2513,17 @@ mod tests {
         assert_eq!(same_version.1["code"], "name_taken");
         assert_eq!(other_version.0, StatusCode::CREATED, "{}", other_version.1);
         assert_eq!(other_version.1["id"], notice["id"]);
+
+        let file_types = app.referential("file_type").await;
+        let impacts = app
+            .touched(&format!("{file_types}/entries/{}", notice["file_type_id"]))
+            .await;
+
+        assert_eq!(impacts.len(), 2);
+        assert_ne!(
+            impacts[0], impacts[1],
+            "the two attachment links have distinct identities"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

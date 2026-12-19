@@ -496,6 +496,9 @@ mod tests {
         let app = TestApp::new(pool.clone());
         let model = app.upload_file("model.3mf", MODEL).await;
         let uri = format!("/api/files/{model}");
+        let piece = app
+            .create("/api/printed-pieces", &json!({"reference":"Original","file_id":model}))
+            .await;
 
         sqlx::raw_sql(
             "CREATE TABLE deletion_guard (file_id bigint REFERENCES files);
@@ -518,6 +521,18 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
         assert_eq!(error["code"], "unknown_reference");
+
+        let (status, error) = app
+            .json(
+                "POST",
+                &format!("/api/printed-pieces/{}/versions", piece["id"]),
+                &json!({"copy_from":piece["current_version"]["id"]}),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+        assert_eq!(error["code"], "unknown_reference");
+        assert_eq!(app.get(&format!("{uri}/uses")).await.1.as_array().unwrap().len(), 1);
 
         sqlx::query("DELETE FROM deletion_guard").execute(&pool).await.unwrap();
 

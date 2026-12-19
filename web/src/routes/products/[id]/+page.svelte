@@ -1320,7 +1320,7 @@
 
 <Dialog.Root bind:open={previewing}>
 	<Dialog.Content class="sm:max-w-3xl">
-		{@const format = shown?.model && modelFormat(shown.model.name)}
+		{@const format = modelFormat(shown?.model?.extension)}
 		<Dialog.Header>
 			<Dialog.Title>{previewTitle}</Dialog.Title>
 			<Dialog.Description>

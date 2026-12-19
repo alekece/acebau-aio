@@ -151,12 +151,19 @@ impl Files {
                 other => other.into(),
             })?;
 
-        if Self::content(&self.storage, &file).await?.is_none() {
-            return Err(ErrorResponse::unknown_reference());
-        }
+        self.require_content(&file).await?;
 
         if !field.accepts(&file) {
             return Err(ErrorResponse::invalid_input());
+        }
+
+        Ok(())
+    }
+
+    /// An inherited or selected reference is valid only while its content is available.
+    pub async fn require_content(&self, file: &File) -> Result<(), ErrorResponse> {
+        if Self::content(&self.storage, file).await?.is_none() {
+            return Err(ErrorResponse::unknown_reference());
         }
 
         Ok(())

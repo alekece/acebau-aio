@@ -349,6 +349,16 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await addFile(page, file('notice.pdf', 'notice'));
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
+	const model = (await currentVersionOf(api, 1))!.model_file_id!;
+	created(
+		await api.PATCH('/api/files/{file_id}', {
+			params: { path: { file_id: model } },
+			body: { name: 'Ondra assembled' }
+		})
+	);
+	await page.reload();
+	await expect(page.getByText('Ondra assembled')).toBeVisible();
+
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
 	await expect(
 		page
@@ -362,7 +372,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 
 	await addVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	await expect(page.getByText('ondra.3mf')).toBeVisible();
+	await expect(page.getByText('Ondra assembled')).toBeVisible();
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
 	const [v1, v2] = await productVersions(api, 1);

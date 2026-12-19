@@ -5518,7 +5518,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed */
+			/** @description The body is malformed or the model to copy has missing or incompatible content */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -6299,7 +6299,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, the product's first version comes without a price, without a labour time, or without an environment while there is not exactly one, or the environment does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, the first version lacks a required field, the environment does not exist, or an inherited file has missing content (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

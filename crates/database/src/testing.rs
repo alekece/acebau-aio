@@ -473,7 +473,7 @@ async fn item_exists(database: &mut Database, kind: ItemKind, id: i64) -> bool {
         ItemKind::Product => "SELECT EXISTS (SELECT FROM products WHERE id = $1)",
         ItemKind::ProductVariant => "SELECT EXISTS (SELECT FROM product_variants WHERE id = $1)",
         ItemKind::ProductVersion => "SELECT EXISTS (SELECT FROM product_versions WHERE id = $1)",
-        ItemKind::ProductVersionFile => "SELECT EXISTS (SELECT FROM product_version_files WHERE file_id = $1)",
+        ItemKind::ProductVersionFile => "SELECT EXISTS (SELECT FROM product_version_files WHERE id = $1)",
         ItemKind::ProductVersionOption => "SELECT EXISTS (SELECT FROM product_version_options WHERE id = $1)",
         ItemKind::RecipeLine => "SELECT EXISTS (SELECT FROM recipe_lines WHERE id = $1)",
         ItemKind::Referential => "SELECT EXISTS (SELECT FROM referentials WHERE id = $1)",

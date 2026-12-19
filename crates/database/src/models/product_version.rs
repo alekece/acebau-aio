@@ -317,6 +317,22 @@ impl FromRow<'_, PgRow> for ProductVersionMetadata {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
+    /// The files used by a version or its variants, each once.
+    pub async fn files(mut self, id: ProductVersionId) -> Result<Vec<Record<File>>, Error> {
+        let files = sqlx::query_as(
+            "SELECT * FROM files WHERE id IN (
+                SELECT model_file_id FROM product_versions WHERE id = $1
+                UNION ALL SELECT file_id FROM product_version_files WHERE product_version_id = $1
+                UNION ALL SELECT photo_file_id FROM product_variants WHERE product_version_id = $1
+            ) ORDER BY id",
+        )
+        .bind(id)
+        .fetch_all(self.executor())
+        .await?;
+
+        Ok(files)
+    }
+
     /// The current version of the product `product_id`, locked until the transaction ends so its variants stay as
     /// they are; none when it has no version.
     async fn current(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
