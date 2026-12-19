@@ -21,7 +21,10 @@ use tokio::{
 };
 use url::Url;
 
-use crate::{config::Transport, openapi::ApiDocument};
+use crate::{
+    config::{HttpConfig, Transport},
+    openapi::ApiDocument,
+};
 
 /// The operations sending or returning a file's content.
 const FILE_CONTENT_OPERATIONS: [&str; 2] = ["upload_file", "download_file"];
@@ -60,41 +63,48 @@ impl McpServer {
     /// allow or sent from a browser page, which carries an `Origin`. Fails when the HTTP address cannot be listened on.
     pub async fn serve(self, transport: Transport) -> eyre::Result<()> {
         match transport {
-            Transport::Http(config) => {
-                let listener = TcpListener::bind(SocketAddr::new(config.host, config.port)).await?;
-                let mut terminate = signal(SignalKind::terminate())?;
-
-                let transport = StreamableHttpServerConfig::default()
-                    .with_allowed_hosts(&config.allowed_hosts)
-                    .enforce_origin_validation();
-
-                // Ends the open event streams too, which would otherwise keep the server from stopping.
-                let cancellation = transport.cancellation_token.clone();
-
-                let service = StreamableHttpService::new(
-                    move || Ok(self.0.clone()),
-                    LocalSessionManager::default().into(),
-                    transport,
-                );
-
-                let shutdown = async move {
-                    tokio::select! {
-                        _ = signal::ctrl_c() => {}
-                        _ = terminate.recv() => {}
-                    }
-
-                    cancellation.cancel();
-                };
-
-                tracing::info!(address = %listener.local_addr()?, "listening");
-                axum::serve(listener, Router::new().nest_service("/mcp", service))
-                    .with_graceful_shutdown(shutdown)
-                    .await?;
-            }
+            Transport::Http(config) => config.serve(self.0).await?,
             Transport::Stdio => {
                 self.0.serve(join(stdin(), stdout())).await?.waiting().await?;
             }
         }
+
+        Ok(())
+    }
+}
+
+impl HttpConfig {
+    /// Serves MCP at `/mcp` until the process receives SIGINT or SIGTERM.
+    async fn serve(self, server: Server) -> eyre::Result<()> {
+        let listener = TcpListener::bind(SocketAddr::new(self.host, self.port)).await?;
+        let mut terminate = signal(SignalKind::terminate())?;
+
+        let transport = StreamableHttpServerConfig::default()
+            .with_allowed_hosts(&self.allowed_hosts)
+            .enforce_origin_validation();
+
+        // Ends the open event streams too, which would otherwise keep the server from stopping.
+        let cancellation = transport.cancellation_token.clone();
+
+        let service = StreamableHttpService::new(
+            move || Ok(server.clone()),
+            LocalSessionManager::default().into(),
+            transport,
+        );
+
+        let shutdown = async move {
+            tokio::select! {
+                _ = signal::ctrl_c() => {}
+                _ = terminate.recv() => {}
+            }
+
+            cancellation.cancel();
+        };
+
+        tracing::info!(address = %listener.local_addr()?, "listening");
+        axum::serve(listener, Router::new().nest_service("/mcp", service))
+            .with_graceful_shutdown(shutdown)
+            .await?;
 
         Ok(())
     }
