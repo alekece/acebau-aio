@@ -151,7 +151,7 @@ describes.
   in a list, on its page or in the table of a model or an environment, without opening it. Only an available
   machine can be used for production, but every machine shares its environment's fixed costs.
 - Creating asks for the nickname, model, environment, nozzle, purchase price and printed hours.
-- Its page shows three figures, its state, its hourly cost and the lifetime used, then its fields: nickname, model,
+- Its page shows its state, its hourly cost and the lifetime used, then its fields: nickname, model,
   environment, purchase price, additional parts, purchase date, nozzle diameter and printed hours.
 - The lifetime used is the machine's printed hours over its model's lifetime, as a percentage that can pass 100 %.
   It turns to a warning from a threshold set in the configuration, 80 % by default, and to an alert from 100 %.
@@ -288,7 +288,7 @@ its own page under it.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
   the version with its assembled 3D model, the fields, the options, the variants and the attachments. Each
-  attachment links a library file and shows its type.
+  attachment links a library file.
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.

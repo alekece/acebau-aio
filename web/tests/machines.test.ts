@@ -150,7 +150,7 @@ test('lists machines with their model and environment, sorting, search and pages
 
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toHaveText(
-		/Bambi\s*Bambu Lab P1S\s*0,4\smm\s*Local Lorient\s*Disponible/
+		/Bambi\s*Bambu Lab P1S\s*Disponible\s*0,4\smm\s*Local Lorient/
 	);
 	await expect(page.getByText(/Données d'exemple/)).toHaveCount(0);
 
