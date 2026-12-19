@@ -5,9 +5,6 @@
 host = "127.0.0.1"
 port = 8080
 database_url = "postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau"
-# Deletes the database with all its records at each start, then creates it again, empty: only for an environment
-# whose data may be lost, such as staging.
-# reset_database = true
 # Where the content of files, such as the 3MF models of printed pieces, is kept; relative to the working directory.
 storage_dir = "storage"
 # The largest file received, in bytes: 256 MiB.

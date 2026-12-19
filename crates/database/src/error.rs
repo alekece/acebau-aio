@@ -21,8 +21,6 @@ pub enum Error {
     Connect(#[source] sqlx::Error),
     #[error("cannot migrate the database")]
     Migrate(#[source] sqlx::migrate::MigrateError),
-    #[error("cannot recreate the database")]
-    Recreate(#[source] sqlx::Error),
     /// No record has the requested identifier.
     #[error("the record does not exist")]
     NotFound,

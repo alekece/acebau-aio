@@ -80,8 +80,8 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
 - Each commit of `main` that passes CI is published as public images on GitHub's container registry and deployed
   to a staging server on the LAN, served over HTTPS by Caddy's own certificate authority. The server pulls the new
   images itself: GitHub never connects to it, and staging never moves back to an older commit.
-- While the product is in development, staging starts empty: the API recreates its database at each start, which
-  it does only when its configuration explicitly asks.
+- Staging empties its database at each deploy, in a step of its own deployment; the application never deletes
+  its database.
 
 ## Rejected for now
 

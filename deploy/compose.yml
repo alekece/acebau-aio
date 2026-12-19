@@ -1,15 +1,17 @@
-# The staging stack, served over HTTPS on the LAN. Dockhand deploys it from this file on `main` and updates it
-# when CD moves the `:staging` image tags; deploy/README.md sets it up. Secrets come from the stack's environment,
-# never from Git.
+# The staging stack: the app at the `:staging` images, served over HTTPS on a LAN address. It reads its secrets
+# from the environment.
 name: acebau-staging
 
-x-runtime: &runtime
-  restart: unless-stopped
+x-logging: &logging
   logging:
     driver: json-file
     options:
       max-size: "10m"
       max-file: "3"
+
+x-runtime: &runtime
+  <<: *logging
+  restart: unless-stopped
 
 services:
   database:
@@ -27,16 +29,28 @@ services:
       timeout: 3s
       retries: 10
 
+  # Empties the database, deleting every table and record, each time the stack is deployed.
+  reset:
+    <<: *logging
+    image: postgres:19-alpine
+    restart: "no"
+    environment:
+      ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
+    command:
+      - sh
+      - -c
+      - psql "$$ACEBAU_DATABASE_URL" --set ON_ERROR_STOP=1 --command 'DROP SCHEMA public CASCADE; CREATE SCHEMA public;'
+    depends_on:
+      database:
+        condition: service_healthy
+
   api:
     <<: *runtime
     image: ghcr.io/alekece/acebau-api:staging
     environment:
       ACEBAU_CONFIG: /etc/acebau/config.toml
       ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
-      # Staging starts empty: the API deletes the database with all its records and creates it again at each
-      # start, so at each deploy. Never set it where data must be kept.
-      ACEBAU_RESET_DATABASE: "true"
-    # Without a volume, stored files go with the container, as the records that name them go with the database.
+    # Stored files are kept in the container, and go with it.
     volumes:
       - type: bind
         source: ${ACEBAU_CONFIG_FILE:-/etc/acebau/config.toml}
@@ -45,7 +59,7 @@ services:
         bind:
           create_host_path: false
     healthcheck:
-      # The image has no HTTP client: bash asks for the health route itself.
+      # Asks the health route for 204 No Content.
       test:
         - CMD
         - bash
@@ -59,8 +73,8 @@ services:
       start_period: 30s
       retries: 10
     depends_on:
-      database:
-        condition: service_healthy
+      reset:
+        condition: service_completed_successfully
 
   web:
     <<: *runtime
@@ -74,7 +88,7 @@ services:
       api:
         condition: service_healthy
 
-  # Serves the web app over HTTPS with a certificate from Caddy's own authority, which browsers must trust.
+  # Serves the web app over HTTPS, with a certificate signed by Caddy's own authority.
   proxy:
     <<: *runtime
     image: caddy:2-alpine
@@ -103,7 +117,7 @@ configs:
       	admin off
       	persist_config off
       	auto_https disable_redirects
-      	# A browser opening an IP address sends no server name.
+      	# The certificate served to clients that send no server name.
       	default_sni {$$ACEBAU_STAGING_HOST}
       }
 
@@ -116,8 +130,7 @@ configs:
       	respond /health 200
       }
 
-# Created once on the server, so that removing the stack keeps them. The Caddy volume holds its authority: losing
-# it means trusting a new root certificate.
+# Volumes created outside the stack, which removing it keeps. The Caddy volume holds its certificate authority.
 volumes:
   database:
     external: true

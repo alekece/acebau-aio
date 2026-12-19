@@ -1,18 +1,19 @@
 # Staging
 
 Each commit of `main` that passes CI runs on the staging server, at `https://<ACEBAU_STAGING_HOST>`. CD publishes
-its images and moves their `:staging` tags; Dockhand, on the server, notices and updates the stack. GitHub never
-connects to the server.
+its images and moves their `:staging` tags; Dockhand, on the server, pulls them and updates the stack.
 
-Dockhand deploys a change to `deploy/compose.yml` at its next sync, possibly a few minutes before CD publishes the
-images of the same commit; the next image check brings them.
+Dockhand deploys a change to `deploy/compose.yml` at its next sync, which can come a few minutes before CD publishes
+the images of the same commit.
 
-Staging starts empty: the API deletes its database and creates it again at each start, so at each deploy.
+The `reset` service empties the database, deleting every table and record, each time the stack is deployed, before
+the API starts. A deploy that leaves the running API in place empties the database under it: the API then fails
+its requests until `api` restarts.
 
 ## Set up the server once
 
 1. After the first CD run, open each package of the repository on GitHub, `acebau-api` and `acebau-web`, and set
-   its visibility to public under *Package settings*, so the server pulls without credentials.
+   its visibility to public under *Package settings*.
 2. Create the volumes, which outlive the stack:
 
    ```sh
@@ -20,21 +21,20 @@ Staging starts empty: the API deletes its database and creates it again at each 
    docker volume create acebau-staging-caddy
    ```
 
-3. Write the API's settings to `/etc/acebau/config.toml`, readable by any user. They hold no secret; an empty
-   file keeps every default, and `config.example.toml` lists the settings under `[command.serve]`.
+3. Write the API's settings to `/etc/acebau/config.toml`, readable by every user, without any secret. An empty
+   file keeps every default; `config.example.toml` lists the settings, under `[command.serve]`.
 4. In Dockhand, add a Git stack from this repository, branch `main`, compose file `deploy/compose.yml`, with
-   auto-sync on. Give it these variables, the first two as secrets, such as from Doppler:
+   auto-sync on. Give it these variables, the first two as secrets:
 
    | Variable | Value |
    | --- | --- |
    | `POSTGRES_PASSWORD` | The database password, a long random string. |
    | `ACEBAU_DATABASE_URL` | `postgres://acebau:<password, URL-encoded>@database:5432/acebau` |
-   | `ACEBAU_STAGING_HOST` | The name or IP address you open in the browser, such as `192.168.1.20`. |
-   | `ACEBAU_BIND_ADDRESS` | The server's LAN address to listen on, usually the same IP address. |
+   | `ACEBAU_STAGING_HOST` | The host name or IP address browsers open. |
+   | `ACEBAU_BIND_ADDRESS` | The server's LAN address to listen on. |
    | `ACEBAU_CONFIG_FILE` | Optional: the settings file, `/etc/acebau/config.toml` by default. |
 
-5. Turn on auto-update for the stack's containers, checking every 5 minutes, so each new `:staging` image is
-   deployed.
+5. Turn on the stack's auto-update, checking every 5 minutes: it deploys each new `:staging` image.
 
 ## Trust the staging certificate
 
@@ -50,5 +50,5 @@ docker cp acebau-staging-proxy-1:/data/caddy/pki/authorities/local/root.crt aceb
 
 Firefox keeps its own list: import the file under *Settings › Privacy & Security › Certificates*.
 
-This authority can sign a certificate for any site, so whoever controls the server or its Caddy volume could
-impersonate any site to these computers: keep both private.
+The authority can sign a certificate for any site: whoever controls the server or the Caddy volume can impersonate
+any site to the computers that trust it.

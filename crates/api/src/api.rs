@@ -42,12 +42,6 @@ impl Api {
     /// Prepares everything the API needs and starts listening.
     pub async fn init(config: ApiConfig) -> Result<Self, Error> {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
-
-        if config.reset_database {
-            tracing::warn!("resetting the database");
-            Database::recreate(&database_url).await?;
-        }
-
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
         let files = Files::open(database.clone(), &config.files)?;
@@ -96,41 +90,25 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
-    use std::{error::Error, path::Path};
-
-    use acebau_database::types::NonNegative;
-    use sqlx::{
-        ConnectOptions,
-        postgres::{PgConnectOptions, PgPoolOptions},
-    };
-    use tempfile::TempDir;
+    use std::error::Error;
 
     use super::*;
     use crate::{DatabaseConfig, FilesConfig};
 
-    /// The configuration of an API on any free port, with the database at `database_url` and no setting set.
-    fn config(database_url: &str, storage_dir: &Path) -> ApiConfig {
-        ApiConfig {
+    #[tokio::test]
+    async fn invalid_database_url_errors_never_show_the_url() {
+        let config = ApiConfig {
             host: [127, 0, 0, 1].into(),
             port: 0,
-            database_url: database_url.to_owned(),
-            reset_database: false,
+            database_url: "postgres://acebau:secret-password@localhost:notaport/acebau".to_owned(),
             database: DatabaseConfig::default(),
             files: FilesConfig {
-                storage_dir: storage_dir.into(),
+                storage_dir: "storage".into(),
                 max_file_size: "1 B".parse().unwrap(),
             },
             overhead_rate: None,
             lifetime_warning: None,
-        }
-    }
-
-    #[tokio::test]
-    async fn invalid_database_url_errors_never_show_the_url() {
-        let config = config(
-            "postgres://acebau:secret-password@localhost:notaport/acebau",
-            Path::new("storage"),
-        );
+        };
 
         let Err(error) = Api::init(config).await else {
             panic!("an invalid database URL must be rejected");
@@ -148,41 +126,5 @@ mod tests {
             messages.iter().all(|message| !message.contains("secret-password")),
             "{messages:?}"
         );
-    }
-
-    #[sqlx::test]
-    async fn the_database_is_reset_at_start_only_when_the_configuration_asks(
-        _: PgPoolOptions,
-        options: PgConnectOptions,
-    ) {
-        let database_url = options.to_url_lossy();
-        let storage = TempDir::new().unwrap();
-        let config = config(database_url.as_str(), storage.path());
-
-        let overhead_rate = || async {
-            let mut database = Database::connect(&database_url).await.unwrap();
-
-            database.singleton::<Settings>().fetch().await.unwrap().overhead_rate
-        };
-
-        Api::init(ApiConfig {
-            overhead_rate: Some(NonNegative::new("0.5".parse().unwrap()).unwrap()),
-            ..config.clone()
-        })
-        .await
-        .unwrap();
-
-        Api::init(config.clone()).await.unwrap();
-
-        assert_eq!(overhead_rate().await.to_string(), "0.5");
-
-        Api::init(ApiConfig {
-            reset_database: true,
-            ..config
-        })
-        .await
-        .unwrap();
-
-        assert_eq!(overhead_rate().await, Settings::default().overhead_rate);
     }
 }
