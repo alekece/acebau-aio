@@ -15,8 +15,8 @@ use crate::{
     Validated,
     handle::AsRepository,
     models::{
-        ProductVariant, ProductVariantError, ProductVariantValue, ProductVersion, ProductVersionId, ReferentialEntryId,
-        ReferentialId,
+        ProductVariant, ProductVariantError, ProductVariantFilter, ProductVariantValue, ProductVersion,
+        ProductVersionId, ReferentialEntryId, ReferentialId,
     },
     types::NonBlank,
 };
@@ -456,10 +456,16 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
-        transaction
+
+        let variants = transaction
             .repository::<ProductVariant>()
-            .delete_unpicked(id, &row.value_ids)
+            .find(ProductVariantFilter::unpicked(id, row.value_ids.as_slice()))
             .await?;
+
+        for variant in variants {
+            transaction.repository::<ProductVariant>().delete(variant.id).await?;
+        }
+
         sqlx::query("DELETE FROM product_version_option_values WHERE option_id=$1 AND NOT entry_id=ANY($2)")
             .bind(id)
             .bind(&row.value_ids)
@@ -481,10 +487,15 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
         let mut transaction = self.begin().await?;
 
         transaction.repository::<ProductVersionOption>().lock(id).await?;
-        transaction
+
+        let variants = transaction
             .repository::<ProductVariant>()
-            .delete_unpicked(id, &[])
+            .find(ProductVariantFilter::from_option(id))
             .await?;
+
+        for variant in variants {
+            transaction.repository::<ProductVariant>().delete(variant.id).await?;
+        }
 
         sqlx::query("DELETE FROM product_version_options WHERE id = $1")
             .bind(id)

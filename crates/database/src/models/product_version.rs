@@ -15,9 +15,8 @@ use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
-    IsolationLevel, ItemKind, ReadOnlyRepository, Record, Repository, SqlCompat, Validated, Versioned,
-    handle::AsRepository,
+    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
+    ItemKind, ReadOnlyRepository, Record, Repository, SqlCompat, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{
         Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
@@ -327,23 +326,6 @@ impl FromRow<'_, PgRow> for ProductVersionMetadata {
     }
 }
 
-impl<C: Connection> Handle<'_, C, ProductVersion, AsRepository> {
-    /// The current version of the product `product_id`, locked until the transaction ends so its variants stay as
-    /// they are; none when it has no version.
-    async fn current(mut self, product_id: ProductId) -> Result<Option<Record<ProductVersion>>, Error> {
-        let version = sqlx::query_as(
-            "SELECT product_versions.* FROM product_versions \
-             JOIN products ON products.current_version_id = product_versions.id WHERE products.id = $1 \
-             FOR UPDATE OF product_versions",
-        )
-        .bind(product_id)
-        .fetch_optional(self.executor())
-        .await?;
-
-        Ok(version)
-    }
-}
-
 impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
     type Filter = ProductVersionFilter;
 
@@ -439,8 +421,15 @@ impl<C: Connection> Repository<ProductVersion> for C {
         let mut transaction = self.begin().await?;
 
         let number = ProductVersion::next_number(&mut transaction, *product_id).await?;
+        let product = transaction.repository::<Product>().fetch_by_id(*product_id).await?;
 
-        let source = transaction.repository::<ProductVersion>().current(*product_id).await?;
+        let source = match product.current_version_id {
+            Some(id) => Some(Record {
+                id,
+                data: transaction.repository::<ProductVersion>().lock(id).await?,
+            }),
+            None => None,
+        };
 
         let copied = source.as_ref().filter(|_| new.copy_files);
 

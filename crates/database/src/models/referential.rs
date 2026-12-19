@@ -14,7 +14,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
-    models::{BuiltinReferential, ProductVariant, ReferentialEntryId},
+    models::{BuiltinReferential, ProductVariant, ProductVariantFilter, ReferentialEntryId},
     types::{Abbreviation, NonBlank},
 };
 
@@ -359,10 +359,14 @@ impl<C: Connection> Repository<Referential> for C {
                 .fetch_all(transaction.executor())
                 .await?;
 
-        transaction
+        let variants = transaction
             .repository::<ProductVariant>()
-            .delete_taking(&value_ids)
+            .find(ProductVariantFilter::taking(value_ids))
             .await?;
+
+        for variant in variants {
+            transaction.repository::<ProductVariant>().delete(variant.id).await?;
+        }
 
         sqlx::query("DELETE FROM referentials WHERE id = $1")
             .bind(id)

@@ -194,8 +194,8 @@ pub enum SkuPreview {
 }
 
 /// Which variants of product versions to find: every one, or only those of a version, taking a value of an option,
-/// taking a value, or several of these.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+/// taking one or more values, taking a value other than some, or several of these.
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct ProductVariantFilter {
@@ -209,6 +209,12 @@ pub struct ProductVariantFilter {
     pub option: Option<ProductVersionOptionId>,
     /// Only the variants taking the value with this identifier.
     pub value: Option<ReferentialEntryId>,
+    /// Only the variants taking one of these values.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub values: Option<Vec<ReferentialEntryId>>,
+    /// Only the variants taking a value other than these.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    pub excluded_values: Option<Vec<ReferentialEntryId>>,
 }
 
 /// What a variant's values are checked against: the values it has, none for a new variant, the options of its
@@ -226,8 +232,33 @@ impl ProductVariantFilter {
         Self::default().with_product_version(product_version_id)
     }
 
+    /// The variants taking a value of the option `option_id`.
+    pub fn from_option(option_id: ProductVersionOptionId) -> Self {
+        Self {
+            option: Some(option_id),
+            ..Self::default()
+        }
+    }
+
+    /// The variants taking one of the values `values`.
+    pub fn taking(values: impl Into<Vec<ReferentialEntryId>>) -> Self {
+        Self {
+            values: Some(values.into()),
+            ..Self::default()
+        }
+    }
+
+    /// The variants taking a value of the option `option_id` other than those of `kept`.
+    pub fn unpicked(option_id: ProductVersionOptionId, kept: impl Into<Vec<ReferentialEntryId>>) -> Self {
+        Self {
+            option: Some(option_id),
+            excluded_values: Some(kept.into()),
+            ..Self::default()
+        }
+    }
+
     /// This filter narrowed to the variants of the version `product_version_id`.
-    pub const fn with_product_version(mut self, product_version_id: ProductVersionId) -> Self {
+    pub fn with_product_version(mut self, product_version_id: ProductVersionId) -> Self {
         self.product_version = Some(product_version_id);
         self
     }
@@ -305,9 +336,12 @@ impl ProductVariant {
                 FROM product_variant_values WHERE variant_id = product_variants.id) AS variant_values ON true \
              WHERE ($1::bigint IS NULL OR product_version_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              AND (NOT $7 OR product_version_id IN (SELECT current_version_id FROM products)) \
-             AND ($5::bigint IS NULL AND $6::bigint IS NULL OR EXISTS (SELECT FROM product_variant_values AS taken \
+             AND ($5::bigint IS NULL AND $6::bigint IS NULL AND $8::bigint[] IS NULL AND $9::bigint[] IS NULL \
+                OR EXISTS (SELECT FROM product_variant_values AS taken \
                 WHERE taken.variant_id = product_variants.id AND ($5::bigint IS NULL OR taken.option_id = $5) \
-                AND ($6::bigint IS NULL OR taken.entry_id = $6))) \
+                AND ($6::bigint IS NULL OR taken.entry_id = $6) \
+                AND ($8::bigint[] IS NULL OR taken.entry_id = ANY($8)) \
+                AND ($9::bigint[] IS NULL OR NOT taken.entry_id = ANY($9)))) \
              ORDER BY product_version_id, archived, sku, id LIMIT $3 OFFSET $4",
         )
         .bind(filter.product_version)
@@ -317,6 +351,8 @@ impl ProductVariant {
         .bind(filter.option)
         .bind(filter.value)
         .bind(filter.current)
+        .bind(filter.values)
+        .bind(filter.excluded_values)
     }
 }
 
@@ -487,46 +523,6 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         transaction.commit().await?;
 
         Ok(variant)
-    }
-
-    /// Deletes for good the variants `ids`.
-    async fn delete_many(mut self, ids: &[ProductVariantId]) -> Result<(), Error> {
-        sqlx::query("DELETE FROM product_variants WHERE id = ANY($1)")
-            .bind(ids)
-            .execute(self.executor())
-            .await?;
-
-        Ok(())
-    }
-
-    /// Deletes for good the variants taking a value of the option `option_id` other than those of `kept`, as
-    /// [`delete_many`](Self::delete_many) does.
-    pub(super) async fn delete_unpicked(
-        mut self,
-        option_id: ProductVersionOptionId,
-        kept: &[ReferentialEntryId],
-    ) -> Result<(), Error> {
-        let ids: Vec<ProductVariantId> = sqlx::query_scalar(
-            "SELECT variant_id FROM product_variant_values WHERE option_id = $1 AND NOT entry_id = ANY($2)",
-        )
-        .bind(option_id)
-        .bind(kept)
-        .fetch_all(self.executor())
-        .await?;
-
-        self.repository::<ProductVariant>().delete_many(&ids).await
-    }
-
-    /// Deletes for good the variants taking one of the values `value_ids`, as [`delete_many`](Self::delete_many)
-    /// does.
-    pub(super) async fn delete_taking(mut self, value_ids: &[ReferentialEntryId]) -> Result<(), Error> {
-        let ids: Vec<ProductVariantId> =
-            sqlx::query_scalar("SELECT DISTINCT variant_id FROM product_variant_values WHERE entry_id = ANY($1)")
-                .bind(value_ids)
-                .fetch_all(self.executor())
-                .await?;
-
-        self.repository::<ProductVariant>().delete_many(&ids).await
     }
 }
 
@@ -751,8 +747,94 @@ mod tests {
     use crate::{
         Database,
         models::{NewProductVersionOption, NewReferentialEntry, Product, Referential, ReferentialEntry},
-        testing::{assert_repository_contract, first_version, name, product, referential, store_environment},
+        testing::{
+            assert_repository_contract, first_version, name, product, referential, store_catalogue, store_colours,
+            store_environment,
+        },
     };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn filter_constructors_narrow_variants_by_option_and_values(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+
+        store_catalogue(&mut database).await;
+
+        let option_id = ProductVersionOptionId(colours.option);
+        let cafe = ProductVariantId(colours.variants[0]);
+        let ble = ProductVariantId(colours.variants[1]);
+
+        let ids =
+            |variants: Vec<Record<ProductVariant>>| variants.into_iter().map(|variant| variant.id).collect::<Vec<_>>();
+
+        assert_eq!(
+            ids(database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::from_option(option_id))
+                .await
+                .unwrap()),
+            vec![ble, cafe]
+        );
+        assert_eq!(
+            ids(database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::taking([colours.values[0]]))
+                .await
+                .unwrap()),
+            vec![cafe]
+        );
+        assert_eq!(
+            ids(database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::taking([colours.values[0], colours.values[1]]))
+                .await
+                .unwrap()),
+            vec![ble, cafe]
+        );
+        assert!(
+            database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::taking([colours.values[2]]))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::taking([]))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            ids(database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::unpicked(option_id, [colours.values[0]]))
+                .await
+                .unwrap()),
+            vec![ble]
+        );
+        assert!(
+            database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::unpicked(
+                    option_id,
+                    [colours.values[0], colours.values[1]]
+                ))
+                .await
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            ids(database
+                .repository::<ProductVariant>()
+                .find(ProductVariantFilter::unpicked(option_id, []))
+                .await
+                .unwrap()),
+            vec![ble, cafe]
+        );
+    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_variant_cannot_move_to_another_version(pool: PgPool) {
