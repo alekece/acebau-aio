@@ -763,6 +763,7 @@ test('deletes a piece and its versions but keeps their files downloadable', asyn
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText('Supprimer ONDRA-SOCLE-M ?');
+	await expect(confirmation).toContainText('leurs fichiers restent disponibles');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
