@@ -4435,7 +4435,7 @@ mod tests {
             app.json(
                 "POST",
                 "/api/filaments",
-                &json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" }),
+                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" }),
             )
             .await,
         );
@@ -4511,7 +4511,7 @@ mod tests {
             .json(
                 "POST",
                 "/api/filaments",
-                &json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
+                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
             )
             .await;
 
@@ -5030,10 +5030,7 @@ mod tests {
             created(app.json("POST", &piece_version_uri, &profile).await);
         }
 
-        let supplier = created(
-            app.json("POST", "/api/suppliers", &json!({ "name": "Makerstore" }))
-                .await,
-        );
+        let supplier = created(app.json("POST", "/api/suppliers", &json!({ "name": "Makvora" })).await);
 
         created(
             app.json(
@@ -5242,7 +5239,7 @@ mod tests {
             app.json(
                 "POST",
                 "/api/filaments",
-                &json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
+                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
             )
             .await,
         );
@@ -5436,10 +5433,7 @@ mod tests {
             value
         };
 
-        let supplier = created(
-            app.json("POST", "/api/suppliers", &json!({ "name": "Makerstore" }))
-                .await,
-        );
+        let supplier = created(app.json("POST", "/api/suppliers", &json!({ "name": "Makvora" })).await);
 
         for (material, lot_price) in [(&elements.cable, "12.90"), (&elements.box_, "3")] {
             created(
@@ -5739,7 +5733,7 @@ mod tests {
         )
         .await;
 
-        let second_supplier = created(app.json("POST", "/api/suppliers", &json!({ "name": "Craftbox" })).await);
+        let second_supplier = created(app.json("POST", "/api/suppliers", &json!({ "name": "Craftavo" })).await);
 
         let cable_offers_uri = format!("/api/materials/{}/offers", elements.cable["id"]);
 

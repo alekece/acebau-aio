@@ -146,10 +146,10 @@ async function seedProfiled(api: Client, list: PieceSeed[]) {
 	const model = { power_consumption: '110', average_lifetime: '78840000', maintenance_cost: null };
 
 	created(
-		await api.POST('/api/machine-models', { body: { ...model, brand: 'Printix', name: 'P100' } })
+		await api.POST('/api/machine-models', { body: { ...model, brand: 'Prinvix', name: 'P100' } })
 	);
 	created(
-		await api.POST('/api/machine-models', { body: { ...model, brand: 'Kubo', name: 'K20' } })
+		await api.POST('/api/machine-models', { body: { ...model, brand: 'Kubrix', name: 'K20' } })
 	);
 	await addPieces(api, list);
 }
@@ -588,7 +588,7 @@ test('keeps a profile typed while a file uploads, then saves it', async ({ page,
 	const held = new Promise<void>((resolve) => (release = resolve));
 
 	await page.goto('/components/pieces/1');
-	await addProfile(page, { model: 'Printix P100', time: '84', grams: '70', stars: 5 });
+	await addProfile(page, { model: 'Prinvix P100', time: '84', grams: '70', stars: 5 });
 	await expect.poll(async () => (await profiles(api, 1, 1)).length).toBe(1);
 	// Holds the request giving the version its file until the profile is typed.
 	await page.route('**/api/printed-pieces/1/versions/1', async (route) => {
@@ -624,7 +624,7 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	const saved = savedProfiles(page);
 
 	await page.goto('/components/pieces/1');
-	await addProfile(page, { model: 'Printix P100', time: '84', grams: '70', stars: 5 });
+	await addProfile(page, { model: 'Prinvix P100', time: '84', grams: '70', stars: 5 });
 	await expect.poll(async () => (await profiles(api, 1, 1)).length).toBe(1);
 	expect((await profiles(api, 1, 1))[0]).toMatchObject({
 		printed_piece_version_id: 1,
@@ -636,7 +636,7 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 		quality: 5
 	});
 
-	await addProfile(page, { model: 'Kubo K20', nozzle: '0.6', time: '62', grams: '74', stars: 4 });
+	await addProfile(page, { model: 'Kubrix K20', nozzle: '0.6', time: '62', grams: '74', stars: 4 });
 	await expect.poll(async () => (await profiles(api, 1, 1)).length).toBe(2);
 	expect((await profiles(api, 1, 1))[1]).toMatchObject({
 		nozzle_diameter: '600',
@@ -658,7 +658,7 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Supprimer le profil Kubo K20 0,6 mm ?');
+	await expect(confirmation).toContainText('Supprimer le profil Kubrix K20 0,6 mm ?');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(profileRows(page)).toHaveCount(1);
 	expect(await profiles(api, 1, 1)).toHaveLength(2);
@@ -730,7 +730,7 @@ test('lists the profiles of each piece and adds the first one from its warning',
 
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
 	await dialog.locator('#profile-model').click();
-	await page.getByRole('option', { name: 'Printix P100' }).click();
+	await page.getByRole('option', { name: 'Prinvix P100' }).click();
 	await dialog.locator('#profile-time').fill('45');
 	await dialog.locator('#profile-grams').fill('12');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
