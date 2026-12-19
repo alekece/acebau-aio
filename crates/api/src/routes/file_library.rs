@@ -97,6 +97,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "{product}");
 
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
+
         let (status, version) = app
             .json(
                 "POST",
@@ -106,7 +107,9 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{version}");
+
         let version_uri = format!("{versions_uri}/{}", version["id"]);
+
         let (status, version) = app
             .json("PATCH", &version_uri, &json!({ "model_file_id": model }))
             .await;
