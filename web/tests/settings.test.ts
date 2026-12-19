@@ -658,6 +658,9 @@ test('keeps the theme and language in the browser and the page sizes and units i
 	await expect(page.getByRole('tab', { name: 'Display' })).toBeVisible();
 	await expect(page.locator('#page-size')).toHaveValue('25');
 
+	await page.goto('/settings?tab=referentials');
+	await expect(page.getByRole('tab', { name: 'Referentials', selected: true })).toBeVisible();
+
 	await page.goto('/components?tab=suppliers');
 	await expect(
 		page
