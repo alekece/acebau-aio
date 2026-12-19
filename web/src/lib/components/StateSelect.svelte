@@ -22,7 +22,6 @@
 		state: State;
 		states: Record<State, { label: () => string; variant: keyof typeof dots }>;
 		disabled?: boolean;
-		/** Called with each state picked, even the one shown. */
 		onchange: (state: State) => void;
 	} = $props();
 
