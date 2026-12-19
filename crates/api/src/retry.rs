@@ -39,7 +39,10 @@ impl Backoff {
     /// Waits `first` before the second attempt, then twice as long before each further one.
     pub fn exponential(first: Duration) -> Self {
         Self(Delays::Exponential(
-            ExponentialBuilder::new().with_min_delay(first).with_jitter(),
+            ExponentialBuilder::new()
+                .with_min_delay(first)
+                .without_max_delay()
+                .with_jitter(),
         ))
     }
 
@@ -295,20 +298,20 @@ mod tests {
 
     #[tokio::test]
     async fn a_request_with_a_body_over_the_limit_is_sent_once_whole() {
-        for body in [Body::from("socle"), chunked(["so", "cle"])] {
+        for body in [Body::from("socles"), chunked(["soc", "le", "s"])] {
             let attempts = Attempts::default();
             let router = attempts.router(vec![ErrorResponse::conflict_retry()], retry().max_body_size(4));
 
             let (status, code) = send(router, body).await;
 
             assert_eq!((status, code), (StatusCode::CONFLICT, Some(ErrorCode::ConflictRetry)));
-            assert_eq!(attempts.bodies(), ["socle"]);
+            assert_eq!(attempts.bodies(), ["socles"]);
         }
     }
 
     #[test]
     fn constant_waits_stay_the_same_and_exponential_ones_double() {
-        let delay = Duration::from_millis(20);
+        let delay = Duration::from_secs(40);
         let constant: Vec<_> = Backoff::constant(delay).delays(3).collect();
         let exponential: Vec<_> = Backoff::exponential(delay).delays(3).collect();
 
