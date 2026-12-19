@@ -487,13 +487,18 @@ impl<C: Connection> Repository<RecipeLine> for C {
         let columns = RecipeElementColumns::from(row.element);
 
         let updated = sqlx::query(
-            "UPDATE recipe_lines SET printed_piece_version_id=$2, filament_id=$3, count=$4, quantity=$5 WHERE id=$1",
+            "UPDATE recipe_lines SET printed_piece_version_id=$2, filament_id=$3, count=$4, quantity=$5 \
+             WHERE id=$1 AND product_variant_id=$6 AND printed_piece_id IS NOT DISTINCT FROM $7 \
+             AND material_id IS NOT DISTINCT FROM $8",
         )
         .bind(id)
         .bind(columns.printed_piece_version_id)
         .bind(columns.filament_id)
         .bind(columns.count)
         .bind(columns.quantity)
+        .bind(row.product_variant_id)
+        .bind(columns.printed_piece_id)
+        .bind(columns.material_id)
         .execute(self.executor())
         .await?;
 
@@ -614,6 +619,19 @@ mod tests {
         assert!(matches!(
             database.repository::<RecipeLine>().patch(id, patch).await,
             Err(Error::RecipeLine(RecipeLineError::OtherElement))
+        ));
+
+        let other_variant = RecipeLine {
+            product_variant_id: ProductVariantId(line.product_variant_id.0 + 1),
+            ..line.data
+        };
+
+        assert!(matches!(
+            database
+                .repository::<RecipeLine>()
+                .update(id, other_variant.validate(&()).unwrap())
+                .await,
+            Err(Error::NotFound)
         ));
         assert_eq!(database.repository::<RecipeLine>().fetch_by_id(id).await.unwrap(), line);
     }

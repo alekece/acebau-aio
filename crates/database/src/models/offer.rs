@@ -446,7 +446,8 @@ impl<C: Connection> Repository<Offer> for C {
 
         let record: Record<Offer> = sqlx::query_as(
             "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6 \
-             WHERE id = $1 RETURNING *",
+             WHERE id = $1 AND material_id IS NOT DISTINCT FROM $7 AND filament_id IS NOT DISTINCT FROM $8 \
+             RETURNING *",
         )
         .bind(id)
         .bind(row.supplier_id)
@@ -454,6 +455,8 @@ impl<C: Connection> Repository<Offer> for C {
         .bind(&row.link)
         .bind(row.lot_price)
         .bind(row.quantity_per_lot)
+        .bind(row.item.material_id())
+        .bind(row.item.filament_id())
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
@@ -699,6 +702,22 @@ mod tests {
             database.repository::<Offer>().patch(id, short_lot).await,
             Err(Error::InvalidValue(_))
         ));
+        assert!(matches!(
+            database
+                .repository::<Offer>()
+                .update(
+                    id,
+                    Offer {
+                        brand: Some(name("Lumi")),
+                        ..offer(dec!(1), dec!(1000))
+                    }
+                    .validate(&())
+                    .unwrap()
+                )
+                .await,
+            Err(Error::NotFound)
+        ));
+        assert_eq!(history(&mut database, id).await, [(dec!(19.99), dec!(1000))]);
         assert!(
             sqlx::query("UPDATE offers SET quantity_per_lot = 500 WHERE id = $1")
                 .bind(id)

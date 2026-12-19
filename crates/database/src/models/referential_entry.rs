@@ -646,14 +646,18 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         id: ReferentialEntryId,
         row: Validated<ReferentialEntry>,
     ) -> Result<Record<ReferentialEntry>, Error> {
-        sqlx::query_as("UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 RETURNING *")
-            .bind(id)
-            .bind(&row.name)
-            .bind(row.shape.code())
-            .bind(row.shape.shade())
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+        sqlx::query_as(
+            "UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5 \
+             RETURNING *",
+        )
+        .bind(id)
+        .bind(&row.name)
+        .bind(row.shape.code())
+        .bind(row.shape.shade())
+        .bind(row.referential_id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
     }
 
     /// Deletes the entry for good, with the variants taking it as a value; the materials, filaments and version files
@@ -884,6 +888,37 @@ mod tests {
                 entry
             );
         }
+
+        let entry = database
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(lumen)
+            .await
+            .unwrap();
+        let file_type = database
+            .repository::<ReferentialEntry>()
+            .fetch_by_id(notice)
+            .await
+            .unwrap();
+        let moved = ReferentialEntry {
+            referential_id: file_type.referential_id,
+            ..entry.data.clone()
+        };
+
+        assert!(matches!(
+            database
+                .repository::<ReferentialEntry>()
+                .update(lumen, moved.validate(&()).unwrap())
+                .await,
+            Err(Error::NotFound)
+        ));
+        assert_eq!(
+            database
+                .repository::<ReferentialEntry>()
+                .fetch_by_id(lumen)
+                .await
+                .unwrap(),
+            entry
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
