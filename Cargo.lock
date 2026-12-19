@@ -10,6 +10,7 @@ dependencies = [
  "acebau-storage",
  "acebau-unit",
  "axum",
+ "base64 0.23.1",
  "clap",
  "clap-config-fallback",
  "color-eyre",
@@ -65,6 +66,7 @@ name = "acebau-mcp"
 version = "0.1.0"
 dependencies = [
  "acebau-api",
+ "acebau-unit",
  "axum",
  "clap",
  "color-eyre",

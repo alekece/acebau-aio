@@ -24,11 +24,22 @@ pub struct MultipartOptions {
     pub limit: DataSize,
 }
 
-/// A file received from a form, with its name.
+/// A received file with its name.
 #[derive(Debug)]
 pub struct ReceivedFile {
     pub name: FileName,
     pub content: Upload,
+}
+
+impl MultipartOptions {
+    /// The largest whole number of bytes accepted for a file.
+    pub fn max_file_bytes(self) -> usize {
+        self.limit
+            .canonicalize()
+            .ok()
+            .and_then(|limit| usize::try_from(limit.value().trunc()).ok())
+            .unwrap_or(usize::MAX)
+    }
 }
 
 impl Multipart {
@@ -39,13 +50,7 @@ impl Multipart {
     /// when the body is not a complete multipart form with such a field or its name is not a valid file name, and
     /// as too large when the file exceeds the options' limit or the rest of the form takes more than 1 MiB.
     pub async fn receive(self, storage: &Storage, options: MultipartOptions) -> Result<ReceivedFile, ErrorResponse> {
-        let body_limit = options
-            .limit
-            .canonicalize()
-            .ok()
-            .and_then(|limit| usize::try_from(limit.value().trunc()).ok())
-            .unwrap_or(usize::MAX)
-            .saturating_add(FORM_OVERHEAD);
+        let body_limit = options.max_file_bytes().saturating_add(FORM_OVERHEAD);
 
         let request = self.0.map(|body| Body::new(Limited::new(body, body_limit)));
         let mut form = axum::extract::Multipart::from_request(request, &()).await?;

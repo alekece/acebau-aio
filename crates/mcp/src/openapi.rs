@@ -6,9 +6,16 @@ use serde_json::Value;
 pub struct ApiDocument(Value);
 
 impl ApiDocument {
-    /// The document of every operation of the API.
+    /// The document of every API operation using JSON bodies.
     pub fn new() -> serde_json::Result<Self> {
-        serde_json::to_value(Routes::default().openapi()).map(Self)
+        let mut document = serde_json::to_value(Routes::default().openapi())?;
+
+        // The generator prefers multipart when both upload formats are listed.
+        if let Some(content) = document["paths"]["/api/files"]["post"]["requestBody"]["content"].as_object_mut() {
+            content.remove("multipart/form-data");
+        }
+
+        Ok(Self(document))
     }
 
     /// The body of a failed request, with each schema it refers to inlined.

@@ -1,11 +1,16 @@
 use std::{net::SocketAddr, process::Stdio, time::Duration};
 
-use axum::{Json, Router, http::StatusCode, routing::get};
+use axum::{
+    Json, Router,
+    extract::DefaultBodyLimit,
+    http::{HeaderMap, StatusCode, header},
+    routing::{get, post},
+};
 use rmcp::{
     RoleClient, ServiceExt, model::CallToolRequestParams, service::RunningService,
     transport::StreamableHttpClientTransport,
 };
-use serde_json::json;
+use serde_json::{Value, json};
 use tokio::{
     io::{AsyncBufReadExt, BufReader, join},
     net::TcpListener,
@@ -13,20 +18,43 @@ use tokio::{
     time::timeout,
 };
 
+// One base64 field longer than rmcp's default message limit on either transport.
+const LARGE_CONTENT_LEN: usize = 17 * 1024 * 1024;
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
 
-/// An API that answers every supplier read with the error body of a missing record.
-struct MissingSupplierApi;
+/// An API that receives one JSON file and answers every supplier read with an error.
+struct TestApi;
 
-impl MissingSupplierApi {
+impl TestApi {
     async fn server_command() -> eyre::Result<Command> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
 
-        let api = Router::new().route(
-            "/api/suppliers/{supplier_id}",
-            get(|| async { (StatusCode::NOT_FOUND, Json(json!({ "code": "not_found" }))) }),
-        );
+        let api = Router::new()
+            .route(
+                "/api/suppliers/{supplier_id}",
+                get(|| async { (StatusCode::NOT_FOUND, Json(json!({ "code": "not_found" }))) }),
+            )
+            .route(
+                "/api/files",
+                post(|Json(file): Json<Value>| async move {
+                    assert_eq!(file["name"], "Socle.3mf");
+                    let content = file["content"].as_str().unwrap_or_default();
+
+                    assert!(content == "/wD+" || content.len() == LARGE_CONTENT_LEN);
+
+                    (StatusCode::CREATED, Json(json!({"id": 1, "name": file["name"]})))
+                }),
+            )
+            .route(
+                "/api/files/1/content",
+                get(|headers: HeaderMap| async move {
+                    assert_eq!(headers[header::ACCEPT], "application/json");
+
+                    Json(json!({"name": "Socle.3mf", "content": "/wD+"}))
+                }),
+            )
+            .layer(DefaultBodyLimit::max(LARGE_CONTENT_LEN + 1024));
 
         tokio::spawn(async move { axum::serve(listener, api).await });
 
@@ -34,6 +62,7 @@ impl MissingSupplierApi {
         command
             .arg("--api-url")
             .arg(format!("http://{address}"))
+            .env("ACEBAU_MAX_FILE_SIZE", "16 MiB")
             .kill_on_drop(true);
 
         Ok(command)
@@ -54,12 +83,45 @@ impl MissingSupplierApi {
 
         Ok(())
     }
+
+    async fn assert_file_calls(client: &RunningService<RoleClient, ()>) -> eyre::Result<()> {
+        let file = json!({"name": "Socle.3mf", "content": "/wD+"});
+
+        for body in [
+            file.clone(),
+            json!({"name": "Socle.3mf", "content": "A".repeat(LARGE_CONTENT_LEN)}),
+        ] {
+            let upload = CallToolRequestParams::new("upload_file")
+                .with_arguments(serde_json::Map::from_iter([("request_body".to_owned(), body)]));
+
+            let uploaded = client.call_tool(upload).await?;
+
+            assert_ne!(uploaded.is_error, Some(true));
+            assert_eq!(
+                uploaded.structured_content,
+                Some(json!({"status": 201, "body": {"id": 1, "name": "Socle.3mf"}}))
+            );
+        }
+
+        let download = CallToolRequestParams::new("download_file")
+            .with_arguments(serde_json::Map::from_iter([("file_id".to_owned(), json!(1))]));
+
+        let downloaded = client.call_tool(download).await?;
+
+        assert_ne!(downloaded.is_error, Some(true));
+        assert_eq!(
+            downloaded.structured_content,
+            Some(json!({"status": 200, "body": file}))
+        );
+
+        Ok(())
+    }
 }
 
 #[tokio::test]
-async fn a_client_over_stdio_gets_the_api_answer_as_a_tool_error() {
+async fn a_client_over_stdio_can_transfer_files_and_get_tool_errors() {
     timeout(TEST_TIMEOUT, async {
-        let mut server = MissingSupplierApi::server_command()
+        let mut server = TestApi::server_command()
             .await
             .unwrap()
             .arg("stdio")
@@ -72,7 +134,8 @@ async fn a_client_over_stdio_gets_the_api_answer_as_a_tool_error() {
 
         let client = ().serve(client_io).await.unwrap();
 
-        MissingSupplierApi::assert_read_fails(&client).await.unwrap();
+        TestApi::assert_read_fails(&client).await.unwrap();
+        TestApi::assert_file_calls(&client).await.unwrap();
         client.cancel().await.unwrap();
 
         assert!(server.wait().await.unwrap().success());
@@ -82,9 +145,9 @@ async fn a_client_over_stdio_gets_the_api_answer_as_a_tool_error() {
 }
 
 #[tokio::test]
-async fn a_client_over_http_gets_the_api_answer_as_a_tool_error() {
+async fn a_client_over_http_can_transfer_files_and_get_tool_errors() {
     timeout(TEST_TIMEOUT, async {
-        let mut server = MissingSupplierApi::server_command()
+        let mut server = TestApi::server_command()
             .await
             .unwrap()
             .args([
@@ -110,7 +173,8 @@ async fn a_client_over_http_gets_the_api_answer_as_a_tool_error() {
         let transport = StreamableHttpClientTransport::from_uri(format!("http://{address}/mcp"));
         let client = ().serve(transport).await.unwrap();
 
-        MissingSupplierApi::assert_read_fails(&client).await.unwrap();
+        TestApi::assert_read_fails(&client).await.unwrap();
+        TestApi::assert_file_calls(&client).await.unwrap();
 
         let signal = Command::new("kill")
             .args(["-TERM", &server.id().unwrap().to_string()])

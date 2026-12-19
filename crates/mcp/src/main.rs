@@ -6,6 +6,8 @@ mod server;
 
 use std::io;
 
+use acebau_api::FilesConfig;
+use acebau_unit::DataSize;
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 use url::Url;
@@ -18,6 +20,10 @@ struct Cli {
     /// The address of the Acebau API the tools call, without its `/api` prefix.
     #[arg(long, global = true, env = "ACEBAU_API_URL", default_value = "http://127.0.0.1:8080")]
     api_url: Url,
+
+    /// The API's file size limit, used to size incoming MCP messages.
+    #[arg(long, global = true, env = "ACEBAU_MAX_FILE_SIZE", default_value = FilesConfig::DEFAULT_MAX_FILE_SIZE)]
+    max_file_size: DataSize,
 
     #[command(subcommand)]
     transport: Transport,
@@ -35,5 +41,7 @@ async fn main() -> eyre::Result<()> {
 
     let cli = Cli::parse();
 
-    McpServer::new(cli.api_url)?.serve(cli.transport).await
+    McpServer::new(cli.api_url)?
+        .serve(cli.transport, FilesConfig::json_file_body_limit(cli.max_file_size))
+        .await
 }

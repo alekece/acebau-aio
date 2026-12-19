@@ -9,6 +9,7 @@ use acebau_database::{
         File, FileField, FileId, FilePatch, FileType, NewProductVersion, ProductVariant, ProductVariantFilter,
         ProductVersion, ProductVersionFile, ProductVersionFileFilter,
     },
+    types::FileName,
     views::FileListing,
 };
 use acebau_storage::{Error as StorageError, Storage, StorageKey};
@@ -65,6 +66,28 @@ impl Files {
     /// [`Multipart::receive`] does.
     pub async fn receive(&self, form: Multipart) -> Result<ReceivedFile, ErrorResponse> {
         form.receive(&self.storage, self.multipart).await
+    }
+
+    /// The largest file accepted by the API in bytes.
+    pub fn max_file_bytes(&self) -> usize {
+        self.multipart.max_file_bytes()
+    }
+
+    /// The largest encoded JSON file body, including framing.
+    pub fn json_file_body_limit(&self) -> usize {
+        FilesConfig::json_file_body_limit(self.multipart.limit)
+    }
+
+    /// Receives decoded file content. Fails when it exceeds the file limit or storage is unavailable.
+    pub async fn receive_bytes(&self, name: FileName, bytes: &[u8]) -> Result<ReceivedFile, ErrorResponse> {
+        if bytes.len() > self.max_file_bytes() {
+            return Err(ErrorResponse::file_too_large());
+        }
+
+        let mut content = self.storage.upload()?;
+        content.write(bytes).await?;
+
+        Ok(ReceivedFile { name, content })
     }
 
     /// Saves `file` as a new file.

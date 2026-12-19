@@ -1,18 +1,21 @@
 use std::{net::SocketAddr, sync::Arc};
 
-use axum::Router;
+use axum::{
+    Router,
+    http::{HeaderValue, header},
+};
 use rmcp::{
     ServiceExt,
-    transport::streamable_http_server::{
-        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+    transport::{
+        async_rw::AsyncRwTransport,
+        streamable_http_server::{
+            StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
+        },
     },
 };
-use rmcp_openapi::{
-    Server,
-    spec::{Filter, Filters},
-};
+use rmcp_openapi::Server;
 use tokio::{
-    io::{join, stdin, stdout},
+    io::{stdin, stdout},
     net::TcpListener,
     signal::{
         self,
@@ -23,12 +26,8 @@ use url::Url;
 
 use crate::{config::Transport, openapi::ApiDocument};
 
-/// The operations sending or returning a file's content.
-const FILE_CONTENT_OPERATIONS: [&str; 2] = ["upload_file", "download_file"];
-
-/// An MCP server with one tool per operation of the Acebau API, named after its operation ID, except those sending or
-/// returning a file's content, which a tool cannot carry intact. A tool calls the API and returns its answer; a failed
-/// request is a tool error carrying the API's error body.
+/// An MCP server with one tool per operation of the Acebau API, named after its operation ID. A tool calls the API
+/// and returns its answer. A failed request is a tool error carrying the API's error body.
 pub struct McpServer(Server);
 
 impl McpServer {
@@ -38,16 +37,14 @@ impl McpServer {
         let document = ApiDocument::new()?;
         let error_body = document.error_body();
 
-        let filters = Filters {
-            tags: None,
-            methods: None,
-            operations_id: Some(Filter::Exclude(FILE_CONTENT_OPERATIONS.map(str::to_owned).into())),
-        };
-
         let mut server = Server::builder()
             .openapi_spec(document.into())
             .base_url(api_url)
-            .filters(filters)
+            .default_headers(
+                [(header::ACCEPT, HeaderValue::from_static("application/json"))]
+                    .into_iter()
+                    .collect(),
+            )
             .response_transformer(Arc::new(error_body))
             .build();
 
@@ -58,7 +55,7 @@ impl McpServer {
 
     /// Serves MCP over `transport`. Over HTTP, it refuses a request addressed to a host the configuration does not
     /// allow or sent from a browser page, which carries an `Origin`. Fails when the HTTP address cannot be listened on.
-    pub async fn serve(self, transport: Transport) -> eyre::Result<()> {
+    pub async fn serve(self, transport: Transport, max_message_bytes: usize) -> eyre::Result<()> {
         match transport {
             Transport::Http(config) => {
                 let listener = TcpListener::bind(SocketAddr::new(config.host, config.port)).await?;
@@ -66,6 +63,7 @@ impl McpServer {
 
                 let transport = StreamableHttpServerConfig::default()
                     .with_allowed_hosts(&config.allowed_hosts)
+                    .with_max_request_body_bytes(max_message_bytes)
                     .enforce_origin_validation();
 
                 // Ends the open event streams too, which would otherwise keep the server from stopping.
@@ -92,7 +90,9 @@ impl McpServer {
                     .await?;
             }
             Transport::Stdio => {
-                self.0.serve(join(stdin(), stdout())).await?.waiting().await?;
+                let transport = AsyncRwTransport::new(stdin(), stdout()).with_max_line_length(max_message_bytes);
+
+                self.0.serve(transport).await?.waiting().await?;
             }
         }
 
@@ -115,7 +115,7 @@ mod tests {
     }
 
     #[test]
-    fn every_api_operation_but_those_of_file_contents_is_a_tool() {
+    fn every_api_operation_is_a_tool() {
         let server = McpServer::calling("http://127.0.0.1:8080");
         let openapi = serde_json::to_value(Routes::default().openapi()).unwrap();
 
@@ -125,7 +125,6 @@ mod tests {
             .values()
             .flat_map(|path| path.as_object().unwrap().values())
             .filter_map(|operation| operation["operationId"].as_str().map(str::to_owned))
-            .filter(|operation| !FILE_CONTENT_OPERATIONS.contains(&operation.as_str()))
             .collect();
 
         let mut tools = server.get_tool_names();
