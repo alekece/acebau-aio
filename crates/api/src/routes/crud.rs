@@ -1,8 +1,8 @@
-//! Generic handlers for plain-record CRUD routes.
+//! Generic handlers for CRUD routes.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Page, PageQuery, ReadOnlyRepository, Record, Repository, Transaction,
-    View,
+    Connection, Database, DeletionImpact, Entity, Expandable, Expanded, Page, PageQuery, ReadOnlyRepository, Record,
+    Repository, Transaction, View,
 };
 use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
@@ -30,6 +30,24 @@ where
     Ok(Json(database.repository::<E>().fetch_page(query).await?))
 }
 
+/// Lists every expanded record, or a page of them with how many there are, in the repository's natural order.
+pub async fn list_expanded<E, R>(
+    State(mut database): State<Database>,
+    Query(query): Query<PageQuery>,
+) -> Result<Json<Page<R>>, ErrorResponse>
+where
+    E: Expandable + Send,
+    E::Id: Send,
+    E::Metadata: Send,
+    R: From<Record<Expanded<E>>> + Serialize,
+    Database: Repository<E> + ReadOnlyRepository<Expanded<E>>,
+    for<'t> Transaction<'t>: ReadOnlyRepository<Expanded<E>>,
+{
+    let page = database.repository::<E>().expand().fetch_page(query).await?;
+
+    Ok(Json(page.map(R::from)))
+}
+
 /// Lists every value of a view, in its natural order.
 pub async fn view<T>(State(mut database): State<Database>) -> Result<Json<Vec<T>>, ErrorResponse>
 where
@@ -55,6 +73,24 @@ where
     Ok((StatusCode::CREATED, Json(record)))
 }
 
+/// Creates a record and reads it expanded.
+pub async fn create_expanded<E, R>(
+    State(mut database): State<Database>,
+    Json(new): Json<E::New>,
+) -> Result<(StatusCode, Json<R>), ErrorResponse>
+where
+    E: Expandable + Send,
+    E::Id: Send,
+    E::New: DeserializeOwned + Send + Sync,
+    R: From<Record<Expanded<E>>> + Serialize,
+    Database: Repository<E> + ReadOnlyRepository<Expanded<E>>,
+    for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
+{
+    let record = database.repository::<E>().expand().insert(&new).await?;
+
+    Ok((StatusCode::CREATED, Json(record.into())))
+}
+
 /// Reads a record.
 pub async fn get<E>(
     State(mut database): State<Database>,
@@ -66,6 +102,22 @@ where
     Database: Repository<E>,
 {
     Ok(Json(database.repository::<E>().fetch_by_id(id).await?))
+}
+
+/// Reads an expanded record.
+pub async fn get_expanded<E, R>(
+    State(mut database): State<Database>,
+    Path(id): Path<E::Id>,
+) -> Result<Json<R>, ErrorResponse>
+where
+    E: Expandable + Send,
+    E::Id: DeserializeOwned + Send,
+    R: From<Record<Expanded<E>>> + Serialize,
+    Database: Repository<E> + ReadOnlyRepository<Expanded<E>>,
+{
+    let record = database.repository::<E>().expand().fetch_by_id(id).await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Changes the fields the body holds and keeps the others.
@@ -82,6 +134,25 @@ where
     Database: Repository<E>,
 {
     Ok(Json(database.repository::<E>().patch(id, patch).await?))
+}
+
+/// Changes the fields the body holds, keeps the others, and reads the record expanded.
+pub async fn update_expanded<E, R>(
+    State(mut database): State<Database>,
+    Path(id): Path<E::Id>,
+    Json(patch): Json<E::Patch>,
+) -> Result<Json<R>, ErrorResponse>
+where
+    E: Expandable + Send,
+    E::Id: DeserializeOwned + Send,
+    E::Patch: DeserializeOwned + Send,
+    R: From<Record<Expanded<E>>> + Serialize,
+    Database: Repository<E> + ReadOnlyRepository<Expanded<E>>,
+    for<'t> Transaction<'t>: Repository<E> + ReadOnlyRepository<Expanded<E>>,
+{
+    let record = database.repository::<E>().expand().patch(id, patch).await?;
+
+    Ok(Json(record.into()))
 }
 
 /// Lists what deleting a record touches.
