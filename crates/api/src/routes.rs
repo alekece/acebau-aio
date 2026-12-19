@@ -3,6 +3,7 @@
 pub mod crud;
 pub mod environments;
 pub mod filaments;
+pub mod file_library;
 pub mod files;
 pub mod health;
 pub mod machine_models;
@@ -190,11 +191,12 @@ impl Default for Routes {
                 ))
                 .routes(routes!(suppliers::get_supplier_deletion_impact))
                 .routes(routes!(suppliers::list_supplier_offers))
+                .routes(routes!(file_library::list_file_uses))
                 .routes(routes!(files::get_file))
                 .routes(routes!(files::download_file))
                 .merge(
                     OpenApiRouter::new()
-                        .routes(routes!(files::upload_file))
+                        .routes(routes!(file_library::list_files, files::upload_file))
                         .routes(routes!(files::replace_file))
                         // The form limits its own body, after the largest file the API receives.
                         .layer(DefaultBodyLimit::disable()),
