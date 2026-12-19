@@ -21,8 +21,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
   storage.
 - Read values with an identity through a repository, with its generic operations and filter, and values without one
   through a view. A sub-resource is an entity of its own, keyed by its parent. An operation every kind of record can
-  have is one of the generic repository operations, with a default where most kinds share it; one only some types
-  have, such as a read keyed by another entity, is a method on the type's handle.
+  have is one of the generic repository operations, with a default where most kinds share it. Compose multi-step
+  operations from generic repository operations and `find` filters in one transaction; add a method on the type's
+  handle only for what they cannot express, such as a read keyed by another entity.
 - Make meaning explicit in types: a field value that breaks its rule cannot be built, rules spanning an entity are
   checked before it is persisted, and an unknown value is absent (`None`, `NULL`), never a sentinel such as 0.
   Stored data is read as it is, never silently normalized.
