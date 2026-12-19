@@ -52,7 +52,7 @@ export type ListedProduct = ProductRecord & {
 	variants: ProductVariant[];
 };
 
-/** An entry of a vocabulary, such as the collection Ondra. */
+/** An entry of a vocabulary, such as the collection Orbit. */
 export type VocabularyEntry = { id: number; name: string };
 
 /**

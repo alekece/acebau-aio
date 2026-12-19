@@ -464,20 +464,20 @@ mod tests {
             json!({ "name": "Douille E14", "unit": "piece", "category": { "id": electrique } }),
         )
         .await;
-        let wago = create(
+        let wireclip = create(
             &app,
-            json!({ "name": "Domino Wago", "unit": "piece", "category": { "name": "Électrique" } }),
+            json!({ "name": "Domino Wireclip", "unit": "piece", "category": { "name": "Électrique" } }),
         )
         .await;
 
         assert_eq!(socket["category_id"], electrique);
-        assert_eq!(wago["category_id"], electrique, "a known name takes its value");
+        assert_eq!(wireclip["category_id"], electrique, "a known name takes its value");
         assert_eq!(material_categories(&app).await, [(json!("Électrique"), json!(3))]);
 
         let electrique_uri = format!("{}/entries/{electrique}", app.referential("material_category").await);
         assert_eq!(
             app.touched(&electrique_uri).await,
-            [&cable, &wago, &socket].map(|material| ("material".to_owned(), material["id"].as_i64().unwrap()))
+            [&cable, &wireclip, &socket].map(|material| ("material".to_owned(), material["id"].as_i64().unwrap()))
         );
 
         let (status, renamed) = app
@@ -586,7 +586,7 @@ mod tests {
     async fn materials_are_read_page_by_page_ordered_by_name(pool: PgPool) {
         let app = TestApp::new(pool);
 
-        for name in ["Douille E14", "Câble textile", "Domino Wago"] {
+        for name in ["Douille E14", "Câble textile", "Domino Wireclip"] {
             create(&app, json!({ "name": name, "unit": "piece" })).await;
         }
 
@@ -602,7 +602,7 @@ mod tests {
         };
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(names(&first), ["Câble textile", "Domino Wago"]);
+        assert_eq!(names(&first), ["Câble textile", "Domino Wireclip"]);
         assert_eq!((&first["total"], &first["next"]), (&json!(3), &json!(2)));
         assert_eq!(names(&last), ["Douille E14"]);
         assert_eq!(last.get("next"), None, "the last page has no next offset");
@@ -658,7 +658,7 @@ mod tests {
         let uri = format!("/api/materials/{}", cable["id"]);
 
         sqlx::query(
-            "WITH supplier AS (INSERT INTO suppliers (name) VALUES ('Leroy Merlin') RETURNING id) \
+            "WITH supplier AS (INSERT INTO suppliers (name) VALUES ('Loft Depot') RETURNING id) \
              INSERT INTO offers (material_id, material_unit, supplier_id, lot_price, quantity_per_lot) \
              SELECT $1, 'metre', id, 12.90, 10 FROM supplier",
         )
@@ -683,7 +683,7 @@ mod tests {
         let app = TestApp::new(pool);
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
         let (_, supplier) = app
-            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
+            .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
             .await;
         let material_uri = format!("/api/materials/{}", cable["id"]);
         let offers_uri = format!("{material_uri}/offers");
@@ -815,7 +815,7 @@ mod tests {
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
         let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
         let (_, supplier) = app
-            .json("POST", "/api/suppliers", &json!({ "name": "Leroy Merlin" }))
+            .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
             .await;
         let offers_uri = format!("/api/materials/{}/offers", cable["id"]);
         let offer = |lot_price: &str, quantity_per_lot: &str| json!({ "supplier_id": supplier["id"], "lot_price": lot_price, "quantity_per_lot": quantity_per_lot });
@@ -890,7 +890,7 @@ mod tests {
         )
         .await;
         let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
-        let supplier = app.create("/api/suppliers", &json!({ "name": "Leroy Merlin" })).await;
+        let supplier = app.create("/api/suppliers", &json!({ "name": "Loft Depot" })).await;
         let cable_uri = format!("/api/materials/{}", cable["id"]);
         let offer = json!({ "supplier_id": supplier["id"], "lot_price": "12.90", "quantity_per_lot": "10" });
         let offer = app.create(&format!("{cable_uri}/offers"), &offer).await;
@@ -901,7 +901,7 @@ mod tests {
         let offer_impact = json!({
             "kind": "offer",
             "id": offer["id"],
-            "label": "Câble textile · Leroy Merlin",
+            "label": "Câble textile · Loft Depot",
             "parents": [{ "kind": "material", "id": cable["id"] }],
             "effect": "deleted",
             "takes": [],
@@ -916,7 +916,7 @@ mod tests {
                     {
                         "kind": "recipe_line",
                         "id": line["id"],
-                        "label": format!("Lamp Ondra Desk v1 · {} · Câble textile", variant["sku"].as_str().unwrap()),
+                        "label": format!("Lamp Orbit Desk v1 · {} · Câble textile", variant["sku"].as_str().unwrap()),
                         "parents": [
                             { "kind": "product", "id": product["id"] },
                             { "kind": "product_version", "id": version["id"] },
@@ -933,7 +933,7 @@ mod tests {
         let line_item = json!({
             "kind": "recipe_line",
             "id": line["id"],
-            "label": format!("Lamp Ondra Desk v1 · {} · Câble textile", variant["sku"].as_str().unwrap()),
+            "label": format!("Lamp Orbit Desk v1 · {} · Câble textile", variant["sku"].as_str().unwrap()),
             "parents": [
                 { "kind": "product", "id": product["id"] },
                 { "kind": "product_version", "id": version["id"] },

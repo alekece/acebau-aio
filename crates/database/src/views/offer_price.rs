@@ -123,7 +123,7 @@ mod tests {
             ..offer(dec!(20), dec!(1000))
         };
 
-        sqlx::raw_sql("INSERT INTO filaments (brand, colour, shade) VALUES ('Prusa', 'Grey', '#cccccc')")
+        sqlx::raw_sql("INSERT INTO filaments (brand, colour, shade) VALUES ('Printwell', 'Grey', '#cccccc')")
             .execute(database.executor())
             .await
             .unwrap();

@@ -146,9 +146,11 @@ async function seedProfiled(api: Client, list: PieceSeed[]) {
 	const model = { power_consumption: '110', average_lifetime: '78840000', maintenance_cost: null };
 
 	created(
-		await api.POST('/api/machine-models', { body: { ...model, brand: 'Printix', name: 'P1' } })
+		await api.POST('/api/machine-models', { body: { ...model, brand: 'Printix', name: 'P100' } })
 	);
-	created(await api.POST('/api/machine-models', { body: { ...model, brand: 'Kubo', name: 'K2' } }));
+	created(
+		await api.POST('/api/machine-models', { body: { ...model, brand: 'Kubo', name: 'K20' } })
+	);
 	await addPieces(api, list);
 }
 
@@ -205,20 +207,20 @@ test('lists pieces by reference with their current version, and opens one', asyn
 	api
 }) => {
 	await addPieces(api, [
-		{ reference: 'ONDRA-SOCLE-M', files: [{ name: 'socle-v1.3mf', content: 'v1' }] },
-		{ reference: 'ONDRA-ABAT-JOUR' }
+		{ reference: 'ORBIT-SOCLE-M', files: [{ name: 'socle-v1.3mf', content: 'v1' }] },
+		{ reference: 'ORBIT-ABAT-JOUR' }
 	]);
 
 	await page.goto(LIST);
 
 	await expect(rows(page)).toHaveCount(2);
-	await expect(rows(page).first()).toContainText('ONDRA-ABAT-JOUR');
+	await expect(rows(page).first()).toContainText('ORBIT-ABAT-JOUR');
 	await expect(rows(page).first()).toContainText('v1');
 	await expect(rows(page).last()).toContainText('v1');
 
 	await rows(page).last().getByRole('cell').nth(1).click();
 	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
-	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-M' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'ORBIT-SOCLE-M' })).toBeVisible();
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 });
 
@@ -234,11 +236,11 @@ test('creates a piece, picks its file, adds a version, goes back to v1, download
 	const dialog = page.getByRole('dialog');
 
 	await expect(dialog.locator('#piece-file')).toHaveCount(0);
-	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-M');
+	await dialog.locator('#piece-reference').fill('ORBIT-SOCLE-M');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/pieces\/1$/);
-	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-M' })).toHaveClass(/font-mono/);
+	await expect(page.getByRole('heading', { name: 'ORBIT-SOCLE-M' })).toHaveClass(/font-mono/);
 	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
 	await importAndPick(
 		page,
@@ -246,7 +248,7 @@ test('creates a piece, picks its file, adds a version, goes back to v1, download
 		file('socle-v1.3mf', SAMPLE)
 	);
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
-	expect((await piece(api, 1)).reference).toBe('ONDRA-SOCLE-M');
+	expect((await piece(api, 1)).reference).toBe('ORBIT-SOCLE-M');
 	expect((await current(api)).number).toBe(1);
 
 	await addVersion(page);
@@ -284,7 +286,7 @@ test('creates a piece, picks its file, adds a version, goes back to v1, download
 	expect(Buffer.from(downloaded.bytes).equals(SAMPLE)).toBe(true);
 
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
-	await expect(dialog.getByRole('img', { name: 'ONDRA-SOCLE-M · v1' })).toBeVisible();
+	await expect(dialog.getByRole('img', { name: 'ORBIT-SOCLE-M · v1' })).toBeVisible();
 	await expect(dialog.locator('[data-status]')).toHaveAttribute('data-status', 'ready');
 });
 
@@ -294,7 +296,7 @@ test('creates a piece without a file, then gives its version a file and replaces
 }) => {
 	await page.goto(LIST);
 	await page.getByRole('button', { name: 'Nouvelle pièce' }).click();
-	await page.locator('#piece-reference').fill('ONDRA-ABAT-JOUR');
+	await page.locator('#piece-reference').fill('ORBIT-ABAT-JOUR');
 	await page.locator('#piece-description').fill('Abat-jour en PLA translucide.');
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
@@ -327,33 +329,33 @@ test('refuses a duplicate reference on creation, then creates the piece with ano
 	page,
 	api
 }) => {
-	await addPieces(api, [{ reference: 'ONDRA-SOCLE-M' }]);
+	await addPieces(api, [{ reference: 'ORBIT-SOCLE-M' }]);
 
 	await page.goto(LIST);
 	await page.getByRole('button', { name: 'Nouvelle pièce' }).click();
 
 	const dialog = page.getByRole('dialog');
 
-	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-M');
+	await dialog.locator('#piece-reference').fill('ORBIT-SOCLE-M');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
 
-	await dialog.locator('#piece-reference').fill('ONDRA-SOCLE-L');
+	await dialog.locator('#piece-reference').fill('ORBIT-SOCLE-L');
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeEnabled();
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page).toHaveURL(/\/components\/pieces\/\d+$/);
 
 	const createdId = Number(new URL(page.url()).pathname.split('/').at(-1));
 
-	expect((await piece(api, createdId)).reference).toBe('ONDRA-SOCLE-L');
+	expect((await piece(api, createdId)).reference).toBe('ORBIT-SOCLE-L');
 	expect(await current(api, createdId)).toMatchObject({ number: 1, file_id: null });
 });
 
 test('duplicates a piece with its description and without its file', async ({ page, api }) => {
 	await addPieces(api, [
 		{
-			reference: 'ONDRA-SOCLE-M',
-			description: 'Base lestée de la lampe Ondra.',
+			reference: 'ORBIT-SOCLE-M',
+			description: 'Base lestée de la lampe Orbit.',
 			files: [{ name: 'socle-v1.3mf', content: 'v1' }]
 		}
 	]);
@@ -363,18 +365,18 @@ test('duplicates a piece with its description and without its file', async ({ pa
 
 	const dialog = page.getByRole('dialog');
 
-	await expect(dialog.locator('#piece-reference')).toHaveValue('ONDRA-SOCLE-M (copie)');
-	await expect(dialog.locator('#piece-description')).toHaveValue('Base lestée de la lampe Ondra.');
+	await expect(dialog.locator('#piece-reference')).toHaveValue('ORBIT-SOCLE-M (copie)');
+	await expect(dialog.locator('#piece-description')).toHaveValue('Base lestée de la lampe Orbit.');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/pieces\/2$/);
-	expect((await piece(api, 2)).reference).toBe('ONDRA-SOCLE-M (copie)');
+	expect((await piece(api, 2)).reference).toBe('ORBIT-SOCLE-M (copie)');
 	expect(await pieceVersions(api, 2)).toEqual([
 		{
 			id: 2,
 			printed_piece_id: 2,
 			number: 1,
-			description: 'Base lestée de la lampe Ondra.',
+			description: 'Base lestée de la lampe Orbit.',
 			file_id: null
 		}
 	]);
@@ -387,7 +389,7 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 }) => {
 	await addPieces(api, [
 		{
-			reference: 'ONDRA-SOCLE-M',
+			reference: 'ORBIT-SOCLE-M',
 			description: "À imprimer à l'envers.",
 			files: [
 				{ name: 'socle-v1.3mf', content: 'v1' },
@@ -464,7 +466,7 @@ test('refuses to delete a version whose recipe lines the replacement already has
 			body: { name: 'M' }
 		})
 	);
-	await addPieces(api, [{ reference: 'ONDRA-SOCLE-M' }]);
+	await addPieces(api, [{ reference: 'ORBIT-SOCLE-M' }]);
 	const filament = created(
 		await api.POST('/api/filaments', {
 			body: { brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' }
@@ -472,7 +474,7 @@ test('refuses to delete a version whose recipe lines the replacement already has
 	);
 	const product = created(
 		await api.POST('/api/products', {
-			body: { category: { name: 'Lampe' }, collection: { name: 'Ondra' } }
+			body: { category: { name: 'Lampe' }, collection: { name: 'Orbit' } }
 		})
 	);
 	const productVersion = created(
@@ -549,12 +551,12 @@ test('refuses to delete a version whose recipe lines the replacement already has
 	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
 		'Les éléments listés existent déjà pour le remplaçant'
 	);
-	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText('ONDRA-SOCLE-M');
+	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText('ORBIT-SOCLE-M');
 	expect(await pieceVersions(api, 1)).toHaveLength(2);
 });
 
 test('keeps a description typed while a file uploads, then saves it', async ({ page, api }) => {
-	await addPieces(api, [{ reference: 'ONDRA-ABAT-JOUR' }]);
+	await addPieces(api, [{ reference: 'ORBIT-ABAT-JOUR' }]);
 	let release = () => {};
 	const held = new Promise<void>((resolve) => (release = resolve));
 
@@ -586,7 +588,7 @@ test('keeps a profile typed while a file uploads, then saves it', async ({ page,
 	const held = new Promise<void>((resolve) => (release = resolve));
 
 	await page.goto('/components/pieces/1');
-	await addProfile(page, { model: 'Printix P1', time: '84', grams: '70', stars: 5 });
+	await addProfile(page, { model: 'Printix P100', time: '84', grams: '70', stars: 5 });
 	await expect.poll(async () => (await profiles(api, 1, 1)).length).toBe(1);
 	// Holds the request giving the version its file until the profile is typed.
 	await page.route('**/api/printed-pieces/1/versions/1', async (route) => {
@@ -615,14 +617,14 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	await seedProfiled(api, [
 		{
 			reference: 'TEST-SOCLE-M',
-			description: 'Base lestée de la lampe Ondra.',
+			description: 'Base lestée de la lampe Orbit.',
 			files: [{ name: 'socle-v1.3mf', content: 'v1' }]
 		}
 	]);
 	const saved = savedProfiles(page);
 
 	await page.goto('/components/pieces/1');
-	await addProfile(page, { model: 'Printix P1', time: '84', grams: '70', stars: 5 });
+	await addProfile(page, { model: 'Printix P100', time: '84', grams: '70', stars: 5 });
 	await expect.poll(async () => (await profiles(api, 1, 1)).length).toBe(1);
 	expect((await profiles(api, 1, 1))[0]).toMatchObject({
 		printed_piece_version_id: 1,
@@ -634,7 +636,7 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 		quality: 5
 	});
 
-	await addProfile(page, { model: 'Kubo K2', nozzle: '0.6', time: '62', grams: '74', stars: 4 });
+	await addProfile(page, { model: 'Kubo K20', nozzle: '0.6', time: '62', grams: '74', stars: 4 });
 	await expect.poll(async () => (await profiles(api, 1, 1)).length).toBe(2);
 	expect((await profiles(api, 1, 1))[1]).toMatchObject({
 		nozzle_diameter: '600',
@@ -649,14 +651,14 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
 	await expect(page.locator('#profile-0-time')).toHaveValue('84');
 	await expect(page.locator('#profile-1-grams')).toHaveValue('75');
-	await expect(page.locator('#piece-description')).toHaveValue('Base lestée de la lampe Ondra.');
+	await expect(page.locator('#piece-description')).toHaveValue('Base lestée de la lampe Orbit.');
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
 
 	await profileRows(page).nth(1).getByRole('button', { name: 'Retirer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Supprimer le profil Kubo K2 0,6 mm ?');
+	await expect(confirmation).toContainText('Supprimer le profil Kubo K20 0,6 mm ?');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(profileRows(page)).toHaveCount(1);
 	expect(await profiles(api, 1, 1)).toHaveLength(2);
@@ -728,7 +730,7 @@ test('lists the profiles of each piece and adds the first one from its warning',
 
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
 	await dialog.locator('#profile-model').click();
-	await page.getByRole('option', { name: 'Printix P1' }).click();
+	await page.getByRole('option', { name: 'Printix P100' }).click();
 	await dialog.locator('#profile-time').fill('45');
 	await dialog.locator('#profile-grams').fill('12');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
@@ -749,32 +751,32 @@ test('saves the reference and the version description when left, and shows a ref
 	page,
 	api
 }) => {
-	await addPieces(api, [{ reference: 'ONDRA-SOCLE-M' }, { reference: 'ONDRA-SOCLE-L' }]);
+	await addPieces(api, [{ reference: 'ORBIT-SOCLE-M' }, { reference: 'ORBIT-SOCLE-L' }]);
 
 	await page.goto('/components/pieces/1');
 
 	const reference = page.locator('#piece-reference');
 
-	await reference.fill('ONDRA-SOCLE-S');
+	await reference.fill('ORBIT-SOCLE-S');
 	await reference.press('Tab');
-	await expect.poll(async () => (await piece(api, 1)).reference).toBe('ONDRA-SOCLE-S');
-	await expect(page.getByRole('heading', { name: 'ONDRA-SOCLE-S' })).toBeVisible();
+	await expect.poll(async () => (await piece(api, 1)).reference).toBe('ORBIT-SOCLE-S');
+	await expect(page.getByRole('heading', { name: 'ORBIT-SOCLE-S' })).toBeVisible();
 
 	await page.locator('#piece-description').fill("À imprimer à l'envers.");
 	await page.locator('#piece-description').press('Tab');
 	await expect.poll(async () => (await current(api)).description).toBe("À imprimer à l'envers.");
 
-	await reference.fill('ONDRA-SOCLE-L');
+	await reference.fill('ORBIT-SOCLE-L');
 	await reference.press('Tab');
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
-	expect((await piece(api, 1)).reference).toBe('ONDRA-SOCLE-S');
+	expect((await piece(api, 1)).reference).toBe('ORBIT-SOCLE-S');
 
 	await reference.fill('');
 	await reference.press('Tab');
 	await expect(
 		page.getByText('Une valeur est manquante ou invalide ; corrigez-la puis réessayez.')
 	).toBeVisible();
-	expect((await piece(api, 1)).reference).toBe('ONDRA-SOCLE-S');
+	expect((await piece(api, 1)).reference).toBe('ORBIT-SOCLE-S');
 });
 
 test('deletes a piece and its versions but keeps their files downloadable', async ({
@@ -783,7 +785,7 @@ test('deletes a piece and its versions but keeps their files downloadable', asyn
 }) => {
 	await addPieces(api, [
 		{
-			reference: 'ONDRA-SOCLE-M',
+			reference: 'ORBIT-SOCLE-M',
 			files: [
 				{ name: 'socle-v1.3mf', content: 'v1' },
 				{ name: 'socle-v2.3mf', content: 'v2' }
@@ -797,7 +799,7 @@ test('deletes a piece and its versions but keeps their files downloadable', asyn
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Supprimer ONDRA-SOCLE-M ?');
+	await expect(confirmation).toContainText('Supprimer ORBIT-SOCLE-M ?');
 	await expect(confirmation).toContainText('leurs fichiers restent disponibles');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 

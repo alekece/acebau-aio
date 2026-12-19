@@ -227,10 +227,10 @@ mod tests {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
         let (other_machine_model_id, other_environment_id) = create_machine_model_and_environment(&app, "B").await;
-        let bambi = machine(" Bambi ", &machine_model_id, &environment_id);
-        let created = app.create("/api/machines", &bambi).await;
+        let basil = machine(" Basil ", &machine_model_id, &environment_id);
+        let created = app.create("/api/machines", &basil).await;
 
-        assert_eq!(created["nickname"], "Bambi");
+        assert_eq!(created["nickname"], "Basil");
         assert_eq!(created["machine_model_id"], machine_model_id);
         assert_eq!(created["purchase_price"], "549");
         assert_eq!(created["additional_parts"], Value::Null);
@@ -245,20 +245,20 @@ mod tests {
         assert!(created["hourly_cost"].is_string(), "{created}");
 
         for body in [
-            machine("Krakken", &other_machine_model_id, &environment_id),
+            machine("Kestrel", &other_machine_model_id, &environment_id),
             machine("Vieille", &machine_model_id, &other_environment_id),
         ] {
             app.create("/api/machines", &body).await;
         }
 
-        assert_eq!(nicknames(&app, "/api/machines").await, ["Bambi", "Krakken", "Vieille"]);
+        assert_eq!(nicknames(&app, "/api/machines").await, ["Basil", "Kestrel", "Vieille"]);
         assert_eq!(
             nicknames(&app, &format!("/api/machines?machine_model={machine_model_id}")).await,
-            ["Bambi", "Vieille"]
+            ["Basil", "Vieille"]
         );
         assert_eq!(
             nicknames(&app, &format!("/api/machines?environment={environment_id}")).await,
-            ["Bambi", "Krakken"]
+            ["Basil", "Kestrel"]
         );
         assert_eq!(
             nicknames(
@@ -266,7 +266,7 @@ mod tests {
                 &format!("/api/machines?machine_model={machine_model_id}&environment={environment_id}")
             )
             .await,
-            ["Bambi"]
+            ["Basil"]
         );
 
         let uri = format!("/api/machines/{}", created["id"]);
@@ -281,7 +281,7 @@ mod tests {
         let (status, updated) = app.json("PATCH", &uri, &changes).await;
 
         assert_eq!(status, StatusCode::OK, "{updated}");
-        assert_eq!(updated["nickname"], "Bambi", "a field left out keeps its value");
+        assert_eq!(updated["nickname"], "Basil", "a field left out keeps its value");
         assert_eq!(updated["machine_model_id"], other_machine_model_id);
         assert_eq!(updated["environment_id"], environment_id);
         assert_eq!(updated["additional_parts"], "45");
@@ -315,7 +315,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::NOT_FOUND);
         assert_eq!(body["code"], "not_found");
-        assert_eq!(nicknames(&app, "/api/machines").await, ["Krakken", "Vieille"]);
+        assert_eq!(nicknames(&app, "/api/machines").await, ["Kestrel", "Vieille"]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -495,11 +495,11 @@ mod tests {
     async fn a_machine_state_is_created_and_changed_like_its_other_fields(pool: PgPool) {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
-        let mut bambi = machine("Bambi", &machine_model_id, &environment_id);
+        let mut basil = machine("Basil", &machine_model_id, &environment_id);
 
-        bambi["state"] = json!("maintenance");
+        basil["state"] = json!("maintenance");
 
-        let created = app.create("/api/machines", &bambi).await;
+        let created = app.create("/api/machines", &basil).await;
         let uri = format!("/api/machines/{}", created["id"]);
 
         assert_eq!(created["state"], "maintenance");
@@ -508,7 +508,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(changed["state"], "broken");
-        assert_eq!(changed["nickname"], "Bambi", "fields left out keep their value");
+        assert_eq!(changed["nickname"], "Basil", "fields left out keep their value");
         assert_eq!(changed["hourly_cost"], created["hourly_cost"]);
 
         for invalid in [json!("lost"), json!("Broken"), json!(null)] {
@@ -553,7 +553,7 @@ mod tests {
                 .cloned()
                 .chain([("printed_time", json!(null), "invalid_input")])
         {
-            let mut body = machine("Bambi", &machine_model_id, &environment_id);
+            let mut body = machine("Basil", &machine_model_id, &environment_id);
 
             body[field] = value;
             let (status, error) = app.json("POST", "/api/machines", &body).await;
@@ -565,7 +565,7 @@ mod tests {
         assert!(nicknames(&app, "/api/machines").await.is_empty());
 
         let created = app
-            .create("/api/machines", &machine("Bambi", &machine_model_id, &environment_id))
+            .create("/api/machines", &machine("Basil", &machine_model_id, &environment_id))
             .await;
         let uri = format!("/api/machines/{}", created["id"]);
 
@@ -618,7 +618,7 @@ mod tests {
         assert_eq!(machines, 0, "nothing is created");
 
         let created = app
-            .create("/api/machines", &machine("Bambi", &machine_model_id, &environment_id))
+            .create("/api/machines", &machine("Basil", &machine_model_id, &environment_id))
             .await;
         let uri = format!("/api/machines/{}", created["id"]);
         let (status, _) = app.json("PATCH", &uri, &json!({ "environment_id": unreadable })).await;
@@ -635,19 +635,19 @@ mod tests {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
         let created = app
-            .create("/api/machines", &machine("Bambi", &machine_model_id, &environment_id))
+            .create("/api/machines", &machine("Basil", &machine_model_id, &environment_id))
             .await;
         let other = app
-            .create("/api/machines", &machine("Krakken", &machine_model_id, &environment_id))
+            .create("/api/machines", &machine("Kestrel", &machine_model_id, &environment_id))
             .await;
 
-        let spaced_bambi = machine(" Bambi ", &machine_model_id, &environment_id);
-        let (status, error) = app.json("POST", "/api/machines", &spaced_bambi).await;
+        let spaced_basil = machine(" Basil ", &machine_model_id, &environment_id);
+        let (status, error) = app.json("POST", "/api/machines", &spaced_basil).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
-        let rename = json!({ "nickname": "Bambi" });
+        let rename = json!({ "nickname": "Basil" });
         let (status, error) = app
             .json("PATCH", &format!("/api/machines/{}", other["id"]), &rename)
             .await;

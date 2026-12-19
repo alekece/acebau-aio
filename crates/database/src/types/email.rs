@@ -118,7 +118,7 @@ mod tests {
     #[test]
     fn emails_are_trimmed_and_need_a_local_part_and_a_top_level_domain() {
         for (email, expected) in [
-            (" leroy@leroymerlin.fr ", "leroy@leroymerlin.fr"),
+            (" loft@loftdepot.fr ", "loft@loftdepot.fr"),
             ("contact@café.fr", "contact@café.fr"),
             ("contact@q\u{301}atar.fr", "contact@q\u{301}atar.fr"),
         ] {
@@ -126,16 +126,16 @@ mod tests {
         }
 
         for invalid in [
-            "leroy@",
-            "@leroymerlin.fr",
-            "leroy",
-            "leroy@leroymerlin",
-            "leroy@[127.0.0.1]",
-            "Leroy <leroy@leroymerlin.fr>",
-            "leroy merlin@leroymerlin.fr",
-            "leroy@leroy/merlin.fr",
-            "leroy@-leroymerlin.fr",
-            "leroy@leroymerlin-.fr",
+            "loft@",
+            "@loftdepot.fr",
+            "loft",
+            "loft@loftdepot",
+            "loft@[127.0.0.1]",
+            "Loft <loft@loftdepot.fr>",
+            "loft depot@loftdepot.fr",
+            "loft@loft/depot.fr",
+            "loft@-loftdepot.fr",
+            "loft@loftdepot-.fr",
             "contact@abc\u{5d0}.fr",
             "contact@ex%61mple.com",
             "",
@@ -147,9 +147,9 @@ mod tests {
     #[test]
     fn stored_emails_are_kept_exactly() {
         assert_eq!(
-            Email::try_from_sql("Leroy@LeroyMerlin.fr".to_owned()).unwrap().as_str(),
-            "Leroy@LeroyMerlin.fr"
+            Email::try_from_sql("Loft@LoftDepot.fr".to_owned()).unwrap().as_str(),
+            "Loft@LoftDepot.fr"
         );
-        assert_eq!(Email::try_from_sql(" leroy@leroymerlin.fr".to_owned()), Err(EmailError));
+        assert_eq!(Email::try_from_sql(" loft@loftdepot.fr".to_owned()), Err(EmailError));
     }
 }

@@ -22,14 +22,14 @@ use crate::{
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct FilamentId(pub i64);
 
-/// One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour.
+/// One colour of a brand's range of filament, such as Extrudo PLA Matte Café, unique by brand, kind and colour.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[derive(Patch)]
 #[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct Filament {
-    /// Such as Elegoo.
+    /// Such as Extrudo.
     pub brand: NonBlank,
     /// An entry of the filament kinds, such as PLA Matte.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
@@ -340,7 +340,7 @@ mod tests {
             .await
             .unwrap();
 
-        let filaments = [("Prusa", "Grey"), ("Polymaker", "Silver"), ("Elegoo", "Pearl")].map(|(brand, colour)| {
+        let filaments = [("Printwell", "Grey"), ("Plastica", "Silver"), ("Extrudo", "Pearl")].map(|(brand, colour)| {
             let expected = Filament {
                 brand: name(brand),
                 kind_id: Some(kind_id),
@@ -388,14 +388,14 @@ mod tests {
                 touched(
                     ItemKind::Offer,
                     catalogue.filament_offer,
-                    "Polymaker PLA Silver · Leroy Merlin",
+                    "Plastica PLA Silver · Loft Depot",
                     &[(ItemKind::Filament, 1)],
                     None,
                 ),
                 touched(
                     ItemKind::RecipeLine,
                     catalogue.piece_line,
-                    "Lamp Ondra Desk v1 · DESK-A · DESK-FOOT",
+                    "Lamp Orbit Desk v1 · DESK-A · DESK-FOOT",
                     &[
                         (ItemKind::Product, catalogue.product),
                         (ItemKind::ProductVersion, catalogue.product_version),

@@ -43,7 +43,7 @@ export async function seed(baseUrl: string): Promise<void> {
 	const plastics = created(
 		await api.POST('/api/suppliers', {
 			body: {
-				name: 'Plastiques Bretons',
+				name: 'Plastiques Martin',
 				email: 'contact@example.com',
 				website: 'https://example.com'
 			}
@@ -66,8 +66,8 @@ export async function seed(baseUrl: string): Promise<void> {
 	const model = created(
 		await api.POST('/api/machine-models', {
 			body: {
-				brand: 'Bambu Lab',
-				name: 'X1 Carbon',
+				brand: 'Bolt Lab',
+				name: 'X300 Pro',
 				power_consumption: '350',
 				average_lifetime: '18000000',
 				maintenance_cost: '150'
@@ -117,7 +117,7 @@ export async function seed(baseUrl: string): Promise<void> {
 
 	const filament = created(
 		await api.POST('/api/filaments', {
-			body: { brand: 'Polymaker', colour: 'Blanc coton', shade: '#f4f1ea', kind: { name: 'PLA' } }
+			body: { brand: 'Plastica', colour: 'Blanc coton', shade: '#f4f1ea', kind: { name: 'PLA' } }
 		})
 	);
 	created(

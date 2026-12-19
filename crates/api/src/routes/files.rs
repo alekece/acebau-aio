@@ -294,16 +294,16 @@ mod tests {
     async fn renaming_and_classifying_a_file_preserves_its_content(pool: PgPool) {
         let app = TestApp::new(pool);
 
-        let (status, socle) = app.upload("POST", "/api/files", "ONDRA-SOCLE-M.3mf", MODEL).await;
+        let (status, socle) = app.upload("POST", "/api/files", "ORBIT-SOCLE-M.3mf", MODEL).await;
 
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(socle["name"], "ONDRA-SOCLE-M.3mf");
+        assert_eq!(socle["name"], "ORBIT-SOCLE-M.3mf");
         assert_eq!(socle["file_type"], "model");
         assert_eq!(socle["size"], MODEL.len().to_string());
         assert!(socle["added_at"].is_string());
 
         let (_, abat_jour) = app
-            .upload("POST", "/api/files", "ONDRA-ABAT-JOUR-M.3mf", b"abat-jour")
+            .upload("POST", "/api/files", "ORBIT-ABAT-JOUR-M.3mf", b"abat-jour")
             .await;
         let socle_uri = format!("/api/files/{}", socle["id"]);
         let abat_jour_uri = format!("/api/files/{}", abat_jour["id"]);
@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(headers[header::CONTENT_TYPE], "application/octet-stream");
         assert_eq!(
             headers[header::CONTENT_DISPOSITION],
-            "attachment; filename=\"ONDRA-SOCLE-M.3mf\"; filename*=UTF-8''ONDRA-SOCLE-M.3mf"
+            "attachment; filename=\"ORBIT-SOCLE-M.3mf\"; filename*=UTF-8''ORBIT-SOCLE-M.3mf"
         );
 
         let (status, replaced) = app

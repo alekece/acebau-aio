@@ -516,7 +516,7 @@ mod tests {
                     ..touched(
                         ItemKind::ProductVersionOption,
                         colours.option,
-                        "Lamp Ondra Floor v1 · Couleur",
+                        "Lamp Orbit Floor v1 · Couleur",
                         &version_parents,
                         None,
                     )

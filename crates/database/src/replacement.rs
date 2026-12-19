@@ -480,7 +480,7 @@ mod tests {
 
         let collection = database
             .repository::<ReferentialEntry>()
-            .resolve::<Collections>(&ReferentialEntryRef::Name(name("Ondra")))
+            .resolve::<Collections>(&ReferentialEntryRef::Name(name("Orbit")))
             .await
             .unwrap();
         let collection_replacement = database

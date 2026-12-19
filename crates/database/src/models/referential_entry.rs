@@ -1092,11 +1092,11 @@ mod tests {
             None,
             pla,
             &[
-                cleared(ItemKind::Filament, 2, "Elegoo PLA Pearl", &[], ReferenceField::KindId),
+                cleared(ItemKind::Filament, 2, "Extrudo PLA Pearl", &[], ReferenceField::KindId),
                 cleared(
                     ItemKind::Filament,
                     1,
-                    "Polymaker PLA Silver",
+                    "Plastica PLA Silver",
                     &[],
                     ReferenceField::KindId,
                 ),
@@ -1115,18 +1115,18 @@ mod tests {
 
         assert_eq!(cleared_fields, (None, None, None));
 
-        let ondra = collection_of(&mut database, catalogue.product).await;
+        let orbit = collection_of(&mut database, catalogue.product).await;
 
         assert_deletion_impact_contract::<ReferentialEntry>(
             &mut database,
             None,
-            ondra,
+            orbit,
             &[DeletionImpact {
                 effect: Effect::ReplacementRequired,
                 ..touched(
                     ItemKind::Product,
                     catalogue.product,
-                    "Lamp Ondra Desk",
+                    "Lamp Orbit Desk",
                     &[],
                     Some(ReferenceField::CollectionId),
                 )
@@ -1139,9 +1139,9 @@ mod tests {
     async fn a_replacement_takes_a_term_s_place_unless_it_makes_two_items_alike(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = store_catalogue(&mut database).await;
-        let ondra = collection_of(&mut database, catalogue.product).await;
+        let orbit = collection_of(&mut database, catalogue.product).await;
         let lumen = store_term(&mut database, "collection", "Lumen", Some("LUM")).await;
-        let mira = store_term(&mut database, "collection", "Mira", Some("MIR")).await;
+        let mono = store_term(&mut database, "collection", "Mono", Some("MON")).await;
         let petg = store_term(&mut database, "filament_kind", "PETG+", None).await;
 
         sqlx::query(
@@ -1154,7 +1154,7 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO filaments (brand, kind_id, colour, shade) VALUES ('Polymaker', $1, 'Silver', '#cccccc')",
+            "INSERT INTO filaments (brand, kind_id, colour, shade) VALUES ('Plastica', $1, 'Silver', '#cccccc')",
         )
         .bind(petg)
         .execute(database.executor())
@@ -1167,8 +1167,8 @@ mod tests {
             .unwrap();
 
         for (id, replacement_id, expected) in [
-            (ondra, lumen, (ItemKind::Product, catalogue.product, "Lamp Ondra Desk")),
-            (petg, pla, (ItemKind::Filament, 3, "Polymaker PETG+ Silver")),
+            (orbit, lumen, (ItemKind::Product, catalogue.product, "Lamp Orbit Desk")),
+            (petg, pla, (ItemKind::Filament, 3, "Plastica PETG+ Silver")),
         ] {
             let error = database
                 .repository::<ReferentialEntry>()
@@ -1187,12 +1187,12 @@ mod tests {
             );
         }
 
-        assert_replacement_contract::<ReferentialEntry>(&mut database, ondra, mira, ReferentialEntryId::new(999)).await;
-        assert_eq!(collection_of(&mut database, catalogue.product).await, mira);
+        assert_replacement_contract::<ReferentialEntry>(&mut database, orbit, mono, ReferentialEntryId::new(999)).await;
+        assert_eq!(collection_of(&mut database, catalogue.product).await, mono);
 
         let error = database
             .repository::<ReferentialEntry>()
-            .replace(mira, pla)
+            .replace(mono, pla)
             .await
             .unwrap_err();
 
@@ -1227,7 +1227,7 @@ mod tests {
                 cleared(
                     ItemKind::ProductVersionOption,
                     colours.option,
-                    "Lamp Ondra Floor v1 · Couleur",
+                    "Lamp Orbit Floor v1 · Couleur",
                     &version_parents,
                     ReferenceField::ValueIds,
                 ),

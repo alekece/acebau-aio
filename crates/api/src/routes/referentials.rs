@@ -507,7 +507,7 @@ mod tests {
         let lumiere = create(&app, &collections, json!({ "name": "Lumière" })).await;
         let lumineux = create(&app, &product_categories, json!({ "name": "Lumineux" })).await;
         let electrique = create(&app, &material_categories, json!({ "name": "Électrique" })).await;
-        let ondra = create(&app, &collections, json!({ "name": "Ondra", "code": "ONDRA" })).await;
+        let orbit = create(&app, &collections, json!({ "name": "Orbit", "code": "ORBIT" })).await;
 
         assert_eq!(lumen["name"], "Lumen");
         assert_eq!(lumen["code"], "LUM");
@@ -515,7 +515,7 @@ mod tests {
         assert_eq!(lumiere["code"], "LUM2", "a taken code is numbered");
         assert_eq!(lumineux["code"], "LUM", "each referential has its own codes");
         assert_eq!(electrique["code"], Value::Null, "a plain referential gives no code");
-        assert_eq!(ondra["code"], "ONDRA", "a code given on creation is kept");
+        assert_eq!(orbit["code"], "ORBIT", "a code given on creation is kept");
 
         for name in ["Café", "Blé", "Bleu ciel", "Cachou"] {
             create(&app, &couleur, json!({ "name": name })).await;
@@ -817,7 +817,7 @@ mod tests {
         assert_eq!(
             impact,
             json!([{
-                "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk",
+                "kind": "product", "id": product["id"], "label": "Lamp Orbit Desk",
                 "effect": "replacement_required", "field": "collection_id", "parents": [], "takes": [],
             }])
         );
@@ -842,7 +842,7 @@ mod tests {
             (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 &json!("replacement_required"),
-                &json!([{ "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "parents": [] }])
+                &json!([{ "kind": "product", "id": product["id"], "label": "Lamp Orbit Desk", "parents": [] }])
             ),
             "the products of a collection need another collection first"
         );

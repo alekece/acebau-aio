@@ -1,4 +1,4 @@
--- Printed pieces, each known by a unique reference such as ONDRA-SOCLE-M, and their versions, numbered from 1, each
+-- Printed pieces, each known by a unique reference such as ORBIT-SOCLE-M, and their versions, numbered from 1, each
 -- with its own description and, when it has one, its 3MF file. A piece's current version is one of its own; the check
 -- waits for the end of the transaction, so a piece and its first version are created together. A piece keeps the last
 -- number it gave a version, so a deleted version's number is never given again. Deleting a piece deletes its versions.

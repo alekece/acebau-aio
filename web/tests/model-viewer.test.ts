@@ -10,7 +10,7 @@ async function openPiece(page: Page, api: Client) {
 	const fileId = await upload(api, 'socle-l.3mf', readFileSync('static/samples/sample.3mf'));
 	const piece = created(
 		await api.POST('/api/printed-pieces', {
-			body: { reference: 'ONDRA-SOCLE-L', file_id: fileId }
+			body: { reference: 'ORBIT-SOCLE-L', file_id: fileId }
 		})
 	);
 
@@ -40,7 +40,7 @@ test('previews a 3MF model in 3D, moves it with the pointer and closes back to t
 	await openPiece(page, api);
 	const { dialog, viewer } = await openPreview(page);
 
-	await expect(dialog.getByRole('img', { name: 'ONDRA-SOCLE-L · v1' })).toBeVisible();
+	await expect(dialog.getByRole('img', { name: 'ORBIT-SOCLE-L · v1' })).toBeVisible();
 	await expectRendered(viewer);
 
 	const canvas = viewer.locator('canvas');
@@ -70,7 +70,7 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 	);
 	const product = created(
 		await api.POST('/api/products', {
-			body: { category: { name: 'Lampe' }, collection: { name: 'Ondra' } }
+			body: { category: { name: 'Lampe' }, collection: { name: 'Orbit' } }
 		})
 	);
 
