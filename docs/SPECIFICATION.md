@@ -344,10 +344,10 @@ its own page under it.
 
 ## Settings screen
 
-One page, **Settings**, opened from the bottom of the sidebar, with four tabs: Reference data (Référentiels),
+One page, **Settings**, opened from the bottom of the sidebar, with four tabs: Referentials (Référentiels),
 Products, Machines and Display.
 
-### Reference data
+### Referentials
 
 - Vocabularies and attributes are both **referentials**: lists whose entries, kept in the order they were added,
   each hold a name, unique in its list, and, as the list's shape says, a code for SKUs, unique in its list, and a

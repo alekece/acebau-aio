@@ -117,7 +117,7 @@
 	};
 
 	const tab = new UrlTab({
-		'reference-data': m.settings_tab_reference_data,
+		referentials: m.settings_tab_referentials,
 		products: m.settings_tab_products,
 		machines: m.settings_tab_machines,
 		display: m.settings_tab_display
@@ -506,7 +506,7 @@
 
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
 		<Tabs.List>
-			<Tabs.Trigger value="reference-data">{m.settings_tab_reference_data()}</Tabs.Trigger>
+			<Tabs.Trigger value="referentials">{m.settings_tab_referentials()}</Tabs.Trigger>
 			<Tabs.Trigger value="products">{m.settings_tab_products()}</Tabs.Trigger>
 			<Tabs.Trigger value="machines">{m.settings_tab_machines()}</Tabs.Trigger>
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
@@ -515,7 +515,7 @@
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. A row
 		being added saves once confirmed, and the vocabularies' terms save each field themselves. -->
 		<form class="mt-4" onsubmit={(event) => event.preventDefault()}>
-			<Tabs.Content value="reference-data" class="flex flex-col gap-8">
+			<Tabs.Content value="referentials" class="flex flex-col gap-8">
 				<Section collapsible title={m.settings_vocabularies()}>
 					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
 						<div
