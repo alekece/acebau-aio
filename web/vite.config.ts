@@ -5,12 +5,14 @@ import { sveltekit } from '@sveltejs/kit/vite';
 import { execSync } from 'node:child_process';
 import { defineConfig } from 'vite';
 
-/** The build's version: the one given to the build, else the latest tag or commit, else `dev`. */
+/** The build's version: the one given to the build, else the latest release tag or commit, else `dev`. */
 function version() {
 	if (process.env.ACEBAU_VERSION) return process.env.ACEBAU_VERSION;
 
 	try {
-		return execSync('git describe --tags --always --dirty', { encoding: 'utf8' }).trim();
+		return execSync("git describe --tags --match 'v*' --always --dirty", {
+			encoding: 'utf8'
+		}).trim();
 	} catch {
 		return 'dev';
 	}
