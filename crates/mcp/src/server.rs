@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{net::SocketAddr, sync::Arc};
 
 use axum::Router;
 use rmcp::{
@@ -12,11 +12,16 @@ use rmcp_openapi::{
     spec::{Filter, Filters},
 };
 use tokio::{
-    io::{AsyncRead, AsyncWrite},
+    io::{AsyncRead, AsyncWrite, join, stdin, stdout},
     net::TcpListener,
+    signal::{
+        self,
+        unix::{SignalKind, signal},
+    },
 };
+use url::Url;
 
-use crate::{config::ApiClientConfig, openapi::ApiDocument};
+use crate::{config::Transport, openapi::ApiDocument};
 
 /// The operations sending or returning a file's content.
 const FILE_CONTENT_OPERATIONS: [&str; 2] = ["upload_file", "download_file"];
@@ -27,9 +32,9 @@ const FILE_CONTENT_OPERATIONS: [&str; 2] = ["upload_file", "download_file"];
 pub struct McpServer(Server);
 
 impl McpServer {
-    /// A server with the tools of every operation of the API, calling the API at `config`'s address. Fails when the
-    /// API's OpenAPI description cannot be turned into tools.
-    pub fn new(config: &ApiClientConfig) -> eyre::Result<Self> {
+    /// A server with the tools of every operation of the API, calling the API at `api_url`. Fails when the API's
+    /// OpenAPI description cannot be turned into tools.
+    pub fn new(api_url: Url) -> eyre::Result<Self> {
         let document = ApiDocument::new()?;
         let error_body = document.error_body();
 
@@ -41,7 +46,7 @@ impl McpServer {
 
         let mut server = Server::builder()
             .openapi_spec(document.into())
-            .base_url(config.api_url.clone())
+            .base_url(api_url)
             .filters(filters)
             .response_transformer(Arc::new(error_body))
             .build();
@@ -51,8 +56,29 @@ impl McpServer {
         Ok(Self(server))
     }
 
+    /// Serves MCP over `transport`. Over HTTP, it refuses a request addressed to a host the configuration does not
+    /// allow or sent from a browser page, which carries an `Origin`. Fails when the HTTP address cannot be listened on.
+    pub async fn serve(self, transport: Transport) -> eyre::Result<()> {
+        match transport {
+            Transport::Http(config) => {
+                let listener = TcpListener::bind(SocketAddr::new(config.host, config.port)).await?;
+                let mut terminate = signal(SignalKind::terminate())?;
+
+                let shutdown = async move {
+                    tokio::select! {
+                        _ = signal::ctrl_c() => {}
+                        _ = terminate.recv() => {}
+                    }
+                };
+
+                self.serve_http(listener, &config.allowed_hosts, shutdown).await
+            }
+            Transport::Stdio => self.serve_io(join(stdin(), stdout())).await,
+        }
+    }
+
     /// Serves MCP over `io`, one JSON-RPC message per line, until its input closes.
-    pub async fn serve_io(self, io: impl AsyncRead + AsyncWrite + Send + 'static) -> eyre::Result<()> {
+    async fn serve_io(self, io: impl AsyncRead + AsyncWrite + Send + 'static) -> eyre::Result<()> {
         self.0.serve(io).await?.waiting().await?;
 
         Ok(())
@@ -60,7 +86,7 @@ impl McpServer {
 
     /// Serves MCP over Streamable HTTP at `/mcp` on `listener` until `shutdown` completes, refusing a request
     /// addressed to a host outside `allowed_hosts` or sent from a browser page, which carries an `Origin`.
-    pub async fn serve_http(
+    async fn serve_http(
         self,
         listener: TcpListener,
         allowed_hosts: &[String],
@@ -147,11 +173,7 @@ mod tests {
     impl McpServer {
         /// A server calling the API at `api_url`.
         fn calling(api_url: &str) -> Server {
-            let config = ApiClientConfig {
-                api_url: api_url.parse().unwrap(),
-            };
-
-            McpServer::new(&config).unwrap().0
+            McpServer::new(api_url.parse().unwrap()).unwrap().0
         }
     }
 
@@ -201,10 +223,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_client_over_io_gets_the_api_answer_as_a_tool_error() {
-        let server = McpServer::new(&ApiClientConfig {
-            api_url: MissingSupplierApi::start().await.parse().unwrap(),
-        })
-        .unwrap();
+        let server = McpServer::new(MissingSupplierApi::start().await.parse().unwrap()).unwrap();
 
         let (client_io, server_io) = duplex(1 << 20);
 
@@ -217,10 +236,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_client_over_http_gets_the_api_answer_as_a_tool_error() {
-        let server = McpServer::new(&ApiClientConfig {
-            api_url: MissingSupplierApi::start().await.parse().unwrap(),
-        })
-        .unwrap();
+        let server = McpServer::new(MissingSupplierApi::start().await.parse().unwrap()).unwrap();
 
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();

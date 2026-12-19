@@ -58,7 +58,7 @@ services:
     <<: *runtime
     image: ghcr.io/alekece/acebau-api:staging
     entrypoint: ["acebau-mcp"]
-    command: ["serve"]
+    command: ["http"]
     environment:
       ACEBAU_API_URL: http://api:8080
       ACEBAU_MCP_ALLOWED_HOSTS: ${ACEBAU_STAGING_HOST:?Set the host name or IP address browsers open}

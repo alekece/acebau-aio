@@ -1,17 +1,17 @@
 use std::net::IpAddr;
 
-use clap::Args;
-use url::Url;
+use clap::{Args, Subcommand};
 
-/// The Acebau API the tools call.
-#[derive(Args, Clone)]
-pub struct ApiClientConfig {
-    /// The address of the Acebau API, without its `/api` prefix.
-    #[arg(long, env = "ACEBAU_API_URL", default_value = "http://127.0.0.1:8080")]
-    pub api_url: Url,
+/// How MCP clients reach the server.
+#[derive(Subcommand, Clone)]
+pub enum Transport {
+    /// Serves MCP over Streamable HTTP at `/mcp` until the process is asked to stop.
+    Http(HttpConfig),
+    /// Serves MCP over the standard input and output, one JSON-RPC message per line, until the input closes.
+    Stdio,
 }
 
-/// How the MCP server listens over HTTP, and the API its tools call.
+/// How the MCP server listens over HTTP.
 #[derive(Args, Clone)]
 pub struct HttpConfig {
     /// Address to listen on.
@@ -32,7 +32,4 @@ pub struct HttpConfig {
         default_value = "localhost,127.0.0.1,::1"
     )]
     pub allowed_hosts: Vec<String>,
-
-    #[command(flatten)]
-    pub api: ApiClientConfig,
 }
