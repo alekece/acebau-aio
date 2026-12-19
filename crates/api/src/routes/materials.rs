@@ -85,12 +85,10 @@ impl From<Record<Expanded<Material>>> for MaterialResponse {
     ),
 )]
 pub async fn list_materials(
-    State(mut database): State<Database>,
-    Query(query): Query<PageQuery>,
+    database: State<Database>,
+    query: Query<PageQuery>,
 ) -> Result<Json<MaterialPage>, ErrorResponse> {
-    let materials = database.repository::<Material>().expand().fetch_page(query).await?;
-
-    Ok(Json(materials.map(MaterialResponse::from)))
+    crud::list_expanded::<Material, _>(database, query).await
 }
 
 /// Creates a material. Its category is a material category given by its identifier, or by its name, which the
@@ -108,12 +106,10 @@ pub async fn list_materials(
     ),
 )]
 pub async fn create_material(
-    State(mut database): State<Database>,
-    Json(new): Json<NewMaterial>,
+    database: State<Database>,
+    new: Json<NewMaterial>,
 ) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
-    let material = database.repository::<Material>().expand().insert(&new).await?;
-
-    Ok((StatusCode::CREATED, Json(material.into())))
+    crud::create_expanded::<Material, _>(database, new).await
 }
 
 /// Reads a material.
@@ -129,16 +125,10 @@ pub async fn create_material(
     ),
 )]
 pub async fn get_material(
-    State(mut database): State<Database>,
-    Path(material_id): Path<MaterialId>,
+    database: State<Database>,
+    material_id: Path<MaterialId>,
 ) -> Result<Json<MaterialResponse>, ErrorResponse> {
-    let material = database
-        .repository::<Material>()
-        .expand()
-        .fetch_by_id(material_id)
-        .await?;
-
-    Ok(Json(material.into()))
+    crud::get_expanded::<Material, _>(database, material_id).await
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. A category given by a name

@@ -370,7 +370,7 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from("{"))
             .unwrap();
-        let (status, _, error) = app.send(request).await;
+        let (status, _, error) = app.send_json(request).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");

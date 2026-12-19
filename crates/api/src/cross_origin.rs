@@ -78,7 +78,7 @@ mod tests {
                 body_polls.fetch_add(1, Ordering::Relaxed);
             }));
 
-            let (status, _, body) = app.send(request).await;
+            let (status, _, body) = app.send_json(request).await;
 
             assert_eq!(status, StatusCode::FORBIDDEN, "{site}");
             assert_eq!(body["code"], "cross_origin_request", "{site}");
@@ -91,7 +91,7 @@ mod tests {
         assert_eq!(fs::read_dir(app.storage_dir()).unwrap().count(), 0);
 
         for site in [Some("same-origin"), None] {
-            let (status, _, body) = app.send(upload_from(site)).await;
+            let (status, _, body) = app.send_json(upload_from(site)).await;
 
             assert_eq!(status, StatusCode::CREATED, "{site:?}: {body}");
         }
