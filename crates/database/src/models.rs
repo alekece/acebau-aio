@@ -56,7 +56,6 @@ pub use crate::models::{
     product_variant::{
         NewProductVariant, ProductVariant, ProductVariantContext, ProductVariantCopy, ProductVariantError,
         ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, SkuPreview,
-        SkuPreviewRequest,
     },
     product_version::{
         NewProductVersion, ProductVersion, ProductVersionError, ProductVersionFilter, ProductVersionId,
@@ -77,9 +76,9 @@ pub use crate::models::{
         ReferentialPatch, ReferentialShape,
     },
     referential_entry::{
-        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryDeletionQuery, ReferentialEntryError,
-        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch,
-        ReferentialEntryRef, ReferentialEntryShape,
+        AnyReferential, NewReferentialEntry, ReferentialEntry, ReferentialEntryError, ReferentialEntryFilter,
+        ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch, ReferentialEntryRef,
+        ReferentialEntryShape,
     },
     settings::{
         PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,

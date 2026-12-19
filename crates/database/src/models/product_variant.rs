@@ -22,7 +22,7 @@ use crate::{
         File, FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
         ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
     },
-    types::{NonNegative, Positive, Sku, SkuPattern},
+    types::{NonNegative, Positive, Sku},
 };
 
 /// Why a variant of a product version breaks a rule.
@@ -192,22 +192,6 @@ pub enum SkuPreview {
     ValuesTaken { sku: Sku },
     /// They make none: an option of the version lacks its value, or the pattern makes a blank SKU.
     None,
-}
-
-/// The values of a variant whose SKU to preview, the pattern to make it from, and the variant to leave out of the
-/// checks.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct SkuPreviewRequest {
-    /// The variant's values, at most one of each option of the version that uses values.
-    pub values: Vec<ProductVariantValue>,
-    /// The pattern to make the SKU from instead of the settings' one.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub pattern: Option<SkuPattern>,
-    /// A variant of the version whose values and SKU the checks leave out, such as the one these values are for.
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub excluded_variant_id: Option<ProductVariantId>,
 }
 
 /// Which variants of product versions to find: every one, or only those of a version, taking a value of an option,

@@ -264,15 +264,6 @@ impl ReferentialEntryFilter {
     }
 }
 
-/// What takes the place of an entry being deleted.
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
-pub struct ReferentialEntryDeletionQuery {
-    /// Another entry of the same referential, which every item referring to the deleted entry takes instead.
-    pub replacement_id: Option<ReferentialEntryId>,
-}
-
 /// How many items use an entry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, FromRow)]
 pub struct ReferentialEntryMetadata {

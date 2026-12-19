@@ -7,13 +7,13 @@ use acebau_database::{
         Collections, Filament, FileId, FileTypes, Material, NewProduct, NewProductVariant, NewProductVersion,
         NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductCategories,
         ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
-        ProductVariantId, ProductVariantPatch, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
-        ProductVersionFilePatch, ProductVersionFilter, ProductVersionId, ProductVersionOption,
-        ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptionsExt,
-        ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
-        ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema, SkuPreview, SkuPreviewRequest,
+        ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion, ProductVersionFile,
+        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
+        ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
+        RecipeLinePatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema, SkuPreview,
     },
-    types::{NonBlank, SkuBuilder},
+    types::{NonBlank, SkuBuilder, SkuPattern},
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
         ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter,
@@ -32,6 +32,20 @@ type ProductVersionFileRecord = Record<ProductVersionFile>;
 type ProductVersionOptionRecord = Record<ProductVersionOption>;
 type ProductVariantRecord = Record<ProductVariant>;
 type RecipeLineRecord = Record<RecipeLine>;
+
+/// The values of a variant whose SKU to preview, the pattern to make it from, and the variant to leave out of the
+/// checks.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, ToSchema)]
+pub struct SkuPreviewRequest {
+    /// The variant's values, at most one of each option of the version that uses values.
+    pub values: Vec<ProductVariantValue>,
+    /// The pattern to make the SKU from instead of the settings' one.
+    #[serde(default)]
+    pub pattern: Option<SkuPattern>,
+    /// A variant of the version whose values and SKU the checks leave out, such as the one these values are for.
+    #[serde(default)]
+    pub excluded_variant_id: Option<ProductVariantId>,
+}
 
 /// The fields of a product to change; a field left out keeps its value, and `null` clears the name with its code.
 #[derive(Debug, Default, Clone, PartialEq, Eq, Deserialize, ToSchema)]

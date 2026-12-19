@@ -4,9 +4,8 @@
 use acebau_database::{
     Connection, Database, DeletionImpact, Expanded, IsolationLevel, Record,
     models::{
-        NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryDeletionQuery,
-        ReferentialEntryFilter, ReferentialEntryId, ReferentialEntryPatch, ReferentialId, ReferentialKind,
-        ReferentialPatch, ReferentialShape,
+        NewReferential, NewReferentialEntry, Referential, ReferentialEntry, ReferentialEntryFilter, ReferentialEntryId,
+        ReferentialEntryPatch, ReferentialId, ReferentialKind, ReferentialPatch, ReferentialShape,
     },
     types::{Code, NonBlank, Shade},
 };
@@ -25,6 +24,14 @@ pub struct ReferentialResponse {
     pub shape: ReferentialShape,
     /// How many entries it holds.
     pub size: u64,
+}
+
+/// What takes the place of an entry being deleted.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ReferentialEntryDeletionQuery {
+    /// Another entry of the same referential, which every item referring to the deleted entry takes instead.
+    pub replacement_id: Option<ReferentialEntryId>,
 }
 
 impl From<Record<Expanded<Referential>>> for ReferentialResponse {
