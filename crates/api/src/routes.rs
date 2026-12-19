@@ -25,7 +25,7 @@ use crate::{
     cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
-    retry::retry_deadlocks,
+    retry::DeadlockRetryLayer,
 };
 
 /// Every route of the API and its OpenAPI description.
@@ -219,7 +219,7 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
-            .layer(middleware::from_fn(retry_deadlocks))
+            .layer(DeadlockRetryLayer)
             .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)

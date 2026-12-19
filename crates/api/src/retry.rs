@@ -1,17 +1,21 @@
 //! Requests sent again when the database undid them to break a deadlock.
 
-use std::{convert::Infallible, time::Duration};
+use std::{
+    convert::Infallible,
+    task::{Context, Poll},
+    time::Duration,
+};
 
 use axum::{
-    body::{Body, Bytes, HttpBody},
+    body::{Body, Bytes},
     extract::Request,
-    middleware::Next,
     response::{IntoResponse, Response},
 };
+use futures_util::{StreamExt, future::BoxFuture, stream};
 use http_body_util::BodyExt;
 use tokio::time::{self, Sleep};
 use tower::{
-    ServiceBuilder, ServiceExt,
+    Layer, Service, ServiceBuilder, ServiceExt,
     retry::Policy,
     util::rng::{HasherRng, Rng},
 };
@@ -22,7 +26,7 @@ use crate::response::{ErrorCode, ErrorResponse};
 const ATTEMPTS: usize = 3;
 
 /// The largest body a request is sent again with: 2 MiB, what the routes that read their whole body accept.
-const REPLAYABLE_BODY_SIZE: u64 = 2 * 1024 * 1024;
+const REPLAYABLE_BODY_SIZE: usize = 2 * 1024 * 1024;
 
 /// The shortest wait before sending a request again; each wait lasts up to twice as long.
 const SHORTEST_DELAY: Duration = Duration::from_millis(10);
@@ -66,36 +70,92 @@ impl Policy<Request<Bytes>, Response, Infallible> for DeadlockRetry {
     }
 }
 
-/// Answers `request`, sent up to three times while the database undoes it to break a deadlock; the client receives
-/// [`ErrorCode::ConflictRetry`] only when every attempt was undone. A request whose body may exceed 2 MiB, or has no
-/// announced size, is sent once.
-pub async fn retry_deadlocks(request: Request, next: Next) -> Response {
-    let replayable = request
-        .body()
-        .size_hint()
-        .upper()
-        .is_some_and(|size| size <= REPLAYABLE_BODY_SIZE);
+/// A request body, read whole when it is small enough to be sent again.
+enum ReadBody {
+    /// The whole body, of at most 2 MiB.
+    Replayable(Bytes),
+    /// A larger body, as it is sent.
+    Streamed(Body),
+}
 
-    if !replayable {
-        return next.run(request).await;
+impl ReadBody {
+    /// Reads `body` until its end or until it exceeds 2 MiB. Fails when the body cannot be read.
+    async fn read(mut body: Body) -> Result<Self, axum::Error> {
+        let mut read = Vec::new();
+
+        while let Some(frame) = body.frame().await.transpose()? {
+            let Ok(data) = frame.into_data() else {
+                continue;
+            };
+
+            read.extend_from_slice(&data);
+
+            if read.len() > REPLAYABLE_BODY_SIZE {
+                let read = stream::once(async { Ok(Bytes::from(read)) });
+
+                return Ok(Self::Streamed(Body::from_stream(read.chain(body.into_data_stream()))));
+            }
+        }
+
+        Ok(Self::Replayable(Bytes::from(read)))
+    }
+}
+
+/// Answers each request, sent up to three times while the database undoes it to break a deadlock; the client
+/// receives [`ErrorCode::ConflictRetry`] only when every attempt was undone. A request whose body exceeds 2 MiB is
+/// sent once, and one whose body cannot be read answers [`ErrorCode::InvalidInput`].
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DeadlockRetryLayer;
+
+impl<S> Layer<S> for DeadlockRetryLayer {
+    type Service = DeadlockRetryService<S>;
+
+    fn layer(&self, inner: S) -> Self::Service {
+        DeadlockRetryService { inner }
+    }
+}
+
+/// The service [`DeadlockRetryLayer`] wraps around `S`.
+#[derive(Debug, Clone)]
+pub struct DeadlockRetryService<S> {
+    inner: S,
+}
+
+impl<S> Service<Request> for DeadlockRetryService<S>
+where
+    S: Service<Request, Response = Response, Error = Infallible> + Clone + Send + 'static,
+    S::Future: Send,
+{
+    type Response = Response;
+    type Error = Infallible;
+    type Future = BoxFuture<'static, Result<Response, Infallible>>;
+
+    fn poll_ready(&mut self, _cx: &mut Context<'_>) -> Poll<Result<(), Infallible>> {
+        Poll::Ready(Ok(()))
     }
 
-    let (parts, body) = request.into_parts();
+    fn call(&mut self, request: Request) -> Self::Future {
+        let inner = self.inner.clone();
 
-    let Ok(body) = body.collect().await else {
-        return ErrorResponse::invalid_input()
-            .with_context("the request body could not be read")
-            .into_response();
-    };
+        Box::pin(async move {
+            let (parts, body) = request.into_parts();
 
-    let Ok(response) = ServiceBuilder::new()
-        .retry(DeadlockRetry::default())
-        .map_request(|request: Request<Bytes>| request.map(Body::from))
-        .service(next)
-        .oneshot(Request::from_parts(parts, body.to_bytes()))
-        .await;
-
-    response
+            match ReadBody::read(body).await {
+                Ok(ReadBody::Replayable(body)) => {
+                    ServiceBuilder::new()
+                        .retry(DeadlockRetry::default())
+                        .map_request(|request: Request<Bytes>| request.map(Body::from))
+                        .service(inner)
+                        .oneshot(Request::from_parts(parts, body))
+                        .await
+                }
+                Ok(ReadBody::Streamed(body)) => inner.oneshot(Request::from_parts(parts, body)).await,
+                Err(_) => Ok(ErrorResponse::invalid_input()
+                    .with_context("the request body could not be read")
+                    .into_response()),
+            }
+        })
+    }
 }
 
 #[cfg(test)]
@@ -106,7 +166,6 @@ mod tests {
         Router,
         extract::{DefaultBodyLimit, State},
         http::StatusCode,
-        middleware,
         routing::post,
     };
 
@@ -127,7 +186,7 @@ mod tests {
             Router::new()
                 .route("/", post(answer))
                 .layer(DefaultBodyLimit::disable())
-                .layer(middleware::from_fn(retry_deadlocks))
+                .layer(DeadlockRetryLayer)
                 .with_state(self.clone())
         }
 
@@ -148,6 +207,11 @@ mod tests {
         answers.remove(0).into_response()
     }
 
+    /// A body sent in `chunks`, without announcing its size.
+    fn chunked<const N: usize>(chunks: [impl Into<Bytes> + Send + 'static; N]) -> Body {
+        Body::from_stream(stream::iter(chunks.map(|chunk| Ok::<_, Infallible>(chunk.into()))))
+    }
+
     async fn send(router: Router, body: Body) -> (StatusCode, Option<ErrorCode>) {
         let response = router.oneshot(Request::post("/").body(body).unwrap()).await.unwrap();
 
@@ -159,7 +223,7 @@ mod tests {
         let attempts = Attempts::default();
         let router = attempts.router(vec![ErrorResponse::conflict_retry()]);
 
-        let (status, _) = send(router, Body::from("socle")).await;
+        let (status, _) = send(router, chunked(["so", "cle"])).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(attempts.bodies(), ["socle", "socle"]);
@@ -192,14 +256,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_request_with_a_larger_body_is_sent_once() {
+    async fn a_request_with_a_larger_body_is_sent_once_whole() {
         let attempts = Attempts::default();
         let router = attempts.router(vec![ErrorResponse::conflict_retry()]);
-        let body = vec![0; REPLAYABLE_BODY_SIZE as usize + 1];
+        let chunk = vec![0; REPLAYABLE_BODY_SIZE / 2 + 1];
 
-        let (status, code) = send(router, Body::from(body)).await;
+        let (status, code) = send(router, chunked([chunk.clone(), chunk.clone(), chunk])).await;
 
         assert_eq!((status, code), (StatusCode::CONFLICT, Some(ErrorCode::ConflictRetry)));
-        assert_eq!(attempts.bodies().len(), 1);
+        assert_eq!(
+            attempts.bodies().iter().map(Bytes::len).collect::<Vec<_>>(),
+            [3 * (REPLAYABLE_BODY_SIZE / 2 + 1)]
+        );
     }
 }
