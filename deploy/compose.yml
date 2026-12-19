@@ -76,7 +76,7 @@ services:
     ports:
       - "${ACEBAU_BIND_ADDRESS:?Set the address to listen on}:${ACEBAU_HTTPS_PORT:-443}:443"
     configs:
-      - source: caddyfile
+      - source: caddy
         target: /etc/caddy/Caddyfile
     volumes:
       - caddy:/data
@@ -93,24 +93,8 @@ configs:
   api:
     file: ./config.toml
 
-  caddyfile:
-    content: |
-      {
-      	admin off
-      	persist_config off
-      	auto_https disable_redirects
-      	# The certificate served to clients that send no server name.
-      	default_sni {$$ACEBAU_STAGING_HOST}
-      }
-
-      https://{$$ACEBAU_STAGING_HOST} {
-      	tls internal
-      	reverse_proxy web:8080
-      }
-
-      http://:8081 {
-      	respond /health 200
-      }
+  caddy:
+    file: ./Caddyfile
 
 # Named volumes, created on the first start and kept when the stack stops. The Caddy volume holds its certificate
 # authority.

@@ -21,6 +21,7 @@ Created on the first start under these names, then reused.
 - `acebau-staging-storage`, or `ACEBAU_STORAGE_VOLUME`: the content of stored files.
 - `acebau-staging-caddy`, or `ACEBAU_CADDY_VOLUME`: Caddy's data, with its certificate authority.
 
-## API settings
+## Configuration files
 
-`config.toml`, mounted at `/etc/acebau/config.toml`; the database URL comes from `ACEBAU_DATABASE_URL`.
+- `config.toml`: the API's settings; its database URL comes from `ACEBAU_DATABASE_URL`.
+- `Caddyfile`: the HTTPS proxy's configuration, for `ACEBAU_STAGING_HOST`.
