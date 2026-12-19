@@ -1649,24 +1649,32 @@ export interface components {
 			| {
 					/** @enum {string} */
 					kind: 'printed_piece_model';
+					/** @description What names the piece version to a person, such as `ONDRA-SOCLE-L v1`. */
+					label: string;
 					printed_piece_id: components['schemas']['PrintedPieceId'];
 					printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
 			  }
 			| {
 					/** @enum {string} */
 					kind: 'product_model';
+					/** @description What names the product version to a person, such as `Lampe Ondra Mira v2`. */
+					label: string;
 					product_id: components['schemas']['ProductId'];
 					product_version_id: components['schemas']['ProductVersionId'];
 			  }
 			| {
 					/** @enum {string} */
 					kind: 'product_attachment';
+					/** @description What names the product version to a person, such as `Lampe Ondra Mira v2`. */
+					label: string;
 					product_id: components['schemas']['ProductId'];
 					product_version_id: components['schemas']['ProductVersionId'];
 			  }
 			| {
 					/** @enum {string} */
 					kind: 'variant_photo';
+					/** @description What names the variant to a person: its SKU. */
+					label: string;
 					product_id: components['schemas']['ProductId'];
 					product_variant_id: components['schemas']['ProductVariantId'];
 					product_version_id: components['schemas']['ProductVersionId'];
