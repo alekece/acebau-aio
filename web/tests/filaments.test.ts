@@ -349,3 +349,36 @@ test('says why a filament request failed from its error code', async ({ page, ap
 	await page.goto('/components/filaments/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
 });
+
+test('waits for filament kinds and choices when those requests arrive late', async ({
+	page,
+	api
+}) => {
+	await seedFilaments(api, [cafe]);
+
+	await page.route('**/api/referentials/*/entries', async (route) => {
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		await route.continue();
+	});
+	await page.route('**/api/filaments/colours', async (route) => {
+		await new Promise((resolve) => setTimeout(resolve, 250));
+		await route.continue();
+	});
+
+	await page.goto(LIST);
+	await rows(page).first().getByRole('button', { name: 'Supprimer' }).click();
+
+	const confirmation = page.getByRole('alertdialog');
+
+	await expect(confirmation).toContainText('Marque Alpha PLA Matte Café');
+	await confirmation.getByRole('button', { name: 'Annuler' }).click();
+
+	await page.getByRole('button', { name: 'Nouveau filament' }).click();
+
+	const dialog = page.getByRole('dialog', { name: 'Nouveau filament' });
+
+	await choose(page, '#filament-brand', 'Marque Gamma');
+	await choose(page, '#filament-kind', 'PLA');
+	await choose(page, '#filament-colour', 'Café');
+	await expect(dialog.locator('#filament-shade')).toHaveValue('#6f4e37');
+});

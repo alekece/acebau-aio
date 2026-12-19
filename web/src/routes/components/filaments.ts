@@ -44,15 +44,18 @@ export function listFilamentKinds() {
 }
 
 /** What a filament's fields pick from: the brands and colours filaments already use, and the kinds `kinds`. */
-export async function listFilamentChoices(kinds: Entry[]): Promise<FilamentChoices> {
-	const [brands, colours] = await Promise.all([
+export async function listFilamentChoices(
+	kinds: Entry[] | Promise<Entry[]>
+): Promise<FilamentChoices> {
+	const [entries, brands, colours] = await Promise.all([
+		kinds,
 		ApiError.unwrap(api.GET('/api/filaments/brands')),
 		ApiError.unwrap(api.GET('/api/filaments/colours'))
 	]);
 
 	return {
 		brands: brands.map((brand) => brand.name),
-		kinds: kinds.map((kind) => kind.name),
+		kinds: entries.map((kind) => kind.name),
 		colours
 	};
 }
