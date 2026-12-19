@@ -398,6 +398,7 @@ mod tests {
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; \
              filename=\"replacement.3mf\"\r\n\r\nreplacement\r\n--{boundary}"
         );
+
         let request = Request::builder()
             .method("POST")
             .uri("/api/files")
@@ -437,6 +438,7 @@ mod tests {
             [&files[0]["duplicate"], &files[1]["duplicate"], &files[2]["duplicate"]],
             [&json!(true), &json!(true), &json!(false)]
         );
+
         let key: String = sqlx::query_scalar("SELECT storage_key FROM files WHERE id=$1")
             .bind(first.as_i64().unwrap())
             .fetch_one(&pool)
@@ -444,6 +446,7 @@ mod tests {
             .unwrap();
 
         fs::remove_file(app.storage_dir().join(key)).unwrap();
+
         let uri = format!("/api/files/{first}");
         let (_, detail) = app.get(&uri).await;
 
@@ -452,6 +455,7 @@ mod tests {
             app.json("PATCH", &uri, &json!({"name":"renamed"})).await.0,
             StatusCode::NOT_FOUND
         );
+
         let (_, files) = app.get("/api/files").await;
 
         assert_eq!(files[0]["missing_content"], true);
@@ -496,6 +500,7 @@ mod tests {
         let app = TestApp::new(pool.clone());
         let model = app.upload_file("model.3mf", MODEL).await;
         let uri = format!("/api/files/{model}");
+
         let piece = app
             .create("/api/printed-pieces", &json!({"reference":"Original","file_id":model}))
             .await;
@@ -511,6 +516,7 @@ mod tests {
         assert_ne!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
         assert_eq!(app.get(&uri).await.1["missing_content"], true);
         assert_eq!(app.download(&format!("{uri}/content")).await.0, StatusCode::NOT_FOUND);
+
         let (status, error) = app
             .json(
                 "POST",

@@ -216,6 +216,7 @@ impl Files {
     /// The file `id` with its content. Fails with not found when the file does not exist.
     pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, tokio::fs::File), ErrorResponse> {
         let file = self.database.repository::<File>().fetch_by_id(id).await?;
+
         let content = Self::content(&self.storage, &file)
             .await?
             .ok_or_else(ErrorResponse::not_found)?;

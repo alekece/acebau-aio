@@ -115,10 +115,13 @@ pub async fn create_printed_piece(
     Json(new): Json<NewPrintedPiece>,
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     files
         .check_selection(&mut transaction, new.file_id, FileField::PrintedModel)
         .await?;
+
     let piece = transaction.repository::<PrintedPiece>().expand().insert(&new).await?;
+
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(piece.into())))
@@ -316,14 +319,17 @@ pub async fn update_printed_piece_version(
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     files
         .check_selection(&mut transaction, patch.file_id.flatten(), FileField::PrintedModel)
         .await?;
+
     let version = transaction
         .repository::<PrintedPieceVersion>()
         .child(printed_piece_id)
         .patch(printed_piece_version_id, patch)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(version))
@@ -613,6 +619,7 @@ mod tests {
 
         let uri = format!("/api/printed-pieces/{}/versions", piece["id"]);
         let body = json!({"copy_from":piece["current_version"]["id"]});
+
         let (status, copy) = tokio::time::timeout(Duration::from_secs(2), app.json("POST", &uri, &body))
             .await
             .expect("another reference must not block a copy");
@@ -706,6 +713,7 @@ mod tests {
         assert_eq!(stored_contents(&app), 1, "nothing is stored twice");
 
         let corrected = app.upload_file("corrected.3mf", b"fixed").await;
+
         let (status, copy) = app
             .json(
                 "PATCH",

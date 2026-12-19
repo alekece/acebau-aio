@@ -434,6 +434,7 @@ pub async fn update_product_version(
     Json(patch): Json<ProductVersionPatch>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     files
         .check_selection(
             &mut transaction,
@@ -441,11 +442,13 @@ pub async fn update_product_version(
             FileField::AssembledModel,
         )
         .await?;
+
     let record = transaction
         .repository::<ProductVersion>()
         .child(product_id)
         .patch(product_version_id, patch)
         .await?;
+
     transaction.commit().await?;
 
     Ok(Json(record))
@@ -639,6 +642,7 @@ pub async fn add_product_version_file(
     Json(new): Json<NewProductVersionFile>,
 ) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     files
         .check_selection(&mut transaction, Some(new.file_id), FileField::Attachment)
         .await?;
@@ -684,6 +688,7 @@ pub async fn update_product_version_file(
     Json(patch): Json<ProductVersionFilePatchRequest>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     files
         .check_selection(&mut transaction, patch.file_id, FileField::Attachment)
         .await?;
@@ -693,6 +698,7 @@ pub async fn update_product_version_file(
         .child(product_id)
         .lock(product_version_id)
         .await?;
+
     let attachment = transaction
         .repository::<ProductVersionFile>()
         .attachment(product_version_id, file_id)
@@ -745,6 +751,7 @@ pub async fn delete_product_version_file(
         .child(product_id)
         .lock(product_version_id)
         .await?;
+
     let attachment = transaction
         .repository::<ProductVersionFile>()
         .attachment(product_version_id, file_id)
@@ -999,6 +1006,7 @@ pub async fn add_product_variant(
     Json(new): Json<NewProductVariant>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     files
         .check_selection(&mut transaction, new.photo_file_id, FileField::Photo)
         .await?;
@@ -1284,6 +1292,7 @@ pub async fn update_product_variant(
     Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
+
     files
         .check_selection(&mut transaction, patch.photo_file_id.flatten(), FileField::Photo)
         .await?;
@@ -2347,6 +2356,7 @@ mod tests {
         );
 
         let replacement = app.upload_file("Notice Ondra v2.pdf", b"%PDF notice v2").await;
+
         let (status, attachment) = app
             .json(
                 "PATCH",
@@ -2464,6 +2474,7 @@ mod tests {
         );
 
         let file_types = app.referential("file_type").await;
+
         let impacts = app
             .touched(&format!("{file_types}/entries/{}", retyped["file_type_id"]))
             .await;
@@ -2515,6 +2526,7 @@ mod tests {
         assert_eq!(other_version.1["id"], notice["id"]);
 
         let file_types = app.referential("file_type").await;
+
         let impacts = app
             .touched(&format!("{file_types}/entries/{}", notice["file_type_id"]))
             .await;
