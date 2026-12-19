@@ -100,14 +100,14 @@ where
                     continue;
                 };
 
-                read.extend_from_slice(&data);
-
-                if read.len() > max_body_size {
-                    let read = stream::once(async { Ok(Bytes::from(read)) });
+                if read.len() + data.len() > max_body_size {
+                    let read = stream::iter([Ok(Bytes::from(read)), Ok(data)]);
                     let body = Body::from_stream(read.chain(body.into_data_stream()));
 
                     return inner.oneshot(Request::from_parts(parts, body)).await;
                 }
+
+                read.extend_from_slice(&data);
             }
 
             let read = Bytes::from(read);
