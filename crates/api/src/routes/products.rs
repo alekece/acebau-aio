@@ -1758,26 +1758,26 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn products_grow_the_referentials_and_code_their_names(pool: PgPool) {
         let app = TestApp::new(pool);
-        let mira = create(
+        let mono = create(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "Mira" }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "Mono" }),
         )
         .await;
 
-        assert_eq!(mira["name"], "Mira");
-        assert_eq!(mira["code"], "MIR");
-        assert_eq!(entries(&app, "collection").await, [json!(["Ondra", "OND", 1])]);
+        assert_eq!(mono["name"], "Mono");
+        assert_eq!(mono["code"], "MON");
+        assert_eq!(entries(&app, "collection").await, [json!(["Orbit", "ORB", 1])]);
         assert_eq!(entries(&app, "product_category").await, [json!(["Lampe", "LAM", 1])]);
 
-        let mirage = create(
+        let monolith = create(
             &app,
-            json!({ "category": { "id": mira["category_id"] }, "collection": { "name": "Ondra" }, "name": "Mirage" }),
+            json!({ "category": { "id": mono["category_id"] }, "collection": { "name": "Orbit" }, "name": "Monolith" }),
         )
         .await;
 
-        assert_eq!(mirage["code"], "MIR2", "a code another product has is numbered");
+        assert_eq!(monolith["code"], "MON2", "a code another product has is numbered");
         assert_eq!(
-            mirage["collection_id"], mira["collection_id"],
+            monolith["collection_id"], mono["collection_id"],
             "a known name takes its entry"
         );
 
@@ -1789,21 +1789,21 @@ mod tests {
 
         assert_eq!((&unnamed["name"], &unnamed["code"]), (&Value::Null, &Value::Null));
 
-        let uri = format!("/api/products/{}", mira["id"]);
+        let uri = format!("/api/products/{}", mono["id"]);
         let (status, renamed) = app.json("PATCH", &uri, &json!({ "name": "Mirabelle" })).await;
 
         assert_eq!(status, StatusCode::OK, "{renamed}");
-        assert_eq!(renamed["code"], "MIR", "a renamed product keeps its code");
+        assert_eq!(renamed["code"], "MON", "a renamed product keeps its code");
 
         let (status, cleared) = app.json("PATCH", &uri, &json!({ "name": null })).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!((&cleared["name"], &cleared["code"]), (&Value::Null, &Value::Null));
 
-        let (status, named) = app.json("PATCH", &uri, &json!({ "name": "Miroir" })).await;
+        let (status, named) = app.json("PATCH", &uri, &json!({ "name": "Monotone" })).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(named["code"], "MIR", "a freed code is given again");
+        assert_eq!(named["code"], "MON", "a freed code is given again");
 
         let (status, list) = app.get("/api/products").await;
         let codes: Vec<_> = list["records"]
@@ -1816,7 +1816,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(
             codes,
-            [json!(null), json!("MIR2"), json!("MIR")],
+            [json!(null), json!("MON2"), json!("MON")],
             "products are ordered by category, collection then name"
         );
     }
@@ -1824,15 +1824,15 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_category_and_a_collection_hold_one_product_without_a_name(pool: PgPool) {
         let app = TestApp::new(pool);
-        let ondra = json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } });
+        let orbit = json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } });
 
-        create(&app, ondra.clone()).await;
+        create(&app, orbit.clone()).await;
 
-        let (status, error) = app.json("POST", "/api/products", &ondra).await;
+        let (status, error) = app.json("POST", "/api/products", &orbit).await;
 
         assert_eq!(status, StatusCode::CONFLICT, "{error}");
 
-        let named = json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "Mira" });
+        let named = json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "Mono" });
 
         create(&app, named.clone()).await;
 
@@ -1842,7 +1842,7 @@ mod tests {
 
         let other = create(
             &app,
-            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Orbit" } }),
         )
         .await;
 
@@ -1852,23 +1852,23 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn products_count_in_the_uses_of_their_entries_and_follow_their_renames_and_deletion(pool: PgPool) {
         let app = TestApp::new(pool);
-        let mira = create(
+        let mono = create(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "Mira" }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "Mono" }),
         )
         .await;
         let collection_uri = format!(
             "{}/entries/{}",
             app.referential("collection").await,
-            mira["collection_id"]
+            mono["collection_id"]
         );
         let category_uri = format!(
             "{}/entries/{}",
             app.referential("product_category").await,
-            mira["category_id"]
+            mono["category_id"]
         );
 
-        let (status, renamed) = app.json("PATCH", &collection_uri, &json!({ "name": "Ondine" })).await;
+        let (status, renamed) = app.json("PATCH", &collection_uri, &json!({ "name": "Orbital" })).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(renamed["uses"], 1, "a rename keeps the uses");
@@ -1876,23 +1876,23 @@ mod tests {
         for uri in [&collection_uri, &category_uri] {
             assert_eq!(
                 app.touched(uri).await,
-                [("product".to_owned(), mira["id"].as_i64().unwrap())]
+                [("product".to_owned(), mono["id"].as_i64().unwrap())]
             );
         }
 
-        let product_uri = format!("/api/products/{}", mira["id"]);
+        let product_uri = format!("/api/products/{}", mono["id"]);
         let (status, moved) = app
             .json("PATCH", &product_uri, &json!({ "collection": { "name": "Lumen" } }))
             .await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_ne!(moved["collection_id"], mira["collection_id"]);
+        assert_ne!(moved["collection_id"], mono["collection_id"]);
         assert_eq!(
             entries(&app, "collection").await,
-            [json!(["Ondine", "OND", 0]), json!(["Lumen", "LUM", 1])]
+            [json!(["Orbital", "ORB", 0]), json!(["Lumen", "LUM", 1])]
         );
 
-        for replacement in [&mira["collection_id"], &mira["category_id"]] {
+        for replacement in [&mono["collection_id"], &mono["category_id"]] {
             let (status, error) = app
                 .delete(&format!("{category_uri}?replacement_id={replacement}"))
                 .await;
@@ -1904,7 +1904,7 @@ mod tests {
             );
         }
 
-        assert_eq!(app.get(&product_uri).await.1["category_id"], mira["category_id"]);
+        assert_eq!(app.get(&product_uri).await.1["category_id"], mono["category_id"]);
 
         let (status, applique) = app
             .json(
@@ -1958,10 +1958,10 @@ mod tests {
         };
 
         for body in [
-            json!({ "collection": { "name": "Ondra" } }),
+            json!({ "collection": { "name": "Orbit" } }),
             json!({ "category": { "name": "Lampe" } }),
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": " " }),
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "42" }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": " " }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "42" }),
             json!({ "category": { "name": "Lampe" }, "collection": null }),
         ] {
             let (status, error) = app.json("POST", "/api/products", &body).await;
@@ -1970,7 +1970,7 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{body}");
         }
 
-        let body = json!({ "category": { "id": material_category["id"] }, "collection": { "name": "Ondra" } });
+        let body = json!({ "category": { "id": material_category["id"] }, "collection": { "name": "Orbit" } });
         let (status, error) = app.json("POST", "/api/products", &body).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1982,7 +1982,7 @@ mod tests {
 
         let product = create(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let uri = format!("/api/products/{}", product["id"]);
@@ -2029,16 +2029,16 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_new_version_starts_from_the_current_one_and_becomes_current(pool: PgPool) {
         let app = TestApp::new(pool);
-        let ondra = create(
+        let orbit = create(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
-        let product_uri = format!("/api/products/{}", ondra["id"]);
+        let product_uri = format!("/api/products/{}", orbit["id"]);
         let versions_uri = format!("{product_uri}/versions");
 
         assert_eq!(
-            (&ondra["current_version_id"], &ondra["last_version_number"]),
+            (&orbit["current_version_id"], &orbit["last_version_number"]),
             (&Value::Null, &Value::Null),
             "a product starts without a version"
         );
@@ -2304,12 +2304,12 @@ mod tests {
         json!({ "price": price, "labour_time": "1800", "environment_id": environment_id })
     }
 
-    /// « Lampe Ondra » with its first version, holding a 3MF model and a notice: the product's URI, the version's and
+    /// « Lampe Orbit » with its first version, holding a 3MF model and a notice: the product's URI, the version's and
     /// the version's file.
-    async fn lampe_ondra_with_files(app: &TestApp) -> (String, String, Value) {
+    async fn lampe_orbit_with_files(app: &TestApp) -> (String, String, Value) {
         let product = create(
             app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let product_uri = format!("/api/products/{}", product["id"]);
@@ -2324,13 +2324,13 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED, "{v1}");
 
         let v1_uri = format!("{product_uri}/versions/{}", v1["id"]);
-        let model = app.upload_file("Lampe Ondra.3mf", MODEL).await;
+        let model = app.upload_file("Lampe Orbit.3mf", MODEL).await;
         let (status, v1) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
 
         assert_eq!(status, StatusCode::OK, "{v1}");
         assert_eq!(v1["model_file_id"], model);
 
-        let notice = app.upload_file("Notice Ondra.pdf", b"%PDF notice").await;
+        let notice = app.upload_file("Notice Orbit.pdf", b"%PDF notice").await;
         let (status, file) = app
             .json(
                 "POST",
@@ -2348,7 +2348,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_missing_photo_blocks_only_a_version_copy_that_inherits_it(pool: PgPool) {
         let app = TestApp::new(pool.clone());
-        let (product_uri, version_uri, _) = lampe_ondra_with_files(&app).await;
+        let (product_uri, version_uri, _) = lampe_orbit_with_files(&app).await;
         let photo = app.upload_file("photo.png", b"PNG").await;
 
         add_variant(&app, &version_uri, json!({"values": [], "photo_file_id": photo})).await;
@@ -2376,7 +2376,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_new_version_keeps_copies_of_the_files_and_the_model_of_the_current_one(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let (product_uri, v1_uri, notice) = lampe_orbit_with_files(&app).await;
         let (_, v1) = app.get(&v1_uri).await;
 
         assert_eq!(entries(&app, "file_type").await, [json!(["Notice", null, 1])]);
@@ -2411,7 +2411,7 @@ mod tests {
             "the copied notice counts one more use of its type"
         );
 
-        let replacement = app.upload_file("Notice Ondra v2.pdf", b"%PDF notice v2").await;
+        let replacement = app.upload_file("Notice Orbit v2.pdf", b"%PDF notice v2").await;
 
         let (status, attachment) = app
             .json(
@@ -2445,13 +2445,13 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_model_is_a_3d_model_and_files_are_reached_through_their_own_version(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (_, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let (_, v1_uri, notice) = lampe_orbit_with_files(&app).await;
         let (_, v1) = app.get(&v1_uri).await;
         let notice_uri = format!("{v1_uri}/files/{}", notice["id"]);
         let model_id = v1["model_file_id"].clone();
         let model_uri = format!("/api/files/{model_id}");
 
-        let (status, renamed) = app.json("PATCH", &model_uri, &json!({"name":"Lampe Ondra.pdf"})).await;
+        let (status, renamed) = app.json("PATCH", &model_uri, &json!({"name":"Lampe Orbit.pdf"})).await;
 
         assert_eq!(status, StatusCode::OK, "{renamed}");
         assert_eq!(
@@ -2460,7 +2460,7 @@ mod tests {
         );
         assert_eq!(content(&app, &model_id).await, MODEL, "the model is unchanged");
 
-        let (status, replaced) = app.json("PATCH", &model_uri, &json!({"name":"Lampe Ondra.stl"})).await;
+        let (status, replaced) = app.json("PATCH", &model_uri, &json!({"name":"Lampe Orbit.stl"})).await;
 
         assert_eq!(status, StatusCode::OK, "{replaced}");
         assert_eq!(content(&app, &model_id).await, MODEL);
@@ -2556,7 +2556,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_file_can_be_attached_once_to_each_version(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let (product_uri, v1_uri, notice) = lampe_orbit_with_files(&app).await;
         let (status, v2) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
 
         assert_eq!(status, StatusCode::CREATED, "{v2}");
@@ -2597,7 +2597,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn removing_a_file_a_model_or_a_product_keeps_the_files(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (product_uri, v1_uri, notice) = lampe_ondra_with_files(&app).await;
+        let (product_uri, v1_uri, notice) = lampe_orbit_with_files(&app).await;
         let notice_uri = format!("{v1_uri}/files/{}", notice["id"]);
         let (_, v1) = app.get(&v1_uri).await;
 
@@ -2619,7 +2619,7 @@ mod tests {
             "a detached model remains available"
         );
 
-        let model = app.upload_file("Lampe Ondra.step", b"ISO-10303-21;").await;
+        let model = app.upload_file("Lampe Orbit.step", b"ISO-10303-21;").await;
         let (status, _) = app.json("PATCH", &v1_uri, &json!({ "model_file_id": model })).await;
 
         assert_eq!(status, StatusCode::OK, "a STEP file is a 3D model");
@@ -2827,12 +2827,12 @@ mod tests {
         let [cafe, ble, lin] = [&colours[0], &colours[1], &colours[2]];
         let (_, lampe) = with_version(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let (_, applique) = with_version(
             &app,
-            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Orbit" } }),
         )
         .await;
 
@@ -2910,7 +2910,7 @@ mod tests {
                 &size_impact["label"],
                 &size_impact["takes"][0]["id"]
             ),
-            (&size["id"], &json!("Lampe Ondra v1 · Dimension"), &m_cafe_ble["id"]),
+            (&size["id"], &json!("Lampe Orbit v1 · Dimension"), &m_cafe_ble["id"]),
             "renaming an attribute renames it in products, and deleting it deletes its options with the variants taking its values"
         );
 
@@ -2936,7 +2936,7 @@ mod tests {
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M"]).await;
         let (_, lampe) = with_version(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let (_, collections) = app.get(&app.referential("collection").await).await;
@@ -2984,7 +2984,7 @@ mod tests {
 
         let (_, other) = with_version(
             &app,
-            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let elsewhere = format!("{other}/options/{}", option["id"]);
@@ -3008,7 +3008,7 @@ mod tests {
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
         let (versions_uri, v1) = with_version(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let socle = add_option(
@@ -3079,7 +3079,7 @@ mod tests {
         let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
         let (versions_uri, v1) = with_version(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
 
@@ -3113,7 +3113,7 @@ mod tests {
 
         assert_eq!(
             (&l_cafe["sku"], &l_ble["sku"]),
-            (&json!("OND-LAM-L-CA"), &json!("OND-LAM-L-BL")),
+            (&json!("ORB-LAM-L-CA"), &json!("ORB-LAM-L-BL")),
             "a SKU joins the codes of the collection, the category and the values, leaving out the missing name"
         );
         assert_eq!(
@@ -3144,7 +3144,7 @@ mod tests {
         .await;
 
         assert_eq!(
-            v1_l_cafe["sku"], "OND-LAM-L-CA",
+            v1_l_cafe["sku"], "ORB-LAM-L-CA",
             "a SKU is unique within its version only"
         );
 
@@ -3172,7 +3172,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{same}");
         assert_eq!(
-            same["sku"], "OND-LAM-L-CA",
+            same["sku"], "ORB-LAM-L-CA",
             "resending its own values keeps the variant as it is"
         );
 
@@ -3194,23 +3194,23 @@ mod tests {
 
         assert_eq!(
             (&l_lin["sku"], &l_cafe["sku"]),
-            (&json!("OND-LAM-L-CA"), &json!("OND-LAM-L-BL")),
+            (&json!("ORB-LAM-L-CA"), &json!("ORB-LAM-L-BL")),
             "changing the values keeps the SKU"
         );
         assert_eq!(
             sku_preview(&app, &v2, &l_cafe_uri, None).await.1,
-            json!({ "status": "free", "sku": "OND-LAM-L-LI" })
+            json!({ "status": "free", "sku": "ORB-LAM-L-LI" })
         );
         assert_eq!(
             sku_preview(&app, &v2, &l_ble_uri, None).await.1,
-            json!({ "status": "numbered", "sku": "OND-LAM-L-CA-2" }),
+            json!({ "status": "numbered", "sku": "ORB-LAM-L-CA-2" }),
             "another variant has the SKU its values make"
         );
 
-        let (status, unchanged) = app.json("PATCH", &l_ble_uri, &json!({ "sku": "OND-X" })).await;
+        let (status, unchanged) = app.json("PATCH", &l_ble_uri, &json!({ "sku": "ORB-X" })).await;
 
         assert_eq!(status, StatusCode::OK, "{unchanged}");
-        assert_eq!(unchanged["sku"], "OND-LAM-L-BL", "a client cannot set a SKU");
+        assert_eq!(unchanged["sku"], "ORB-LAM-L-BL", "a client cannot set a SKU");
 
         let (status, error) = app.json("PUT", &format!("{l_ble_uri}/sku"), &json!({})).await;
 
@@ -3220,15 +3220,15 @@ mod tests {
         let (status, regenerated) = app.json("PUT", &format!("{l_cafe_uri}/sku"), &json!({})).await;
 
         assert_eq!(status, StatusCode::OK, "{regenerated}");
-        assert_eq!(regenerated["sku"], "OND-LAM-L-LI");
+        assert_eq!(regenerated["sku"], "ORB-LAM-L-LI");
         assert_eq!(
             sku_preview(&app, &v2, &l_cafe_uri, None).await.1,
-            json!({ "status": "free", "sku": "OND-LAM-L-LI" }),
+            json!({ "status": "free", "sku": "ORB-LAM-L-LI" }),
             "the values make the SKU the variant has"
         );
         assert_eq!(
             sku_preview(&app, &v2, &l_ble_uri, None).await.1,
-            json!({ "status": "free", "sku": "OND-LAM-L-CA" }),
+            json!({ "status": "free", "sku": "ORB-LAM-L-CA" }),
             "a regenerated SKU frees the previous one"
         );
     }
@@ -3427,12 +3427,12 @@ mod tests {
         let (couleur_uri, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
         let (_, lampe) = with_version(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let (_, applique) = with_version(
             &app,
-            json!({ "category": { "name": "Applique" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Applique" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let size = add_option(
@@ -3469,7 +3469,7 @@ mod tests {
             assert_eq!(error["code"], "invalid_input", "{values}: {error}");
         }
 
-        let photo = app.upload_file("Lampe Ondra L Café.jpg", b"JPEG").await;
+        let photo = app.upload_file("Lampe Orbit L Café.jpg", b"JPEG").await;
         let (variant, variant_uri) = add_variant(
             &app,
             &lampe,
@@ -3519,10 +3519,10 @@ mod tests {
             json!([value(&size, l), value(&colour, cafe)]),
             "changing an option or renaming a value keeps the variant's values"
         );
-        assert_eq!(variant["sku"], "OND-LAM-L-CA", "changing a code keeps the SKU");
+        assert_eq!(variant["sku"], "ORB-LAM-L-CA", "changing a code keeps the SKU");
         assert_eq!(
             sku_preview(&app, &lampe, &variant_uri, None).await.1,
-            json!({ "status": "free", "sku": "OND-LAM-L-MO" })
+            json!({ "status": "free", "sku": "ORB-LAM-L-MO" })
         );
 
         let (_, finition, finishes) = attribute(&app, "Finition", "code", &["Mat"]).await;
@@ -3573,14 +3573,14 @@ mod tests {
         );
     }
 
-    /// Lampe Ondra v2 with the options Taille (L) and Couleur (Café, Blé) and the variants L Café and L Blé: the URIs
+    /// Lampe Orbit v2 with the options Taille (L) and Couleur (Café, Blé) and the variants L Café and L Blé: the URIs
     /// of the version and of Couleur, the options, the values L, Café and Blé, and the variants.
-    async fn lampe_ondra_l_cafe_and_l_ble(app: &TestApp) -> (String, String, [Value; 2], [Value; 3], [Value; 2]) {
+    async fn lampe_orbit_l_cafe_and_l_ble(app: &TestApp) -> (String, String, [Value; 2], [Value; 3], [Value; 2]) {
         let (_, taille, sizes) = attribute(app, "Taille", "code", &["L"]).await;
         let (couleur_uri, couleur, colours) = attribute(app, "Couleur", "colour", &["Café", "Blé"]).await;
         let (versions_uri, _) = with_version(
             app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
         let (_, v2) = app.json("POST", &versions_uri, &json!({})).await;
@@ -3610,7 +3610,7 @@ mod tests {
     async fn unpicking_a_value_or_removing_an_option_deletes_the_variants_taking_it(pool: PgPool) {
         let app = TestApp::new(pool);
         let (v2, couleur_uri, [size, colour], [l, cafe, ble], [l_cafe, l_ble]) =
-            lampe_ondra_l_cafe_and_l_ble(&app).await;
+            lampe_orbit_l_cafe_and_l_ble(&app).await;
         let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
         let (_, read_cafe) = app.get(&cafe_uri).await;
         assert_eq!(read_cafe["uses"], 2, "the option and the variant count as uses");
@@ -3689,7 +3689,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_a_value_deletes_the_variants_taking_it(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (v2, _, [size, colour], [l, cafe, _], [l_cafe, l_ble]) = lampe_ondra_l_cafe_and_l_ble(&app).await;
+        let (v2, _, [size, colour], [l, cafe, _], [l_cafe, l_ble]) = lampe_orbit_l_cafe_and_l_ble(&app).await;
         let l_uri = format!("/api/referentials/{}/entries/{}", size["referential_id"], l["id"]);
         let photo = app.upload_file("L Café.png", b"PNG").await;
         let (status, _) = app
@@ -3743,7 +3743,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_replacement_value_takes_the_variants_and_options_unless_two_variants_become_alike(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (v2, couleur_uri, [_, colour], [_, cafe, ble], [l_cafe, l_ble]) = lampe_ondra_l_cafe_and_l_ble(&app).await;
+        let (v2, couleur_uri, [_, colour], [_, cafe, ble], [l_cafe, l_ble]) = lampe_orbit_l_cafe_and_l_ble(&app).await;
         let lin = app
             .create(&format!("{couleur_uri}/entries"), &json!({ "name": "Lin" }))
             .await;
@@ -3831,7 +3831,7 @@ mod tests {
         let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
         let (versions_uri, v1) = with_version(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" } }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
 
@@ -3872,7 +3872,7 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{l_lin}");
-        assert_eq!(l_lin["sku"], "OND-LAM-L-LI", "a copy gets the SKU its values make");
+        assert_eq!(l_lin["sku"], "ORB-LAM-L-LI", "a copy gets the SKU its values make");
         assert_eq!(
             (&l_lin["price"], &l_lin["length"], &l_lin["weight"]),
             (&l_ble["price"], &l_ble["length"], &l_ble["weight"]),
@@ -3903,7 +3903,7 @@ mod tests {
                 &l_cafe["weight"]
             ),
             (
-                &json!("OND-LAM-L-CA"),
+                &json!("ORB-LAM-L-CA"),
                 &Value::Null,
                 &Value::Null,
                 &Value::Null,
@@ -4105,7 +4105,7 @@ mod tests {
         let app = TestApp::new(pool);
         let product = create(
             &app,
-            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Ondra" }, "name": "Mira" }),
+            json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "Mono" }),
         )
         .await;
         let product_uri = format!("/api/products/{}", product["id"]);
@@ -4117,12 +4117,12 @@ mod tests {
             )
             .await;
         let version_uri = format!("{product_uri}/versions/{}", version["id"]);
-        let photo = app.upload_file("Lampe Ondra Mira.png", b"PNG").await;
+        let photo = app.upload_file("Lampe Orbit Mono.png", b"PNG").await;
 
         let (variant, _) = add_variant(&app, &version_uri, json!({ "values": [], "photo_file_id": photo })).await;
 
         assert_eq!(
-            variant["sku"], "OND-LAM-MIR",
+            variant["sku"], "ORB-LAM-MON",
             "a version without options has a variant without values"
         );
 
@@ -4271,7 +4271,7 @@ mod tests {
             impact["takes"] = takes;
             impact
         };
-        let product_item = json!({ "kind": "product", "id": product["id"], "label": "Lamp Ondra Desk", "parents": [] });
+        let product_item = json!({ "kind": "product", "id": product["id"], "label": "Lamp Orbit Desk", "parents": [] });
 
         assert_eq!(
             app.get(&format!("{v1_uri}/deletion-impact")).await,
@@ -4289,13 +4289,13 @@ mod tests {
         let v1_item = json!({
             "kind": "product_version",
             "id": v1["id"],
-            "label": "Lamp Ondra Desk v1",
+            "label": "Lamp Orbit Desk v1",
             "parents": [{ "kind": "product", "id": product["id"] }],
         });
         let v2_item = json!({
             "kind": "product_version",
             "id": v2["id"],
-            "label": "Lamp Ondra Desk v2",
+            "label": "Lamp Orbit Desk v2",
             "parents": [{ "kind": "product", "id": product["id"] }],
         });
 

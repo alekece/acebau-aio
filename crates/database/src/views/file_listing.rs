@@ -34,19 +34,19 @@ pub enum FileUse {
     PrintedPieceModel {
         printed_piece_id: PrintedPieceId,
         printed_piece_version_id: PrintedPieceVersionId,
-        /// What names the piece version to a person, such as `ONDRA-SOCLE-L v1`.
+        /// What names the piece version to a person, such as `ORBIT-SOCLE-L v1`.
         label: String,
     },
     ProductModel {
         product_id: ProductId,
         product_version_id: ProductVersionId,
-        /// What names the product version to a person, such as `Lampe Ondra Mira v2`.
+        /// What names the product version to a person, such as `Lampe Orbit Mono v2`.
         label: String,
     },
     ProductAttachment {
         product_id: ProductId,
         product_version_id: ProductVersionId,
-        /// What names the product version to a person, such as `Lampe Ondra Mira v2`.
+        /// What names the product version to a person, such as `Lampe Orbit Mono v2`.
         label: String,
     },
     VariantPhoto {

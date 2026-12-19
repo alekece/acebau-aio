@@ -927,7 +927,7 @@ mod tests {
                 option_id: option.id,
                 value_id,
             }];
-            let sku = Sku::new(&format!("OND-LAM-DES-{code}")).unwrap();
+            let sku = Sku::new(&format!("ORB-LAM-DES-{code}")).unwrap();
 
             (
                 (

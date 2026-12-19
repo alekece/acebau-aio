@@ -8292,7 +8292,7 @@
       },
       "Filament": {
         "type": "object",
-        "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour.",
+        "description": "One colour of a brand's range of filament, such as Extrudo PLA Matte Café, unique by brand, kind and colour.",
         "required": [
           "brand",
           "colour",
@@ -8301,7 +8301,7 @@
         "properties": {
           "brand": {
             "$ref": "#/components/schemas/NonBlank",
-            "description": "Such as Elegoo."
+            "description": "Such as Extrudo."
           },
           "colour": {
             "$ref": "#/components/schemas/NonBlank",
@@ -8558,7 +8558,7 @@
       },
       "FileName": {
         "type": "string",
-        "description": "The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,\nand without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included."
+        "description": "The name a file is received and downloaded with, such as `ORBIT-SOCLE-M.3mf`: not empty, neither `.` nor `..`,\nand without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included."
       },
       "FilePatch": {
         "type": "object",
@@ -8650,7 +8650,7 @@
               },
               "label": {
                 "type": "string",
-                "description": "What names the piece version to a person, such as `ONDRA-SOCLE-L v1`."
+                "description": "What names the piece version to a person, such as `ORBIT-SOCLE-L v1`."
               },
               "printed_piece_id": {
                 "$ref": "#/components/schemas/PrintedPieceId"
@@ -8677,7 +8677,7 @@
               },
               "label": {
                 "type": "string",
-                "description": "What names the product version to a person, such as `Lampe Ondra Mira v2`."
+                "description": "What names the product version to a person, such as `Lampe Orbit Mono v2`."
               },
               "product_id": {
                 "$ref": "#/components/schemas/ProductId"
@@ -8704,7 +8704,7 @@
               },
               "label": {
                 "type": "string",
-                "description": "What names the product version to a person, such as `Lampe Ondra Mira v2`."
+                "description": "What names the product version to a person, such as `Lampe Orbit Mono v2`."
               },
               "product_id": {
                 "$ref": "#/components/schemas/ProductId"
@@ -8901,7 +8901,7 @@
       },
       "MachineModel": {
         "type": "object",
-        "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
+        "description": "A printer model machines are bought as, such as the Bolt Lab H500. Prices exclude VAT.",
         "required": [
           "brand",
           "name",
@@ -8998,7 +8998,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
+            "description": "A printer model machines are bought as, such as the Bolt Lab H500. Prices exclude VAT.",
             "required": [
               "brand",
               "name",
@@ -10456,7 +10456,7 @@
           },
           "reference": {
             "$ref": "#/components/schemas/NonBlank",
-            "description": "Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`."
+            "description": "Unique among pieces: the product, the piece and the size, such as `ORBIT-SOCLE-M`."
           }
         }
       },
@@ -10611,7 +10611,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».\nUnique among products: its category, its collection and its name, of which only one product per category and\ncollection may lack it.",
+            "description": "A product, named by its category, its collection and an optional name of its own, such as « Lampe Orbit Mono ».\nUnique among products: its category, its collection and its name, of which only one product per category and\ncollection may lack it.",
             "required": [
               "category_id",
               "collection_id"
@@ -10634,7 +10634,7 @@
               },
               "collection_id": {
                 "$ref": "#/components/schemas/ReferentialEntryId",
-                "description": "An entry of the collections, such as Ondra."
+                "description": "An entry of the collections, such as Orbit."
               },
               "current_version_id": {
                 "oneOf": [
@@ -10660,7 +10660,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonBlank",
-                    "description": "What tells the product apart from the others of its category and collection, such as Mira."
+                    "description": "What tells the product apart from the others of its category and collection, such as Mono."
                   },
                   {
                     "type": "null"
@@ -12203,7 +12203,7 @@
       },
       "Supplier": {
         "type": "object",
-        "description": "A shop or brand materials and filaments are bought from, such as Leroy Merlin.",
+        "description": "A shop or brand materials and filaments are bought from, such as Loft Depot.",
         "required": [
           "name"
         ],
@@ -12333,7 +12333,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A shop or brand materials and filaments are bought from, such as Leroy Merlin.",
+            "description": "A shop or brand materials and filaments are bought from, such as Loft Depot.",
             "required": [
               "name"
             ],

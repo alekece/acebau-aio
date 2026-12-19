@@ -60,7 +60,7 @@ export async function listFilamentChoices(
 	};
 }
 
-/** A filament's name, such as « Elegoo PLA Matte Café », from its brand, its kind's name and its colour. */
+/** A filament's name, such as « Extrudo PLA Matte Café », from its brand, its kind's name and its colour. */
 export function filamentName({
 	brand,
 	kind,

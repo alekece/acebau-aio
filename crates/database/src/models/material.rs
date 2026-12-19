@@ -438,14 +438,14 @@ mod tests {
                 touched(
                     ItemKind::Offer,
                     catalogue.material_offer,
-                    "Câble textile · Leroy Merlin",
+                    "Câble textile · Loft Depot",
                     &[(ItemKind::Material, 1)],
                     None,
                 ),
                 touched(
                     ItemKind::RecipeLine,
                     catalogue.material_line,
-                    "Lamp Ondra Desk v1 · DESK-A · Câble textile",
+                    "Lamp Orbit Desk v1 · DESK-A · Câble textile",
                     &[
                         (ItemKind::Product, catalogue.product),
                         (ItemKind::ProductVersion, catalogue.product_version),

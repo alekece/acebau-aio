@@ -23,7 +23,7 @@ type PrintedPiecePage = Page<PrintedPieceResponse>;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct PrintedPieceResponse {
     pub id: PrintedPieceId,
-    /// Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`.
+    /// Unique among pieces: the product, the piece and the size, such as `ORBIT-SOCLE-M`.
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
     pub current_version: PrintedPieceVersionRecord,
@@ -655,17 +655,17 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_piece_keeps_every_version_and_a_copy_shares_its_file_until_replaced(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = app.upload_file("ONDRA-SOCLE-M.3mf", MODEL).await;
+        let file = app.upload_file("ORBIT-SOCLE-M.3mf", MODEL).await;
 
         let piece = create(
             &app,
-            &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle", "file_id": file }),
+            &json!({ "reference": "ORBIT-SOCLE-M", "description": "Socle", "file_id": file }),
         )
         .await;
 
         let first = piece["current_version"].clone();
 
-        assert_eq!(piece["reference"], "ONDRA-SOCLE-M");
+        assert_eq!(piece["reference"], "ORBIT-SOCLE-M");
         assert_eq!(
             (
                 &first["printed_piece_id"],
@@ -864,13 +864,13 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_a_piece_or_a_version_lists_what_it_takes_and_a_replacement_takes_the_recipe_lines(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = create_machine_model(&app, "P1S").await;
+        let p200 = create_machine_model(&app, "P200").await;
         let piece = create(&app, &json!({ "reference": "DESK-FOOT" })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let v1 = piece["current_version"].clone();
         let v1_uri = format!("{uri}/versions/{}", v1["id"]);
         let profile = json!({
-            "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "3600", "filament_mass": "50", "quality": 4,
+            "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "3600", "filament_mass": "50", "quality": 4,
         });
         let profile = app.create(&format!("{v1_uri}/profiles"), &profile).await;
         let filament = json!({ "brand": "Filamo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" });
@@ -892,7 +892,7 @@ mod tests {
         let profile_item = json!({
             "kind": "print_profile",
             "id": profile["id"],
-            "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+            "label": "DESK-FOOT v1 · Bolt Lab P200 · 0.4 mm",
             "parents": [
                 { "kind": "printed_piece", "id": piece["id"] },
                 { "kind": "printed_piece_version", "id": v1["id"] },
@@ -901,7 +901,7 @@ mod tests {
         let line_item = json!({
             "kind": "recipe_line",
             "id": line["id"],
-            "label": format!("Lamp Ondra Desk v1 · {sku} · DESK-FOOT"),
+            "label": format!("Lamp Orbit Desk v1 · {sku} · DESK-FOOT"),
             "parents": [
                 { "kind": "product", "id": product["id"] },
                 { "kind": "product_version", "id": version["id"] },
@@ -1055,19 +1055,19 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_piece_refuses_a_taken_reference_a_missing_file_and_another_piece_s_version(pool: PgPool) {
         let app = TestApp::new(pool);
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle" })).await;
-        let other = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR" })).await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-M", "description": "Socle" })).await;
+        let other = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR" })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let other_version = &other["current_version"]["id"];
 
         for (new, status, code) in [
             (
-                json!({ "reference": "ONDRA-SOCLE-M" }),
+                json!({ "reference": "ORBIT-SOCLE-M" }),
                 StatusCode::CONFLICT,
                 "name_taken",
             ),
             (
-                json!({ "reference": "ONDRA-SOCLE-L", "file_id": 0 }),
+                json!({ "reference": "ORBIT-SOCLE-L", "file_id": 0 }),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "unknown_reference",
             ),
@@ -1079,7 +1079,7 @@ mod tests {
 
         for (patch, status, code) in [
             (
-                json!({ "reference": "ONDRA-ABAT-JOUR" }),
+                json!({ "reference": "ORBIT-ABAT-JOUR" }),
                 StatusCode::CONFLICT,
                 "name_taken",
             ),
@@ -1153,7 +1153,7 @@ mod tests {
     async fn a_file_a_version_gives_up_stays_available(pool: PgPool) {
         let app = TestApp::new(pool);
         let file = app.upload_file("socle.3mf", MODEL).await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-S", "file_id": file })).await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-S", "file_id": file })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = &piece["current_version"];
         let second = add_version(&app, &uri, &json!({})).await;
@@ -1296,7 +1296,7 @@ mod tests {
     /// Creates the machine model `name`, checking it is created, and returns its identifier.
     async fn create_machine_model(app: &TestApp, name: &str) -> Value {
         let body =
-            json!({ "brand": "Bambu Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
+            json!({ "brand": "Bolt Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
         let (status, model) = app.json("POST", "/api/machine-models", &body).await;
 
         assert_eq!(status, StatusCode::CREATED, "{model}");
@@ -1307,9 +1307,9 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_piece_has_the_profiles_of_its_current_version_and_the_best_rated_then_fastest(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = create_machine_model(&app, "P1S").await;
-        let k2 = create_machine_model(&app, "K2").await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let p200 = create_machine_model(&app, "P200").await;
+        let k20 = create_machine_model(&app, "K20").await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
         let profiles_uri = format!("{piece_uri}/versions/{}/profiles", piece["current_version"]["id"]);
 
@@ -1319,14 +1319,14 @@ mod tests {
         );
 
         // 1 h 24 and 1 h 02, in seconds; 0.4 mm and 0.6 mm, in micrometres.
-        let p1s_profile = json!({
-            "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
+        let p200_profile = json!({
+            "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
         });
-        let k2_profile = json!({
-            "machine_model_id": k2, "nozzle_diameter": "600", "printing_time": "3720", "filament_mass": "74", "quality": 4,
+        let k20_profile = json!({
+            "machine_model_id": k20, "nozzle_diameter": "600", "printing_time": "3720", "filament_mass": "74", "quality": 4,
         });
 
-        let (status, best) = app.json("POST", &profiles_uri, &p1s_profile).await;
+        let (status, best) = app.json("POST", &profiles_uri, &p200_profile).await;
 
         assert_eq!(status, StatusCode::CREATED, "{best}");
         assert_eq!(
@@ -1334,11 +1334,11 @@ mod tests {
             "a plate holds one piece unless told otherwise"
         );
 
-        let (status, faster) = app.json("POST", &profiles_uri, &k2_profile).await;
+        let (status, faster) = app.json("POST", &profiles_uri, &k20_profile).await;
 
         assert_eq!(status, StatusCode::CREATED, "{faster}");
 
-        let (status, duplicate) = app.json("POST", &profiles_uri, &p1s_profile).await;
+        let (status, duplicate) = app.json("POST", &profiles_uri, &p200_profile).await;
 
         assert_eq!(status, StatusCode::CONFLICT, "{duplicate}");
         assert_eq!(duplicate["code"], "profile_taken");
@@ -1403,14 +1403,14 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_copy_starts_with_copies_of_the_print_profiles_unless_asked_not_to(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = create_machine_model(&app, "P1S").await;
-        let k2 = create_machine_model(&app, "K2").await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let p200 = create_machine_model(&app, "P200").await;
+        let k20 = create_machine_model(&app, "K20").await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = piece["current_version"]["id"].clone();
         let profiles_uri = |version: &Value| format!("{piece_uri}/versions/{version}/profiles");
 
-        for (machine_model, quality) in [(&p1s, 5), (&k2, 4)] {
+        for (machine_model, quality) in [(&p200, 5), (&k20, 4)] {
             let profile = json!({
                 "machine_model_id": machine_model, "nozzle_diameter": "400", "printing_time": "5040",
                 "filament_mass": "70", "pieces_per_plate": 3, "quality": quality,
@@ -1468,18 +1468,18 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_copy_takes_only_the_parts_asked_for(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = create_machine_model(&app, "P1S").await;
-        let file = app.upload_file("ONDRA-SOCLE-M.3mf", MODEL).await;
+        let p200 = create_machine_model(&app, "P200").await;
+        let file = app.upload_file("ORBIT-SOCLE-M.3mf", MODEL).await;
         let piece = create(
             &app,
-            &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle", "file_id": file }),
+            &json!({ "reference": "ORBIT-SOCLE-M", "description": "Socle", "file_id": file }),
         )
         .await;
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = piece["current_version"]["id"].clone();
         let profiles_uri = |version: &Value| format!("{piece_uri}/versions/{version}/profiles");
         let profile = json!({
-            "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70",
+            "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70",
             "quality": 5,
         });
 
@@ -1524,10 +1524,10 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_machine_model_lists_its_print_profiles_by_piece_and_version(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = create_machine_model(&app, "P1S").await;
-        let k2 = create_machine_model(&app, "K2").await;
-        let socle = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
-        let shade = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR" })).await;
+        let p200 = create_machine_model(&app, "P200").await;
+        let k20 = create_machine_model(&app, "K20").await;
+        let socle = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
+        let shade = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR" })).await;
         let socle_uri = format!("/api/printed-pieces/{}", socle["id"]);
         let second = add_version(&app, &socle_uri, &json!({})).await;
         let profile = |machine_model: &Value| {
@@ -1540,7 +1540,7 @@ mod tests {
         for version in [&second["id"], &socle["current_version"]["id"]] {
             let uri = format!("{socle_uri}/versions/{version}/profiles");
 
-            assert_eq!(app.json("POST", &uri, &profile(&p1s)).await.0, StatusCode::CREATED);
+            assert_eq!(app.json("POST", &uri, &profile(&p200)).await.0, StatusCode::CREATED);
         }
 
         let shade_uri = format!(
@@ -1549,12 +1549,15 @@ mod tests {
         );
 
         assert_eq!(
-            app.json("POST", &shade_uri, &profile(&p1s)).await.0,
+            app.json("POST", &shade_uri, &profile(&p200)).await.0,
             StatusCode::CREATED
         );
-        assert_eq!(app.json("POST", &shade_uri, &profile(&k2)).await.0, StatusCode::CREATED);
+        assert_eq!(
+            app.json("POST", &shade_uri, &profile(&k20)).await.0,
+            StatusCode::CREATED
+        );
 
-        let (status, listed) = app.get(&format!("/api/machine-models/{p1s}/print-profiles")).await;
+        let (status, listed) = app.get(&format!("/api/machine-models/{p200}/print-profiles")).await;
         let named: Vec<_> = listed
             .as_array()
             .unwrap()
@@ -1566,13 +1569,13 @@ mod tests {
         assert_eq!(
             named,
             [
-                json!(["ONDRA-ABAT-JOUR", 1]),
-                json!(["ONDRA-SOCLE-M", 1]),
-                json!(["ONDRA-SOCLE-M", 2])
+                json!(["ORBIT-ABAT-JOUR", 1]),
+                json!(["ORBIT-SOCLE-M", 1]),
+                json!(["ORBIT-SOCLE-M", 2])
             ]
         );
         assert_eq!(
-            app.get(&format!("/api/machine-models/{k2}/print-profiles"))
+            app.get(&format!("/api/machine-models/{k20}/print-profiles"))
                 .await
                 .1
                 .as_array()
@@ -1585,7 +1588,7 @@ mod tests {
             StatusCode::NOT_FOUND
         );
 
-        let (status, _) = app.delete(&format!("/api/machine-models/{p1s}")).await;
+        let (status, _) = app.delete(&format!("/api/machine-models/{p200}")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(app.get(&shade_uri).await.1.as_array().unwrap().len(), 1);
@@ -1594,14 +1597,14 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn profiles_reject_invalid_values_and_other_pieces_versions(pool: PgPool) {
         let app = TestApp::new(pool);
-        let p1s = create_machine_model(&app, "P1S").await;
-        let socle = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
-        let abat_jour = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR-M" })).await;
+        let p200 = create_machine_model(&app, "P200").await;
+        let socle = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
+        let abat_jour = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR-M" })).await;
         let profiles_uri = format!(
             "/api/printed-pieces/{}/versions/{}/profiles",
             socle["id"], socle["current_version"]["id"]
         );
-        let profile = |quality: Value| json!({ "machine_model_id": p1s, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": quality });
+        let profile = |quality: Value| json!({ "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": quality });
 
         for body in [
             profile(json!(0)),

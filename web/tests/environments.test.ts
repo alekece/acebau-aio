@@ -59,7 +59,7 @@ function rows(page: Page) {
 test('lists environments with sorting, search and pages of 15 rows', async ({ page, api }) => {
 	await addEnvironments(api, [
 		workshop,
-		{ ...workshop, name: 'Local Lorient', labour_rate: '20', fixed_costs: '5400' },
+		{ ...workshop, name: 'Local Lodge', labour_rate: '20', fixed_costs: '5400' },
 		...Array.from({ length: 15 }, (_, index) => ({
 			...workshop,
 			name: `Usine ${String(index + 1).padStart(2, '0')}`,
@@ -72,25 +72,25 @@ test('lists environments with sorting, search and pages of 15 rows', async ({ pa
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toContainText('Atelier maison');
 
-	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+	const lodge = rows(page).filter({ hasText: 'Local Lodge' });
 
-	await expect(lorient).toContainText(/450,00\s€\/mois/);
-	await expect(lorient).toContainText(/50\s%/);
+	await expect(lodge).toContainText(/450,00\s€\/mois/);
+	await expect(lodge).toContainText(/50\s%/);
 	await expect(page.getByRole('columnheader', { name: 'Machines' })).toBeVisible();
-	await expect(lorient.getByRole('cell').nth(5)).toHaveText('0');
+	await expect(lodge.getByRole('cell').nth(5)).toHaveText('0');
 
 	await page.getByRole('button', { name: "Main d'œuvre" }).click();
 	await page.getByRole('button', { name: "Main d'œuvre" }).click();
 	await expect(rows(page).first()).toContainText('Usine 15');
 
-	await page.getByPlaceholder('Rechercher…').fill('lorient');
+	await page.getByPlaceholder('Rechercher…').fill('lodge');
 	await expect(rows(page)).toHaveCount(1);
-	await expect(rows(page).first()).toContainText('Local Lorient');
+	await expect(rows(page).first()).toContainText('Local Lodge');
 
 	for (const shown of ['450,00 €', '450.00']) {
 		await page.getByPlaceholder('Rechercher…').fill(shown);
 		await expect(rows(page)).toHaveCount(1);
-		await expect(rows(page).first()).toContainText('Local Lorient');
+		await expect(rows(page).first()).toContainText('Local Lodge');
 	}
 
 	await page.getByPlaceholder('Rechercher…').fill('5400');
@@ -110,7 +110,7 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 
 	const dialog = page.getByRole('dialog');
 
-	await dialog.locator('#environment-name').fill('Local Lorient');
+	await dialog.locator('#environment-name').fill('Local Lodge');
 	await dialog.locator('#environment-electricity').fill('0.2016');
 	await dialog.locator('#environment-usage').fill('35');
 	await dialog.locator('#environment-labour-rate').fill('20');
@@ -118,7 +118,7 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
-	await expect(page.getByRole('heading', { name: 'Local Lorient' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Local Lodge' })).toBeVisible();
 	await expect(page.getByText("Aucune machine pour l'instant")).toBeVisible();
 	expect(saved[0]).toMatchObject({ usage: '0.35', fixed_costs: '5400' });
 
@@ -142,10 +142,10 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 
 	await page.getByRole('link', { name: 'Environnements' }).click();
 
-	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+	const lodge = rows(page).filter({ hasText: 'Local Lodge' });
 
-	await expect(lorient).toContainText(/450,00\s€\/mois/);
-	await lorient.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(lodge).toContainText(/450,00\s€\/mois/);
+	await lodge.getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
@@ -159,7 +159,7 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(lorient).toHaveCount(0);
+	await expect(lodge).toHaveCount(0);
 	expect(await environments(api)).toHaveLength(0);
 });
 
@@ -171,7 +171,7 @@ test('saves cleared fixed costs as 0 on creation and on the page', async ({ page
 
 	const dialog = page.getByRole('dialog');
 
-	await dialog.locator('#environment-name').fill('Local Lorient');
+	await dialog.locator('#environment-name').fill('Local Lodge');
 	await dialog.locator('#environment-electricity').fill('0.2016');
 	await dialog.locator('#environment-labour-rate').fill('20');
 	await dialog.locator('#environment-fixed-costs').fill('');
@@ -242,7 +242,7 @@ test('does not restore an environment from an older list response after deletion
 	page,
 	api
 }) => {
-	await addEnvironments(api, [workshop, { ...workshop, name: 'Local Lorient' }]);
+	await addEnvironments(api, [workshop, { ...workshop, name: 'Local Lodge' }]);
 
 	let finishFirstRefresh!: () => void;
 	const firstRefreshFinished = new Promise<void>((resolve) => (finishFirstRefresh = resolve));
@@ -260,14 +260,14 @@ test('does not restore an environment from an older list response after deletion
 		const response = await route.fetch();
 		const body = (await response.json()) as { records: unknown[]; total: number };
 
-		expect(body.records).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
+		expect(body.records).toContainEqual(expect.objectContaining({ name: 'Local Lodge' }));
 		captureRefresh(route.request());
 		await firstRefreshFinished;
 		return route.fulfill({ response, json: body });
 	});
 
 	const atelier = rows(page).filter({ hasText: 'Atelier maison' });
-	const lorient = rows(page).filter({ hasText: 'Local Lorient' });
+	const lodge = rows(page).filter({ hasText: 'Local Lodge' });
 
 	const confirm = page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' });
 
@@ -282,24 +282,24 @@ test('does not restore an environment from an older list response after deletion
 	const heldRefresh = await firstRefreshCaptured;
 
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Annuler' }).click();
-	await lorient.getByRole('button', { name: 'Supprimer' }).click();
+	await lodge.getByRole('button', { name: 'Supprimer' }).click();
 	await confirm.click();
 	await expect.poll(async () => (await environments(api)).length).toBe(0);
-	await expect(lorient).toHaveCount(0);
+	await expect(lodge).toHaveCount(0);
 	finishFirstRefresh();
 
 	const staleResponse = await heldRefresh.response();
 
 	expect(
 		((await staleResponse?.json()) as { records: unknown[] } | undefined)?.records
-	).toContainEqual(expect.objectContaining({ name: 'Local Lorient' }));
+	).toContainEqual(expect.objectContaining({ name: 'Local Lodge' }));
 	await staleResponse?.finished();
 	// Two frames let the app apply the stale list it has just read, and render it.
 	await page.evaluate(
 		() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
 	);
 	await expect(atelier).toHaveCount(0);
-	await expect(lorient).toHaveCount(0);
+	await expect(lodge).toHaveCount(0);
 });
 
 test('duplicates an environment through the dialog, then opens the copy', async ({ page, api }) => {
@@ -320,11 +320,11 @@ test('duplicates an environment through the dialog, then opens the copy', async 
 });
 
 test('says why a request failed from its error code', async ({ page, api }) => {
-	await addEnvironments(api, [workshop, { ...workshop, name: 'Local Lorient' }]);
+	await addEnvironments(api, [workshop, { ...workshop, name: 'Local Lodge' }]);
 
 	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
-	await page.getByRole('dialog').locator('#environment-name').fill('Local Lorient');
+	await page.getByRole('dialog').locator('#environment-name').fill('Local Lodge');
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
@@ -332,7 +332,7 @@ test('says why a request failed from its error code', async ({ page, api }) => {
 	expect(await environments(api)).toHaveLength(2);
 
 	await page.goto('/machines/environments/1');
-	await page.locator('#environment-name').fill('Local Lorient');
+	await page.locator('#environment-name').fill('Local Lodge');
 	await page.locator('#environment-name').press('Tab');
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();

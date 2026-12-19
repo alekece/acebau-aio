@@ -27,7 +27,7 @@ use crate::{
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductId(pub i64);
 
-/// A product, named by its category, its collection and an optional name of its own, such as « Lampe Ondra Mira ».
+/// A product, named by its category, its collection and an optional name of its own, such as « Lampe Orbit Mono ».
 /// Unique among products: its category, its collection and its name, of which only one product per category and
 /// collection may lack it.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
@@ -39,10 +39,10 @@ pub struct Product {
     /// An entry of the product categories, such as Lampe.
     #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryId))]
     pub category_id: ReferentialEntryId<ProductCategories>,
-    /// An entry of the collections, such as Ondra.
+    /// An entry of the collections, such as Orbit.
     #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryId))]
     pub collection_id: ReferentialEntryId<Collections>,
-    /// What tells the product apart from the others of its category and collection, such as Mira.
+    /// What tells the product apart from the others of its category and collection, such as Mono.
     pub name: Option<NonBlank>,
     /// The code SKUs use for the name, unique among products; present exactly when the name is.
     #[patch(skip)]
@@ -309,7 +309,7 @@ mod tests {
 
         let collection_id = database
             .repository::<ReferentialEntry>()
-            .resolve::<Collections>(&ReferentialEntryRef::Name(name("Ondra")))
+            .resolve::<Collections>(&ReferentialEntryRef::Name(name("Orbit")))
             .await
             .unwrap();
 
@@ -373,7 +373,7 @@ mod tests {
                 ..touched(
                     ItemKind::ProductVersion,
                     catalogue.product_version,
-                    "Lamp Ondra Desk v1",
+                    "Lamp Orbit Desk v1",
                     &[(ItemKind::Product, catalogue.product)],
                     None,
                 )

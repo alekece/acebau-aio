@@ -22,7 +22,7 @@ use crate::{
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct MachineModelId(pub i64);
 
-/// A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.
+/// A printer model machines are bought as, such as the Bolt Lab H500. Prices exclude VAT.
 #[derive(Debug, Clone, PartialEq, Eq, Patch, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -266,21 +266,21 @@ mod tests {
     #[test]
     fn models_deserialize_only_when_valid_with_maintenance_defaulting_to_none() {
         let model: MachineModel = serde_json::from_str(
-            r#"{"brand": " Bambu Lab ", "name": " H2D ", "power_consumption": "200", "average_lifetime": "78840000"}"#,
+            r#"{"brand": " Bolt Lab ", "name": " H500 ", "power_consumption": "200", "average_lifetime": "78840000"}"#,
         )
         .unwrap();
 
-        assert_eq!(model.brand.as_str(), "Bambu Lab");
-        assert_eq!(model.name.as_str(), "H2D");
+        assert_eq!(model.brand.as_str(), "Bolt Lab");
+        assert_eq!(model.name.as_str(), "H500");
         assert_eq!(*model.power_consumption, Power::from_kilowatts(dec!(0.2)));
         assert_eq!(*model.average_lifetime, Time::from_hours(21_900));
         assert_eq!(model.maintenance_cost, None);
 
         for invalid in [
-            r#"{"brand": " ", "name": "H2D", "power_consumption": "1", "average_lifetime": "1"}"#,
-            r#"{"brand": "a", "name": "H2D", "power_consumption": "0", "average_lifetime": "1"}"#,
-            r#"{"brand": "a", "name": "H2D", "power_consumption": "1", "average_lifetime": "-1"}"#,
-            r#"{"brand": "a", "name": "H2D", "power_consumption": "1", "average_lifetime": "1", "maintenance_cost": "-1"}"#,
+            r#"{"brand": " ", "name": "H500", "power_consumption": "1", "average_lifetime": "1"}"#,
+            r#"{"brand": "a", "name": "H500", "power_consumption": "0", "average_lifetime": "1"}"#,
+            r#"{"brand": "a", "name": "H500", "power_consumption": "1", "average_lifetime": "-1"}"#,
+            r#"{"brand": "a", "name": "H500", "power_consumption": "1", "average_lifetime": "1", "maintenance_cost": "-1"}"#,
         ] {
             assert!(serde_json::from_str::<MachineModel>(invalid).is_err(), "{invalid}");
         }
@@ -312,7 +312,7 @@ mod tests {
 
     fn model(label: &str) -> MachineModel {
         MachineModel {
-            brand: name("Bambu Lab"),
+            brand: name("Bolt Lab"),
             name: name(label),
             power_consumption: Positive::new(Power::from_watts(100)).unwrap(),
             average_lifetime: Positive::new(Time::from_hours(500)).unwrap(),
@@ -324,13 +324,13 @@ mod tests {
     async fn follows_the_repository_contract(pool: PgPool) {
         assert_repository_contract::<MachineModel, _, _>(
             &mut Database::from(pool),
-            ["A1", "P1S", "H2D"].map(|label| validated(model(label))),
+            ["A100", "P200", "H500"].map(|label| validated(model(label))),
             Clone::clone,
             || MachineModelPatch {
-                name: Some(name("X1")),
+                name: Some(name("X300")),
                 ..Default::default()
             },
-            |row| row.name = name("X1"),
+            |row| row.name = name("X300"),
             |row| &row.name,
         )
         .await;
@@ -349,14 +349,14 @@ mod tests {
                 touched(
                     ItemKind::Machine,
                     catalogue.machine,
-                    "Bambi",
+                    "Basil",
                     &[],
                     Some(ReferenceField::MachineModelId),
                 ),
                 touched(
                     ItemKind::PrintProfile,
                     catalogue.print_profile,
-                    "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+                    "DESK-FOOT v1 · Bolt Lab P200 · 0.4 mm",
                     &[
                         (ItemKind::PrintedPiece, catalogue.printed_piece),
                         (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),

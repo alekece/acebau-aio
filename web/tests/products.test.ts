@@ -269,20 +269,20 @@ test('lists products with their current version and its price, and opens one', a
 	api
 }) => {
 	await seedProducts(api, [
-		{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120', '157.5'] },
+		{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120', '157.5'] },
 		{ category: 'Suspension', collection: 'Vela', prices: ['89'] },
-		{ category: 'Table', collection: 'Ondra', name: 'Sol', prices: ['40'] }
+		{ category: 'Table', collection: 'Orbit', name: 'Sol', prices: ['40'] }
 	]);
 
 	await page.goto('/products');
 
 	await expect(rows(page)).toHaveCount(3);
-	await expect(rows(page).nth(0)).toContainText('Lampe Ondra Mira');
+	await expect(rows(page).nth(0)).toContainText('Lampe Orbit Mono');
 	await expect(rows(page).nth(0)).toContainText('v2');
 	await expect(rows(page).nth(0)).toContainText('157,50 €');
 	await expect(rows(page).nth(1)).toContainText('Suspension Vela');
 	await expect(rows(page).nth(1)).toContainText('89,00 €');
-	await expect(rows(page).nth(2)).toContainText('Table Ondra Sol');
+	await expect(rows(page).nth(2)).toContainText('Table Orbit Sol');
 
 	await page.getByPlaceholder('Rechercher…').fill('vela');
 	await expect(rows(page)).toHaveCount(1);
@@ -290,7 +290,7 @@ test('lists products with their current version and its price, and opens one', a
 
 	await rows(page).nth(0).getByRole('cell').nth(3).click();
 	await expect(page).toHaveURL(/\/products\/1$/);
-	await expect(page.getByRole('heading', { name: 'Lampe Ondra Mira' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Lampe Orbit Mono' })).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
 	await expect(page.locator('#product-price')).toHaveValue('157.5');
 });
@@ -333,7 +333,7 @@ test('a failed figures refresh does not lose a later edit back to the original p
 	await expect(page.getByText('Coût de fabrication', { exact: true })).toBeVisible();
 });
 
-test('creates Lampe Ondra with its model and notice, adds a version keeping them, then makes v1 current again', async ({
+test('creates Lampe Orbit with its model and notice, adds a version keeping them, then makes v1 current again', async ({
 	page,
 	api
 }) => {
@@ -348,7 +348,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
 	await choose(page, '#product-category', 'Lampe');
-	await choose(page, '#product-collection', 'Ondra');
+	await choose(page, '#product-collection', 'Orbit');
 	await dialog.locator('#product-price').fill('157.5');
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
 	// The only environment shows without a choice: the API takes it.
@@ -357,7 +357,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/products\/1$/);
-	await expect(page.getByRole('heading', { name: 'Lampe Ondra' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Lampe Orbit' })).toBeVisible();
 	expect((await builtinEntries(api, 'product_category')).map((entry) => entry.name)).toEqual([
 		'Lampe'
 	]);
@@ -369,8 +369,8 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 		environment_id: 1
 	});
 
-	await addModel(page, file('ondra.3mf', SAMPLE));
-	await expect(page.getByText('ondra.3mf')).toBeVisible();
+	await addModel(page, file('orbit.3mf', SAMPLE));
+	await expect(page.getByText('orbit.3mf')).toBeVisible();
 	await addFile(page, file('notice.pdf', 'notice'));
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
@@ -378,26 +378,26 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	created(
 		await api.PATCH('/api/files/{file_id}', {
 			params: { path: { file_id: model } },
-			body: { name: 'Ondra assembled' }
+			body: { name: 'Orbit assembled' }
 		})
 	);
 	await page.reload();
-	await expect(page.getByText('Ondra assembled')).toBeVisible();
+	await expect(page.getByText('Orbit assembled')).toBeVisible();
 
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
 	await expect(
 		page
-			.getByRole('dialog', { name: 'Lampe Ondra · v1' })
-			.getByRole('img', { name: 'Lampe Ondra · v1' })
+			.getByRole('dialog', { name: 'Lampe Orbit · v1' })
+			.getByRole('img', { name: 'Lampe Orbit · v1' })
 	).toBeVisible();
 	await expect(
-		page.getByRole('dialog', { name: 'Lampe Ondra · v1' }).locator('[data-status]')
+		page.getByRole('dialog', { name: 'Lampe Orbit · v1' }).locator('[data-status]')
 	).toHaveAttribute('data-status', 'ready');
 	await page.keyboard.press('Escape');
 
 	await addVersion(page);
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	await expect(page.getByText('Ondra assembled')).toBeVisible();
+	await expect(page.getByText('Orbit assembled')).toBeVisible();
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 
 	const [v1, v2] = await productVersions(api, 1);
@@ -410,7 +410,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	await expect.poll(async () => (await currentVersionOf(api, 1))?.number).toBe(1);
 
 	await breadcrumb(page).click();
-	await expect(rows(page).first()).toContainText('Lampe Ondra');
+	await expect(rows(page).first()).toContainText('Lampe Orbit');
 	await expect(rows(page).first()).toContainText('v1');
 	await expect(rows(page).first()).toContainText('157,50 €');
 });
@@ -419,19 +419,19 @@ test('saves each field when it is left, to the product or its current version', 
 	page,
 	api
 }) => {
-	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
 
 	await page.goto('/products/1');
-	await expect(page.getByRole('heading', { name: 'Lampe Ondra' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Lampe Orbit' })).toBeVisible();
 
-	await page.locator('#product-name').fill('Mira');
+	await page.locator('#product-name').fill('Mono');
 	await page.locator('#product-price').fill('135');
-	await expect(page.getByRole('heading', { name: 'Lampe Ondra Mira' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Lampe Orbit Mono' })).toBeVisible();
 	await page.locator('#product-description').fill('Lampe à poser en PLA.');
 	await page.locator('#product-divider').click();
 	await choose(page, '#product-collection', 'Vela');
 
-	await expect(page.getByRole('heading', { name: 'Lampe Vela Mira' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Lampe Vela Mono' })).toBeVisible();
 
 	await expect
 		.poll(async () => (await currentVersionOf(api, 1))?.description)
@@ -440,7 +440,7 @@ test('saves each field when it is left, to the product or its current version', 
 	const product = await productOf(api, 1);
 	const collections = await builtinEntries(api, 'collection');
 
-	expect(product).toMatchObject({ name: 'Mira', code: 'MIR' });
+	expect(product).toMatchObject({ name: 'Mono', code: 'MON' });
 	expect(collections.find((entry) => entry.id === product.collection_id)?.name).toBe('Vela');
 	expect((await currentVersionOf(api, 1))?.price).toBe('135');
 	// The only environment shows without a choice.
@@ -454,7 +454,7 @@ test('edits the labour time and environment of the current version, its labour c
 }) => {
 	await seedProducts(
 		api,
-		[{ category: 'Lampe', collection: 'Ondra', prices: ['120', '135'] }],
+		[{ category: 'Lampe', collection: 'Orbit', prices: ['120', '135'] }],
 		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
 	);
 	const [v1] = await productVersions(api, 1);
@@ -486,15 +486,15 @@ test('edits the labour time and environment of the current version, its labour c
 });
 
 test('a STEP model can be downloaded and replaced, but not previewed', async ({ page, api }) => {
-	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
 
 	await page.goto('/products/1');
-	await addModel(page, file('ondra.step', 'step'));
-	await expect(page.getByText('ondra.step')).toBeVisible();
+	await addModel(page, file('orbit.step', 'step'));
+	await expect(page.getByText('orbit.step')).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Télécharger' })).toHaveAttribute('download');
 
 	await page.getByRole('button', { name: 'Voir en 3D' }).click();
-	await expect(page.getByRole('dialog', { name: 'Lampe Ondra · v1' })).toContainText(
+	await expect(page.getByRole('dialog', { name: 'Lampe Orbit · v1' })).toContainText(
 		"Ce type de fichier n'a pas d'aperçu 3D : téléchargez-le pour l'ouvrir."
 	);
 	await page.keyboard.press('Escape');
@@ -502,9 +502,9 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 	await importAndPick(
 		page,
 		section(page, 'Modèle 3D').getByRole('button', { name: 'Remplacer' }),
-		file('ondra-corrige.step', 'corrected')
+		file('orbit-corrige.step', 'corrected')
 	);
-	await expect(page.getByText('ondra-corrige.step')).toBeVisible();
+	await expect(page.getByText('orbit-corrige.step')).toBeVisible();
 
 	const model = (await currentVersionOf(api, 1))!.model_file_id!;
 
@@ -512,7 +512,7 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 });
 
 test('replaces and removes a file', async ({ page, api }) => {
-	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
 
 	await page.goto('/products/1');
 	await addFile(page, file('notice.pdf', 'v1'));
@@ -544,7 +544,7 @@ test('replaces and removes a file', async ({ page, api }) => {
 });
 
 test('a new version can start from another price, without the files', async ({ page, api }) => {
-	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
 
 	await page.goto('/products/1');
 	await page.locator('#product-description').fill('Première version.');
@@ -563,7 +563,7 @@ test('a new version can change the price and keep the description and files', as
 	page,
 	api
 }) => {
-	await seedProducts(api, [{ category: 'Lampe', collection: 'Ondra', prices: ['120'] }]);
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
 
 	await page.goto('/products/1');
 	await page.locator('#product-description').fill('Première version.');
@@ -672,7 +672,7 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 	api
 }) => {
 	await seedProducts(api, [
-		{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }
+		{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120'] }
 	]);
 
 	await page.goto('/products');
@@ -680,12 +680,12 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 
 	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
 
-	await expect(dialog.locator('#product-name')).toHaveValue('Mira (copie)');
+	await expect(dialog.locator('#product-name')).toHaveValue('Mono (copie)');
 	await expect(dialog.locator('#product-price')).toHaveValue('120');
 	await dialog.locator('#product-name').fill('Sol');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page).toHaveURL(/\/products\/2$/);
-	await expect(page.getByRole('heading', { name: 'Lampe Ondra Sol' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Lampe Orbit Sol' })).toBeVisible();
 
 	await breadcrumb(page).click();
 	await expect(rows(page)).toHaveCount(2);
@@ -700,7 +700,7 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 				{
 					id: 1,
 					kind: 'product_variant',
-					label: 'Mira v1',
+					label: 'Mono v1',
 					parents: [
 						{ id: 1, kind: 'product' },
 						{ id: 1, kind: 'product_version' }
@@ -709,18 +709,18 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 			]
 		}
 	]);
-	await rows(page).filter({ hasText: 'Mira' }).getByRole('button', { name: 'Supprimer' }).click();
+	await rows(page).filter({ hasText: 'Mono' }).getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Supprimer Lampe Ondra Mira ?');
+	await expect(confirmation).toContainText('Supprimer Lampe Orbit Mono ?');
 	await expect(confirmation.getByRole('link', { name: 'v1' })).toHaveAttribute(
 		'href',
 		'/products/1?version=1'
 	);
 	await expect(confirmation.getByRole('combobox')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Voir ce que v1 emporte' }).click();
-	await expect(confirmation.getByRole('link', { name: 'Mira v1' })).toBeVisible();
+	await expect(confirmation.getByRole('link', { name: 'Mono v1' })).toBeVisible();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(rows(page)).toHaveCount(1);
 	expect((await allProducts(api)).map((product) => product.name)).toEqual(['Sol']);
@@ -732,7 +732,7 @@ test('asks where a new product is made when there are several environments, and 
 }) => {
 	await seedProducts(
 		api,
-		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }],
+		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120'] }],
 		[workshop, { ...workshop, name: 'Annexe', labour_rate: '30' }]
 	);
 
@@ -750,7 +750,7 @@ test('asks where a new product is made when there are several environments, and 
 	const dialog = page.getByRole('dialog', { name: 'Nouveau produit' });
 
 	await choose(page, '#product-category', 'Lampe');
-	await choose(page, '#product-collection', 'Ondra');
+	await choose(page, '#product-collection', 'Orbit');
 	await dialog.locator('#product-name').fill('Sol');
 	await dialog.locator('#product-price').fill('90');
 	await dialog.locator('#product-labour-time').fill('45');
@@ -775,7 +775,7 @@ test('creates no product when its first version is refused', async ({ page, api 
 	);
 	await page.getByRole('button', { name: 'Nouveau produit' }).click();
 	await choose(page, '#product-category', 'Lampe');
-	await choose(page, '#product-collection', 'Ondra');
+	await choose(page, '#product-collection', 'Orbit');
 	const dialog = page.getByRole('dialog', { name: 'Nouveau produit' });
 
 	await dialog.locator('#product-price').fill('157.5');
@@ -1163,8 +1163,8 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	const machineModel = created(
 		await api.POST('/api/machine-models', {
 			body: {
-				brand: 'Bambu Lab',
-				name: 'P1S',
+				brand: 'Bolt Lab',
+				name: 'P200',
 				power_consumption: '1000',
 				average_lifetime: '36000000',
 				maintenance_cost: '0'
@@ -1174,7 +1174,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	created(
 		await api.POST('/api/machines', {
 			body: {
-				nickname: 'Bambi',
+				nickname: 'Basil',
 				machine_model_id: machineModel.id,
 				environment_id: 1,
 				purchase_price: '0',

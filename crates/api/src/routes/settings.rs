@@ -87,7 +87,7 @@ mod tests {
         let place_id = app.create("/api/environments", &place).await["id"].clone();
 
         let machine = json!({
-            "nickname": "Bambi",
+            "nickname": "Basil",
             "machine_model_id": model_id,
             "environment_id": place_id,
             "purchase_price": "0",

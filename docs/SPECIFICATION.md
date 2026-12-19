@@ -188,8 +188,8 @@ as the interface describes.
 ### Printed pieces
 
 - A printed piece is known by a unique reference made of the product, the piece and the size, such as
-  `ONDRA-SOCLE-L`, written in the monospaced font of references and SKUs. Each size is its own piece, with its own
-  versions; searching `ONDRA-SOCLE` finds every size.
+  `ORBIT-SOCLE-L`, written in the monospaced font of references and SKUs. Each size is its own piece, with its own
+  versions; searching `ORBIT-SOCLE` finds every size.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
 - A piece without any profile shows a warning among its row's actions; clicking it adds a profile in a dialog.
@@ -231,7 +231,7 @@ as the interface describes.
 
 ### Filaments
 
-- A filament is one colour of a brand's range, such as Elegoo PLA Matte Café, since colours of the same range can
+- A filament is one colour of a brand's range, such as Extrudo PLA Matte Café, since colours of the same range can
   cost differently. Fields: brand, kind, colour and an optional one-line note. The colour is a value of a colour
   attribute, picked or added there by typing, so its shade is that value's. The brand is picked from those already
   used or typed anew. Kinds form a vocabulary,
@@ -260,8 +260,8 @@ its own page under it.
 
 ### Products and versions
 
-- A product is named by its **category**, such as Lampe, its **collection**, such as Ondra, and an optional name
-  of its own to tell apart products of the same category and collection, such as Mira: « Lampe Ondra Mira ».
+- A product is named by its **category**, such as Lampe, its **collection**, such as Orbit, and an optional name
+  of its own to tell apart products of the same category and collection, such as Mono: « Lampe Orbit Mono ».
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
   unique together: a category and a collection hold one product without a name.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
@@ -311,7 +311,7 @@ its own page under it.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
   changed in the settings. Each part is replaced by a code and empty parts are left out with their separator;
   `{options}` puts the code of each option value, in the order of the options, with a dash between them:
-  `OND-LAM-M-CA`. A pattern without `{options}` numbers the variants of a product that would share a SKU.
+  `ORB-LAM-M-CA`. A pattern without `{options}` numbers the variants of a product that would share a SKU.
 - A collection, a category, a product's name and an option value get a code when they are created: the first three
   letters of their name in capitals, two letters of each word for an option value (Bleu ciel is `BLCI`), with a
   number when another one already has it. A renamed product keeps its code, so its SKUs stay the same. The settings
