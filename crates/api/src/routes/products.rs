@@ -4435,7 +4435,7 @@ mod tests {
             app.json(
                 "POST",
                 "/api/filaments",
-                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" }),
+                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": app.colour("Moka", "#6f4e37").await }),
             )
             .await,
         );
@@ -4511,7 +4511,7 @@ mod tests {
             .json(
                 "POST",
                 "/api/filaments",
-                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
+                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": app.colour("Wheat", "#f5deb3").await }),
             )
             .await;
 
@@ -5239,7 +5239,7 @@ mod tests {
             app.json(
                 "POST",
                 "/api/filaments",
-                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Wheat", "shade": "#f5deb3" }),
+                &json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": app.colour("Wheat", "#f5deb3").await }),
             )
             .await,
         );

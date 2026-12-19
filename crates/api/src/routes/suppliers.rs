@@ -420,7 +420,8 @@ mod tests {
         let supplier_uri = format!("/api/suppliers/{}", loft_depot["id"]);
         let cable = json!({ "name": "Câble textile", "unit": "metre" });
         let cable = app.create("/api/materials", &cable).await;
-        let filament = json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" });
+        let filament =
+            json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": app.colour("Pearl", "#eeeeee").await });
         let filament = app.create("/api/filaments", &filament).await;
         let cable_offer = json!({ "supplier_id": loft_depot["id"], "lot_price": "12.90", "quantity_per_lot": "10" });
         let cable_offer = app

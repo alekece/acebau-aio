@@ -21,9 +21,10 @@ WITH named_products AS NOT MATERIALIZED (
     FROM printed_piece_versions
     JOIN printed_pieces ON printed_pieces.id = printed_piece_versions.printed_piece_id
 ), named_filaments AS NOT MATERIALIZED (
-    SELECT filaments.id, concat_ws(' ', filaments.brand, kind.name, filaments.colour) AS label
+    SELECT filaments.id, concat_ws(' ', filaments.brand, kind.name, colour.name) AS label
     FROM filaments
     LEFT JOIN referential_entries AS kind ON kind.id = filaments.kind_id
+    LEFT JOIN referential_entries AS colour ON colour.id = filaments.colour_id
 )
 SELECT 'machine' AS kind, id, nickname AS label, '{}'::text[] AS parent_kinds, '{}'::bigint[] AS parent_ids
 FROM machines

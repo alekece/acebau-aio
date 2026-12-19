@@ -105,23 +105,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/filaments/colours': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		/** Lists the colour names filaments already use, each with every shade it shows, for a field to pick from. */
-		get: operations['list_filament_colours'];
-		put?: never;
-		post?: never;
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/filaments/{filament_id}': {
 		parameters: {
 			query?: never;
@@ -1542,22 +1525,35 @@ export interface components {
 		Filament: {
 			/** @description Such as Extrudo. */
 			brand: components['schemas']['NonBlank'];
-			/** @description The name of the colour, such as Café. */
-			colour: components['schemas']['NonBlank'];
+			colour?: components['schemas']['NonBlank'] | null;
+			colour_id?: components['schemas']['ReferentialEntryId'] | null;
 			kind_id?: components['schemas']['ReferentialEntryId'] | null;
 			note?: components['schemas']['NonBlank'] | null;
-			/** @description The colour it shows. */
-			shade: components['schemas']['Shade'];
+			shade?: components['schemas']['Shade'] | null;
 		};
 		/** @description A brand filaments already use, for a field to pick from. */
 		FilamentBrand: {
 			name: components['schemas']['NonBlank'];
 		};
-		/** @description A colour name filaments already use, with a shade it shows, for a field to pick from. */
-		FilamentColour: {
-			name: components['schemas']['NonBlank'];
-			shade: components['schemas']['Shade'];
-		};
+		/**
+		 * @description The colour a filament takes: a value of a colour attribute, or one given by name in a colour attribute, added with
+		 *     its shade when the attribute has none of this name.
+		 */
+		FilamentColourRef:
+			| {
+					/** @description The value with this identifier. */
+					id: components['schemas']['ReferentialEntryId'];
+			  }
+			| {
+					/** @description The value of a colour attribute with this name. */
+					new: {
+						name: components['schemas']['NonBlank'];
+						/** @description The colour attribute. */
+						referential_id: components['schemas']['ReferentialId'];
+						/** @description The shade of the value when it is added. */
+						shade: components['schemas']['Shade'];
+					};
+			  };
 		/**
 		 * Format: int64
 		 * @description The identifier of a filament.
@@ -1571,11 +1567,11 @@ export interface components {
 		/** @description The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one. */
 		FilamentPatch: {
 			brand?: components['schemas']['NonBlank'];
-			colour?: components['schemas']['NonBlank'];
+			/** @description Its colour, as [`NewFilament::colour`] gives it. */
+			colour?: components['schemas']['FilamentColourRef'];
 			/** @description Its kind, as [`NewFilament::kind`] gives it. */
 			kind?: components['schemas']['ReferentialEntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
-			shade?: components['schemas']['Shade'];
 		};
 		/** @description A filament with the figures of its offers, calculated each time it is read. */
 		FilamentResponse: components['schemas']['Filament'] & {
@@ -1914,11 +1910,10 @@ export interface components {
 		/** @description A filament to create. */
 		NewFilament: {
 			brand: components['schemas']['NonBlank'];
-			colour: components['schemas']['NonBlank'];
+			colour: components['schemas']['FilamentColourRef'];
 			/** @description Its kind, an entry of the filament kinds, which gain an entry given by a name they lack. */
 			kind: components['schemas']['ReferentialEntryRef'];
 			note?: components['schemas']['NonBlank'] | null;
-			shade: components['schemas']['Shade'];
 		};
 		/** @description An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg. */
 		NewFilamentOffer: {
@@ -2645,6 +2640,7 @@ export interface components {
 		ReferenceField:
 			| 'category_id'
 			| 'collection_id'
+			| 'colour_id'
 			| 'environment_id'
 			| 'file_type_id'
 			| 'filament_id'
@@ -3309,7 +3305,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
+			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind or the colour no value of a colour attribute (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -3345,35 +3341,6 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['FilamentBrand'][];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
-	list_filament_colours: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody?: never;
-		responses: {
-			/** @description The colour names used with their shades, in alphabetical order */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['FilamentColour'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -3531,7 +3498,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
+			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind or the colour no value of a colour attribute (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

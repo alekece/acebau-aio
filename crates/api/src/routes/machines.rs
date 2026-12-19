@@ -387,8 +387,7 @@ mod tests {
                 &json!({
                     "brand": "Maker",
                     "kind": { "name": "PLA" },
-                    "colour": "Neutral",
-                    "shade": "#aaaaaa",
+                    "colour": app.colour("Neutral", "#aaaaaa").await,
                 }),
             )
             .await;

@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
-import { created, type Client } from './seed.js';
+import { created, filamentColour, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 type NewSupplier = components['schemas']['Supplier'];
@@ -279,7 +279,11 @@ async function addSellingSuppliers(api: Client) {
 	);
 	const filament = created(
 		await api.POST('/api/filaments', {
-			body: { brand: 'Marque Alpha', kind: { name: 'PLA Matte' }, colour: 'Café', shade: '#6f4e37' }
+			body: {
+				brand: 'Marque Alpha',
+				kind: { name: 'PLA Matte' },
+				colour: await filamentColour(api, 'Café', '#6f4e37')
+			}
 		})
 	);
 	const material = { params: { path: { material_id: cable.id } } };

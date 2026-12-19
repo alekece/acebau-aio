@@ -1,6 +1,6 @@
 import createClient from 'openapi-fetch';
 
-import type { paths } from '../src/lib/api/schema.js';
+import type { components, paths } from '../src/lib/api/schema.js';
 
 export type Client = ReturnType<typeof createClient<paths>>;
 
@@ -10,6 +10,20 @@ export function created<T>(result: { data?: T; error?: unknown }): T {
 		throw new Error(`The request failed: ${JSON.stringify(result.error)}`);
 
 	return result.data;
+}
+
+/** A filament colour by name, `name` with the shade `shade` in the colour attribute Couleur, created when missing. */
+export async function filamentColour(
+	api: Client,
+	name: string,
+	shade: string
+): Promise<components['schemas']['FilamentColourRef']> {
+	const referentials = created(await api.GET('/api/referentials'));
+	const couleur =
+		referentials.find((item) => 'name' in item && item.name === 'Couleur') ??
+		created(await api.POST('/api/referentials', { body: { name: 'Couleur', shape: 'colour' } }));
+
+	return { new: { referential_id: couleur.id, name, shade } };
 }
 
 /** Uploads `content` as `name` through the file route and returns its stored identifier. */
@@ -117,7 +131,11 @@ export async function seed(baseUrl: string): Promise<void> {
 
 	const filament = created(
 		await api.POST('/api/filaments', {
-			body: { brand: 'Plastica', colour: 'Blanc coton', shade: '#f4f1ea', kind: { name: 'PLA' } }
+			body: {
+				brand: 'Plastica',
+				colour: await filamentColour(api, 'Blanc coton', '#f4f1ea'),
+				kind: { name: 'PLA' }
+			}
 		})
 	);
 	created(

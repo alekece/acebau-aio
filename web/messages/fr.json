@@ -106,6 +106,8 @@
 	"filament_brand": "Marque",
 	"filament_type": "Type",
 	"filament_color": "Couleur",
+	"filament_color_attribute": "Attribut de couleur",
+	"filament_color_attribute_missing": "Créez d'abord un attribut de type couleur dans les Paramètres pour donner une couleur aux filaments.",
 	"filament_price": "Prix au kg",
 	"offers": "Offres",
 	"offer_add": "Nouvelle offre",

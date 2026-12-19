@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { Page } from '@playwright/test';
 
 import { fakePieceDeletionImpact } from './fake-api.js';
-import { created, upload, type Client } from './seed.js';
+import { created, filamentColour, upload, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 const LIST = '/components?tab=pieces';
@@ -481,7 +481,11 @@ test('refuses to delete a version whose recipe lines the replacement already has
 	await addPieces(api, [{ reference: 'ORBIT-SOCLE-M' }]);
 	const filament = created(
 		await api.POST('/api/filaments', {
-			body: { brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' }
+			body: {
+				brand: 'Filix',
+				kind: { name: 'PLA' },
+				colour: await filamentColour(api, 'Sable', '#d8c3a5')
+			}
 		})
 	);
 	const product = created(

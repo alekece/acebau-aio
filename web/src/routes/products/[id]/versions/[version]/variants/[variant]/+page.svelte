@@ -854,7 +854,7 @@
 					<Select.Trigger id={`${id}-filament`} class="w-full" aria-label={m.piece_filament()}>
 						{#if filament}
 							<span class="flex items-center gap-2">
-								<SwatchDot color={filament.shade} />{filamentText(line)}
+								<SwatchDot color={filament.shade ?? undefined} />{filamentText(line)}
 							</span>
 						{:else}
 							{m.recipe_choose()}
@@ -869,7 +869,7 @@
 										value={String(item.id)}
 										label={filamentName({ ...item, kind: kindName(item) })}
 									>
-										<SwatchDot color={item.shade} />{item.colour}
+										<SwatchDot color={item.shade ?? undefined} />{item.colour}
 									</Select.Item>
 								{/each}
 							</Select.Group>

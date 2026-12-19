@@ -99,7 +99,7 @@ impl Error {
                 | "referential_entries_referential_id_name_key"
                 | "suppliers_name_key"
                 | "materials_name_key"
-                | "filaments_brand_kind_id_colour_key"
+                | "filaments_brand_kind_id_colour_id_key"
                 | "printed_pieces_reference_key"
                 | "products_category_id_collection_id_name_key"
                 | "products_unnamed",
@@ -289,7 +289,7 @@ mod tests {
             "referential_entries_referential_id_name_key",
             "suppliers_name_key",
             "materials_name_key",
-            "filaments_brand_kind_id_colour_key",
+            "filaments_brand_kind_id_colour_id_key",
             "printed_pieces_reference_key",
             "products_category_id_collection_id_name_key",
             "products_unnamed",

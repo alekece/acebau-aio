@@ -142,6 +142,28 @@ impl TestApp {
         (format!("{variants_uri}/{}", variant["id"]), [product, version, variant])
     }
 
+    /// A filament colour by name, `name` with the shade `shade` in the colour attribute Tint, created when missing.
+    pub async fn colour(&self, name: &str, shade: &str) -> Value {
+        let (status, referentials) = self.get("/api/referentials").await;
+
+        assert_eq!(status, StatusCode::OK, "{referentials}");
+
+        let tint = match referentials
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|referential| referential["name"] == "Tint")
+        {
+            Some(tint) => tint["id"].clone(),
+            None => self
+                .create("/api/referentials", &json!({ "name": "Tint", "shape": "colour" }))
+                .await["id"]
+                .clone(),
+        };
+
+        json!({ "new": { "referential_id": tint, "name": name, "shade": shade } })
+    }
+
     /// The path of the built-in referential `builtin`, such as `/api/referentials/3` for `material_category`.
     pub async fn referential(&self, builtin: &str) -> String {
         let (status, referentials) = self.get("/api/referentials").await;

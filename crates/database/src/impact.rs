@@ -47,6 +47,7 @@ pub enum ItemKind {
 pub enum ReferenceField {
     CategoryId,
     CollectionId,
+    ColourId,
     EnvironmentId,
     FileTypeId,
     FilamentId,

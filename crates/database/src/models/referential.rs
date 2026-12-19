@@ -301,8 +301,8 @@ impl<C: Connection> Repository<Referential> for C {
     }
 
     /// Deletes a referential the user created for good, with its entries, the options using it as their attribute and
-    /// the variants taking one of its values. Fails with [`Error::NotFound`] when it does not exist, and
-    /// [`Error::InvalidValue`] when it is built in.
+    /// the variants taking one of its values; the filaments taking one of its values lose their colour. Fails with
+    /// [`Error::NotFound`] when it does not exist, and [`Error::InvalidValue`] when it is built in.
     async fn delete(&mut self, id: ReferentialId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
@@ -335,8 +335,8 @@ impl<C: Connection> Repository<Referential> for C {
         Ok(())
     }
 
-    /// Its values, which are part of it, and the options using it, each taking the variants taking one of its values.
-    /// Fails with [`Error::InvalidValue`] when it is built in.
+    /// Its values, which are part of it, the options using it, each taking the variants taking one of its values, and
+    /// the filaments it clears, naming `colour_id`. Fails with [`Error::InvalidValue`] when it is built in.
     async fn deletion_impact(&mut self, id: ReferentialId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
@@ -357,6 +357,10 @@ impl<C: Connection> Repository<Referential> for C {
              ON items.kind = 'product_variant' AND items.id = variant_values.variant_id \
              JOIN product_version_options AS options ON options.id = variant_values.option_id \
              WHERE options.referential_id = $1 \
+             UNION ALL SELECT NULL, NULL, items.*, 'cleared', 'colour_id' FROM impact_items AS items \
+             JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id \
+             JOIN referential_entries AS colours ON colours.id = filaments.colour_id \
+             WHERE colours.referential_id = $1 \
              ORDER BY kind, label, id",
         )))
         .bind(id)

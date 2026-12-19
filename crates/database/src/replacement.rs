@@ -104,7 +104,8 @@ mod tests {
         models::{
             Collections, Environment, EnvironmentId, Filament, FilamentId, FilamentKinds, File, FileTypes,
             MachineModel, MachineModelId, Material, MaterialCategories, MaterialId, MaterialKind, MaterialUnit,
-            NewMaterial, ProductCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
+            NewMaterial, NewReferentialEntry, ProductCategories, ReferentialEntry, ReferentialEntryId,
+            ReferentialEntryRef, ReferentialId,
         },
         testing::{file, name, store_catalogue, store_colours, store_environment},
     };
@@ -467,6 +468,25 @@ mod tests {
             .await
             .unwrap();
 
+        let (filament_colour, tint): (ReferentialEntryId, ReferentialId) = sqlx::query_as(
+            "SELECT colours.id, colours.referential_id FROM filaments \
+             JOIN referential_entries AS colours ON colours.id = filaments.colour_id WHERE filaments.id = 1",
+        )
+        .fetch_one(database.executor())
+        .await
+        .unwrap();
+        let grey = NewReferentialEntry {
+            name: name("Grey"),
+            code: None,
+            shade: None,
+        };
+
+        let filament_colour_replacement = database
+            .repository::<ReferentialEntry>()
+            .find_or_insert(tint, &grey)
+            .await
+            .unwrap();
+
         let product_category = database
             .repository::<ReferentialEntry>()
             .resolve::<ProductCategories>(&ReferentialEntryRef::Name(name("Lamp")))
@@ -511,7 +531,7 @@ mod tests {
         .await
         .unwrap();
 
-        let cases: [(ReferentialEntryId, ReferentialEntryId, ForeignKeyLink); 6] = [
+        let cases: [(ReferentialEntryId, ReferentialEntryId, ForeignKeyLink); 7] = [
             (
                 ReferentialEntryId::new(*material_category),
                 ReferentialEntryId::new(*material_category_replacement),
@@ -526,6 +546,11 @@ mod tests {
                 ReferentialEntryId::new(*filament_kind),
                 ReferentialEntryId::new(*filament_kind_replacement),
                 ForeignKeyLink::moved("filaments", "kind_id", ItemKind::Filament, ReferenceField::KindId),
+            ),
+            (
+                filament_colour,
+                filament_colour_replacement,
+                ForeignKeyLink::moved("filaments", "colour_id", ItemKind::Filament, ReferenceField::ColourId),
             ),
             (
                 ReferentialEntryId::new(*product_category),

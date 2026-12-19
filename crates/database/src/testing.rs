@@ -22,9 +22,9 @@ use crate::{
     IsolationLevel, Item, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError,
     Repository, Singleton, Transaction, Validated, View,
     models::{
-        Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
-        NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferential, NewReferentialEntry, Offer,
-        OfferId, OfferItem, PrintedPiece, Product, ProductVariant, ProductVariantValue, ProductVersion,
+        Environment, EnvironmentId, Filament, FilamentColourRef, File, MaterialId, NewFilament, NewPrintedPiece,
+        NewProduct, NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferential, NewReferentialEntry,
+        Offer, OfferId, OfferItem, PrintedPiece, Product, ProductVariant, ProductVariantValue, ProductVersion,
         ProductVersionOption, Referential, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef, ReferentialShape,
         SupplierId,
     },
@@ -601,8 +601,17 @@ pub(crate) fn referential(label: &str) -> NewReferential {
     }
 }
 
-pub(crate) async fn store_filaments(database: &mut Database) -> Shade {
-    let shade = Shade::new("#cccccc").unwrap();
+/// Stores the colour attribute Tint and the PLA filaments Plastica Silver and Extrudo Pearl, whose colours it gains
+/// with the shade `#cccccc`.
+pub(crate) async fn store_filaments(database: &mut Database) {
+    let tint = database
+        .repository::<Referential>()
+        .insert(&NewReferential {
+            name: name("Tint"),
+            shape: ReferentialShape::Colour,
+        })
+        .await
+        .unwrap();
 
     for (brand, colour) in [("Plastica", "Silver"), ("Extrudo", "Pearl")] {
         database
@@ -610,15 +619,16 @@ pub(crate) async fn store_filaments(database: &mut Database) -> Shade {
             .insert(&NewFilament {
                 brand: name(brand),
                 kind: ReferentialEntryRef::Name(name("PLA")),
-                colour: name(colour),
-                shade: shade.clone(),
+                colour: FilamentColourRef::New {
+                    referential_id: tint.id,
+                    name: name(colour),
+                    shade: Shade::new("#cccccc").unwrap(),
+                },
                 note: None,
             })
             .await
             .unwrap();
     }
-
-    shade
 }
 
 /// An offer of the material 1 by the supplier 1 at `lot_price` € for `quantity_per_lot` of it.

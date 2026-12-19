@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
 import { fakeProductDeletionImpact } from './fake-api.js';
-import { created, upload, type Client } from './seed.js';
+import { created, filamentColour, upload, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 type BuiltinReferential = components['schemas']['BuiltinReferential'];
@@ -1042,12 +1042,20 @@ async function seedLamp(api: Client, variants: string[][] = []) {
 
 	created(
 		await api.POST('/api/filaments', {
-			body: { brand: 'Filix', kind: { name: 'PLA' }, colour: 'Sable', shade: '#d8c3a5' }
+			body: {
+				brand: 'Filix',
+				kind: { name: 'PLA' },
+				colour: await filamentColour(api, 'Sable', '#d8c3a5')
+			}
 		})
 	);
 	created(
 		await api.POST('/api/filaments', {
-			body: { brand: 'Filix', kind: { name: 'PLA' }, colour: 'Ardoise', shade: '#5b6670' }
+			body: {
+				brand: 'Filix',
+				kind: { name: 'PLA' },
+				colour: await filamentColour(api, 'Ardoise', '#5b6670')
+			}
 		})
 	);
 

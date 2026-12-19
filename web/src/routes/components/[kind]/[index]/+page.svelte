@@ -68,6 +68,8 @@
 		kilogramPriceText,
 		listFilamentChoices,
 		listFilamentKinds,
+		rememberColour,
+		saveColourShade,
 		type FilamentChoices,
 		type FilamentField,
 		type FilamentForm,
@@ -201,7 +203,12 @@
 	// The filament comes from the API, found by its identifier in the address; its fields are edited in place.
 	let filament = $state<FilamentForm & { id: number }>();
 	// What the filament's fields pick from, once loaded.
-	let filamentChoices = $state<FilamentChoices>({ brands: [], kinds: [], colours: [] });
+	let filamentChoices = $state<FilamentChoices>({
+		brands: [],
+		kinds: [],
+		attributes: [],
+		colours: []
+	});
 	// Each filament's fields as last saved, by identifier, so a save sends only what changed since.
 	const savedFilaments = new SvelteMap<number, FilamentForm>();
 	// The offers of the material or filament shown, from the oldest.
@@ -640,7 +647,7 @@
 			]);
 			const kind = entries.find((entry) => entry.id === loaded.kind_id)?.name;
 
-			return { loaded: filamentForm(loaded, kind), choices, offered, known };
+			return { loaded: filamentForm(loaded, kind, choices), choices, offered, known };
 		};
 
 		settled(filamentResource(id))
@@ -666,7 +673,10 @@
 		return `/api/filaments/${id}`;
 	}
 
-	/** Sends the fields as they were when left or picked, in one change; the title then shows the name as saved. */
+	/**
+	 * Sends the fields as they were when left or picked, in one change, the shade to the colour value; the title then
+	 * shows the name as saved.
+	 */
 	async function saveFilament(id: number, current: FilamentForm, fields: FilamentField[]) {
 		const saved = savedFilaments.get(id);
 
@@ -676,18 +686,27 @@
 
 		if (changed.length === 0) return;
 
-		const values = filamentBody(current);
+		if (changed.includes('shade')) await saveColourShade(current, filamentChoices);
+
+		const values = filamentBody(current, filamentChoices);
 		const body: FilamentPatch = {};
 
-		for (const field of changed) Object.assign(body, { [field]: values[field] });
+		for (const field of changed) {
+			if (field !== 'shade') Object.assign(body, { [field]: values[field] });
+		}
 
-		await ApiError.unwrap(
-			api.PATCH('/api/filaments/{filament_id}', { params: { path: { filament_id: id } }, body })
-		);
+		if (Object.keys(body).length > 0) {
+			const filament = await ApiError.unwrap(
+				api.PATCH('/api/filaments/{filament_id}', { params: { path: { filament_id: id } }, body })
+			);
 
-		const updated = { ...saved };
+			rememberColour(current, filamentChoices, filament);
+		}
+
+		const updated = { ...saved, attribute: current.attribute };
 
 		for (const field of changed) Object.assign(updated, { [field]: current[field] });
+		if (changed.includes('colour')) updated.shade = current.shade;
 		savedFilaments.set(id, updated);
 		if (kind === 'filaments' && index === id && filament?.id === id) title = filamentName(updated);
 	}

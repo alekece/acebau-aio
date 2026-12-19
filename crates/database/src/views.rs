@@ -1,10 +1,9 @@
 //! The values read, aggregated or computed from the database rather than stored as records of their own: the brands
-//! and colour names filaments use, the print profiles of machine models, the price history of offers, the offers of
-//! suppliers with their items, what product variants cost to make, what they sell for and the margins they leave, and
-//! what their SKUs are made from.
+//! filaments use, the print profiles of machine models, the price history of offers, the offers of suppliers with
+//! their items, what product variants cost to make, what they sell for and the margins they leave, and what their
+//! SKUs are made from.
 
 mod filament_brand;
-mod filament_colour;
 mod file_listing;
 mod machine_model_print_profile;
 mod offer_price;
@@ -17,7 +16,6 @@ mod supplier_offer;
 use crate::Error;
 pub use crate::views::{
     filament_brand::FilamentBrand,
-    filament_colour::FilamentColour,
     file_listing::{FileListing, FileUse, FileUseFilter},
     machine_model_print_profile::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
     offer_price::{OfferPrice, OfferPriceFilter},

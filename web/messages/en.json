@@ -106,6 +106,8 @@
 	"filament_brand": "Brand",
 	"filament_type": "Type",
 	"filament_color": "Colour",
+	"filament_color_attribute": "Colour attribute",
+	"filament_color_attribute_missing": "Create a colour attribute in Settings first to give filaments a colour.",
 	"filament_price": "Price per kg",
 	"offers": "Offers",
 	"offer_add": "New offer",

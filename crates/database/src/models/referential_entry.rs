@@ -283,7 +283,7 @@ impl Expanded<ReferentialEntry> {
         sqlx::query_as(
             "SELECT id, referential_id, name, shape, code, shade, \
              (SELECT count(*) FROM materials WHERE category_id = referential_entries.id) \
-             + (SELECT count(*) FROM filaments WHERE kind_id = referential_entries.id) \
+             + (SELECT count(*) FROM filaments WHERE referential_entries.id IN (kind_id, colour_id)) \
              + (SELECT count(*) FROM products \
                 WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) \
              + (SELECT count(*) FROM product_version_files WHERE file_type_id = referential_entries.id) \
@@ -361,32 +361,46 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             ReferentialEntryRef::Name(name) => name,
         };
 
+        let referential_id = sqlx::query_scalar("SELECT id FROM referentials WHERE builtin = $1")
+            .bind(R::REFERENTIAL)
+            .fetch_one(self.executor())
+            .await?;
+
+        let new = NewReferentialEntry {
+            name: name.clone(),
+            code: None,
+            shade: None,
+        };
+
+        let id = self
+            .repository::<ReferentialEntry>()
+            .find_or_insert(referential_id, &new)
+            .await?;
+
+        Ok(ReferentialEntryId::new(*id))
+    }
+
+    /// The identifier of the entry of the referential `referential_id` with the name of `new`, `new` being added to
+    /// it first when it has none. Fails as [`Repository::insert`] does.
+    pub async fn find_or_insert(
+        mut self,
+        referential_id: ReferentialId,
+        new: &NewReferentialEntry,
+    ) -> Result<ReferentialEntryId, Error> {
         let mut transaction = self.begin().await?;
 
-        let id = sqlx::query_scalar("SELECT id FROM referential_entries WHERE builtin = $1 AND name = $2")
-            .bind(R::REFERENTIAL)
-            .bind(name)
+        let id = sqlx::query_scalar("SELECT id FROM referential_entries WHERE referential_id = $1 AND name = $2")
+            .bind(referential_id)
+            .bind(&new.name)
             .fetch_optional(transaction.executor())
             .await?;
 
         let id = match id {
             Some(id) => id,
             None => {
-                let referential_id = sqlx::query_scalar("SELECT id FROM referentials WHERE builtin = $1")
-                    .bind(R::REFERENTIAL)
-                    .fetch_one(transaction.executor())
-                    .await?;
+                let new = (referential_id, new.clone());
 
-                let new = (
-                    referential_id,
-                    NewReferentialEntry {
-                        name: name.clone(),
-                        code: None,
-                        shade: None,
-                    },
-                );
-
-                ReferentialEntryId::new(*transaction.repository::<ReferentialEntry>().insert(&new).await?.id)
+                transaction.repository::<ReferentialEntry>().insert(&new).await?.id
             }
         };
 
@@ -437,9 +451,10 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
                      ) \
                      UNION ALL SELECT items.* FROM impact_items AS items JOIN filaments AS moved \
                      ON items.kind = 'filament' AND items.id = moved.id \
-                     WHERE moved.kind_id = $1 AND EXISTS ( \
-                         SELECT FROM filaments AS kept \
-                         WHERE kept.kind_id = $2 AND kept.brand = moved.brand AND kept.colour = moved.colour \
+                     WHERE $1 IN (moved.kind_id, moved.colour_id) AND EXISTS ( \
+                         SELECT FROM filaments AS kept WHERE kept.brand = moved.brand \
+                         AND kept.kind_id = CASE moved.kind_id WHEN $1 THEN $2 ELSE moved.kind_id END \
+                         AND kept.colour_id = CASE moved.colour_id WHEN $1 THEN $2 ELSE moved.colour_id END \
                      ) \
                      UNION ALL SELECT items.* FROM impact_items AS items JOIN variant_values AS moved \
                      ON items.kind = 'product_variant' AND items.id = moved.id \
@@ -455,6 +470,7 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
         for query in [
             "UPDATE materials SET category_id = $2 WHERE category_id = $1",
             "UPDATE filaments SET kind_id = $2 WHERE kind_id = $1",
+            "UPDATE filaments SET colour_id = $2 WHERE colour_id = $1",
             "UPDATE products SET category_id = $2 WHERE category_id = $1",
             "UPDATE products SET collection_id = $2 WHERE collection_id = $1",
             "UPDATE product_version_files SET file_type_id = $2 WHERE file_type_id = $1",
@@ -616,8 +632,8 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     }
 
     /// Deletes the entry for good, with the variants taking it as a value; the materials, filaments and version files
-    /// using it lose their category, kind or file type, and the options picking it lose that value. Fails with
-    /// [`ReplacementError::Required`] naming the products taking it as their category or collection:
+    /// using it lose their category, kind, colour or file type, and the options picking it lose that value. Fails
+    /// with [`ReplacementError::Required`] naming the products taking it as their category or collection:
     /// [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
@@ -655,9 +671,9 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     }
 
     /// The products taking it as their category or collection, naming `category_id` or `collection_id`, which need
-    /// a replacement; the materials, filaments and version files it is cleared from, naming
-    /// `category_id`, `kind_id` or `file_type_id`; the options picking it, cleared of it in `value_ids`; and the
-    /// variants taking it, naming `value_id`.
+    /// a replacement; the materials, filaments and version files it is cleared from, naming `category_id`, `kind_id`,
+    /// `colour_id` or `file_type_id`; the options picking it, cleared of it in `value_ids`; and the variants taking it,
+    /// naming `value_id`.
     async fn deletion_impact(&mut self, id: ReferentialEntryId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
@@ -671,6 +687,8 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
              JOIN materials ON items.kind = 'material' AND items.id = materials.id WHERE materials.category_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'kind_id' FROM impact_items AS items \
              JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id WHERE filaments.kind_id = entry.id \
+             UNION ALL SELECT items.*, 'cleared', 'colour_id' FROM impact_items AS items \
+             JOIN filaments ON items.kind = 'filament' AND items.id = filaments.id WHERE filaments.colour_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'file_type_id' FROM impact_items AS items \
              JOIN product_version_files AS version_files \
              ON items.kind = 'product_version_file' AND items.id = version_files.id \
@@ -1107,7 +1125,8 @@ mod tests {
         .await
         .unwrap();
         sqlx::query(
-            "INSERT INTO filaments (brand, kind_id, colour, shade) VALUES ('Plastica', $1, 'Silver', '#cccccc')",
+            "INSERT INTO filaments (brand, kind_id, colour_id) SELECT 'Plastica', $1, colour_id FROM filaments \
+             WHERE id = 1",
         )
         .bind(petg)
         .execute(database.executor())

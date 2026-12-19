@@ -48,6 +48,7 @@
 		listFilamentChoices,
 		listFilamentKinds,
 		listFilaments,
+		saveColourShade,
 		type Filament,
 		type FilamentChoices,
 		type FilamentForm
@@ -107,7 +108,12 @@
 	// The category a material copy keeps, until the dialog edits it.
 	let draftCategory = $state<number | null>(null);
 	// What a filament's fields pick from, once loaded.
-	let filamentChoices = $state<FilamentChoices>({ brands: [], kinds: [], colours: [] });
+	let filamentChoices = $state<FilamentChoices>({
+		brands: [],
+		kinds: [],
+		attributes: [],
+		colours: []
+	});
 	let filamentKinds = $state<Entry[]>([]);
 	let filamentLoads = 0;
 	let filamentDialog = 0;
@@ -159,7 +165,7 @@
 		filaments: new TableView(() => filaments.items, {
 			brand: (filament) => filament.brand,
 			kind: kindText,
-			colour: (filament) => filament.colour,
+			colour: (filament) => filament.colour ?? '',
 			price: {
 				// A filament without offers has no price and sorts after every priced one.
 				key: (filament) => new Big(filament.best_price ?? Number.MAX_SAFE_INTEGER),
@@ -210,8 +216,11 @@
 		return kindName(filament) || '—';
 	}
 
-	/** Loads what a filament's fields pick from, then opens the dialog with `form`. */
-	async function openFilamentDialog(form: FilamentForm, copy: boolean) {
+	/** Loads what a filament's fields pick from, then opens the dialog with the form `form` makes from them. */
+	async function openFilamentDialog(
+		form: (choices: FilamentChoices) => FilamentForm,
+		copy: boolean
+	) {
 		const opening = ++filamentDialog;
 
 		try {
@@ -220,7 +229,7 @@
 			if (opening !== filamentDialog) return;
 
 			filamentChoices = choices;
-			draft = form;
+			draft = form(choices);
 			draftInvalid = false;
 			draftCategory = null;
 			creating = { kind: 'filaments', copy };
@@ -288,7 +297,7 @@
 
 	function startCreating(kind: Kind) {
 		if (kind === 'filaments') {
-			void openFilamentDialog(filamentForm(), false);
+			void openFilamentDialog(() => filamentForm(), false);
 
 			return;
 		}
@@ -323,11 +332,13 @@
 		creating = { kind: 'pieces', copy: true };
 	}
 
-	/** Prefills the dialog with the filament's fields, its colour marked as a copy. */
+	/** Prefills the dialog with the filament's fields, its brand marked as a copy. */
 	function startDuplicatingFilament(filament: Filament) {
-		const form = filamentForm(filament, kindName(filament));
+		void openFilamentDialog((choices) => {
+			const form = filamentForm(filament, kindName(filament), choices);
 
-		void openFilamentDialog({ ...form, colour: m.copy_of({ name: form.colour }) }, true);
+			return { ...form, brand: m.copy_of({ name: form.brand }) };
+		}, true);
 	}
 
 	/** Creates the item, then opens it to fill in the rest. */
@@ -370,7 +381,11 @@
 		}
 
 		if (kind === 'filaments') {
-			const body = filamentBody(item as FilamentForm);
+			const form = item as FilamentForm;
+
+			await saveColourShade(form, filamentChoices).catch(failed);
+
+			const body = filamentBody(form, filamentChoices);
 			const created = await ApiError.unwrap(api.POST('/api/filaments', { body })).catch(failed);
 
 			creating = null;
@@ -681,7 +696,7 @@
 								<Table.Cell>{kindText(filament)}</Table.Cell>
 								<Table.Cell>
 									<span class="flex items-center gap-2">
-										<SwatchDot color={filament.shade} />{filament.colour}
+										<SwatchDot color={filament.shade ?? undefined} />{filament.colour ?? '—'}
 									</span>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
@@ -780,7 +795,11 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={create} disabled={creating?.kind === 'suppliers' && draftInvalid}>
+			<ActionButton
+				action={create}
+				disabled={(creating?.kind === 'suppliers' && draftInvalid) ||
+					(creating?.kind === 'filaments' && filamentChoices.attributes.length === 0)}
+			>
 				{m.create()}
 			</ActionButton>
 		</Dialog.Footer>

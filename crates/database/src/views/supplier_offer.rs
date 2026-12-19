@@ -29,11 +29,12 @@ impl<C: Connection> View<SupplierOffer> for C {
     async fn find(&mut self, filter: SupplierOfferFilter) -> Result<Vec<SupplierOffer>, Error> {
         let offers = sqlx::query_as(
             "SELECT offers.*, \
-             coalesce(materials.name, concat_ws(' ', filaments.brand, kinds.name, filaments.colour)) AS item_name \
+             coalesce(materials.name, concat_ws(' ', filaments.brand, kinds.name, colours.name)) AS item_name \
              FROM offers \
              LEFT JOIN materials ON materials.id = offers.material_id \
              LEFT JOIN filaments ON filaments.id = offers.filament_id \
              LEFT JOIN referential_entries kinds ON kinds.id = filaments.kind_id \
+             LEFT JOIN referential_entries colours ON colours.id = filaments.colour_id \
              WHERE $1::bigint IS NULL OR offers.supplier_id = $1 \
              ORDER BY item_name, offers.id",
         )
@@ -65,9 +66,12 @@ mod tests {
         sqlx::raw_sql(
             "INSERT INTO suppliers (name) VALUES ('Allshop'); \
              INSERT INTO materials (name, unit) VALUES ('Ampoule', 'piece'); \
-             INSERT INTO filaments (brand, kind_id, colour, shade) \
-             SELECT 'Extrudo', id, 'Café', '#6f4e37' FROM referential_entries \
-             WHERE builtin = 'filament_kind' AND name = 'PLA Matte'",
+             INSERT INTO referentials (name, shape) VALUES ('Tint', 'colour'); \
+             INSERT INTO referential_entries (referential_id, shape, position, name, code) \
+             SELECT id, shape, 1, 'Café', 'CA' FROM referentials WHERE name = 'Tint'; \
+             INSERT INTO filaments (brand, kind_id, colour_id) \
+             SELECT 'Extrudo', kinds.id, colours.id FROM referential_entries AS kinds, referential_entries AS colours \
+             WHERE kinds.builtin = 'filament_kind' AND kinds.name = 'PLA Matte' AND colours.name = 'Café'",
         )
         .execute(database.executor())
         .await

@@ -481,7 +481,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)",
+            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind or the colour no value of a colour attribute (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -519,40 +519,6 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/FilamentBrand"
-                  }
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "The database cannot be reached",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/api/filaments/colours": {
-      "get": {
-        "tags": [
-          "filaments"
-        ],
-        "summary": "Lists the colour names filaments already use, each with every shade it shows, for a field to pick from.",
-        "operationId": "list_filament_colours",
-        "responses": {
-          "200": {
-            "description": "The colour names used with their shades, in alphabetical order",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/FilamentColour"
                   }
                 }
               }
@@ -753,7 +719,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)",
+            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind or the colour no value of a colour attribute (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -8294,9 +8260,7 @@
         "type": "object",
         "description": "One colour of a brand's range of filament, such as Extrudo PLA Matte Café, unique by brand, kind and colour.",
         "required": [
-          "brand",
-          "colour",
-          "shade"
+          "brand"
         ],
         "properties": {
           "brand": {
@@ -8304,8 +8268,26 @@
             "description": "Such as Extrudo."
           },
           "colour": {
-            "$ref": "#/components/schemas/NonBlank",
-            "description": "The name of the colour, such as Café."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The name of its colour value, renamed with it; null without a colour."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "colour_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "Its colour, a value of a colour attribute, such as Café of Couleur; deleting the value clears it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "kind_id": {
             "oneOf": [
@@ -8330,8 +8312,15 @@
             ]
           },
           "shade": {
-            "$ref": "#/components/schemas/Shade",
-            "description": "The colour it shows."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Shade",
+                "description": "The shade of its colour value; null without a colour or when the value has no shade."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -8347,21 +8336,54 @@
           }
         }
       },
-      "FilamentColour": {
-        "type": "object",
-        "description": "A colour name filaments already use, with a shade it shows, for a field to pick from.",
-        "required": [
-          "name",
-          "shade"
-        ],
-        "properties": {
-          "name": {
-            "$ref": "#/components/schemas/NonBlank"
+      "FilamentColourRef": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The value with this identifier.",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ReferentialEntryId",
+                "description": "The value with this identifier."
+              }
+            }
           },
-          "shade": {
-            "$ref": "#/components/schemas/Shade"
+          {
+            "type": "object",
+            "description": "The value of a colour attribute with this name.",
+            "required": [
+              "new"
+            ],
+            "properties": {
+              "new": {
+                "type": "object",
+                "description": "The value of a colour attribute with this name.",
+                "required": [
+                  "referential_id",
+                  "name",
+                  "shade"
+                ],
+                "properties": {
+                  "name": {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  "referential_id": {
+                    "$ref": "#/components/schemas/ReferentialId",
+                    "description": "The colour attribute."
+                  },
+                  "shade": {
+                    "$ref": "#/components/schemas/Shade",
+                    "description": "The shade of the value when it is added."
+                  }
+                }
+              }
+            }
           }
-        }
+        ],
+        "description": "The colour a filament takes: a value of a colour attribute, or one given by name in a colour attribute, added with\nits shade when the attribute has none of this name."
       },
       "FilamentId": {
         "type": "integer",
@@ -8399,7 +8421,8 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "colour": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/FilamentColourRef",
+            "description": "Its colour, as [`NewFilament::colour`] gives it."
           },
           "kind": {
             "$ref": "#/components/schemas/ReferentialEntryRef",
@@ -8414,9 +8437,6 @@
                 "type": "null"
               }
             ]
-          },
-          "shade": {
-            "$ref": "#/components/schemas/Shade"
           }
         }
       },
@@ -9391,15 +9411,14 @@
         "required": [
           "brand",
           "kind",
-          "colour",
-          "shade"
+          "colour"
         ],
         "properties": {
           "brand": {
             "$ref": "#/components/schemas/NonBlank"
           },
           "colour": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/FilamentColourRef"
           },
           "kind": {
             "$ref": "#/components/schemas/ReferentialEntryRef",
@@ -9414,9 +9433,6 @@
                 "type": "null"
               }
             ]
-          },
-          "shade": {
-            "$ref": "#/components/schemas/Shade"
           }
         }
       },
@@ -11653,6 +11669,7 @@
         "enum": [
           "category_id",
           "collection_id",
+          "colour_id",
           "environment_id",
           "file_type_id",
           "filament_id",
