@@ -456,7 +456,6 @@
 						<Table.Row>
 							<SortableHead view={views.machines} column="name" label={m.machine_name()} />
 							<SortableHead view={views.machines} column="model" label={m.machine_model()} />
-							<SortableHead view={views.machines} column="state" label={m.state()} class="w-40" />
 							<SortableHead
 								view={views.machines}
 								column="nozzle"
@@ -469,6 +468,7 @@
 								column="environment"
 								label={m.machine_environment()}
 							/>
+							<SortableHead view={views.machines} column="state" label={m.state()} class="w-40" />
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -482,6 +482,10 @@
 									<RowLink href={pageOf('machines', machine)}>{machine.nickname}</RowLink>
 								</Table.Cell>
 								<Table.Cell>{modelNames.get(machine.machine_model_id)}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									{nozzleText(machine)}
+								</Table.Cell>
+								<Table.Cell>{environmentNames.get(machine.environment_id)}</Table.Cell>
 								<Table.Cell>
 									<StateSelect
 										state={machine.state}
@@ -489,10 +493,6 @@
 										onchange={(state: MachineState) => changeState(machine, state)}
 									/>
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{nozzleText(machine)}
-								</Table.Cell>
-								<Table.Cell>{environmentNames.get(machine.environment_id)}</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('machines', machine)}

@@ -258,16 +258,14 @@ export async function listVersionFiles(id: number, version: number): Promise<Ver
 		.toSorted((left, right) => left.name.localeCompare(right.name));
 }
 
-export const DEFAULT_ATTACHMENT_TYPE = 'Fichier';
-
-/** Stores `file` as an attachment to the product version. */
-export async function addVersionFile(id: number, version: number, file: File) {
+/** Stores `file` and adds it to the version `version` of the product `id` with the type named `type`. */
+export async function addVersionFile(id: number, version: number, file: File, type: string) {
 	const stored = await uploadFile(file);
 
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/files', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { file_id: stored.id, file_type: { name: DEFAULT_ATTACHMENT_TYPE } }
+			body: { file_id: stored.id, file_type: { name: type } }
 		})
 	);
 }
