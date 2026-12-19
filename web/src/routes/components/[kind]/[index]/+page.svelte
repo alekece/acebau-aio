@@ -599,7 +599,7 @@
 					api.GET('/api/filaments/{filament_id}', { params: { path: { filament_id: id } } })
 				),
 				kinds,
-				kinds.then(listFilamentChoices),
+				listFilamentChoices(kinds),
 				listOffers({ kind: 'filaments', id }),
 				listSuppliers()
 			]);

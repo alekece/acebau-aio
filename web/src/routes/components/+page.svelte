@@ -38,6 +38,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { type Model } from '../machines/machines.js';
+	import { type Entry } from '../settings/referentials.js';
 	import { type Kind } from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
 	import {
@@ -109,6 +110,9 @@
 	let draftCategory = $state<number | null>(null);
 	// What a filament's fields pick from, once loaded.
 	let filamentChoices = $state<FilamentChoices>({ brands: [], kinds: [], colours: [] });
+	let filamentKinds = $state<Entry[]>([]);
+	let filamentLoads = 0;
+	let filamentDialog = 0;
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -125,8 +129,14 @@
 	const pieces = new ApiList(listPieces);
 	const materials = new ApiList(listMaterials);
 	const materialCategories = new ApiList(listMaterialCategories);
-	const filaments = new ApiList(listFilaments);
-	const filamentKinds = new ApiList(listFilamentKinds);
+	const filaments = new ApiList(async () => {
+		const load = ++filamentLoads;
+		const [listed, kinds] = await Promise.all([listFilaments(), listFilamentKinds()]);
+
+		if (load === filamentLoads) filamentKinds = kinds;
+
+		return listed;
+	});
 	const suppliers = new ApiList(listSuppliers);
 
 	const views = {
@@ -195,7 +205,7 @@
 
 	/** The name of the filament's kind, or an empty text without one. */
 	function kindName(filament: Filament) {
-		return filamentKinds.items.find((entry) => entry.id === filament.kind_id)?.name ?? '';
+		return filamentKinds.find((entry) => entry.id === filament.kind_id)?.name ?? '';
 	}
 
 	/** The filament's name, from its brand, its kind and its colour. */
@@ -208,15 +218,23 @@
 		return kindName(filament) || '—';
 	}
 
-	/** Lists what a filament's fields pick from, for the dialog. */
-	function loadFilamentChoices() {
-		filamentChoices = { brands: [], kinds: [], colours: [] };
-		listFilamentKinds()
-			.then(listFilamentChoices)
-			.then(
-				(choices) => (filamentChoices = choices),
-				(error: unknown) => toast.error(ApiError.message(error))
-			);
+	/** Loads what a filament's fields pick from, then opens the dialog with `form`. */
+	async function openFilamentDialog(form: FilamentForm, copy: boolean) {
+		const opening = ++filamentDialog;
+
+		try {
+			const choices = await listFilamentChoices(listFilamentKinds());
+
+			if (opening !== filamentDialog) return;
+
+			filamentChoices = choices;
+			draft = form;
+			draftInvalid = false;
+			draftCategory = null;
+			creating = { kind: 'filaments', copy };
+		} catch (error: unknown) {
+			if (opening === filamentDialog) toast.error(ApiError.message(error));
+		}
 	}
 
 	/** The printing time of the piece's best profile, such as « 1 h 24 », or a dash without profiles. */
@@ -251,7 +269,6 @@
 			void reload(materials);
 			void reload(materialCategories);
 			void reload(filaments);
-			void reload(filamentKinds);
 			void reload(suppliers);
 		});
 	});
@@ -278,14 +295,15 @@
 	}
 
 	function startCreating(kind: Kind) {
+		if (kind === 'filaments') {
+			void openFilamentDialog(filamentForm(), false);
+
+			return;
+		}
 		if (kind === 'pieces') draft = { reference: '', description: '', file: null };
 		else if (kind === 'materials')
 			draft = materialForm({ name: '', unit: 'piece', kind: 'component' });
-		else if (kind === 'suppliers') draft = supplierForm({ name: '' });
-		else {
-			draft = filamentForm();
-			loadFilamentChoices();
-		}
+		else draft = supplierForm({ name: '' });
 		draftInvalid = false;
 		draftCategory = null;
 		creating = { kind, copy: false };
@@ -317,9 +335,7 @@
 	function startDuplicatingFilament(filament: Filament) {
 		const form = filamentForm(filament, kindName(filament));
 
-		draft = { ...form, colour: m.copy_of({ name: form.colour }) };
-		loadFilamentChoices();
-		creating = { kind: 'filaments', copy: true };
+		void openFilamentDialog({ ...form, colour: m.copy_of({ name: form.colour }) }, true);
 	}
 
 	/** Creates the item, then opens it to fill in the rest. */
