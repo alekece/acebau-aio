@@ -34,12 +34,19 @@ impl<S: Sync> FromRequestParts<S> for CrossOriginGuard {
 
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::{
+        fs,
+        sync::{
+            Arc,
+            atomic::{AtomicUsize, Ordering},
+        },
+    };
 
     use axum::{
         body::Body,
         http::{Request, StatusCode},
     };
+    use http_body_util::BodyExt;
     use sqlx::PgPool;
 
     use super::*;
@@ -63,10 +70,19 @@ mod tests {
         let app = TestApp::new(pool);
 
         for site in ["cross-site", "same-site"] {
-            let (status, _, body) = app.send(upload_from(Some(site))).await;
+            let polls = Arc::new(AtomicUsize::new(0));
+            let body_polls = Arc::clone(&polls);
+            let mut request = upload_from(Some(site));
+
+            *request.body_mut() = Body::new(Body::from("socle").inspect_frame(move |_| {
+                body_polls.fetch_add(1, Ordering::Relaxed);
+            }));
+
+            let (status, _, body) = app.send(request).await;
 
             assert_eq!(status, StatusCode::FORBIDDEN, "{site}");
             assert_eq!(body["code"], "cross_origin_request", "{site}");
+            assert_eq!(polls.load(Ordering::Relaxed), 0, "{site}");
         }
 
         let (status, _) = app.get("/api/files/1").await;

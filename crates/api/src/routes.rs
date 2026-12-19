@@ -219,8 +219,8 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
-            .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(middleware::from_fn(retry_deadlocks))
+            .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)
     }
