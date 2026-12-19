@@ -24,4 +24,5 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 url = "2.5.9"
 
 [dev-dependencies]
+rmcp = { version = "3.16.0", features = ["client", "transport-streamable-http-client-reqwest"] }
 jsonschema = "0.63.2"

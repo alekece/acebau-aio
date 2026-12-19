@@ -1,13 +1,10 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::sync::Arc;
 
 use axum::Router;
 use rmcp::{
     ServiceExt,
-    transport::{
-        stdio,
-        streamable_http_server::{
-            StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
-        },
+    transport::streamable_http_server::{
+        StreamableHttpServerConfig, StreamableHttpService, session::local::LocalSessionManager,
     },
 };
 use rmcp_openapi::{
@@ -15,17 +12,11 @@ use rmcp_openapi::{
     spec::{Filter, Filters},
 };
 use tokio::{
+    io::{AsyncRead, AsyncWrite},
     net::TcpListener,
-    signal::{
-        self,
-        unix::{SignalKind, signal},
-    },
 };
 
-use crate::{
-    config::{ApiClientConfig, HttpConfig},
-    openapi::ApiDocument,
-};
+use crate::{config::ApiClientConfig, openapi::ApiDocument};
 
 /// The operations sending or returning a file's content.
 const FILE_CONTENT_OPERATIONS: [&str; 2] = ["upload_file", "download_file"];
@@ -60,26 +51,28 @@ impl McpServer {
         Ok(Self(server))
     }
 
-    /// Serves MCP over the standard input and output until the input closes.
-    pub async fn serve_stdio(self) -> eyre::Result<()> {
-        self.0.serve(stdio()).await?.waiting().await?;
+    /// Serves MCP over `io`, one JSON-RPC message per line, until its input closes.
+    pub async fn serve_io(self, io: impl AsyncRead + AsyncWrite + Send + 'static) -> eyre::Result<()> {
+        self.0.serve(io).await?.waiting().await?;
 
         Ok(())
     }
 
-    /// Serves MCP over Streamable HTTP at `/mcp` until the process is asked to stop. A request from a browser page,
-    /// which carries an `Origin`, is refused.
-    pub async fn serve_http(self, config: &HttpConfig) -> eyre::Result<()> {
-        let address = SocketAddr::new(config.host, config.port);
-        let listener = TcpListener::bind(address).await?;
-        let mut terminate = signal(SignalKind::terminate())?;
-
+    /// Serves MCP over Streamable HTTP at `/mcp` on `listener` until `shutdown` completes, refusing a request
+    /// addressed to a host outside `allowed_hosts` or sent from a browser page, which carries an `Origin`.
+    pub async fn serve_http(
+        self,
+        listener: TcpListener,
+        allowed_hosts: &[String],
+        shutdown: impl Future<Output = ()> + Send + 'static,
+    ) -> eyre::Result<()> {
         let transport = StreamableHttpServerConfig::default()
-            .with_allowed_hosts(config.allowed_hosts.clone())
+            .with_allowed_hosts(allowed_hosts)
             .enforce_origin_validation();
 
         // Ends the open event streams too, which would otherwise keep the server from stopping.
         let cancellation = transport.cancellation_token.clone();
+
         let service = StreamableHttpService::new(
             move || Ok(self.0.clone()),
             LocalSessionManager::default().into(),
@@ -87,15 +80,11 @@ impl McpServer {
         );
 
         let shutdown = async move {
-            tokio::select! {
-                _ = signal::ctrl_c() => {}
-                _ = terminate.recv() => {}
-            }
-
+            shutdown.await;
             cancellation.cancel();
         };
 
-        tracing::info!(%address, "listening");
+        tracing::info!(address = %listener.local_addr()?, "listening");
         axum::serve(listener, Router::new().nest_service("/mcp", service))
             .with_graceful_shutdown(shutdown)
             .await?;
@@ -107,9 +96,53 @@ impl McpServer {
 #[cfg(test)]
 mod tests {
     use acebau_api::Routes;
+    use axum::{Json, http::StatusCode, routing::get};
+    use rmcp::{
+        RoleClient,
+        model::{CallToolRequestParams, CallToolResult},
+        service::RunningService,
+        transport::StreamableHttpClientTransport,
+    };
     use serde_json::json;
+    use tokio::{io::duplex, sync::oneshot};
 
     use super::*;
+
+    /// An API that answers every supplier read with the error body of a missing record.
+    struct MissingSupplierApi;
+
+    impl MissingSupplierApi {
+        /// Serves the API on a free loopback port, returning its address.
+        async fn start() -> String {
+            let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let address = listener.local_addr().unwrap();
+
+            let api = Router::new().route(
+                "/api/suppliers/{supplier_id}",
+                get(|| async { (StatusCode::NOT_FOUND, Json(json!({ "code": "not_found" }))) }),
+            );
+
+            tokio::spawn(async move { axum::serve(listener, api).await });
+
+            format!("http://{address}")
+        }
+
+        /// Reads a supplier through `client` and checks the answer is a tool error with the API's error body.
+        async fn assert_read_fails(client: &RunningService<RoleClient, ()>) {
+            let arguments = json!({ "supplier_id": 1 }).as_object().unwrap().clone();
+
+            let result: CallToolResult = client
+                .call_tool(CallToolRequestParams::new("get_supplier").with_arguments(arguments))
+                .await
+                .unwrap();
+
+            assert_eq!(result.is_error, Some(true));
+            assert_eq!(
+                result.structured_content,
+                Some(json!({ "status": 404, "body": { "code": "not_found" } }))
+            );
+        }
+    }
 
     impl McpServer {
         /// A server calling the API at `api_url`.
@@ -164,5 +197,50 @@ mod tests {
         assert!(validator.is_valid(&found));
         assert!(validator.is_valid(&missing));
         assert!(!validator.is_valid(&unknown_code));
+    }
+
+    #[tokio::test]
+    async fn a_client_over_io_gets_the_api_answer_as_a_tool_error() {
+        let server = McpServer::new(&ApiClientConfig {
+            api_url: MissingSupplierApi::start().await.parse().unwrap(),
+        })
+        .unwrap();
+
+        let (client_io, server_io) = duplex(1 << 20);
+
+        tokio::spawn(server.serve_io(server_io));
+
+        let client = ().serve(client_io).await.unwrap();
+
+        MissingSupplierApi::assert_read_fails(&client).await;
+    }
+
+    #[tokio::test]
+    async fn a_client_over_http_gets_the_api_answer_as_a_tool_error() {
+        let server = McpServer::new(&ApiClientConfig {
+            api_url: MissingSupplierApi::start().await.parse().unwrap(),
+        })
+        .unwrap();
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let (stop, stopped) = oneshot::channel::<()>();
+        let allowed_hosts = ["127.0.0.1".to_owned()];
+
+        let serving = tokio::spawn(async move {
+            let shutdown = async move {
+                stopped.await.ok();
+            };
+
+            server.serve_http(listener, &allowed_hosts, shutdown).await
+        });
+
+        let transport = StreamableHttpClientTransport::from_uri(format!("http://{address}/mcp"));
+        let client = ().serve(transport).await.unwrap();
+
+        MissingSupplierApi::assert_read_fails(&client).await;
+
+        stop.send(()).unwrap();
+        serving.await.unwrap().unwrap();
     }
 }

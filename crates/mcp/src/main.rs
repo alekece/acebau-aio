@@ -4,9 +4,17 @@ mod config;
 mod openapi;
 mod server;
 
-use std::io;
+use std::{io, net::SocketAddr};
 
 use clap::{Parser, Subcommand};
+use tokio::{
+    io::{join, stdin, stdout},
+    net::TcpListener,
+    signal::{
+        self,
+        unix::{SignalKind, signal},
+    },
+};
 use tracing_subscriber::EnvFilter;
 
 use crate::{
@@ -40,8 +48,22 @@ async fn main() -> eyre::Result<()> {
         .init();
 
     match Cli::parse().command {
-        Command::Serve(config) => McpServer::new(&config.api)?.serve_http(&config).await?,
-        Command::Stdio(config) => McpServer::new(&config)?.serve_stdio().await?,
+        Command::Serve(config) => {
+            let listener = TcpListener::bind(SocketAddr::new(config.host, config.port)).await?;
+            let mut terminate = signal(SignalKind::terminate())?;
+
+            let shutdown = async move {
+                tokio::select! {
+                    _ = signal::ctrl_c() => {}
+                    _ = terminate.recv() => {}
+                }
+            };
+
+            McpServer::new(&config.api)?
+                .serve_http(listener, &config.allowed_hosts, shutdown)
+                .await?;
+        }
+        Command::Stdio(config) => McpServer::new(&config)?.serve_io(join(stdin(), stdout())).await?,
     }
 
     Ok(())
