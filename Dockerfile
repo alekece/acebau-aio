@@ -1,8 +1,20 @@
 # The API image; the web app has its own image, built from `web/Dockerfile`.
 
-FROM rust:1.100-slim-trixie AS api
+FROM rust:1.100-slim-trixie AS chef
+RUN cargo install --locked cargo-chef@0.1.78
 WORKDIR /app
+
+# The dependencies build in their own layer, reused until a manifest or the lockfile changes.
+FROM chef AS planner
 COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
+COPY crates ./crates
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM chef AS api
+COPY rust-toolchain.toml ./
+COPY --from=planner /app/recipe.json ./
+RUN cargo chef cook --locked --release --recipe-path recipe.json --bin acebau-api
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 RUN cargo build --locked --release --bin acebau-api
 
