@@ -20,8 +20,8 @@ const DEFAULT_MAX_BODY_SIZE: usize = 2 * 1024 * 1024;
 #[derive(Debug, Clone)]
 pub struct BufferedBody(pub Bytes);
 
-/// Reads each request's body and keeps it in the request's extensions as a [`BufferedBody`], up to a maximum size,
-/// 2 MiB by default. A request whose body is larger, as its `Content-Length` announces or as reading it reveals, is
+/// Reads each request's body and keeps it in the request's extensions as a [`BufferedBody`], in place of any kept by
+/// an outer layer, up to a maximum size, 2 MiB by default. A request whose body is larger, as its `Content-Length` announces or as reading it reveals, is
 /// passed on with its whole body, streamed, and no copy. A request whose body cannot be read answers
 /// [`ErrorCode::InvalidInput`](crate::response::ErrorCode::InvalidInput).
 #[derive(Debug, Clone, Copy)]
@@ -80,6 +80,8 @@ where
 
         Box::pin(async move {
             let (mut parts, mut body) = request.into_parts();
+
+            parts.extensions.remove::<BufferedBody>();
 
             if body.size_hint().lower() > max_body_size as u64 {
                 return inner.oneshot(Request::from_parts(parts, body)).await;

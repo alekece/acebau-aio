@@ -130,6 +130,7 @@ mod tests {
         routing::post,
     };
     use futures_util::stream;
+    use tokio::time::Instant;
     use tower::ServiceExt;
 
     use super::*;
@@ -235,6 +236,49 @@ mod tests {
 
             assert_eq!((status, code), (StatusCode::CONFLICT, Some(ErrorCode::ConflictRetry)));
             assert_eq!(attempts.bodies(), ["socles"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_request_over_an_inner_limit_is_sent_once_whole() {
+        let attempts = Attempts::default();
+        let answers = vec![ErrorResponse::conflict_retry()];
+        let router = attempts
+            .router(answers, BufferBodyLayer::new(4))
+            .layer(BufferBodyLayer::default());
+
+        let (status, _) = send(router, Body::from("socles")).await;
+
+        assert_eq!(status, StatusCode::CONFLICT);
+        assert_eq!(attempts.bodies(), ["socles"]);
+    }
+
+    #[tokio::test]
+    async fn constant_waits_stay_the_same_and_exponential_ones_double() {
+        let waits = |backoff: Backoff| {
+            let mut delays = backoff.delays().unwrap();
+
+            (0..3)
+                .map(|_| {
+                    let before = Instant::now();
+
+                    delays.next_backoff().deadline() - before
+                })
+                .collect::<Vec<_>>()
+        };
+
+        let delay = Duration::from_secs(40);
+        let tolerance = Duration::from_secs(1);
+
+        for (wait, base) in waits(Backoff::constant(delay)).into_iter().zip([delay; 3]) {
+            assert!((base..base + tolerance).contains(&wait), "{wait:?}");
+        }
+
+        for (wait, base) in waits(Backoff::exponential(delay))
+            .into_iter()
+            .zip([delay, delay * 2, delay * 4])
+        {
+            assert!((base..base * 2 + tolerance).contains(&wait), "{wait:?}");
         }
     }
 }
