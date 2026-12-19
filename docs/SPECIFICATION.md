@@ -30,6 +30,8 @@ The first release is made of these screens, planned in this order, each one buil
 5. **Stock.** What is in stock of each material and filament, and its movements.
 6. **Sales.** The receipts book, entered as it is at first, then linked to its invoices.
 
+The **File library** is shared by Components and Products.
+
 ## Interface
 
 Every screen follows the same rules, so what is learnt on one works on the others.
@@ -74,9 +76,10 @@ Every screen follows the same rules, so what is learnt on one works on the other
   are edited where they are. The table's last row adds one: it turns into the new row, whose first field takes the
   focus, and comes back under it. A new row stays apart, with its required fields marked, until it is confirmed or
   cancelled; removing a row asks first.
-- **Files.** A file is dropped on a zone or picked with a click on it. A 3D model shows as a card with the picture
-  saved in its file: a click on it shows the model in 3D, to rotate, zoom and pan, and its actions download or
-  replace it. A missing model leaves the card a drop zone.
+- **Files.** Adding or changing a file opens one dialog, the library picker, which also imports a new file. A 3D
+  model shows as a card with the picture saved in its file. Clicking its picture opens the model in 3D, to rotate,
+  zoom and pan. The card's actions download it or detach it. A block of files has its action at the right of its
+  title: « Ajouter un fichier », or « Remplacer » once its single file is set.
 - **Colours.** A colour shows as a dot of its shade before its name: filaments, colour attribute values, and
   machine states (available, in maintenance, broken).
 - **Costs.** A manufacturing cost shows one value: at best quality by default, or at best price, as set in the
@@ -190,17 +193,16 @@ as the interface describes.
 - Columns: reference, current version, number of profiles, and the printing time and filament of its best
   profile: the best rated one, then the fastest.
 - A piece without any profile shows a warning among its row's actions; clicking it adds a profile in a dialog.
-- Creating asks for the reference, an optional description and an optional 3MF file, and makes the piece with its
-  version 1, which is current.
+- Creating asks for the reference and an optional description, and makes the piece with its version 1, which is
+  current. Its 3MF file is added on its page.
 - A piece keeps every **version** of its model, so an old piece can be reprinted, for instance to repair a customer's
   lamp. Each version has its own description, for notes such as printing it upside down, its own 3MF file when it
   has one, and its own profiles. The piece's page shows the current version first: choosing another version makes it
-  current at once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for
-  instance a small printing defect; a real change is a new version.
+  current at once. A version's file can be viewed in 3D or downloaded. To correct a small printing defect, link a
+  different 3MF file to the version. A real change is a new version.
 - **New version** adds the version numbered after the last number the piece gave and makes it current. Its
   dialog offers « Reprendre la description et le fichier 3MF » and « Copier les profils » of the version shown,
-  both checked and independent; with neither, it starts blank. A copied file is not uploaded again, and replacing
-  it leaves the version it came from unchanged.
+  both checked and independent; with neither, it starts blank. A copy links the same 3MF file.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
@@ -269,7 +271,8 @@ its own page under it.
   version numbered after the last number the product gave and makes it current. Its dialog asks for the price,
   filled with the current one, and keeps the labour time and environment; « Reprendre la description et les
   fichiers » and « Reprendre les options et variantes », both checked, start it from those of the current version.
-  A product's first version is made in the only environment when there is just one.
+  A copy links the same model and attachment files. A product's first version is made in the only environment
+  when there is just one.
 - A product always has a version: deleting its last one deletes the product, and deleting the current version asks
   for the version that becomes current in its place. A version's archived variants go with it like the others. Past
   sales never block a deletion: a sale keeps its own copy of the name, SKU and price.
@@ -284,8 +287,8 @@ its own page under it.
   The reseller price is the version's own price from the API, refreshed after a save.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
-  the version with its assembled 3D model, the fields, the options, the variants and the files (a notice, a visual, a
-  label…, each with a type).
+  the version with its assembled 3D model, the fields, the options, the variants and the attachments. Each
+  attachment links a library file and shows its type.
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.
@@ -320,8 +323,10 @@ its own page under it.
   The product page lists the archived variants last, greyed out, and each still opens its page.
 - Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
   another one's recipe; a copy takes, unless unticked, the recipe, characteristics and price of its source.
+  A copied variant links the same photo as its source.
 - Its page shows its price (the reseller price on hover), its manufacturing cost (split on hover between printing,
-  materials, packaging and labour) and both margins. Its photo shows next to its SKU and changes with a click.
+  materials, packaging and labour) and both margins. Its photo shows next to its SKU. Clicking it opens the picker
+  to link a different image.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
@@ -341,6 +346,58 @@ its own page under it.
   tooltips.
 - A variant created from a version's options gets the SKU of the pattern; changing its options never changes its
   SKU by itself.
+
+## File library screen
+
+One page, **Bibliothèque de fichiers**, in the main navigation. Files are shared by printed pieces, products and
+variants. An imported file stays in the library until explicitly deleted. Its contents are fixed at import.
+Changing a file on an entity links a different library file. Detaching a file or deleting a piece, version,
+product or variant leaves the file in the library.
+
+### Library
+
+- The table shows each file's thumbnail, full name with its extension, type, date added, size and number of entities
+  using the file. The thumbnail shows the image or model preview when available, otherwise an icon.
+  The total size below the list includes each upload, even when two files have the same contents.
+- Search matches the file name. The type filter uses the file's library type. « Non utilisés » shows
+  files with zero uses. « Doublons » shows every file whose contents match another file, even if the names
+  differ. The filters can be combined. The result count reflects the filters.
+- Clicking a row opens the file's page, under the library in the breadcrumb. It shows the preview and the date
+  added and size, and edits the name and the type in place. A paginated table lists each piece version, product
+  version or variant using the file and what it uses it as, such as a product's 3D model.
+- « Importer un fichier » opens the computer's file picker and adds the chosen file to the library. Its type is
+  « Modèle 3D », « Image » or « Fichier », from its format here and from the field it is imported for in the
+  picker, and can be changed on its page. Reimporting the same contents creates another library entry.
+- A file without content shows a warning triangle beside the delete action. Its tooltip reads « Contenu manquant »,
+  and following it opens the file's page, whose preview is a grey placeholder. Such a file can only be deleted, from
+  the list: its content is never reloaded.
+
+### Picking a file
+
+- A block's « Ajouter un fichier » or « Remplacer » opens the picker; there is no drop zone. Clicking a variant
+  photo opens it too.
+- The picker is a paginated table with checkboxes, thumbnails, names, types, dates and sizes. Search by name, the
+  type filter and « Importer un fichier » sit above it, on the right. Clicking a row checks it and « Sélectionner »
+  links what is checked: one file for a model or a photo, any number for a product's files. An imported file shows
+  first in the table, checked. A picked file keeps its type.
+- Only files with content compatible with the field appear. A printed piece version takes 3MF, an assembled
+  product model takes 3MF, STEP, STP or STL, and a variant photo takes an image. Attachments accept any format.
+- In the picker, only the table scrolls. The title, search, type filter, import and actions stay visible.
+
+### Deleting files
+
+- Delete one file at a time from the right of its row.
+- Confirmation names the file and lists each entity losing a link, with what it used the file as.
+  Confirming removes the file and its links. All other data on the listed entities stays as it was.
+- Deletion removes the stored contents before removing the library entry. If deletion is interrupted after the
+  contents are removed, the entry appears with « Contenu manquant » and can be deleted again.
+
+### Acceptance
+
+- Attach a 3MF file to a printed piece version and delete the piece. The file appears under « Non utilisés ». Link
+  the file to another piece version, then import the same contents again. « Doublons » shows both uploads.
+- Delete the original from the library. The confirmation lists the second piece's version. That version remains
+  and its model block is empty. The other upload remains in the library.
 
 ## Settings screen
 
@@ -365,7 +422,7 @@ Products, Machines and Display.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
   included.
 - Any of them can be deleted, in the confirmation every deletion opens. A term or an attribute value lists the variants
-  deleted with their value, and the materials, filaments, version files and options losing their category, kind, file
+  deleted with their value, and the materials, filaments, files and options losing their category, kind, file
   type or value. « Remplacer par… » offers the other entries of the same referential, or a new one typed in it, added
   when the deletion is confirmed. A collection or product category that products take lists them as requiring a
   replacement: « Remplacer par… » then offers no « Aucun remplacement », and the deletion waits until one is picked.
