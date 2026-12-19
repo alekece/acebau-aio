@@ -20,7 +20,7 @@ use crate::{
     IsolationLevel, Item, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, TryPatch, Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
-    models::{Builtin, ProductVariant, Referential, ReferentialId, ReferentialShape},
+    models::{Builtin, ProductVariant, ProductVariantFilter, Referential, ReferentialId, ReferentialShape},
     replacement::Replacement,
     types::{Code, NonBlank, Shade},
 };
@@ -684,7 +684,14 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             return Err(ReplacementError::Required(products.into_iter().map(Item::from).collect()).into());
         }
 
-        transaction.repository::<ProductVariant>().delete_taking(&[id]).await?;
+        let variants = transaction
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::taking([id]))
+            .await?;
+
+        for variant in variants {
+            transaction.repository::<ProductVariant>().delete(variant.id).await?;
+        }
 
         sqlx::query("DELETE FROM referential_entries WHERE id = $1")
             .bind(id)
