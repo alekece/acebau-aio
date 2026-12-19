@@ -77,9 +77,9 @@ one user and no public pages. 3MF and STL models are previewed in 3D with [three
   `127.0.0.1:8080`. PostgreSQL is also published on `127.0.0.1:5432` for development, while the API is reachable
   only inside Docker. `docker compose up --build` runs the whole app, while development runs the database alone
   and the API and Vite outside Docker.
-- Each commit of `main` that passes CI is published as public images on GitHub's container registry and deployed
-  to a staging server on the LAN, served over HTTPS by Caddy's own certificate authority. The server pulls the new
-  images itself: GitHub never connects to it, and staging never moves back to an older commit.
+- Each commit of `main` that passes CI is published as public images on GitHub's container registry and becomes
+  staging, which never moves back to an older commit. `deploy/compose.yml` runs staging over HTTPS with Caddy's own
+  certificate authority.
 - Staging empties its database at each deploy, in a step of its own deployment; the application never deletes
   its database.
 

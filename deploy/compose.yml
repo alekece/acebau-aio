@@ -1,5 +1,5 @@
-# The staging stack: the app at the `:staging` images, served over HTTPS on a LAN address. It reads its secrets
-# from the environment.
+# The staging stack: the app at the `:staging` images, served over HTTPS. It reads its secrets from the environment;
+# deploy/README.md lists what it needs.
 name: acebau-staging
 
 x-logging: &logging
@@ -29,7 +29,8 @@ services:
       timeout: 3s
       retries: 10
 
-  # Empties the database, deleting every table and record, each time the stack is deployed.
+  # Empties the database, deleting every table and record, each time Compose starts it, before `api` starts. A run
+  # while `api` keeps running empties the database under it.
   reset:
     <<: *logging
     image: postgres:19-alpine
@@ -95,7 +96,7 @@ services:
     environment:
       ACEBAU_STAGING_HOST: ${ACEBAU_STAGING_HOST:?Set the host name or IP address browsers open}
     ports:
-      - "${ACEBAU_BIND_ADDRESS:?Set the LAN address to listen on}:443:443"
+      - "${ACEBAU_BIND_ADDRESS:?Set the address to listen on}:443:443"
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
