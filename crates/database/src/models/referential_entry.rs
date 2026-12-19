@@ -894,11 +894,13 @@ mod tests {
             .fetch_by_id(lumen)
             .await
             .unwrap();
+
         let file_type = database
             .repository::<ReferentialEntry>()
             .fetch_by_id(notice)
             .await
             .unwrap();
+
         let moved = ReferentialEntry {
             referential_id: file_type.referential_id,
             ..entry.data.clone()
