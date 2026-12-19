@@ -1,11 +1,11 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    ChildRepository, Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileId, PrintProfilePatch,
-        PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion, PrintedPieceVersionId,
-        PrintedPieceVersionPatch,
+        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
+        PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
+        PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     types::{NonBlank, Positive},
 };
@@ -13,7 +13,7 @@ use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type PrintedPieceVersionRecord = Record<PrintedPieceVersion>;
 type PrintProfileRecord = Record<PrintProfile>;
@@ -91,10 +91,7 @@ pub async fn list_printed_pieces(
     State(mut database): State<Database>,
     Query(query): Query<PageQuery>,
 ) -> Result<Json<PrintedPiecePage>, ErrorResponse> {
-    let pieces = database
-        .repository::<Expanded<PrintedPiece>>()
-        .fetch_page(query)
-        .await?;
+    let pieces = database.repository::<PrintedPiece>().expand().fetch_page(query).await?;
 
     Ok(Json(pieces.map(PrintedPieceResponse::from)))
 }
@@ -117,7 +114,7 @@ pub async fn create_printed_piece(
     State(mut database): State<Database>,
     Json(new): Json<NewPrintedPiece>,
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
-    let piece = database.repository::<PrintedPiece>().insert_then_expand(&new).await?;
+    let piece = database.repository::<PrintedPiece>().expand().insert(&new).await?;
 
     Ok((StatusCode::CREATED, Json(piece.into())))
 }
@@ -139,7 +136,8 @@ pub async fn get_printed_piece(
     Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
     let piece = database
-        .repository::<Expanded<PrintedPiece>>()
+        .repository::<PrintedPiece>()
+        .expand()
         .fetch_by_id(printed_piece_id)
         .await?;
 
@@ -169,7 +167,8 @@ pub async fn update_printed_piece(
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
     let piece = database
         .repository::<PrintedPiece>()
-        .update_then_expand(printed_piece_id, patch)
+        .expand()
+        .patch(printed_piece_id, patch)
         .await?;
 
     Ok(Json(piece.into()))
@@ -195,30 +194,23 @@ pub async fn get_printed_piece_deletion_impact(
     crud::deletion_impact::<PrintedPiece>(database, printed_piece_id).await
 }
 
-/// Deletes a printed piece for good, with its versions, their print profiles, the recipe lines using them, and their
-/// files unless another piece's version holds one.
+/// Deletes a printed piece for good, with its versions, their print profiles and the recipe lines using them.
 #[utoipa::path(
     delete,
     path = "/api/printed-pieces/{printed_piece_id}",
     tag = "printed pieces",
     params(("printed_piece_id" = PrintedPieceId, Path, description = "The printed piece's identifier")),
     responses(
-        (status = NO_CONTENT, description = "The printed piece, its versions, their print profiles and their files are deleted"),
+        (status = NO_CONTENT, description = "The printed piece, its versions, and their print profiles are deleted"),
         (status = NOT_FOUND, description = "No printed piece has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn delete_printed_piece(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
-        .repository::<PrintedPiece>()
-        .delete_with_removed_file_keys(printed_piece_id)
-        .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
+    database.repository::<PrintedPiece>().delete(printed_piece_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -241,8 +233,7 @@ pub async fn list_printed_piece_versions(
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
     let versions = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
-        .find()
+        .find(PrintedPieceVersionFilter::from_printed_piece(printed_piece_id))
         .await?;
 
     // A piece always has a version.
@@ -283,15 +274,13 @@ pub async fn add_printed_piece_version(
 
     let version = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
-        .insert(&new)
+        .insert(&(printed_piece_id, new))
         .await?;
 
     Ok((StatusCode::CREATED, Json(version)))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the description or the file. A file the
-/// version gives up is deleted unless another version holds it.
+/// Changes the fields the body holds and keeps the others; `null` clears the description or the file.
 #[utoipa::path(
     patch,
     path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
@@ -310,17 +299,14 @@ pub async fn add_printed_piece_version(
 )]
 pub async fn update_printed_piece_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
-    let (version, removed_file_keys) = database
+    let version = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
-        .update_with_removed_file_keys(printed_piece_version_id, patch)
+        .child(printed_piece_id)
+        .patch(printed_piece_version_id, patch)
         .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
 
     Ok(Json(version))
 }
@@ -348,16 +334,16 @@ pub async fn get_printed_piece_version_deletion_impact(
 ) -> Result<Json<Vec<DeletionImpact>>, ErrorResponse> {
     let impacts = database
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .deletion_impact(printed_piece_version_id)
         .await?;
 
     Ok(Json(impacts))
 }
 
-/// Deletes a version for good, with its print profiles, the recipe lines using it unless a replacement takes them, and
-/// its file unless another version holds it. Deleting the current version names another version of the piece, which
-/// becomes current; deleting the last version deletes the piece.
+/// Deletes a version for good, with its print profiles, the recipe lines using it unless a replacement takes them.
+/// Deleting the current version names another version of the piece, which becomes current; deleting the last version
+/// deletes the piece.
 #[utoipa::path(
     delete,
     path = "/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}",
@@ -377,17 +363,15 @@ pub async fn get_printed_piece_version_deletion_impact(
 )]
 pub async fn delete_printed_piece_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Query(query): Query<crud::Replacement<PrintedPieceVersionId>>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let removed_file_keys = database
-        .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
-        .delete_with_removed_file_keys(printed_piece_version_id, query.replacement_id)
-        .await?;
+    let versions = database.repository::<PrintedPieceVersion>().child(printed_piece_id);
 
-    files.discard_unkept(&removed_file_keys).await;
+    match query.replacement_id {
+        Some(replacement_id) => versions.replace(printed_piece_version_id, replacement_id).await?,
+        None => versions.delete(printed_piece_version_id).await?,
+    }
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -415,14 +399,13 @@ pub async fn list_print_profiles(
 
     transaction
         .repository::<PrintedPieceVersion>()
-        .of(printed_piece_id)
+        .child(printed_piece_id)
         .fetch_by_id(printed_piece_version_id)
         .await?;
 
     let profiles = transaction
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
-        .find()
+        .find(PrintProfileFilter::from_printed_piece_version(printed_piece_version_id))
         .await?;
 
     transaction.commit().await?;
@@ -453,11 +436,20 @@ pub async fn add_print_profile(
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(new): Json<NewPrintProfile>,
 ) -> Result<(StatusCode, Json<PrintProfileRecord>), ErrorResponse> {
-    let profile = database
-        .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
-        .insert(&new)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<PrintedPieceVersion>()
+        .child(printed_piece_id)
+        .lock(printed_piece_version_id)
         .await?;
+
+    let profile = transaction
+        .repository::<PrintProfile>()
+        .insert(&(printed_piece_version_id, new))
+        .await?;
+
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(profile)))
 }
@@ -491,11 +483,21 @@ pub async fn update_print_profile(
     )>,
     Json(patch): Json<PrintProfilePatch>,
 ) -> Result<Json<PrintProfileRecord>, ErrorResponse> {
-    let profile = database
-        .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
-        .update(print_profile_id, patch)
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<PrintedPieceVersion>()
+        .child(printed_piece_id)
+        .lock(printed_piece_version_id)
         .await?;
+
+    let profile = transaction
+        .repository::<PrintProfile>()
+        .child(printed_piece_version_id)
+        .patch(print_profile_id, patch)
+        .await?;
+
+    transaction.commit().await?;
 
     Ok(Json(profile))
 }
@@ -524,11 +526,19 @@ pub async fn delete_print_profile(
         PrintProfileId,
     )>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database
+    let mut transaction = database.begin().await?;
+
+    transaction
+        .repository::<PrintedPieceVersion>()
+        .child(printed_piece_id)
+        .lock(printed_piece_version_id)
+        .await?;
+    transaction
         .repository::<PrintProfile>()
-        .of((printed_piece_id, printed_piece_version_id))
+        .child(printed_piece_version_id)
         .delete(print_profile_id)
         .await?;
+    transaction.commit().await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -546,7 +556,7 @@ mod tests {
     use sqlx::PgPool;
 
     use super::*;
-    use crate::{FilesConfig, testing::TestApp};
+    use crate::testing::TestApp;
 
     /// The start of a 3MF file, which is a ZIP archive, with bytes that are not UTF-8.
     const MODEL: &[u8] = b"PK\x03\x04\x14\x00\x00\x00\x08\x00\xff\xfe3D/3dmodel.model";
@@ -586,27 +596,13 @@ mod tests {
 
         let copy = writer.repository::<File>().copy(file_id).await.unwrap();
 
-        let removed_file_keys = transaction
-            .repository::<PrintedPiece>()
-            .delete_with_removed_file_keys(piece_id)
-            .await
-            .unwrap();
+        transaction.repository::<PrintedPiece>().delete(piece_id).await.unwrap();
 
         transaction.commit().await.unwrap();
 
-        let files = Files::open(
-            database,
-            &FilesConfig {
-                storage_dir: app.storage_dir().to_owned(),
-                max_file_size: "1 KiB".parse().unwrap(),
-            },
-        )
-        .unwrap();
+        let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
 
-        files.discard_unkept(&removed_file_keys).await;
-
-        assert_eq!(removed_file_keys, std::slice::from_ref(&copy.storage_key));
-        assert_eq!(app.get(&format!("/api/files/{file}")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
 
         let (status, _, content) = app.download(&format!("/api/files/{}/content", copy.id.0)).await;
 
@@ -712,18 +708,17 @@ mod tests {
 
         assert_eq!(status, StatusCode::NO_CONTENT);
 
-        for gone in [
-            uri.clone(),
-            format!("{uri}/versions"),
-            format!("/api/files/{file}"),
-            format!("/api/files/{copied_file}"),
-        ] {
+        for gone in [uri.clone(), format!("{uri}/versions")] {
             let (status, _) = app.get(&gone).await;
 
             assert_eq!(status, StatusCode::NOT_FOUND, "{gone}");
         }
 
-        assert_eq!(stored_contents(&app), 0, "the versions' contents are deleted");
+        for kept in [file, copied_file.clone()] {
+            assert_eq!(app.get(&format!("/api/files/{kept}")).await.0, StatusCode::OK);
+        }
+
+        assert_eq!(stored_contents(&app), 2);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -800,7 +795,7 @@ mod tests {
             StatusCode::NOT_FOUND,
             "deleting the last version deletes the piece"
         );
-        assert_eq!(stored_contents(&app), 0);
+        assert_eq!(stored_contents(&app), 1);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -1092,7 +1087,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_file_a_version_gives_up_is_deleted_unless_another_version_holds_it(pool: PgPool) {
+    async fn a_file_a_version_gives_up_stays_available(pool: PgPool) {
         let app = TestApp::new(pool);
         let file = app.upload_file("socle.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-S", "file_id": file })).await;
@@ -1138,8 +1133,8 @@ mod tests {
 
         let (status, _) = app.get(&format!("/api/files/{file}")).await;
 
-        assert_eq!(status, StatusCode::NOT_FOUND, "a file no version holds is deleted");
-        assert_eq!(stored_contents(&app), 1, "with its content");
+        assert_eq!(status, StatusCode::OK, "a file no version holds stays available");
+        assert_eq!(stored_contents(&app), 2, "with its content");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -1148,10 +1143,10 @@ mod tests {
         let file = app.upload_file("socle.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
 
-        // Refuse the deletion only at commit, after the file row has been removed.
+        // Refuse the deletion only at commit, after the piece row has been removed.
         sqlx::raw_sql(
-            "CREATE TABLE retained (file_id bigint REFERENCES files DEFERRABLE INITIALLY DEFERRED);
-             INSERT INTO retained SELECT id FROM files",
+            "CREATE TABLE retained (piece_id bigint REFERENCES printed_pieces DEFERRABLE INITIALLY DEFERRED);
+             INSERT INTO retained SELECT id FROM printed_pieces",
         )
         .execute(&pool)
         .await
@@ -1167,7 +1162,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_delete_waiting_for_a_replacement_releases_the_replacement(pool: PgPool) {
+    async fn a_delete_waiting_for_a_replacement_keeps_both_files(pool: PgPool) {
         let app = TestApp::new(pool.clone());
         let file = app.upload_file("socle.3mf", MODEL).await;
 
@@ -1215,11 +1210,7 @@ mod tests {
                     .unwrap();
 
             assert_eq!(status, StatusCode::NO_CONTENT);
-            assert_eq!(
-                app.get(&format!("/api/files/{replacement}")).await.0,
-                StatusCode::NOT_FOUND
-            );
-            assert_eq!(stored_contents(&app), 1, "{target}");
+            assert_eq!(app.get(&format!("/api/files/{replacement}")).await.0, StatusCode::OK);
 
             let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
 

@@ -73,7 +73,7 @@ mod tests {
 
         database
             .repository::<Offer>()
-            .update(
+            .patch(
                 offer_id,
                 OfferPatch {
                     lot_price: Some(new_price),
@@ -130,10 +130,11 @@ mod tests {
 
         let filament_offer_id = database
             .repository::<Offer>()
-            .insert(&filament_offer.clone().validate().unwrap())
+            .insert(&filament_offer.clone().validate(&Default::default()).unwrap())
             .await
             .unwrap()
             .id;
+
         let changed_on = OffsetDateTime::UNIX_EPOCH.date();
 
         sqlx::query("UPDATE offer_prices SET changed_on = $1")

@@ -19,6 +19,7 @@ const messages: Record<ErrorCode, () => string> = {
 	replacement_required: m.error_replacement_required,
 	replacement_unit_mismatch: m.error_replacement_unit_mismatch,
 	replacement_duplicates: m.error_replacement_duplicates,
+	conflict_retry: m.error_conflict_retry,
 	not_found: m.error_not_found,
 	method_not_allowed: m.error_method_not_allowed,
 	unavailable: m.error_unavailable,

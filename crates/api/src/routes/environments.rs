@@ -6,7 +6,7 @@ use acebau_database::{
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type EnvironmentRecord = Record<Environment>;
 type EnvironmentPage = Page<Record<Environment>>;
@@ -135,7 +135,6 @@ pub async fn get_environment_deletion_impact(
 )]
 pub async fn delete_environment(
     State(mut database): State<Database>,
-    State(files): State<Files>,
     Path(environment_id): Path<EnvironmentId>,
     Query(query): Query<crud::Replacement<EnvironmentId>>,
 ) -> Result<StatusCode, ErrorResponse> {
@@ -148,12 +147,7 @@ pub async fn delete_environment(
         return Ok(StatusCode::NO_CONTENT);
     }
 
-    let removed_file_keys = database
-        .repository::<Environment>()
-        .delete_with_removed_file_keys(environment_id)
-        .await?;
-
-    files.discard_unkept(&removed_file_keys).await;
+    database.repository::<Environment>().delete(environment_id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -706,12 +700,12 @@ mod tests {
             format!("{desk_version_uri}/variants/{}", variants[0]["id"]),
             format!("{desk_version_uri}/variants/{}", variants[1]["id"]),
             format!("/api/products/{}/versions/{}", versions[2].0["id"], versions[2].1["id"]),
-            format!("/api/files/{}", photo["id"]),
         ] {
             assert_eq!(app.get(&gone).await.0, StatusCode::NOT_FOUND, "{gone}");
         }
 
-        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 0);
+        assert_eq!(app.get(&format!("/api/files/{}", photo["id"])).await.0, StatusCode::OK);
+        assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 1);
 
         let (status, floor) = app.get(&floor_uri).await;
 

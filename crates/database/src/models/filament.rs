@@ -5,10 +5,11 @@ use std::num::NonZeroUsize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
+use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
@@ -25,11 +26,14 @@ pub struct FilamentId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(Patch)]
+#[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
 pub struct Filament {
     /// Such as Elegoo.
     pub brand: NonBlank,
     /// An entry of the filament kinds, such as PLA Matte.
     #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryId>))]
+    #[patch(skip_wrap)]
     pub kind_id: Option<ReferentialEntryId<FilamentKinds>>,
     /// The name of the colour, such as Café.
     pub colour: NonBlank,
@@ -54,49 +58,14 @@ pub struct NewFilament {
     pub note: Option<NonBlank>,
 }
 
-/// The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct FilamentPatch {
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub brand: Option<NonBlank>,
-    /// Its kind, as [`NewFilament::kind`] gives it.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(
-        feature = "utoipa",
-        schema(nullable = false, value_type = Option<crate::models::referential_entry::schema::ReferentialEntryRef>)
-    )]
-    pub kind: Option<ReferentialEntryRef<FilamentKinds>>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub colour: Option<NonBlank>,
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub shade: Option<Shade>,
-    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
-    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
-    pub note: Option<Option<NonBlank>>,
-}
-
 impl Identity for Filament {
     type Id = FilamentId;
 }
 
 impl Entity for Filament {
+    const TABLE: &'static str = "filaments";
+
+    type Context = ();
     type New = NewFilament;
     type Patch = FilamentPatch;
 }
@@ -232,7 +201,7 @@ impl<C: Connection> Repository<Filament> for C {
             shade: new.shade.clone(),
             note: new.note.clone(),
         }
-        .validate()?;
+        .validate(&Default::default())?;
 
         let id = sqlx::query_scalar(
             "INSERT INTO filaments (brand, kind_id, colour, shade, note) VALUES ($1, $2, $3, $4, $5) RETURNING id",
@@ -253,50 +222,21 @@ impl<C: Connection> Repository<Filament> for C {
         })
     }
 
-    /// Changes the filament as [`Repository::update`] does, adding a kind given by name to the filament kinds
-    /// when they lack it. Fails as [`Repository::insert`] does too.
-    async fn update(&mut self, id: FilamentId, patch: FilamentPatch) -> Result<Record<Filament>, Error> {
-        let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1";
-        let mut transaction = self.begin().await?;
+    /// Stores the filament's fields. Fails with [`Error::UniqueViolation`] when another filament has its brand, kind
+    /// and colour, and [`Error::ForeignKeyViolation`] when its kind is no filament kind.
+    async fn update(&mut self, id: FilamentId, row: Validated<Filament>) -> Result<Record<Filament>, Error> {
+        let query = "UPDATE filaments SET brand = $2, kind_id = $3, colour = $4, shade = $5, note = $6 WHERE id = $1 RETURNING *";
 
-        let record: Record<Filament> = sqlx::query_as("SELECT * FROM filaments WHERE id = $1 FOR UPDATE")
+        sqlx::query_as(query)
             .bind(id)
-            .fetch_optional(transaction.executor())
+            .bind(&row.brand)
+            .bind(row.kind_id)
+            .bind(&row.colour)
+            .bind(&row.shade)
+            .bind(&row.note)
+            .fetch_optional(self.executor())
             .await?
-            .ok_or(Error::NotFound)?;
-
-        let stored = record.data;
-
-        let kind_id = match patch.kind {
-            Some(kind) => Some(transaction.repository::<ReferentialEntry>().resolve(&kind).await?),
-            None => stored.kind_id,
-        };
-
-        let filament = Filament {
-            brand: patch.brand.unwrap_or(stored.brand),
-            kind_id,
-            colour: patch.colour.unwrap_or(stored.colour),
-            shade: patch.shade.unwrap_or(stored.shade),
-            note: patch.note.unwrap_or(stored.note),
-        }
-        .validate()?;
-
-        sqlx::query(query)
-            .bind(id)
-            .bind(&filament.brand)
-            .bind(filament.kind_id)
-            .bind(&filament.colour)
-            .bind(&filament.shade)
-            .bind(&filament.note)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(Record {
-            id,
-            data: filament.into_inner(),
-        })
+            .ok_or(Error::NotFound)
     }
 
     async fn delete(&mut self, id: FilamentId) -> Result<(), Error> {

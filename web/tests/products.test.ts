@@ -494,6 +494,9 @@ test('replaces and removes a file', async ({ page, api }) => {
 		.filter({ hasText: 'visuel.png' })
 		.getByRole('button', { name: 'Retirer' })
 		.click();
+	await expect(page.getByRole('alertdialog')).toContainText(
+		'Le fichier est retiré de cette version ; il reste disponible'
+	);
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page.getByRole('row').filter({ hasText: 'visuel.png' })).toHaveCount(0);
 
@@ -567,7 +570,9 @@ test('deletes versions down to the product, a replacement becoming current, the 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
 	await expect(confirmation).toContainText('Supprimer Lampe Brume Tilda v3 ?');
 	await expect(confirmation).toContainText('BRU-LAM-TIL');
-	await expect(confirmation).toContainText('avec ses fichiers, ses options, ses variantes');
+	await expect(confirmation).toContainText(
+		'avec ses options, ses variantes et leurs recettes ; ses fichiers restent disponibles'
+	);
 	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeDisabled();
 	await chooseReplacement(page, 'v1');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
@@ -641,7 +646,9 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText('Supprimer Lampe Ondra Mira ?');
-	await expect(confirmation).toContainText('avec ses versions, fichiers, variantes et recettes');
+	await expect(confirmation).toContainText(
+		'avec ses versions, variantes et recettes ; leurs fichiers restent disponibles'
+	);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(rows(page)).toHaveCount(1);
 	expect((await allProducts(api)).map((product) => product.name)).toEqual(['Sol']);

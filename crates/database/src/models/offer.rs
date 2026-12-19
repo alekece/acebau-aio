@@ -10,10 +10,9 @@ use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    Apply, Child, ChildRepository, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record,
-    Repository, Scoped, SqlCompat, Transaction, Validated,
-    handle::AsRepository,
-    models::{FilamentId, MaterialId, SupplierId},
+    ChildOf, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Transaction, Validated,
+    models::{Filament, FilamentId, Material, MaterialId, SupplierId},
     types::{NonBlank, NonNegative, Positive, WebAddress},
 };
 
@@ -185,10 +184,13 @@ impl Identity for Offer {
 }
 
 impl Entity for Offer {
+    const TABLE: &'static str = "offers";
+
+    type Context = ();
     type New = Validated<Self>;
     type Patch = OfferPatch;
 
-    fn validate(self) -> Result<Validated<Self>, Error> {
+    fn validate(self, _: &Self::Context) -> Result<Validated<Self>, Error> {
         // An item imposing a quantity per lot is counted in grams, the unit a mass is stored in.
         if let Some(fixed) = self.item.fixed_quantity_per_lot()
             && Mass::from_grams(self.quantity_per_lot.value()) != fixed
@@ -201,6 +203,18 @@ impl Entity for Offer {
         }
 
         Ok(Validated::new(self))
+    }
+}
+
+impl ChildOf<Material> for Offer {
+    fn parent_id(&self) -> Option<MaterialId> {
+        self.item.material_id()
+    }
+}
+
+impl ChildOf<Filament> for Offer {
+    fn parent_id(&self) -> Option<FilamentId> {
+        self.item.filament_id()
     }
 }
 
@@ -299,7 +313,10 @@ impl UnitPrice {
 impl Record<Offer> {
     /// Appends the offer's lot price and quantity per lot to its price history.
     async fn append_to_price_history(&self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
-        sqlx::query("INSERT INTO offer_prices (offer_id, lot_price, quantity_per_lot) VALUES ($1, $2, $3)")
+        sqlx::query("INSERT INTO offer_prices (offer_id, lot_price, quantity_per_lot) SELECT $1, $2, $3 \
+             WHERE NOT EXISTS (SELECT FROM \
+                 (SELECT lot_price, quantity_per_lot FROM offer_prices WHERE offer_id=$1 ORDER BY id DESC LIMIT 1) latest \
+             WHERE lot_price=$2 AND quantity_per_lot=$3)")
             .bind(self.id)
             .bind(self.lot_price)
             .bind(self.quantity_per_lot)
@@ -329,171 +346,6 @@ impl Ord for UnitPrice {
         Exact::from(*self.lot_price)
             .scaled(other.quantity_per_lot.value())
             .cmp(&Exact::from(*other.lot_price).scaled(self.quantity_per_lot.value()))
-    }
-}
-
-impl Child for Offer {
-    type Parent = OfferItem;
-}
-
-impl<C: Connection> ChildRepository<Offer> for Scoped<'_, C, Offer> {
-    type New = NewOffer;
-
-    async fn find(&mut self) -> Result<Vec<Record<Offer>>, Error> {
-        self.connection
-            .repository::<Offer>()
-            .find(OfferFilter {
-                material_id: self.parent.material_id(),
-                filament_id: self.parent.filament_id(),
-                supplier_id: None,
-            })
-            .await
-    }
-
-    async fn fetch_by_id(&mut self, id: OfferId) -> Result<Record<Offer>, Error> {
-        sqlx::query_as("SELECT * FROM offers WHERE id = $1 AND (material_id = $2 OR filament_id = $3)")
-            .bind(id)
-            .bind(self.parent.material_id())
-            .bind(self.parent.filament_id())
-            .fetch_optional(self.connection.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn insert(&mut self, new: &NewOffer) -> Result<Record<Offer>, Error> {
-        let offer = new.clone().offer(self.parent).validate()?;
-        self.connection.repository::<Offer>().insert_validated(&offer).await
-    }
-
-    async fn update(&mut self, id: OfferId, patch: OfferPatch) -> Result<Record<Offer>, Error> {
-        self.connection
-            .repository::<Offer>()
-            .apply_patch(Some(self.parent), id, patch)
-            .await
-    }
-
-    async fn replace(&mut self, id: OfferId, replacement_id: OfferId) -> Result<(), Error> {
-        let pair = sqlx::query_scalar(
-            "SELECT id FROM offers WHERE id IN ($1, $2) \
-            AND (material_id = $3 OR filament_id = $4) ORDER BY id FOR UPDATE",
-        )
-        .bind(id)
-        .bind(replacement_id)
-        .bind(self.parent.material_id())
-        .bind(self.parent.filament_id());
-
-        self.replace_unreferenced(id, replacement_id, pair).await
-    }
-
-    /// Deletes the offer `id` of `item` as [`Repository::delete`] does. Fails with [`Error::NotFound`] for another
-    /// item's offer.
-    async fn delete(&mut self, id: OfferId) -> Result<(), Error> {
-        let item = self.parent;
-        let result = sqlx::query("DELETE FROM offers WHERE id = $1 AND (material_id = $2 OR filament_id = $3)")
-            .bind(id)
-            .bind(item.material_id())
-            .bind(item.filament_id())
-            .execute(self.connection.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
-    }
-}
-
-impl<C: Connection> Handle<'_, C, Offer, AsRepository> {
-    /// Stores a new offer, starting its price history. Fails with [`Error::ForeignKeyViolation`] when its supplier does not exist,
-    /// and [`Error::NotFound`] when its item does not exist.
-    async fn insert_validated(mut self, entity: &Validated<Offer>) -> Result<Record<Offer>, Error> {
-        let offer: &Offer = entity;
-        let mut transaction = self.begin().await?;
-
-        let id = sqlx::query_scalar(
-            "INSERT INTO offers \
-             (material_id, material_unit, filament_id, supplier_id, brand, link, lot_price, quantity_per_lot) \
-             SELECT parent.material_id, parent.unit, parent.filament_id, $3, $4, $5, $6, $7 FROM ( \
-                 SELECT id AS material_id, unit, NULL::bigint AS filament_id FROM materials WHERE id = $1 \
-                 UNION ALL SELECT NULL, NULL, id FROM filaments WHERE id = $2 \
-             ) AS parent RETURNING id",
-        )
-        .bind(offer.item.material_id())
-        .bind(offer.item.filament_id())
-        .bind(offer.supplier_id)
-        .bind(&offer.brand)
-        .bind(&offer.link)
-        .bind(offer.lot_price)
-        .bind(offer.quantity_per_lot)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
-
-        let record = Record {
-            id,
-            data: offer.clone(),
-        };
-
-        record.append_to_price_history(&mut transaction).await?;
-        transaction.commit().await?;
-
-        Ok(record)
-    }
-
-    /// Changes the offer as [`Repository::update`] does, adding an entry to its price history when its lot price or
-    /// quantity per lot changes. Fails with [`Error::ForeignKeyViolation`] when its supplier does not exist.
-    async fn apply_patch(
-        mut self,
-        item: Option<OfferItem>,
-        id: OfferId,
-        patch: OfferPatch,
-    ) -> Result<Record<Offer>, Error> {
-        let material = item.and_then(OfferItem::material_id);
-        let filament = item.and_then(OfferItem::filament_id);
-        let mut transaction = self.begin().await?;
-
-        let record: Record<Offer> = sqlx::query_as(
-            "SELECT * FROM offers WHERE id = $1 AND \
-             (($2::bigint IS NULL AND $3::bigint IS NULL) OR material_id = $2 OR filament_id = $3) FOR UPDATE",
-        )
-        .bind(id)
-        .bind(material)
-        .bind(filament)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
-
-        let stored = record.data;
-        let validated = patch.apply(stored.clone()).validate()?;
-
-        sqlx::query(
-            "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6 \
-             WHERE id = $1 AND (material_id = $7 OR filament_id = $8)",
-        )
-        .bind(id)
-        .bind(validated.supplier_id)
-        .bind(&validated.brand)
-        .bind(&validated.link)
-        .bind(validated.lot_price)
-        .bind(validated.quantity_per_lot)
-        .bind(stored.item.material_id())
-        .bind(stored.item.filament_id())
-        .execute(transaction.executor())
-        .await?;
-
-        let record = Record {
-            id,
-            data: validated.into_inner(),
-        };
-
-        if (record.lot_price, record.quantity_per_lot) != (stored.lot_price, stored.quantity_per_lot) {
-            record.append_to_price_history(&mut transaction).await?;
-        }
-
-        transaction.commit().await?;
-
-        Ok(record)
     }
 }
 
@@ -553,18 +405,91 @@ impl<C: Connection> ReadOnlyRepository<Offer> for C {
 }
 
 impl<C: Connection> Repository<Offer> for C {
+    /// Stores a new offer, starting its price history. Fails with [`Error::ForeignKeyViolation`] when its supplier or its item
+    /// does not exist.
     async fn insert(&mut self, entity: &Validated<Offer>) -> Result<Record<Offer>, Error> {
-        self.repository::<Offer>()
-            .insert_validated(entity)
-            .await
-            .map_err(|error| match error {
-                Error::NotFound => Error::ForeignKeyViolation,
-                other => other,
-            })
+        let offer: &Offer = entity;
+        let mut transaction = self.begin().await?;
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO offers \
+             (material_id, material_unit, filament_id, supplier_id, brand, link, lot_price, quantity_per_lot) \
+             SELECT parent.material_id, parent.unit, parent.filament_id, $3, $4, $5, $6, $7 FROM ( \
+                 SELECT id AS material_id, unit, NULL::bigint AS filament_id FROM materials WHERE id = $1 \
+                 UNION ALL SELECT NULL, NULL, id FROM filaments WHERE id = $2 \
+             ) AS parent RETURNING id",
+        )
+        .bind(offer.item.material_id())
+        .bind(offer.item.filament_id())
+        .bind(offer.supplier_id)
+        .bind(&offer.brand)
+        .bind(&offer.link)
+        .bind(offer.lot_price)
+        .bind(offer.quantity_per_lot)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::ForeignKeyViolation)?;
+
+        let record = Record {
+            id,
+            data: offer.clone(),
+        };
+
+        record.append_to_price_history(&mut transaction).await?;
+        transaction.commit().await?;
+
+        Ok(record)
     }
 
-    async fn update(&mut self, id: OfferId, patch: OfferPatch) -> Result<Record<Offer>, Error> {
-        self.repository::<Offer>().apply_patch(None, id, patch).await
+    async fn update(&mut self, id: OfferId, row: Validated<Offer>) -> Result<Record<Offer>, Error> {
+        let mut transaction = self.begin().await?;
+
+        let record: Record<Offer> = sqlx::query_as(
+            "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6 \
+             WHERE id = $1 AND material_id IS NOT DISTINCT FROM $7 AND filament_id IS NOT DISTINCT FROM $8 \
+             RETURNING *",
+        )
+        .bind(id)
+        .bind(row.supplier_id)
+        .bind(&row.brand)
+        .bind(&row.link)
+        .bind(row.lot_price)
+        .bind(row.quantity_per_lot)
+        .bind(row.item.material_id())
+        .bind(row.item.filament_id())
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+
+        record.append_to_price_history(&mut transaction).await?;
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Deletes the offer, which nothing refers to, and its price history for good once its replacement is locked until
+    /// the transaction ends. Fails with [`Error::NotFound`] when it does not exist, and with
+    /// [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is the offer itself or does
+    /// not exist.
+    async fn replace(&mut self, id: OfferId, replacement_id: OfferId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        let ids: Vec<OfferId> = sqlx::query_scalar("SELECT id FROM offers WHERE id IN ($1, $2) ORDER BY id FOR UPDATE")
+            .bind(id)
+            .bind(replacement_id)
+            .fetch_all(transaction.executor())
+            .await?;
+
+        if !ids.contains(&id) {
+            return Err(Error::NotFound);
+        }
+
+        if id == replacement_id || !ids.contains(&replacement_id) {
+            return Err(crate::ReplacementError::Unknown.into());
+        }
+
+        transaction.repository::<Offer>().delete(id).await?;
+        transaction.commit().await
     }
 
     /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
@@ -642,9 +567,12 @@ mod tests {
             ..spool.clone()
         };
 
-        assert!(material.validate().is_ok());
-        assert!(spool.validate().is_ok());
-        assert!(matches!(short_spool.validate(), Err(Error::InvalidValue(_))));
+        assert!(material.validate(&Default::default()).is_ok());
+        assert!(spool.validate(&Default::default()).is_ok());
+        assert!(matches!(
+            short_spool.validate(&Default::default()),
+            Err(Error::InvalidValue(_))
+        ));
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -666,15 +594,15 @@ mod tests {
             ..OfferPatch::default()
         };
 
-        database.repository::<Offer>().update(ids[0], lot_price).await.unwrap();
-        database.repository::<Offer>().update(ids[1], brand).await.unwrap();
+        database.repository::<Offer>().patch(ids[0], lot_price).await.unwrap();
+        database.repository::<Offer>().patch(ids[1], brand).await.unwrap();
 
         let quantity = OfferPatch {
             quantity_per_lot: Some(Positive::new(Scalar::from_number(dec!(12))).unwrap()),
             ..OfferPatch::default()
         };
 
-        database.repository::<Offer>().update(ids[0], quantity).await.unwrap();
+        database.repository::<Offer>().patch(ids[0], quantity).await.unwrap();
 
         assert_eq!(
             history(&mut database, ids[0]).await,
@@ -699,7 +627,7 @@ mod tests {
         assert!(matches!(
             database
                 .repository::<crate::models::Material>()
-                .update(MaterialId(1), patch)
+                .patch(MaterialId(1), patch)
                 .await,
             Err(Error::UnitInUse)
         ));
@@ -747,22 +675,23 @@ mod tests {
 
         let id = database
             .repository::<Offer>()
-            .insert(&spool.clone().validate().unwrap())
+            .insert(&spool.clone().validate(&Default::default()).unwrap())
             .await
             .unwrap()
             .id;
 
-        let mut filament_offers = database.repository::<Offer>().of(spool.item);
-
         assert!(matches!(
-            filament_offers.deletion_impact(materials[0]).await,
-            Err(Error::NotFound)
-        ));
-        assert!(matches!(
-            filament_offers.replace(id, materials[0]).await,
+            database
+                .repository::<Offer>()
+                .child::<Filament>(FilamentId(1))
+                .replace(id, materials[0])
+                .await,
             Err(Error::Replacement(crate::ReplacementError::Unknown))
         ));
-        assert_eq!(filament_offers.fetch_by_id(id).await.unwrap().data, spool);
+        assert_eq!(
+            database.repository::<Offer>().fetch_by_id(id).await.unwrap().data,
+            spool
+        );
 
         let short_lot = OfferPatch {
             quantity_per_lot: Some(Positive::new(Scalar::from_number(dec!(500))).unwrap()),
@@ -770,9 +699,25 @@ mod tests {
         };
 
         assert!(matches!(
-            database.repository::<Offer>().update(id, short_lot).await,
+            database.repository::<Offer>().patch(id, short_lot).await,
             Err(Error::InvalidValue(_))
         ));
+        assert!(matches!(
+            database
+                .repository::<Offer>()
+                .update(
+                    id,
+                    Offer {
+                        brand: Some(name("Lumi")),
+                        ..offer(dec!(1), dec!(1000))
+                    }
+                    .validate(&())
+                    .unwrap()
+                )
+                .await,
+            Err(Error::NotFound)
+        ));
+        assert_eq!(history(&mut database, id).await, [(dec!(19.99), dec!(1000))]);
         assert!(
             sqlx::query("UPDATE offers SET quantity_per_lot = 500 WHERE id = $1")
                 .bind(id)
@@ -817,13 +762,11 @@ mod tests {
     async fn a_replacement_keeps_its_offer_until_commit(pool: PgPool) {
         let mut database = Database::from(pool);
         let offers = store_offers(&mut database, &[offer(dec!(1), dec!(1)), offer(dec!(2), dec!(1))]).await;
-        let item = OfferItem::Material(MaterialId(1));
         let mut other = database.clone();
         let mut transaction = database.begin().await.unwrap();
 
         transaction
             .repository::<Offer>()
-            .of(item)
             .replace(offers[0], offers[1])
             .await
             .unwrap();
@@ -839,13 +782,14 @@ mod tests {
         );
         transaction.commit().await.unwrap();
 
-        let mut children = database.repository::<Offer>().of(item);
-
         assert!(matches!(
-            children.replace(offers[1], offers[0]).await,
+            database.repository::<Offer>().replace(offers[1], offers[0]).await,
             Err(Error::Replacement(crate::ReplacementError::Unknown))
         ));
-        assert_eq!(children.find().await.unwrap()[0].id, offers[1]);
+        assert_eq!(
+            database.repository::<Offer>().fetch_all().await.unwrap()[0].id,
+            offers[1]
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

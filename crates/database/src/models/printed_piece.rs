@@ -5,10 +5,11 @@ use std::num::NonZeroUsize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, FromRow, Postgres, Row, postgres::PgRow, query::QueryAs};
+use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{CurrentProfiles, File, FileId, PrintedPieceVersion, PrintedPieceVersionId},
@@ -26,13 +27,30 @@ pub struct PrintedPieceId(pub i64);
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+#[derive(Patch)]
+#[patch(attribute(derive(Debug, Default, Clone, PartialEq, Eq)))]
+#[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
+#[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
+#[patch(attribute(doc = "The fields of a printed piece to change; a field left out keeps its value."))]
 pub struct PrintedPiece {
     /// Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`.
+    #[patch(attribute(cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
+    #[patch(attribute(cfg_attr(
+        feature = "serde",
+        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
+    )))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
+    #[patch(attribute(doc = "One of the piece's versions, which becomes current."))]
     pub current_version_id: PrintedPieceVersionId,
     /// The number given to the piece's latest version; a deleted version's number is never given again.
     #[cfg_attr(feature = "utoipa", schema(value_type = i32, minimum = 1))]
+    #[patch(skip)]
     pub last_version_number: Positive<i32>,
 }
 
@@ -51,26 +69,6 @@ pub struct NewPrintedPiece {
     pub file_id: Option<FileId>,
 }
 
-/// The fields of a printed piece to change; a field left out keeps its value.
-#[derive(Debug, Default, Clone, PartialEq, Eq)]
-#[cfg_attr(feature = "serde", derive(Deserialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct PrintedPiecePatch {
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub reference: Option<NonBlank>,
-    /// One of the piece's versions, which becomes current.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub current_version_id: Option<PrintedPieceVersionId>,
-}
-
 /// What is read beside a printed piece: its current version and that version's print profiles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrintedPieceMetadata {
@@ -83,6 +81,9 @@ impl Identity for PrintedPiece {
 }
 
 impl Entity for PrintedPiece {
+    const TABLE: &'static str = "printed_pieces";
+
+    type Context = ();
     type New = NewPrintedPiece;
     type Patch = PrintedPiecePatch;
 }
@@ -215,22 +216,45 @@ impl<C: Connection> Repository<PrintedPiece> for C {
     async fn insert(&mut self, new: &NewPrintedPiece) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
 
+        let current_version_id =
+            sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('printed_piece_versions', 'id'))")
+                .fetch_one(transaction.executor())
+                .await?;
+
+        let piece = PrintedPiece {
+            reference: new.reference.clone(),
+            current_version_id,
+            last_version_number: Positive::new(1)?,
+        }
+        .validate(&Default::default())?;
+
         let record: Record<PrintedPiece> = sqlx::query_as(
             "INSERT INTO printed_pieces (reference, current_version_id, last_version_number) \
-             VALUES ($1, nextval(pg_get_serial_sequence('printed_piece_versions', 'id')), 1) RETURNING *",
+             VALUES ($1, $2, $3) RETURNING *",
         )
-        .bind(&new.reference)
+        .bind(&piece.reference)
+        .bind(piece.current_version_id)
+        .bind(piece.last_version_number)
         .fetch_one(transaction.executor())
         .await?;
 
+        let version = PrintedPieceVersion {
+            printed_piece_id: record.id,
+            number: piece.last_version_number,
+            description: new.description.clone(),
+            file_id: new.file_id,
+        }
+        .validate(&Default::default())?;
+
         sqlx::query(
             "INSERT INTO printed_piece_versions (id, printed_piece_id, number, description, file_id) \
-             VALUES ($1, $2, 1, $3, $4)",
+             VALUES ($1, $2, $3, $4, $5)",
         )
         .bind(record.data.current_version_id)
-        .bind(record.id)
-        .bind(&new.description)
-        .bind(new.file_id)
+        .bind(version.printed_piece_id)
+        .bind(version.number)
+        .bind(&version.description)
+        .bind(version.file_id)
         .execute(transaction.executor())
         .await?;
 
@@ -239,42 +263,50 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(record)
     }
 
-    /// Changes the piece as [`Repository::update`] does. Fails with [`Error::ForeignKeyViolation`] when the current
-    /// version is none of its own, and [`Error::UniqueViolation`] when another piece has its reference.
-    async fn update(&mut self, id: PrintedPieceId, patch: PrintedPiecePatch) -> Result<Record<PrintedPiece>, Error> {
-        let mut transaction = self.begin().await?;
+    /// Fails with [`Error::ForeignKeyViolation`] when the current version of the piece `id` is none of its own.
+    async fn context(&mut self, id: Option<PrintedPieceId>, row: &PrintedPiece) -> Result<(), Error> {
+        if let Some(piece_id) = id {
+            sqlx::query("SELECT FROM printed_piece_versions WHERE printed_piece_id = $1 AND id = $2 FOR KEY SHARE")
+                .bind(piece_id)
+                .bind(row.current_version_id)
+                .fetch_optional(self.executor())
+                .await?
+                .ok_or(Error::ForeignKeyViolation)?;
+        }
 
-        // The current version is checked at once, so one that is none of the piece's is refused as such.
-        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey IMMEDIATE")
-            .execute(transaction.executor())
-            .await?;
-
-        let record = sqlx::query_as(
-            "UPDATE printed_pieces SET reference = coalesce($2, reference), \
-             current_version_id = coalesce($3, current_version_id) WHERE id = $1 RETURNING *",
-        )
-        .bind(id)
-        .bind(&patch.reference)
-        .bind(patch.current_version_id)
-        .fetch_optional(transaction.executor())
-        .await?
-        .ok_or(Error::NotFound)?;
-
-        sqlx::query("SET CONSTRAINTS printed_pieces_current_version_fkey DEFERRED")
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
+        Ok(())
     }
 
-    /// Deletes the piece for good, with its versions, their print profiles, the recipe lines using them and the files
-    /// no other version holds.
+    /// Stores the piece's reference and current version. Fails with [`Error::UniqueViolation`] when another piece has
+    /// its reference.
+    async fn update(
+        &mut self,
+        id: PrintedPieceId,
+        row: Validated<PrintedPiece>,
+    ) -> Result<Record<PrintedPiece>, Error> {
+        sqlx::query_as(
+            "UPDATE printed_pieces SET reference = $2, current_version_id = $3, last_version_number = $4 WHERE id \
+             = $1 RETURNING *",
+        )
+        .bind(id)
+        .bind(&row.reference)
+        .bind(row.current_version_id)
+        .bind(row.last_version_number)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
+    }
+
+    /// Deletes the piece for good, with its versions, their print profiles and the recipe lines using them.
     async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {
-        self.repository::<PrintedPiece>()
-            .delete_with_removed_file_keys(id)
+        let result = sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
             .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
 
         Ok(())
     }
@@ -312,32 +344,6 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 }
 
 impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
-    /// Deletes the piece as [`Repository::delete`] does and returns the storage keys of the files it removes.
-    /// After the outermost transaction commits, check which keys are still kept before discarding contents.
-    pub async fn delete_with_removed_file_keys(mut self, id: PrintedPieceId) -> Result<Vec<String>, Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction.repository::<PrintedPiece>().lock(id).await?;
-
-        let file_ids: Vec<Option<FileId>> =
-            sqlx::query_scalar("SELECT file_id FROM printed_piece_versions WHERE printed_piece_id = $1 FOR UPDATE")
-                .bind(id)
-                .fetch_all(transaction.executor())
-                .await?;
-
-        sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        let file_ids: Vec<_> = file_ids.into_iter().flatten().collect();
-        let removed_file_keys = transaction.repository::<File>().delete_unheld(&file_ids).await?;
-
-        transaction.commit().await?;
-
-        Ok(removed_file_keys)
-    }
-
     /// The files of the versions of the piece `id`, each once; none when it does not exist.
     pub async fn files(mut self, id: PrintedPieceId) -> Result<Vec<Record<File>>, Error> {
         let records = sqlx::query_as(
@@ -349,15 +355,6 @@ impl<C: Connection> Handle<'_, C, PrintedPiece, AsRepository> {
         .await?;
 
         Ok(records)
-    }
-
-    /// The piece `id`, locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
-    pub(super) async fn lock(mut self, id: PrintedPieceId) -> Result<PrintedPiece, Error> {
-        sqlx::query_as("SELECT * FROM printed_pieces WHERE id = $1 FOR UPDATE")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
     }
 }
 
@@ -422,10 +419,10 @@ mod tests {
             database.repository::<PrintedPiece>().fetch_by_id(id).await,
             Err(Error::NotFound)
         ));
-        assert!(matches!(
-            database.repository::<File>().fetch_by_id(file_id).await,
-            Err(Error::NotFound)
-        ));
+        assert_eq!(
+            database.repository::<File>().fetch_by_id(file_id).await.unwrap().id,
+            file_id
+        );
         assert!(
             database
                 .repository::<PrintedPieceVersion>()
