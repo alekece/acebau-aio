@@ -1018,6 +1018,16 @@ test('changes a variant state from the table and next to its SKU', async ({ page
 	]);
 
 	const sku = 'NUV-LAM-L-BL';
+	const variant = (await variantsOf(api, 1, 2)).find((candidate) => candidate.sku === sku)!;
+	created(
+		await api.PATCH(
+			'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}',
+			{
+				params: { path: { product_id: 1, product_version_id: 2, product_variant_id: variant.id } },
+				body: { price: '120' }
+			}
+		)
+	);
 	const row = variantRow(page, sku);
 	const stateInRow = row.getByRole('button', { name: "Changer l'état" });
 
@@ -1026,6 +1036,13 @@ test('changes a variant state from the table and next to its SKU', async ({ page
 	await page.getByRole('menuitemradio', { name: 'Archivé' }).click();
 	await expect(stateInRow).toHaveText('Archivé');
 	await expect(page.getByRole('row').last()).toContainText(sku);
+
+	await page.goto('/products');
+	const product = rows(page).first();
+	await expect(product.getByRole('cell').nth(5)).toHaveText('1');
+	await expect(product.getByRole('cell').nth(6)).toHaveText('157,50 €');
+
+	await product.getByRole('link', { name: 'Lampe Nuvo' }).click();
 
 	await row.getByRole('link', { name: sku }).click();
 	const stateByTitle = page.getByRole('heading', { name: sku }).locator('..').getByRole('button', {
@@ -1036,9 +1053,18 @@ test('changes a variant state from the table and next to its SKU', async ({ page
 	await stateByTitle.click();
 	await page.getByRole('menuitemradio', { name: 'Actif' }).click();
 	await expect(stateByTitle).toHaveText('Actif');
-	await expect.poll(async () => (await variantsOf(api, 1, 2))[0]?.archived).toBe(false);
+	await expect
+		.poll(
+			async () =>
+				(await variantsOf(api, 1, 2)).find((candidate) => candidate.id === variant.id)?.archived
+		)
+		.toBe(false);
 	await page.goto('/products/1');
 	await expect(stateInRow).toHaveText('Actif');
+
+	await page.goto('/products');
+	await expect(product.getByRole('cell').nth(5)).toHaveText('2');
+	await expect(product.getByRole('cell').nth(6)).toHaveText('≥ 120,00 €');
 });
 
 test('shows API figures, explains incomplete costs and warns only for flagged margins', async ({
