@@ -281,8 +281,9 @@ entry has the Nit's `id` and a `state`:
      smallest change that follows the agent instructions. Run the affected tests, formatting and lint as
      `crates/AGENTS.md` and `web/AGENTS.md` document, and inspect the final diff. When a check fails, discard the
      edits and open an issue for the group instead. Open one pull request per group, ready for review, titled
-     `refactor: <improvement>` when behavior is preserved or `fix: <improvement>` when it changes. Follow
-     `.github/PULL_REQUEST_TEMPLATE/chore.md` without the issue line: the cause, each Nit it resolves with its
+     `refactor: <improvement>` when behavior is preserved or `fix: <improvement>` when it changes. For a
+     `refactor:`, follow `.github/PULL_REQUEST_TEMPLATE/chore.md`; for a `fix:`, follow
+     `.github/PULL_REQUEST_TEMPLATE/fix.md`. Omit the issue line: give the cause, each Nit it resolves with its
      review link, the change, each command you ran with its result, the risk and how to revert. It goes through
      the repository's usual review and approval like any other pull request.
    - **Issue**, when the fix needs a decision, several fixes are reasonable, or it touches other files, such as
