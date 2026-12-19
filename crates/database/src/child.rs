@@ -120,8 +120,8 @@ where
         Ok(impact)
     }
 
-    /// Replaces the child `id` with another child of the parent, then deletes it, as [`Repository::replace`] does.
-    /// Fails with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is no other
+    /// Replaces the child `id` with another child of the parent, then deletes it, as [`Repository::replace`] does,
+    /// once the replacement is locked until the transaction ends. Fails with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is no other
     /// child of the parent.
     pub async fn replace(self, id: E::Id, replacement_id: E::Id) -> Result<(), Error>
     where
@@ -138,7 +138,7 @@ where
         let found = transaction
             .repository::<E>()
             .child::<P>(self.parent_id)
-            .fetch_by_id(replacement_id);
+            .lock(replacement_id);
 
         Replacement::check(id, replacement_id, found).await?;
 

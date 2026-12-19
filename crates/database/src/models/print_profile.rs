@@ -321,7 +321,7 @@ mod tests {
     use crate::{
         Database, Executor,
         models::{NewPrintedPiece, PrintedPiece},
-        testing::{assert_repository_contract, name},
+        testing::{assert_repository_contract, name, piece},
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -381,5 +381,50 @@ mod tests {
             |row| &row.nozzle_diameter,
         )
         .await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_replacement_keeps_its_profile_until_commit(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        let version_id = database
+            .repository::<PrintedPiece>()
+            .insert(&piece("ONDRA-SOCLE-M"))
+            .await
+            .unwrap()
+            .current_version_id;
+
+        let profiles: Vec<PrintProfileId> = sqlx::query_scalar(
+            "WITH model AS (INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
+             VALUES ('Bambu Lab', 'P1S', 200, 78840000) RETURNING id) \
+             INSERT INTO print_profiles (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, \
+             filament_mass, pieces_per_plate, quality) \
+             SELECT $1, model.id, diameter, 5040, 70, 1, 5 FROM model, unnest(ARRAY[400, 600]) AS diameter \
+             RETURNING id",
+        )
+        .bind(version_id)
+        .fetch_all(database.executor())
+        .await
+        .unwrap();
+
+        let mut other = database.clone();
+        let mut transaction = database.begin().await.unwrap();
+
+        transaction
+            .repository::<PrintProfile>()
+            .child::<PrintedPieceVersion>(version_id)
+            .replace(profiles[0], profiles[1])
+            .await
+            .unwrap();
+
+        let lock = sqlx::query("SELECT id FROM print_profiles WHERE id = $1 FOR UPDATE NOWAIT")
+            .bind(profiles[1])
+            .execute(other.executor())
+            .await;
+
+        assert_eq!(
+            lock.unwrap_err().as_database_error().unwrap().code().as_deref(),
+            Some("55P03")
+        );
     }
 }
