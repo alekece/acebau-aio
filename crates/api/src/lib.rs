@@ -10,6 +10,7 @@ mod multipart;
 mod path;
 mod query;
 mod response;
+mod retry;
 mod routes;
 #[cfg(test)]
 mod testing;

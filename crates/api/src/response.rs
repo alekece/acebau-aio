@@ -7,6 +7,7 @@
 use acebau_database::{Error as DatabaseError, Item, ReplacementError, UniqueViolationKind, models::RecipeLineError};
 use acebau_storage::Error as StorageError;
 use axum::{
+    Extension,
     extract::{
         multipart::{MultipartError, MultipartRejection},
         rejection::{JsonRejection, PathRejection, QueryRejection},
@@ -218,9 +219,10 @@ impl ErrorResponse {
     }
 }
 
+/// The response, which carries its [`ErrorCode`] as an extension.
 impl IntoResponse for ErrorResponse {
     fn into_response(self) -> Response {
-        (self.status, Json(self)).into_response()
+        (self.status, Extension(self.code), Json(self)).into_response()
     }
 }
 

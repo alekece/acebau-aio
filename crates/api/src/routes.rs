@@ -25,6 +25,7 @@ use crate::{
     cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
+    retry::retry_deadlocks,
 };
 
 /// Every route of the API and its OpenAPI description.
@@ -209,7 +210,8 @@ impl Routes {
         self.0.into_openapi()
     }
 
-    /// The router serving every route over `state`, the OpenAPI document and the shared error answers included.
+    /// The router serving every route over `state`, the OpenAPI document and the shared error answers included. It
+    /// sends a request the database undid to break a deadlock up to three times.
     pub(crate) fn into_router(self, state: ApiState) -> Router {
         let (router, openapi) = self.0.split_for_parts();
 
@@ -218,6 +220,7 @@ impl Routes {
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
             .layer(middleware::from_extractor::<CrossOriginGuard>())
+            .layer(middleware::from_fn(retry_deadlocks))
             .layer(TraceLayer::new_for_http())
             .with_state(state)
     }
