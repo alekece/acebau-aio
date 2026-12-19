@@ -1,7 +1,8 @@
 use std::{fs, io, path::PathBuf};
 
+use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::{Error, StorageKey};
 
@@ -15,6 +16,7 @@ pub struct Storage {
 #[derive(Debug)]
 pub struct Upload {
     size: u64,
+    hash: Sha256,
     content: NamedTempFile,
     writer: tokio::fs::File,
 }
@@ -40,6 +42,7 @@ impl Storage {
 
         Ok(Upload {
             size: 0,
+            hash: Sha256::new(),
             content,
             writer: tokio::fs::File::from_std(writer),
         })
@@ -70,6 +73,22 @@ impl Storage {
             })
     }
 
+    /// The digest of existing content whose upload predates stored digests.
+    pub async fn digest(mut content: tokio::fs::File) -> Result<Vec<u8>, Error> {
+        let mut hash = Sha256::new();
+        let mut buffer = vec![0; 65536];
+
+        loop {
+            let size = content.read(&mut buffer).await?;
+
+            if size == 0 {
+                return Ok(hash.finalize().to_vec());
+            }
+
+            hash.update(&buffer[..size]);
+        }
+    }
+
     /// Deletes the content kept under `key`, if any. Fails with [`Error::Io`] when it cannot be deleted.
     pub async fn delete(&self, key: &StorageKey) -> Result<(), Error> {
         match tokio::fs::remove_file(self.directory.join(key)).await {
@@ -83,9 +102,15 @@ impl Upload {
     /// Appends `chunk` to the content received so far. Fails with [`Error::Io`] when it cannot be written.
     pub async fn write(&mut self, chunk: &[u8]) -> Result<(), Error> {
         self.writer.write_all(chunk).await?;
+        self.hash.update(chunk);
         self.size += chunk.len() as u64;
 
         Ok(())
+    }
+
+    /// The digest of the bytes received so far.
+    pub fn digest(&self) -> Vec<u8> {
+        self.hash.clone().finalize().to_vec()
     }
 
     /// The number of bytes received so far.

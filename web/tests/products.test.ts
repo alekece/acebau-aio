@@ -368,7 +368,7 @@ test('creates Lampe Ondra with its model and notice, adds a version keeping them
 	const [v1, v2] = await productVersions(api, 1);
 
 	expect(v2).toMatchObject({ number: 2, price: '157.5' });
-	expect(v2.model_file_id).not.toBe(v1.model_file_id);
+	expect(v2.model_file_id).toBe(v1.model_file_id);
 	expect(await filesOf(api, 1, v2.id)).toEqual([{ name: 'notice.pdf', type: 'Fichier' }]);
 
 	await chooseVersion(page, 'v1');
@@ -1358,7 +1358,7 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	const second = list.find((variant) => variant.id === 2)!;
 
 	expect(second).toMatchObject({ price: '189', weight: '1100' });
-	expect(second.photo_file_id).not.toBe(first.photo_file_id);
+	expect(second.photo_file_id).toBe(first.photo_file_id);
 
 	// L Café becomes L Lin: its SKU stays, and the one its values make is free.
 	await page.goto('/products/1/versions/2/variants/1');

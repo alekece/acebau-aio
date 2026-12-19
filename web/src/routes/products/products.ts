@@ -260,6 +260,18 @@ export async function listVersionFiles(id: number, version: number): Promise<Ver
 
 export const DEFAULT_ATTACHMENT_TYPE = 'Fichier';
 
+/** Uploads a new library file and changes only this attachment, keeping its purpose. */
+export async function relinkVersionFile(id: number, version: number, previous: number, file: File) {
+	const stored = await uploadFile(file);
+
+	return ApiError.unwrap(
+		api.PATCH('/api/products/{product_id}/versions/{product_version_id}/files/{file_id}', {
+			params: { path: { product_id: id, product_version_id: version, file_id: previous } },
+			body: { file_id: stored.id }
+		})
+	);
+}
+
 /** Stores `file` as an attachment to the product version. */
 export async function addVersionFile(id: number, version: number, file: File) {
 	const stored = await uploadFile(file);

@@ -1,25 +1,22 @@
 //! The file catalogue and the records that hold its files.
 
-use acebau_unit::DataSize;
 use sqlx::{FromRow, Row, postgres::PgRow};
-use time::OffsetDateTime;
 
 use crate::{
-    Connection, Error, View,
-    models::{FileId, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariantId, ProductVersionId},
-    types::FileName,
+    Connection, Error, Record, View,
+    models::{File, FileId, PrintedPieceId, PrintedPieceVersionId, ProductId, ProductVariantId, ProductVersionId},
 };
+
+type FileRecord = Record<File>;
 
 /// A file with the number of records that hold it.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct FileListing {
-    pub id: FileId,
-    pub name: FileName,
-    pub size: DataSize,
-    #[cfg_attr(feature = "serde", serde(serialize_with = "time::serde::rfc3339::serialize"))]
-    pub added_at: OffsetDateTime,
+    #[sqlx(flatten)]
+    #[cfg_attr(feature = "serde", serde(flatten))]
+    pub file: FileRecord,
     /// A record that takes the file for more than one purpose counts once.
     #[cfg_attr(feature = "utoipa", schema(minimum = 0))]
     pub uses: i64,
@@ -67,7 +64,7 @@ impl<C: Connection> View<FileListing> for C {
             "WITH uses AS (",
             include_str!("../../sql/file_uses.sql"),
             ")
-             SELECT files.id, files.name, files.size, files.added_at, coalesce(use_totals.uses, 0) AS uses
+             SELECT files.*, coalesce(use_totals.uses, 0) AS uses
              FROM files
              LEFT JOIN (
                  SELECT file_id, count(DISTINCT (entity_kind, entity_id)) AS uses

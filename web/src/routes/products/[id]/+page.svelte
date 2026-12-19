@@ -64,7 +64,7 @@
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import { fileContent, readFile, replaceFile, type StoredFile } from '../../components/pieces.js';
+	import { fileContent, readFile, type StoredFile } from '../../components/pieces.js';
 	import type { Environment } from '../../machines/machines.js';
 	import { addEntry, addReferential } from '../../settings/referentials.js';
 	import ProductFields from '../ProductFields.svelte';
@@ -94,6 +94,7 @@
 		readVersionFigures,
 		marginTarget,
 		removeVersionFile,
+		relinkVersionFile,
 		valueNames,
 		variantOptions,
 		variantPage,
@@ -703,13 +704,11 @@
 	/** Takes the file as the 3D model of the current version, or in place of its model. */
 	function setModel(file: File) {
 		const current = shown?.current;
-		const model = shown?.model;
 
 		if (!current) return;
 
 		change(async (id) => {
-			if (model) await replaceFile(model.id, file);
-			else await attachModel(id, current.id, file);
+			await attachModel(id, current.id, file);
 			await refresh(id);
 		}).catch(() => {});
 	}
@@ -717,12 +716,13 @@
 	/** Puts the chosen file in place of the one being replaced, keeping its type. */
 	function replaceVersionFile(file: File) {
 		const target = replacing;
+		const current = shown?.current;
 
 		replacing = null;
-		if (!target) return;
+		if (!target || !current) return;
 
 		change(async (id) => {
-			await replaceFile(target.id, file);
+			await relinkVersionFile(id, current.id, target.id, file);
 			await refresh(id);
 		}).catch(() => {});
 	}

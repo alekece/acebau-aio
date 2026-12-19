@@ -196,12 +196,11 @@ impl Default for Routes {
                 .routes(routes!(suppliers::list_supplier_offers))
                 .routes(routes!(files::list_files))
                 .routes(routes!(files::list_file_uses))
-                .routes(routes!(files::get_file))
+                .routes(routes!(files::get_file, files::patch_file, files::delete_file))
                 .routes(routes!(files::download_file))
                 .merge(
                     OpenApiRouter::new()
                         .routes(routes!(files::upload_file))
-                        .routes(routes!(files::replace_file))
                         // The form limits its own body, after the largest file the API receives.
                         .layer(DefaultBodyLimit::disable()),
                 ),

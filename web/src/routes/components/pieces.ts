@@ -217,16 +217,6 @@ export async function attachFile(id: number, version: number, file: File) {
 	);
 }
 
-/** Replaces the content and name of the stored file `id` with `file`; resolves to it as replaced. */
-export function replaceFile(id: number, file: File) {
-	return ApiError.unwrap(
-		api.PUT('/api/files/{file_id}/content', {
-			params: { path: { file_id: id } },
-			...fileForm(file)
-		})
-	);
-}
-
 /** The stored file `id`, without its content. */
 export function readFile(id: number) {
 	return ApiError.unwrap(api.GET('/api/files/{file_id}', { params: { path: { file_id: id } } }));

@@ -11,7 +11,7 @@ use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
     ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
-    models::{File, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
+    models::{FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     replacement::Replacement,
     types::{NonBlank, Positive},
 };
@@ -58,7 +58,7 @@ pub struct NewPrintedPieceVersion {
     pub copy_from: Option<PrintedPieceVersionId>,
     /// Whether a copy starts with the description of the version it copies.
     pub copy_description: bool,
-    /// Whether a copy starts with the file of the version it copies, as a copy sharing its content.
+    /// Whether a copy links the same library file as its source.
     pub copy_file: bool,
     /// Whether a copy starts with copies of the print profiles of the version it copies.
     pub copy_print_profiles: bool,
@@ -192,14 +192,10 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             None => None,
         };
 
-        let file_id = match source
+        let file_id = source
             .as_ref()
             .filter(|_| new.copy_file)
-            .and_then(|source| source.file_id)
-        {
-            Some(source_file_id) => Some(transaction.repository::<File>().copy(source_file_id).await?.id),
-            None => None,
-        };
+            .and_then(|source| source.file_id);
 
         let version = PrintedPieceVersion {
             printed_piece_id: *printed_piece_id,

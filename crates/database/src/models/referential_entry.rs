@@ -712,6 +712,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
              UNION ALL SELECT items.*, 'cleared', 'file_type_id' FROM impact_items AS items \
              JOIN product_version_files AS version_files \
              ON items.kind = 'product_version_file' AND items.id = version_files.file_id \
+             AND items.parent_ids[2] = version_files.product_version_id \
              WHERE version_files.file_type_id = entry.id \
              UNION ALL SELECT items.*, 'cleared', 'value_ids' FROM impact_items AS items \
              JOIN product_version_option_values AS option_values \

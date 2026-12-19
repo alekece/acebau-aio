@@ -3,8 +3,8 @@
 use acebau_database::{
     Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
-        PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
+        FileField, NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter,
+        PrintProfileId, PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
         PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     types::{NonBlank, Positive},
@@ -13,7 +13,7 @@ use axum::{extract::State, http::StatusCode};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
-use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
+use crate::{files::Files, json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
 type PrintedPieceVersionRecord = Record<PrintedPieceVersion>;
 type PrintProfileRecord = Record<PrintProfile>;
@@ -47,8 +47,7 @@ pub struct NewPrintedPieceVersionBody {
     /// Whether a copy starts with the description of the version it copies; `true` by default.
     #[serde(default = "acebau_database::serde::boolean_true")]
     pub copy_description: bool,
-    /// Whether a copy starts with the file of the version it copies, as a copy sharing its content; `true` by
-    /// default.
+    /// Whether a copy links the same library file as its source; `true` by default.
     #[serde(default = "acebau_database::serde::boolean_true")]
     pub copy_file: bool,
     /// Whether a copy starts with copies of the print profiles of the version it copies; `true` by default.
@@ -112,9 +111,15 @@ pub async fn list_printed_pieces(
 )]
 pub async fn create_printed_piece(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Json(new): Json<NewPrintedPiece>,
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
-    let piece = database.repository::<PrintedPiece>().expand().insert(&new).await?;
+    let mut transaction = database.begin().await?;
+    files
+        .check_selection(&mut transaction, new.file_id, FileField::PrintedModel)
+        .await?;
+    let piece = transaction.repository::<PrintedPiece>().expand().insert(&new).await?;
+    transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(piece.into())))
 }
@@ -245,8 +250,7 @@ pub async fn list_printed_piece_versions(
 }
 
 /// Adds a version numbered one more than the last number the piece gave, blank or copied from one of its versions,
-/// and makes it current. A copied file is a copy sharing its content, which either can replace without changing the
-/// other, and a copy starts with copies of the print profiles unless asked not to.
+/// and makes it current. A copy links the same file and starts with copies of the print profiles unless asked not to.
 #[utoipa::path(
     post,
     path = "/api/printed-pieces/{printed_piece_id}/versions",
@@ -299,14 +303,20 @@ pub async fn add_printed_piece_version(
 )]
 pub async fn update_printed_piece_version(
     State(mut database): State<Database>,
+    State(files): State<Files>,
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
-    let version = database
+    let mut transaction = database.begin().await?;
+    files
+        .check_selection(&mut transaction, patch.file_id.flatten(), FileField::PrintedModel)
+        .await?;
+    let version = transaction
         .repository::<PrintedPieceVersion>()
         .child(printed_piece_id)
         .patch(printed_piece_version_id, patch)
         .await?;
+    transaction.commit().await?;
 
     Ok(Json(version))
 }
@@ -581,20 +591,19 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_copy_committed_after_the_delete_snapshot_keeps_its_content(pool: PgPool) {
+    async fn a_piece_attached_after_the_delete_snapshot_keeps_its_model(pool: PgPool) {
         let app = TestApp::new(pool.clone());
         let file = app.upload_file("socle.3mf", MODEL).await;
         let piece = create(&app, &json!({ "reference": "SOCLE", "file_id": file })).await;
         let file_id = FileId(file.as_i64().unwrap());
         let piece_id = PrintedPieceId(piece["id"].as_i64().unwrap());
         let mut database = Database::from(pool);
-        let mut writer = database.clone();
 
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
 
         transaction.repository::<File>().fetch_by_id(file_id).await.unwrap();
 
-        let copy = writer.repository::<File>().copy(file_id).await.unwrap();
+        let other = create(&app, &json!({ "reference": "OTHER", "file_id": file })).await;
 
         transaction.repository::<PrintedPiece>().delete(piece_id).await.unwrap();
 
@@ -604,9 +613,7 @@ mod tests {
 
         assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
 
-        let (status, _, content) = app.download(&format!("/api/files/{}/content", copy.id.0)).await;
-
-        assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
+        assert_eq!(other["current_version"]["file_id"], file);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -651,7 +658,7 @@ mod tests {
         let copied_file = copy["file_id"].clone();
 
         assert_eq!((&copy["number"], &copy["description"]), (&json!(3), &json!("Socle")));
-        assert_ne!(copied_file, file, "the copy holds a file of its own");
+        assert_eq!(copied_file, file, "the copy links the same library file");
 
         let (_, piece) = app.get(&uri).await;
 
@@ -666,16 +673,17 @@ mod tests {
         );
         assert_eq!(stored_contents(&app), 1, "nothing is stored twice");
 
-        let (status, _) = app
-            .upload(
-                "PUT",
-                &format!("/api/files/{copied_file}/content"),
-                "corrected.3mf",
-                b"fixed",
+        let corrected = app.upload_file("corrected.3mf", b"fixed").await;
+        let (status, copy) = app
+            .json(
+                "PATCH",
+                &format!("{uri}/versions/{}", copy["id"]),
+                &json!({"file_id": corrected}),
             )
             .await;
 
         assert_eq!(status, StatusCode::OK);
+        assert_eq!(copy["file_id"], corrected);
 
         let (_, _, content) = app.download(&format!("/api/files/{file}/content")).await;
 
@@ -714,7 +722,7 @@ mod tests {
             assert_eq!(status, StatusCode::NOT_FOUND, "{gone}");
         }
 
-        for kept in [file, copied_file.clone()] {
+        for kept in [file, corrected] {
             assert_eq!(app.get(&format!("/api/files/{kept}")).await.0, StatusCode::OK);
         }
 

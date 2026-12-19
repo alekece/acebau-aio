@@ -19,7 +19,7 @@ use crate::{
     UniqueViolationKind, Validated,
     handle::AsRepository,
     models::{
-        File, FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
+        FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
         ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
     },
     types::{NonNegative, Positive, Sku},
@@ -159,8 +159,7 @@ pub struct ProductVariantCopy {
     /// Whether it takes its source's price; `true` by default.
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_price: bool,
-    /// Whether it takes its source's photo, as a copy sharing its content that either variant can replace without
-    /// changing the other, and its packed dimensions and weight; `true` by default.
+    /// Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default.
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_characteristics: bool,
     /// Whether it takes copies of its source's recipe lines; `true` by default.
@@ -371,17 +370,8 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         Ok(id)
     }
 
-    /// A copy of the photo `photo_file_id`, when there is one, sharing its content.
-    async fn copy_photo(mut self, photo_file_id: Option<FileId>) -> Result<Option<FileId>, Error> {
-        match photo_file_id {
-            Some(photo_file_id) => Ok(Some(self.repository::<File>().copy(photo_file_id).await?.id)),
-            None => Ok(None),
-        }
-    }
-
     /// Gives the version `to` a copy of each variant of the version `from`, keeping its SKU and its recipe, its values
-    /// taking the options of `to` that `option_copies` gives for each option of `from`, and its photo as a copy sharing
-    /// its content.
+    /// taking the options of `to` that `option_copies` gives for each option of `from`, and linking the same photo.
     pub(super) async fn copy_all(
         mut self,
         from: ProductVersionId,
@@ -400,11 +390,6 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             data: source,
         } in sources
         {
-            let photo_file_id = transaction
-                .repository::<ProductVariant>()
-                .copy_photo(source.photo_file_id)
-                .await?;
-
             let values = source
                 .values
                 .iter()
@@ -417,7 +402,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
             let variant = ProductVariant {
                 product_version_id: to,
                 values,
-                photo_file_id,
+                photo_file_id: source.photo_file_id,
                 ..source
             };
 
@@ -469,10 +454,7 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         let new = if copy.copy_characteristics {
             NewProductVariant {
                 values: copy.values,
-                photo_file_id: transaction
-                    .repository::<ProductVariant>()
-                    .copy_photo(source.photo_file_id)
-                    .await?,
+                photo_file_id: source.photo_file_id,
                 price: source.price.filter(|_| copy.copy_price),
                 length: source.length,
                 width: source.width,
