@@ -38,9 +38,12 @@ impl<'a, C, T, K> Handle<'a, C, T, K> {
     }
 }
 
-impl<'a, C, E: ChildOf> Handle<'a, C, E, AsRepository> {
-    /// The children of the parent `parent_id`.
-    pub fn child(self, parent_id: <E::Parent as Identity>::Id) -> Child<'a, C, E> {
+impl<'a, C, E: Entity> Handle<'a, C, E, AsRepository> {
+    /// The children of the parent `parent_id`, a record of the entity `P`.
+    pub fn child<P: Entity>(self, parent_id: P::Id) -> Child<'a, C, E, P>
+    where
+        E: ChildOf<P>,
+    {
         Child::new(self.connection, parent_id)
     }
 }

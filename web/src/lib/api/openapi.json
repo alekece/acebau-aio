@@ -8090,6 +8090,13 @@
           },
           {
             "type": "string",
+            "description": "Another request changed the same records at the same time, and this one was undone without changing anything;\nsending it again may succeed.\n",
+            "enum": [
+              "conflict_retry"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The file sent is larger than the API accepts.",
             "enum": [
               "file_too_large"

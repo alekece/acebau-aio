@@ -191,11 +191,9 @@ impl<C: Connection> Handle<'_, C, PrintProfile, AsRepository> {
     }
 }
 
-impl ChildOf for PrintProfile {
-    type Parent = PrintedPieceVersion;
-
-    fn parent_id(&self) -> PrintedPieceVersionId {
-        self.printed_piece_version_id
+impl ChildOf<PrintedPieceVersion> for PrintProfile {
+    fn parent_id(&self) -> Option<PrintedPieceVersionId> {
+        Some(self.printed_piece_version_id)
     }
 }
 

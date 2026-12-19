@@ -279,11 +279,9 @@ impl Entity for ProductVariant {
     }
 }
 
-impl ChildOf for ProductVariant {
-    type Parent = ProductVersion;
-
-    fn parent_id(&self) -> ProductVersionId {
-        self.product_version_id
+impl ChildOf<ProductVersion> for ProductVariant {
+    fn parent_id(&self) -> Option<ProductVersionId> {
+        Some(self.product_version_id)
     }
 }
 

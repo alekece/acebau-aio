@@ -10,9 +10,9 @@ use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat, Transaction,
-    Validated,
-    models::{FilamentId, MaterialId, SupplierId},
+    ChildOf, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
+    Transaction, Validated,
+    models::{Filament, FilamentId, Material, MaterialId, SupplierId},
     types::{NonBlank, NonNegative, Positive, WebAddress},
 };
 
@@ -203,6 +203,18 @@ impl Entity for Offer {
         }
 
         Ok(Validated::new(self))
+    }
+}
+
+impl ChildOf<Material> for Offer {
+    fn parent_id(&self) -> Option<MaterialId> {
+        self.item.material_id()
+    }
+}
+
+impl ChildOf<Filament> for Offer {
+    fn parent_id(&self) -> Option<FilamentId> {
+        self.item.filament_id()
     }
 }
 
@@ -452,27 +464,24 @@ impl<C: Connection> Repository<Offer> for C {
         Ok(record)
     }
 
-    /// Deletes the offer, which nothing refers to, and its price history for good once its replacement, another offer
-    /// of its item, is locked until the transaction ends. Fails with [`Error::NotFound`] when it does not exist, and
-    /// with [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is no other offer of
-    /// its item.
+    /// Deletes the offer, which nothing refers to, and its price history for good once its replacement is locked until
+    /// the transaction ends. Fails with [`Error::NotFound`] when it does not exist, and with
+    /// [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is the offer itself or does
+    /// not exist.
     async fn replace(&mut self, id: OfferId, replacement_id: OfferId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
-        let offers: Vec<Record<Offer>> =
-            sqlx::query_as("SELECT * FROM offers WHERE id IN ($1, $2) ORDER BY id FOR UPDATE")
-                .bind(id)
-                .bind(replacement_id)
-                .fetch_all(transaction.executor())
-                .await?;
+        let ids: Vec<OfferId> = sqlx::query_scalar("SELECT id FROM offers WHERE id IN ($1, $2) ORDER BY id FOR UPDATE")
+            .bind(id)
+            .bind(replacement_id)
+            .fetch_all(transaction.executor())
+            .await?;
 
-        let item = offers.iter().find(|offer| offer.id == id).ok_or(Error::NotFound)?.item;
+        if !ids.contains(&id) {
+            return Err(Error::NotFound);
+        }
 
-        if id == replacement_id
-            || !offers
-                .iter()
-                .any(|offer| offer.id == replacement_id && offer.item == item)
-        {
+        if id == replacement_id || !ids.contains(&replacement_id) {
             return Err(crate::ReplacementError::Unknown.into());
         }
 
@@ -669,7 +678,11 @@ mod tests {
             .id;
 
         assert!(matches!(
-            database.repository::<Offer>().replace(id, materials[0]).await,
+            database
+                .repository::<Offer>()
+                .child::<Filament>(FilamentId(1))
+                .replace(id, materials[0])
+                .await,
             Err(Error::Replacement(crate::ReplacementError::Unknown))
         ));
         assert_eq!(

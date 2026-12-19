@@ -1,30 +1,27 @@
 use std::marker::PhantomData;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, IsolationLevel, ReadOnlyRepository,
-    Record, Repository, Transaction, replacement::Replacement,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, IsolationLevel, ReadOnlyRepository, Record,
+    Repository, Transaction, replacement::Replacement,
 };
 
-/// An entity stored under a record of another entity, its parent, which it names.
-pub trait ChildOf: Entity {
-    /// The entity its parent is.
-    type Parent: Entity;
-
-    /// The identifier of its parent.
-    fn parent_id(&self) -> <Self::Parent as Identity>::Id;
+/// An entity stored under a record of the entity `P`, its parent, which it names.
+pub trait ChildOf<P: Entity>: Entity {
+    /// The identifier of its parent; none when it is stored under a record of another entity.
+    fn parent_id(&self) -> Option<P::Id>;
 }
 
-/// The children of type `E` of one parent, read as `T`: entities, or entities expanded with what is read beside them.
+/// The children of type `E` of one parent of type `P`, read as `T`: entities, or entities expanded with what is read beside them.
 /// Each operation fails with [`Error::NotFound`] when the parent does not exist or has no such child.
-pub struct Child<'a, C, E: ChildOf, T = E> {
+pub struct Child<'a, C, E: ChildOf<P>, P: Entity, T = E> {
     connection: &'a mut C,
-    parent_id: <E::Parent as Identity>::Id,
-    access: PhantomData<fn() -> T>,
+    parent_id: P::Id,
+    access: PhantomData<fn() -> (E, T)>,
 }
 
-impl<'a, C, E: ChildOf> Child<'a, C, E> {
+impl<'a, C, E: ChildOf<P>, P: Entity> Child<'a, C, E, P> {
     /// The children of `connection` under the parent `parent_id`.
-    pub(crate) fn new(connection: &'a mut C, parent_id: <E::Parent as Identity>::Id) -> Self {
+    pub(crate) fn new(connection: &'a mut C, parent_id: P::Id) -> Self {
         Self {
             connection,
             parent_id,
@@ -33,7 +30,7 @@ impl<'a, C, E: ChildOf> Child<'a, C, E> {
     }
 
     /// These children, read expanded.
-    pub fn expand(self) -> Child<'a, C, E, Expanded<E>>
+    pub fn expand(self) -> Child<'a, C, E, P, Expanded<E>>
     where
         E: Expandable,
     {
@@ -45,18 +42,18 @@ impl<'a, C, E: ChildOf> Child<'a, C, E> {
     }
 }
 
-impl<C, E> Child<'_, C, E>
+impl<C, E, P> Child<'_, C, E, P>
 where
-    C: Connection + Repository<E> + Repository<E::Parent>,
-    E: ChildOf,
-    <E::Parent as Identity>::Id: PartialEq,
-    for<'t> Transaction<'t>: Repository<E> + Repository<E::Parent>,
+    C: Connection + Repository<E> + Repository<P>,
+    E: ChildOf<P>,
+    P: Entity<Id: PartialEq>,
+    for<'t> Transaction<'t>: Repository<E> + Repository<P>,
 {
     /// The child `id`, as [`ReadOnlyRepository::fetch_by_id`] reads it.
     pub async fn fetch_by_id(self, id: E::Id) -> Result<Record<E>, Error> {
         let record = ReadOnlyRepository::<E>::fetch_by_id(self.connection, id).await?;
 
-        if record.parent_id() != self.parent_id {
+        if record.parent_id() != Some(self.parent_id) {
             return Err(Error::NotFound);
         }
 
@@ -65,11 +62,11 @@ where
 
     /// Locks the parent, then the child `id`, until the transaction ends.
     pub async fn lock(self, id: E::Id) -> Result<E, Error> {
-        self.connection.repository::<E::Parent>().lock(self.parent_id).await?;
+        self.connection.repository::<P>().lock(self.parent_id).await?;
 
         let child = self.connection.repository::<E>().lock(id).await?;
 
-        if child.parent_id() != self.parent_id {
+        if child.parent_id() != Some(self.parent_id) {
             return Err(Error::NotFound);
         }
 
@@ -80,7 +77,11 @@ where
     pub async fn patch(self, id: E::Id, patch: E::Patch) -> Result<Record<E>, Error> {
         let mut transaction = self.connection.begin().await?;
 
-        transaction.repository::<E>().child(self.parent_id).lock(id).await?;
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .lock(id)
+            .await?;
 
         let record = transaction.repository::<E>().patch(id, patch).await?;
 
@@ -93,7 +94,11 @@ where
     pub async fn delete(self, id: E::Id) -> Result<(), Error> {
         let mut transaction = self.connection.begin().await?;
 
-        transaction.repository::<E>().child(self.parent_id).lock(id).await?;
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .lock(id)
+            .await?;
         transaction.repository::<E>().delete(id).await?;
         transaction.commit().await
     }
@@ -104,7 +109,7 @@ where
 
         transaction
             .repository::<E>()
-            .child(self.parent_id)
+            .child::<P>(self.parent_id)
             .fetch_by_id(id)
             .await?;
 
@@ -124,11 +129,15 @@ where
     {
         let mut transaction = self.connection.begin().await?;
 
-        transaction.repository::<E>().child(self.parent_id).lock(id).await?;
+        transaction
+            .repository::<E>()
+            .child::<P>(self.parent_id)
+            .lock(id)
+            .await?;
 
         let found = transaction
             .repository::<E>()
-            .child(self.parent_id)
+            .child::<P>(self.parent_id)
             .fetch_by_id(replacement_id);
 
         Replacement::check(id, replacement_id, found).await?;
@@ -138,18 +147,18 @@ where
     }
 }
 
-impl<C, E> Child<'_, C, E, Expanded<E>>
+impl<C, E, P> Child<'_, C, E, P, Expanded<E>>
 where
-    C: Connection + Repository<E> + Repository<E::Parent> + ReadOnlyRepository<Expanded<E>>,
-    E: ChildOf + Expandable,
-    <E::Parent as Identity>::Id: PartialEq,
-    for<'t> Transaction<'t>: Repository<E> + Repository<E::Parent> + ReadOnlyRepository<Expanded<E>>,
+    C: Connection + Repository<E> + Repository<P> + ReadOnlyRepository<Expanded<E>>,
+    E: ChildOf<P> + Expandable,
+    P: Entity<Id: PartialEq>,
+    for<'t> Transaction<'t>: Repository<E> + Repository<P> + ReadOnlyRepository<Expanded<E>>,
 {
     /// The child `id`, expanded.
     pub async fn fetch_by_id(self, id: E::Id) -> Result<Record<Expanded<E>>, Error> {
         let record = ReadOnlyRepository::<Expanded<E>>::fetch_by_id(self.connection, id).await?;
 
-        if record.entity.parent_id() != self.parent_id {
+        if record.entity.parent_id() != Some(self.parent_id) {
             return Err(Error::NotFound);
         }
 
@@ -162,7 +171,7 @@ where
 
         transaction
             .repository::<E>()
-            .child(self.parent_id)
+            .child::<P>(self.parent_id)
             .patch(id, patch)
             .await?;
 

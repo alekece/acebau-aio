@@ -492,11 +492,9 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
     }
 }
 
-impl ChildOf for ReferentialEntry {
-    type Parent = Referential;
-
-    fn parent_id(&self) -> ReferentialId {
-        self.referential_id
+impl ChildOf<Referential> for ReferentialEntry {
+    fn parent_id(&self) -> Option<ReferentialId> {
+        Some(self.referential_id)
     }
 }
 

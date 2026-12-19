@@ -299,11 +299,9 @@ impl Entity for RecipeLine {
     type Patch = RecipeLinePatch;
 }
 
-impl ChildOf for RecipeLine {
-    type Parent = ProductVariant;
-
-    fn parent_id(&self) -> ProductVariantId {
-        self.product_variant_id
+impl ChildOf<ProductVariant> for RecipeLine {
+    fn parent_id(&self) -> Option<ProductVariantId> {
+        Some(self.product_variant_id)
     }
 }
 

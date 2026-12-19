@@ -1,7 +1,7 @@
 //! The filaments pieces are printed in.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FilamentId, FilamentKinds, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId,
         OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema,
@@ -402,11 +402,11 @@ pub async fn update_filament_offer(
 ) -> Result<Json<FilamentOfferResponse>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    if transaction.repository::<Offer>().lock(offer_id).await?.item != OfferItem::Filament(filament_id) {
-        return Err(Error::NotFound.into());
-    }
-
-    let offer = transaction.repository::<Offer>().patch(offer_id, patch).await?;
+    let offer = transaction
+        .repository::<Offer>()
+        .child::<Filament>(filament_id)
+        .patch(offer_id, patch)
+        .await?;
 
     let response = FilamentOfferResponse::read(&mut transaction, offer).await?;
 
@@ -434,14 +434,11 @@ pub async fn delete_filament_offer(
     State(mut database): State<Database>,
     Path((filament_id, offer_id)): Path<(FilamentId, OfferId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    if transaction.repository::<Offer>().lock(offer_id).await?.item != OfferItem::Filament(filament_id) {
-        return Err(Error::NotFound.into());
-    }
-
-    transaction.repository::<Offer>().delete(offer_id).await?;
-    transaction.commit().await?;
+    database
+        .repository::<Offer>()
+        .child::<Filament>(filament_id)
+        .delete(offer_id)
+        .await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

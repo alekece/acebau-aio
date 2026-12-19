@@ -1,7 +1,7 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Material, MaterialCategories, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial, NewOffer,
         Offer, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
@@ -327,15 +327,11 @@ pub async fn update_material_offer(
     Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
     Json(patch): Json<OfferPatch>,
 ) -> Result<Json<OfferResponse>, ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    if transaction.repository::<Offer>().lock(offer_id).await?.item != OfferItem::Material(material_id) {
-        return Err(Error::NotFound.into());
-    }
-
-    let offer = transaction.repository::<Offer>().patch(offer_id, patch).await?;
-
-    transaction.commit().await?;
+    let offer = database
+        .repository::<Offer>()
+        .child::<Material>(material_id)
+        .patch(offer_id, patch)
+        .await?;
 
     Ok(Json(offer.into()))
 }
@@ -359,14 +355,11 @@ pub async fn delete_material_offer(
     State(mut database): State<Database>,
     Path((material_id, offer_id)): Path<(MaterialId, OfferId)>,
 ) -> Result<StatusCode, ErrorResponse> {
-    let mut transaction = database.begin().await?;
-
-    if transaction.repository::<Offer>().lock(offer_id).await?.item != OfferItem::Material(material_id) {
-        return Err(Error::NotFound.into());
-    }
-
-    transaction.repository::<Offer>().delete(offer_id).await?;
-    transaction.commit().await?;
+    database
+        .repository::<Offer>()
+        .child::<Material>(material_id)
+        .delete(offer_id)
+        .await?;
 
     Ok(StatusCode::NO_CONTENT)
 }

@@ -80,11 +80,9 @@ impl Entity for ProductVersionFile {
     type Patch = ProductVersionFilePatch;
 }
 
-impl ChildOf for ProductVersionFile {
-    type Parent = ProductVersion;
-
-    fn parent_id(&self) -> ProductVersionId {
-        self.product_version_id
+impl ChildOf<ProductVersion> for ProductVersionFile {
+    fn parent_id(&self) -> Option<ProductVersionId> {
+        Some(self.product_version_id)
     }
 }
 

@@ -117,11 +117,9 @@ impl PrintedPieceVersion {
     }
 }
 
-impl ChildOf for PrintedPieceVersion {
-    type Parent = PrintedPiece;
-
-    fn parent_id(&self) -> PrintedPieceId {
-        self.printed_piece_id
+impl ChildOf<PrintedPiece> for PrintedPieceVersion {
+    fn parent_id(&self) -> Option<PrintedPieceId> {
+        Some(self.printed_piece_id)
     }
 }
 

@@ -239,11 +239,9 @@ impl Expandable for ProductVersion {
     type Metadata = ProductVersionMetadata;
 }
 
-impl ChildOf for ProductVersion {
-    type Parent = Product;
-
-    fn parent_id(&self) -> ProductId {
-        self.product_id
+impl ChildOf<Product> for ProductVersion {
+    fn parent_id(&self) -> Option<ProductId> {
+        Some(self.product_id)
     }
 }
 

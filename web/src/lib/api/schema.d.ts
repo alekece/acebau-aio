@@ -1510,6 +1510,7 @@ export interface components {
 			| 'replacement_required'
 			| 'replacement_unit_mismatch'
 			| 'replacement_duplicates'
+			| 'conflict_retry'
 			| 'file_too_large'
 			| 'cross_origin_request';
 		/** @description A failed request, as the client receives it. */
