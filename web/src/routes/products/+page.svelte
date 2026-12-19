@@ -8,11 +8,12 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ApiList } from '#lib/api-list.svelte.js';
+	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
 	import Big from 'big.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
-	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
@@ -28,6 +29,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
+	import type { Deletion } from '#lib/deletion.js';
 	import FigureValue from './FigureValue.svelte';
 	import MarginCells from './MarginCells.svelte';
 	import { m } from '#lib/paraglide/messages.js';
@@ -95,8 +97,8 @@
 		categories: [],
 		collections: []
 	});
-	let deletion = $state<ListedProduct | null>(null);
-	let deleting = $state(false);
+	let confirmation = $state<Deletion>();
+	let confirming = $state(false);
 
 	const ready = $derived(
 		Boolean(
@@ -185,15 +187,23 @@
 		openProduct(created);
 	}
 
-	/** Deletes the product for good, with its versions and their files, then lists what remains. */
-	async function remove() {
-		const target = deletion;
+	/** Opens the shared confirmation for the product, which lists what deleting it touches. */
+	function confirmDeletion(product: ListedProduct) {
+		const path = { product_id: product.id };
 
-		if (!target) return;
-
-		await deleteProduct(target.id).catch(failed);
-		products.deleted(target.id);
-		await reload(products);
+		confirmation = {
+			title: m.delete_title({ name: nameOf(product) }),
+			impact: () =>
+				ApiError.unwrap(
+					api.GET('/api/products/{product_id}/deletion-impact', { params: { path } })
+				),
+			action: async () => {
+				await deleteProduct(product.id).catch(failed);
+				products.deleted(product.id);
+				await reload(products);
+			}
+		};
+		confirming = true;
 	}
 </script>
 
@@ -280,10 +290,7 @@
 						<Table.Cell>
 							<RowMenu
 								onduplicate={() => startDuplicating(product)}
-								ondelete={() => {
-									deletion = product;
-									deleting = true;
-								}}
+								ondelete={() => confirmDeletion(product)}
 							/>
 						</Table.Cell>
 					</Table.Row>
@@ -355,9 +362,6 @@
 	</Dialog.Content>
 </Dialog.Root>
 
-<DeleteDialog
-	bind:open={deleting}
-	title={m.delete_title({ name: deletion ? nameOf(deletion) : '' })}
-	description={m.product_delete_description()}
-	action={remove}
-/>
+{#if confirmation}
+	<DeletionDialog bind:open={confirming} {...confirmation} />
+{/if}

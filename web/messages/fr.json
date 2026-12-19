@@ -221,7 +221,6 @@
 	"product_options": "Options",
 	"product_no_option": "Aucune option : le produit n'a qu'une seule variante possible",
 	"product_no_variant": "Aucune variante : ajoutez-en une pour définir sa recette",
-	"product_delete_description": "Le produit est supprimé définitivement, avec ses versions, variantes et recettes ; leurs fichiers restent disponibles.",
 	"product_version_add_description": "La nouvelle version devient la version courante, avec ses propres options et variantes.",
 	"product_version_copy": "Reprendre les options et variantes de la version précédente",
 	"product_version_delete_description": "La version est supprimée définitivement, avec ses options, ses variantes et leurs recettes ; ses fichiers restent disponibles.",

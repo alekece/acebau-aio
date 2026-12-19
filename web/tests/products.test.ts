@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
+import { fakeProductDeletionImpact } from './fake-api.js';
 import { created, upload, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
@@ -678,14 +679,38 @@ test('duplicates a product through the dialog, and deletes one once confirmed', 
 
 	await breadcrumb(page).click();
 	await expect(rows(page)).toHaveCount(2);
+	await fakeProductDeletionImpact(page, 1, [
+		{
+			effect: 'deleted',
+			id: 1,
+			kind: 'product_version',
+			label: 'v1',
+			parents: [{ id: 1, kind: 'product' }],
+			takes: [
+				{
+					id: 1,
+					kind: 'product_variant',
+					label: 'Mira v1',
+					parents: [
+						{ id: 1, kind: 'product' },
+						{ id: 1, kind: 'product_version' }
+					]
+				}
+			]
+		}
+	]);
 	await rows(page).filter({ hasText: 'Mira' }).getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText('Supprimer Lampe Ondra Mira ?');
-	await expect(confirmation).toContainText(
-		'avec ses versions, variantes et recettes ; leurs fichiers restent disponibles'
+	await expect(confirmation.getByRole('link', { name: 'v1' })).toHaveAttribute(
+		'href',
+		'/products/1?version=1'
 	);
+	await expect(confirmation.getByRole('combobox')).toHaveCount(0);
+	await confirmation.getByRole('button', { name: 'Voir ce que v1 emporte' }).click();
+	await expect(confirmation.getByRole('link', { name: 'Mira v1' })).toBeVisible();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(rows(page)).toHaveCount(1);
 	expect((await allProducts(api)).map((product) => product.name)).toEqual(['Sol']);
