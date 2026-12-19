@@ -308,7 +308,13 @@ mod tests {
         let socle_uri = format!("/api/files/{}", socle["id"]);
         let abat_jour_uri = format!("/api/files/{}", abat_jour["id"]);
 
-        let (status, headers, content) = app.download(&format!("{socle_uri}/content")).await;
+        let (status, headers, content) = app
+            .send(
+                Request::get(format!("{socle_uri}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content, MODEL);
@@ -333,7 +339,13 @@ mod tests {
         assert_eq!(replaced["added_at"], socle["added_at"]);
         assert_eq!(replaced["file_type"], "file");
 
-        let (status, headers, content) = app.download(&format!("{socle_uri}/content")).await;
+        let (status, headers, content) = app
+            .send(
+                Request::get(format!("{socle_uri}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(content, MODEL);
@@ -347,7 +359,14 @@ mod tests {
         assert_eq!(read["missing_content"], false);
         assert_eq!(read["name"], replaced["name"]);
 
-        let (_, _, content) = app.download(&format!("{abat_jour_uri}/content")).await;
+        let (_, _, content) = app
+            .send(
+                Request::get(format!("{abat_jour_uri}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+
         let (_, read) = app.get(&abat_jour_uri).await;
 
         assert_eq!(content, b"abat-jour", "replacing a file never touches another");
@@ -422,7 +441,14 @@ mod tests {
             .unwrap();
 
         let (status, _, _) = app.send(request).await;
-        let (_, _, content) = app.download(&format!("/api/files/{}/content", file["id"])).await;
+
+        let (_, _, content) = app
+            .send(
+                Request::get(format!("/api/files/{}/content", file["id"]))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(content, MODEL);
@@ -499,7 +525,16 @@ mod tests {
             app.delete(&format!("/api/files/{original}")).await.0,
             StatusCode::NO_CONTENT
         );
-        assert_eq!(app.download(&format!("/api/files/{copy}/content")).await.2, MODEL);
+        assert_eq!(
+            app.send(
+                Request::get(format!("/api/files/{copy}/content"))
+                    .body(Body::empty())
+                    .unwrap()
+            )
+            .await
+            .2,
+            MODEL
+        );
         assert_eq!(
             app.delete(&format!("/api/files/{copy}")).await.0,
             StatusCode::NO_CONTENT
@@ -527,7 +562,12 @@ mod tests {
 
         assert_ne!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
         assert_eq!(app.get(&uri).await.1["missing_content"], true);
-        assert_eq!(app.download(&format!("{uri}/content")).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(
+            app.send(Request::get(format!("{uri}/content")).body(Body::empty()).unwrap())
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
 
         let (status, error) = app
             .json(

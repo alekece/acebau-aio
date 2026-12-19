@@ -1727,7 +1727,10 @@ pub async fn delete_recipe_line(
 
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
@@ -2267,7 +2270,13 @@ mod tests {
 
     /// The content of the file `file_id`, checking it downloads.
     async fn content(app: &TestApp, file_id: &Value) -> Vec<u8> {
-        let (status, _, content) = app.download(&format!("/api/files/{file_id}/content")).await;
+        let (status, _, content) = app
+            .send(
+                Request::get(format!("/api/files/{file_id}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!(status, StatusCode::OK);
 

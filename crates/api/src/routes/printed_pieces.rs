@@ -1,7 +1,7 @@
 //! The pieces printed in 3D, with every version of their 3MF model.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         FileField, NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter,
         PrintProfileId, PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
@@ -87,12 +87,10 @@ impl From<Record<Expanded<PrintedPiece>>> for PrintedPieceResponse {
     ),
 )]
 pub async fn list_printed_pieces(
-    State(mut database): State<Database>,
-    Query(query): Query<PageQuery>,
+    database: State<Database>,
+    query: Query<PageQuery>,
 ) -> Result<Json<PrintedPiecePage>, ErrorResponse> {
-    let pieces = database.repository::<PrintedPiece>().expand().fetch_page(query).await?;
-
-    Ok(Json(pieces.map(PrintedPieceResponse::from)))
+    crud::list_expanded::<PrintedPiece, _>(database, query).await
 }
 
 /// Creates a printed piece with its version 1, which is current, holding the description and the file received
@@ -140,16 +138,10 @@ pub async fn create_printed_piece(
     ),
 )]
 pub async fn get_printed_piece(
-    State(mut database): State<Database>,
-    Path(printed_piece_id): Path<PrintedPieceId>,
+    database: State<Database>,
+    printed_piece_id: Path<PrintedPieceId>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    let piece = database
-        .repository::<PrintedPiece>()
-        .expand()
-        .fetch_by_id(printed_piece_id)
-        .await?;
-
-    Ok(Json(piece.into()))
+    crud::get_expanded::<PrintedPiece, _>(database, printed_piece_id).await
 }
 
 /// Changes the fields the body holds and keeps the others: the reference, and the current version, one of the
@@ -169,17 +161,11 @@ pub async fn get_printed_piece(
     ),
 )]
 pub async fn update_printed_piece(
-    State(mut database): State<Database>,
-    Path(printed_piece_id): Path<PrintedPieceId>,
-    Json(patch): Json<PrintedPiecePatch>,
+    database: State<Database>,
+    printed_piece_id: Path<PrintedPieceId>,
+    patch: Json<PrintedPiecePatch>,
 ) -> Result<Json<PrintedPieceResponse>, ErrorResponse> {
-    let piece = database
-        .repository::<PrintedPiece>()
-        .expand()
-        .patch(printed_piece_id, patch)
-        .await?;
-
-    Ok(Json(piece.into()))
+    crud::update_expanded::<PrintedPiece, _>(database, printed_piece_id, patch).await
 }
 
 /// Lists what deleting a printed piece deletes with it: its versions, which are part of it, each taking its print
@@ -215,12 +201,10 @@ pub async fn get_printed_piece_deletion_impact(
     ),
 )]
 pub async fn delete_printed_piece(
-    State(mut database): State<Database>,
-    Path(printed_piece_id): Path<PrintedPieceId>,
+    database: State<Database>,
+    printed_piece_id: Path<PrintedPieceId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    database.repository::<PrintedPiece>().delete(printed_piece_id).await?;
-
-    Ok(StatusCode::NO_CONTENT)
+    crud::delete::<PrintedPiece>(database, printed_piece_id).await
 }
 
 /// Lists the versions of a printed piece, from the first.
@@ -239,15 +223,19 @@ pub async fn list_printed_piece_versions(
     State(mut database): State<Database>,
     Path(printed_piece_id): Path<PrintedPieceId>,
 ) -> Result<Json<Vec<PrintedPieceVersionRecord>>, ErrorResponse> {
-    let versions = database
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    transaction
+        .repository::<PrintedPiece>()
+        .ensure_exists(printed_piece_id)
+        .await?;
+
+    let versions = transaction
         .repository::<PrintedPieceVersion>()
         .find(PrintedPieceVersionFilter::from_printed_piece(printed_piece_id))
         .await?;
 
-    // A piece always has a version.
-    if versions.is_empty() {
-        return Err(Error::NotFound.into());
-    }
+    transaction.commit().await?;
 
     Ok(Json(versions))
 }
@@ -575,7 +563,10 @@ mod tests {
         IsolationLevel,
         models::{File, FileId},
     };
-    use axum::http::StatusCode;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
@@ -648,7 +639,13 @@ mod tests {
 
         transaction.commit().await.unwrap();
 
-        let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+        let (status, _, content) = app
+            .send(
+                Request::get(format!("/api/files/{file}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
 
@@ -703,7 +700,13 @@ mod tests {
 
         assert_eq!(piece["current_version"], copy, "a new version makes itself current");
 
-        let (status, _, content) = app.download(&format!("/api/files/{copied_file}/content")).await;
+        let (status, _, content) = app
+            .send(
+                Request::get(format!("/api/files/{copied_file}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!(
             (status, content.as_slice()),
@@ -725,7 +728,13 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(copy["file_id"], corrected);
 
-        let (_, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+        let (_, _, content) = app
+            .send(
+                Request::get(format!("/api/files/{file}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!(content, MODEL, "replacing the copy leaves version 1 unchanged");
 
@@ -826,7 +835,13 @@ mod tests {
         assert_eq!(status, StatusCode::NO_CONTENT, "another version needs no replacement");
         assert_eq!(stored_contents(&app), 1, "the copy still keeps the content");
 
-        let (status, _, content) = app.download(&format!("/api/files/{}/content", second["file_id"])).await;
+        let (status, _, content) = app
+            .send(
+                Request::get(format!("/api/files/{}/content", second["file_id"]))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
 
@@ -1204,7 +1219,13 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
 
-        let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+        let (status, _, content) = app
+            .send(
+                Request::get(format!("/api/files/{file}/content"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
 
         assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
     }
@@ -1260,7 +1281,13 @@ mod tests {
             assert_eq!(status, StatusCode::NO_CONTENT);
             assert_eq!(app.get(&format!("/api/files/{replacement}")).await.0, StatusCode::OK);
 
-            let (status, _, content) = app.download(&format!("/api/files/{file}/content")).await;
+            let (status, _, content) = app
+                .send(
+                    Request::get(format!("/api/files/{file}/content"))
+                        .body(Body::empty())
+                        .unwrap(),
+                )
+                .await;
 
             assert_eq!((status, content.as_slice()), (StatusCode::OK, MODEL));
         }

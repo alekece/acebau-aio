@@ -120,12 +120,10 @@ impl FilamentOfferResponse {
     ),
 )]
 pub async fn list_filaments(
-    State(mut database): State<Database>,
-    Query(query): Query<PageQuery>,
+    database: State<Database>,
+    query: Query<PageQuery>,
 ) -> Result<Json<FilamentPage>, ErrorResponse> {
-    let filaments = database.repository::<Filament>().expand().fetch_page(query).await?;
-
-    Ok(Json(filaments.map(FilamentResponse::from)))
+    crud::list_expanded::<Filament, _>(database, query).await
 }
 
 /// Creates a filament.
@@ -142,12 +140,10 @@ pub async fn list_filaments(
     ),
 )]
 pub async fn create_filament(
-    State(mut database): State<Database>,
-    Json(new): Json<NewFilament>,
+    database: State<Database>,
+    new: Json<NewFilament>,
 ) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
-    let filament = database.repository::<Filament>().expand().insert(&new).await?;
-
-    Ok((StatusCode::CREATED, Json(filament.into())))
+    crud::create_expanded::<Filament, _>(database, new).await
 }
 
 /// Lists the brands filaments already use, for a field to pick from.
@@ -191,16 +187,10 @@ pub async fn list_filament_colours(database: State<Database>) -> Result<Json<Vec
     ),
 )]
 pub async fn get_filament(
-    State(mut database): State<Database>,
-    Path(filament_id): Path<FilamentId>,
+    database: State<Database>,
+    filament_id: Path<FilamentId>,
 ) -> Result<Json<FilamentResponse>, ErrorResponse> {
-    let filament = database
-        .repository::<Filament>()
-        .expand()
-        .fetch_by_id(filament_id)
-        .await?;
-
-    Ok(Json(filament.into()))
+    crud::get_expanded::<Filament, _>(database, filament_id).await
 }
 
 /// Changes the fields the body holds and keeps the others; `null` clears an optional field. An empty JSON object

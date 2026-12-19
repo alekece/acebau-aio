@@ -53,7 +53,7 @@ impl TestApp {
     }
 
     pub async fn get(&self, uri: &str) -> (StatusCode, Value) {
-        let (status, _, body) = self.send(Request::get(uri).body(Body::empty()).unwrap()).await;
+        let (status, _, body) = self.send_json(Request::get(uri).body(Body::empty()).unwrap()).await;
 
         (status, body)
     }
@@ -67,14 +67,14 @@ impl TestApp {
             .body(Body::from(body.to_string()))
             .unwrap();
 
-        let (status, _, body) = self.send(request).await;
+        let (status, _, body) = self.send_json(request).await;
 
         (status, body)
     }
 
     /// Sends `content` as a file named `name` in a multipart form with `method`.
     pub async fn upload(&self, method: &str, uri: &str, name: &str, content: &[u8]) -> (StatusCode, Value) {
-        let (status, _, body) = self.send(Self::upload_request(method, uri, name, content)).await;
+        let (status, _, body) = self.send_json(Self::upload_request(method, uri, name, content)).await;
 
         (status, body)
     }
@@ -111,19 +111,8 @@ impl TestApp {
             .unwrap()
     }
 
-    /// Gets `uri`, answering its body as bytes.
-    pub async fn download(&self, uri: &str) -> (StatusCode, HeaderMap, Vec<u8>) {
-        let request = Request::get(uri).body(Body::empty()).unwrap();
-        let response = self.router.clone().oneshot(request).await.unwrap();
-        let status = response.status();
-        let headers = response.headers().clone();
-        let body = response.into_body().collect().await.unwrap().to_bytes();
-
-        (status, headers, body.to_vec())
-    }
-
     pub async fn delete(&self, uri: &str) -> (StatusCode, Value) {
-        let (status, _, body) = self.send(Request::delete(uri).body(Body::empty()).unwrap()).await;
+        let (status, _, body) = self.send_json(Request::delete(uri).body(Body::empty()).unwrap()).await;
 
         (status, body)
     }
@@ -183,12 +172,19 @@ impl TestApp {
             .collect()
     }
 
-    /// Sends `request`, answering its JSON body, or null when the body is not JSON.
-    pub async fn send(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
+    /// Sends `request`, answering its body as bytes.
+    pub async fn send(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Vec<u8>) {
         let response = self.router.clone().oneshot(request).await.unwrap();
         let status = response.status();
         let headers = response.headers().clone();
         let body = response.into_body().collect().await.unwrap().to_bytes();
+
+        (status, headers, body.to_vec())
+    }
+
+    /// Sends `request`, answering its JSON body, or null when the body is not JSON.
+    pub async fn send_json(&self, request: Request<Body>) -> (StatusCode, HeaderMap, Value) {
+        let (status, headers, body) = self.send(request).await;
 
         (status, headers, serde_json::from_slice(&body).unwrap_or(Value::Null))
     }

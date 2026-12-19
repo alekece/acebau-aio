@@ -9,8 +9,8 @@ use axum::{extract::State, http::StatusCode};
 
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse, routes::crud};
 
-type ModelRecord = Record<MachineModel>;
-type ModelPage = Page<Record<MachineModel>>;
+type MachineModelRecord = Record<MachineModel>;
+type MachineModelPage = Page<Record<MachineModel>>;
 
 /// Lists every model, or a page of them with how many there are, ordered by brand then name.
 #[utoipa::path(
@@ -19,7 +19,7 @@ type ModelPage = Page<Record<MachineModel>>;
     tag = "machine-models",
     params(PageQuery),
     responses(
-        (status = OK, description = "The models or a page of them, ordered by brand then name, with how many there are", body = ModelPage),
+        (status = OK, description = "The models or a page of them, ordered by brand then name, with how many there are", body = MachineModelPage),
         (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed, or an offset comes without a limit", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -27,7 +27,7 @@ type ModelPage = Page<Record<MachineModel>>;
 pub async fn list_machine_models(
     database: State<Database>,
     query: Query<PageQuery>,
-) -> Result<Json<ModelPage>, ErrorResponse> {
+) -> Result<Json<MachineModelPage>, ErrorResponse> {
     crud::list::<MachineModel>(database, query).await
 }
 
@@ -38,7 +38,7 @@ pub async fn list_machine_models(
     tag = "machine-models",
     request_body = MachineModel,
     responses(
-        (status = CREATED, description = "The created model", body = ModelRecord),
+        (status = CREATED, description = "The created model", body = MachineModelRecord),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another model has this brand and name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -47,7 +47,7 @@ pub async fn list_machine_models(
 pub async fn create_machine_model(
     database: State<Database>,
     entity: Json<Validated<MachineModel>>,
-) -> Result<(StatusCode, Json<ModelRecord>), ErrorResponse> {
+) -> Result<(StatusCode, Json<MachineModelRecord>), ErrorResponse> {
     crud::create::<MachineModel>(database, entity).await
 }
 
@@ -58,7 +58,7 @@ pub async fn create_machine_model(
     tag = "machine-models",
     params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     responses(
-        (status = OK, description = "The model", body = ModelRecord),
+        (status = OK, description = "The model", body = MachineModelRecord),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -66,7 +66,7 @@ pub async fn create_machine_model(
 pub async fn get_machine_model(
     database: State<Database>,
     machine_model_id: Path<MachineModelId>,
-) -> Result<Json<ModelRecord>, ErrorResponse> {
+) -> Result<Json<MachineModelRecord>, ErrorResponse> {
     crud::get::<MachineModel>(database, machine_model_id).await
 }
 
@@ -79,7 +79,7 @@ pub async fn get_machine_model(
     params(("machine_model_id" = MachineModelId, Path, description = "The model's identifier")),
     request_body = MachineModelPatch,
     responses(
-        (status = OK, description = "The model as saved", body = ModelRecord),
+        (status = OK, description = "The model as saved", body = MachineModelRecord),
         (status = NOT_FOUND, description = "No model has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule", body = ErrorResponse),
         (status = CONFLICT, description = "Another model has this brand and name", body = ErrorResponse),
@@ -90,7 +90,7 @@ pub async fn update_machine_model(
     database: State<Database>,
     machine_model_id: Path<MachineModelId>,
     patch: Json<MachineModelPatch>,
-) -> Result<Json<ModelRecord>, ErrorResponse> {
+) -> Result<Json<MachineModelRecord>, ErrorResponse> {
     crud::update::<MachineModel>(database, machine_model_id, patch).await
 }
 
@@ -311,7 +311,7 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(r#"{"power_consumption":"0","power_consumption":"500"}"#))
             .unwrap();
-        let (status, _, error) = app.send(request).await;
+        let (status, _, error) = app.send_json(request).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");

@@ -257,7 +257,7 @@ mod tests {
         }
 
         let request = Request::post("/api/health").body(Body::empty()).unwrap();
-        let (status, headers, body) = app.send(request).await;
+        let (status, headers, body) = app.send_json(request).await;
 
         assert_eq!(status, StatusCode::METHOD_NOT_ALLOWED);
         assert_eq!(body["code"], "method_not_allowed");
