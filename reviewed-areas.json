@@ -4,6 +4,11 @@
       "area": "suppliers (models/supplier.rs, views/supplier_offer.rs, routes/suppliers.rs)",
       "commit": "bea7fe4c21a521a85eb86f354a836fa34e22629a",
       "date": "2026-12-14"
+    },
+    {
+      "area": "machines (models/machine.rs, routes/machines.rs, hourly cost and lifetime figures)",
+      "commit": "4581f140868a5bb8e6e7aacd1096ee6c0b06ddd3",
+      "date": "2026-12-19"
     }
   ]
 }
