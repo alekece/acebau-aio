@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, sync::Arc};
+use std::{net::SocketAddr, sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -69,11 +69,11 @@ impl McpServer {
                 // Ends the open event streams too, which would otherwise keep the server from stopping.
                 let cancellation = transport.cancellation_token.clone();
 
-                let service = StreamableHttpService::new(
-                    move || Ok(self.0.clone()),
-                    LocalSessionManager::default().into(),
-                    transport,
-                );
+                // A completed download may hold a full file in the SSE replay cache.
+                let mut sessions = LocalSessionManager::default();
+                sessions.session_config.completed_cache_ttl = Duration::ZERO;
+
+                let service = StreamableHttpService::new(move || Ok(self.0.clone()), sessions.into(), transport);
 
                 let shutdown = async move {
                     tokio::select! {
