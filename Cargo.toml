@@ -9,6 +9,7 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
+acebau-api = { path = "crates/api" }
 acebau-database = { path = "crates/database" }
 acebau-storage = { path = "crates/storage" }
 acebau-unit = { path = "crates/unit" }

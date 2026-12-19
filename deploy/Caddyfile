@@ -8,6 +8,7 @@
 
 https://{$ACEBAU_STAGING_HOST} {
 	tls internal
+	reverse_proxy /mcp mcp:8090
 	reverse_proxy web:8080
 }
 
