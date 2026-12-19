@@ -1,7 +1,5 @@
 //! Suppliers and their PostgreSQL storage.
 
-use std::num::NonZeroUsize;
-
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::AssertSqlSafe;
@@ -9,7 +7,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Repository, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
@@ -59,11 +57,12 @@ pub struct Supplier {
 
 impl Identity for Supplier {
     type Id = SupplierId;
+
+    const TABLE: &'static str = "suppliers";
+    const ORDER_BY: &'static str = "name";
 }
 
 impl Entity for Supplier {
-    const TABLE: &'static str = "suppliers";
-
     type Context = ();
     type New = Validated<Self>;
     type Patch = SupplierPatch;
@@ -74,41 +73,6 @@ impl<C: Connection> ReadOnlyRepository<Supplier> for C {
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Supplier>>, Error> {
         let records = sqlx::query_as("SELECT * FROM suppliers ORDER BY name")
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn fetch_by_id(&mut self, id: SupplierId) -> Result<Record<Supplier>, Error> {
-        sqlx::query_as("SELECT * FROM suppliers WHERE id = $1")
-            .bind(id)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[SupplierId]) -> Result<Vec<Record<Supplier>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM suppliers WHERE id = ANY($1) ORDER BY name")
-            .bind(ids)
-            .fetch_all(self.executor())
-            .await?;
-
-        Ok(records)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM suppliers")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Supplier>>, Error> {
-        let records = sqlx::query_as("SELECT * FROM suppliers ORDER BY name LIMIT $1 OFFSET $2")
-            .bind(size.get().to_sql())
-            .bind(offset.to_sql())
             .fetch_all(self.executor())
             .await?;
 

@@ -279,11 +279,11 @@ impl SkuPreview {
 
 impl Identity for ProductVariant {
     type Id = ProductVariantId;
+
+    const TABLE: &'static str = "product_variants";
 }
 
 impl Entity for ProductVariant {
-    const TABLE: &'static str = "product_variants";
-
     type Context = ProductVariantContext;
     type New = (ProductVersionId, NewProductVariant);
     type Patch = ProductVariantPatch;
@@ -548,14 +548,6 @@ impl<C: Connection> ReadOnlyRepository<ProductVariant> for C {
                 .fetch_all(self.executor())
                 .await?,
         )
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM product_variants")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<ProductVariant>>, Error> {

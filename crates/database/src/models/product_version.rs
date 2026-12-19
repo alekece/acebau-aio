@@ -222,11 +222,12 @@ impl FromStr for ResellerDivider {
 
 impl Identity for ProductVersion {
     type Id = ProductVersionId;
+
+    const TABLE: &'static str = "product_versions";
+    const ORDER_BY: &'static str = "product_id, number";
 }
 
 impl Entity for ProductVersion {
-    const TABLE: &'static str = "product_versions";
-
     type Context = ();
     type New = (ProductId, NewProductVersion);
     type Patch = ProductVersionPatch;
@@ -261,25 +262,6 @@ impl ProductVersion {
         Exact::from(price)
             .checked_divided_by(*self.reseller_divider)
             .expect("a reseller divider is at least one")
-    }
-
-    /// The versions among `ids`, or every version without them, that `filter` keeps, ordered by product then number,
-    /// from `offset`, at most `limit`.
-    fn query<'q>(
-        filter: ProductVersionFilter,
-        ids: Option<&'q [ProductVersionId]>,
-        offset: usize,
-        limit: Option<NonZeroUsize>,
-    ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
-        sqlx::query_as(
-            "SELECT * FROM product_versions \
-             WHERE ($1::bigint IS NULL OR product_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
-             ORDER BY product_id, number LIMIT $3 OFFSET $4",
-        )
-        .bind(filter.product)
-        .bind(ids)
-        .bind(limit.map(|limit| limit.get().to_sql()))
-        .bind(offset.to_sql())
     }
 }
 
@@ -330,40 +312,16 @@ impl<C: Connection> ReadOnlyRepository<ProductVersion> for C {
     type Filter = ProductVersionFilter;
 
     async fn find(&mut self, filter: ProductVersionFilter) -> Result<Vec<Record<ProductVersion>>, Error> {
-        Ok(ProductVersion::query(filter, None, 0, None)
-            .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: ProductVersionId) -> Result<Record<ProductVersion>, Error> {
-        ProductVersion::query(ProductVersionFilter::default(), Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[ProductVersionId]) -> Result<Vec<Record<ProductVersion>>, Error> {
-        Ok(
-            ProductVersion::query(ProductVersionFilter::default(), Some(ids), 0, None)
-                .fetch_all(self.executor())
-                .await?,
+        let records = sqlx::query_as(
+            "SELECT * FROM product_versions \
+             WHERE ($1::bigint IS NULL OR product_id = $1) \
+             ORDER BY product_id, number",
         )
-    }
+        .bind(filter.product)
+        .fetch_all(self.executor())
+        .await?;
 
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM product_versions")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<ProductVersion>>, Error> {
-        Ok(
-            ProductVersion::query(ProductVersionFilter::default(), None, offset, Some(size))
-                .fetch_all(self.executor())
-                .await?,
-        )
+        Ok(records)
     }
 }
 
@@ -389,10 +347,6 @@ impl<C: Connection> ReadOnlyRepository<Expanded<ProductVersion>> for C {
                 .fetch_all(self.executor())
                 .await?,
         )
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        self.repository::<ProductVersion>().count().await
     }
 
     async fn fetch_scan(

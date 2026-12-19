@@ -1,8 +1,10 @@
 use std::{future::Future, num::NonZeroUsize};
 
+use sqlx::AssertSqlSafe;
+
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Identity, IsolationLevel, Page, PageQuery, Record, Transaction,
-    Validated,
+    Connection, DeletionImpact, Entity, Error, Identity, IsolationLevel, Page, PageQuery, Record, SqlCompat,
+    Transaction, Validated,
 };
 
 /// The stored values of type `T`, read only: entities, or entities expanded with what is read beside them.
@@ -19,13 +21,23 @@ pub trait ReadOnlyRepository<T: Identity> {
     }
 
     /// The value `id`. Fails with [`Error::NotFound`] when it does not exist.
-    fn fetch_by_id(&mut self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send;
+    fn fetch_by_id(&mut self, id: T::Id) -> impl Future<Output = Result<Record<T>, Error>> + Send
+    where
+        Self: Connection,
+    {
+        async move {
+            sqlx::query_as(AssertSqlSafe(format!("SELECT * FROM {} WHERE id = $1", T::TABLE)))
+                .bind(id)
+                .fetch_optional(self.executor())
+                .await?
+                .ok_or(Error::NotFound)
+        }
+    }
 
     /// Fails with [`Error::NotFound`] when the value `id` does not exist.
     fn ensure_exists(&mut self, id: T::Id) -> impl Future<Output = Result<(), Error>> + Send
     where
-        Self: Send,
-        T::Id: Send,
+        Self: Connection,
     {
         async move {
             self.fetch_by_id(id).await?;
@@ -35,17 +47,61 @@ pub trait ReadOnlyRepository<T: Identity> {
     }
 
     /// The values `ids` name that exist, each once, in the type's natural order.
-    fn fetch_many(&mut self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
+    fn fetch_many(&mut self, ids: &[T::Id]) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send
+    where
+        Self: Connection,
+    {
+        async move {
+            let records = sqlx::query_as(AssertSqlSafe(format!(
+                "SELECT * FROM {} WHERE id = ANY($1) ORDER BY {}",
+                T::TABLE,
+                T::ORDER_BY
+            )))
+            .bind(ids)
+            .fetch_all(self.executor())
+            .await?;
+
+            Ok(records)
+        }
+    }
 
     /// How many values there are.
-    fn count(&mut self) -> impl Future<Output = Result<usize, Error>> + Send;
+    fn count(&mut self) -> impl Future<Output = Result<usize, Error>> + Send
+    where
+        Self: Connection,
+    {
+        async move {
+            let count = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {}", T::TABLE)))
+                .fetch_one(self.executor())
+                .await?;
+
+            usize::from_sql(count)
+        }
+    }
 
     /// At most `size` values from the `offset`-th, in the type's natural order.
     fn fetch_scan(
         &mut self,
         offset: usize,
         size: NonZeroUsize,
-    ) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send;
+    ) -> impl Future<Output = Result<Vec<Record<T>>, Error>> + Send
+    where
+        Self: Connection,
+    {
+        async move {
+            let records = sqlx::query_as(AssertSqlSafe(format!(
+                "SELECT * FROM {} ORDER BY {} LIMIT $1 OFFSET $2",
+                T::TABLE,
+                T::ORDER_BY
+            )))
+            .bind(size.get().to_sql())
+            .bind(offset.to_sql())
+            .fetch_all(self.executor())
+            .await?;
+
+            Ok(records)
+        }
+    }
 
     /// The values `query` asks for, in the type's natural order, with how many values there are: every value, as
     /// the last page, or a page of them, which sees the same values as its count. Fails with
@@ -147,8 +203,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// weaker than repeatable read.
     fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
     where
-        Self: Send,
-        E::Id: Send,
+        Self: Connection,
     {
         async move {
             self.ensure_exists(id).await?;

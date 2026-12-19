@@ -77,11 +77,12 @@ pub struct PrintedPieceMetadata {
 
 impl Identity for PrintedPiece {
     type Id = PrintedPieceId;
+
+    const TABLE: &'static str = "printed_pieces";
+    const ORDER_BY: &'static str = "reference";
 }
 
 impl Entity for PrintedPiece {
-    const TABLE: &'static str = "printed_pieces";
-
     type Context = ();
     type New = NewPrintedPiece;
     type Patch = PrintedPiecePatch;
@@ -91,17 +92,14 @@ impl Expandable for PrintedPiece {
     type Metadata = PrintedPieceMetadata;
 }
 
-impl PrintedPiece {
+impl Expanded<PrintedPiece> {
     /// The pieces among `ids`, or every piece without them, ordered by reference, from `offset`, at most `limit`, each
     /// with its current version, how many profiles it has and the best rated of them, then the fastest.
-    fn query<'q, O>(
+    fn query<'q>(
         ids: Option<&'q [PrintedPieceId]>,
         offset: usize,
         limit: Option<NonZeroUsize>,
-    ) -> QueryAs<'q, Postgres, O, sqlx::postgres::PgArguments>
-    where
-        O: for<'r> FromRow<'r, PgRow>,
-    {
+    ) -> QueryAs<'q, Postgres, Record<Self>, sqlx::postgres::PgArguments> {
         sqlx::query_as(
             "SELECT printed_pieces.*, version.number AS current_number, \
              version.description AS current_description, version.file_id AS current_file_id, \
@@ -143,34 +141,11 @@ impl<C: Connection> ReadOnlyRepository<PrintedPiece> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<PrintedPiece>>, Error> {
-        Ok(PrintedPiece::query(None, 0, None).fetch_all(self.executor()).await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: PrintedPieceId) -> Result<Record<PrintedPiece>, Error> {
-        PrintedPiece::query(Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[PrintedPieceId]) -> Result<Vec<Record<PrintedPiece>>, Error> {
-        Ok(PrintedPiece::query(Some(ids), 0, None)
+        let records = sqlx::query_as("SELECT * FROM printed_pieces ORDER BY reference")
             .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM printed_pieces")
-            .fetch_one(self.executor())
             .await?;
 
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<PrintedPiece>>, Error> {
-        Ok(PrintedPiece::query(None, offset, Some(size))
-            .fetch_all(self.executor())
-            .await?)
+        Ok(records)
     }
 }
 
@@ -178,24 +153,22 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Expanded<PrintedPiece>>>, Error> {
-        Ok(PrintedPiece::query(None, 0, None).fetch_all(self.executor()).await?)
+        Ok(Expanded::<PrintedPiece>::query(None, 0, None)
+            .fetch_all(self.executor())
+            .await?)
     }
 
     async fn fetch_by_id(&mut self, id: PrintedPieceId) -> Result<Record<Expanded<PrintedPiece>>, Error> {
-        PrintedPiece::query(Some(&[id]), 0, None)
+        Expanded::<PrintedPiece>::query(Some(&[id]), 0, None)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
     }
 
     async fn fetch_many(&mut self, ids: &[PrintedPieceId]) -> Result<Vec<Record<Expanded<PrintedPiece>>>, Error> {
-        Ok(PrintedPiece::query(Some(ids), 0, None)
+        Ok(Expanded::<PrintedPiece>::query(Some(ids), 0, None)
             .fetch_all(self.executor())
             .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        self.repository::<PrintedPiece>().count().await
     }
 
     async fn fetch_scan(
@@ -203,7 +176,7 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
         offset: usize,
         size: NonZeroUsize,
     ) -> Result<Vec<Record<Expanded<PrintedPiece>>>, Error> {
-        Ok(PrintedPiece::query(None, offset, Some(size))
+        Ok(Expanded::<PrintedPiece>::query(None, offset, Some(size))
             .fetch_all(self.executor())
             .await?)
     }

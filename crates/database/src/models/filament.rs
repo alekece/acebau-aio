@@ -60,11 +60,11 @@ pub struct NewFilament {
 
 impl Identity for Filament {
     type Id = FilamentId;
+
+    const TABLE: &'static str = "filaments";
 }
 
 impl Entity for Filament {
-    const TABLE: &'static str = "filaments";
-
     type Context = ();
     type New = NewFilament;
     type Patch = FilamentPatch;
@@ -139,10 +139,6 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Filament>> for C {
             .await?)
     }
 
-    async fn count(&mut self) -> Result<usize, Error> {
-        self.repository::<Filament>().count().await
-    }
-
     async fn fetch_scan(
         &mut self,
         offset: usize,
@@ -161,23 +157,8 @@ impl<C: Connection> ReadOnlyRepository<Filament> for C {
         Ok(Filament::query(None, 0, None).fetch_all(self.executor()).await?)
     }
 
-    async fn fetch_by_id(&mut self, id: FilamentId) -> Result<Record<Filament>, Error> {
-        Filament::query(Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn fetch_many(&mut self, ids: &[FilamentId]) -> Result<Vec<Record<Filament>>, Error> {
         Ok(Filament::query(Some(ids), 0, None).fetch_all(self.executor()).await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM filaments")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
     }
 
     async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Filament>>, Error> {

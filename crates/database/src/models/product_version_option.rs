@@ -168,11 +168,11 @@ impl struct_patch::Patch<ProductVersionOptionPatch> for ProductVersionOption {
 
 impl Identity for ProductVersionOption {
     type Id = ProductVersionOptionId;
+
+    const TABLE: &'static str = "product_version_options";
 }
 
 impl Entity for ProductVersionOption {
-    const TABLE: &'static str = "product_version_options";
-
     type Context = ();
     type New = (ProductVersionId, NewProductVersionOption);
     type Patch = ProductVersionOptionPatch;
@@ -328,14 +328,6 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionOption> for C {
                 .fetch_all(self.executor())
                 .await?,
         )
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM product_version_options")
-            .fetch_one(self.executor())
-            .await?;
-
-        usize::from_sql(count)
     }
 
     async fn fetch_scan(

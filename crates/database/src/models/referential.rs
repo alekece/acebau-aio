@@ -117,26 +117,9 @@ impl ReferentialKind {
     }
 }
 
-impl Referential {
-    /// The query reading the referentials, only those of `ids` when set, and at most `size` of them from the
-    /// `offset`-th when set, the built-in ones first, then the others by name.
-    fn query(
-        ids: Option<&[ReferentialId]>,
-        offset: usize,
-        size: Option<NonZeroUsize>,
-    ) -> QueryAs<'_, Postgres, Record<Self>, PgArguments> {
-        sqlx::query_as(
-            "SELECT id, builtin, name, shape FROM referentials WHERE ($1::bigint[] IS NULL OR id = ANY($1)) \
-             ORDER BY builtin NULLS LAST, name LIMIT $2 OFFSET $3",
-        )
-        .bind(ids)
-        .bind(size.map(|size| size.get().to_sql()))
-        .bind(offset.to_sql())
-    }
-}
-
 impl Expanded<Referential> {
-    /// The query reading the referentials as [`Referential::query`] does, each with how many entries it holds.
+    /// The query reading the referentials, only those of `ids` when set, and at most `size` of them from the
+    /// `offset`-th when set, the built-in ones first, then the others by name, each with how many entries it holds.
     fn query(
         ids: Option<&[ReferentialId]>,
         offset: usize,
@@ -205,6 +188,9 @@ impl struct_patch::Patch<ReferentialPatch> for Referential {
 
 impl Identity for Referential {
     type Id = ReferentialId;
+
+    const TABLE: &'static str = "referentials";
+    const ORDER_BY: &'static str = "builtin NULLS LAST, name";
 }
 
 impl Expandable for Referential {
@@ -212,8 +198,6 @@ impl Expandable for Referential {
 }
 
 impl Entity for Referential {
-    const TABLE: &'static str = "referentials";
-
     type Context = ();
     type New = NewReferential;
     type Patch = ReferentialPatch;
@@ -237,34 +221,11 @@ impl<C: Connection> ReadOnlyRepository<Referential> for C {
     type Filter = ();
 
     async fn find(&mut self, (): ()) -> Result<Vec<Record<Referential>>, Error> {
-        Ok(Referential::query(None, 0, None).fetch_all(self.executor()).await?)
-    }
-
-    async fn fetch_by_id(&mut self, id: ReferentialId) -> Result<Record<Referential>, Error> {
-        Referential::query(Some(&[id]), 0, None)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
-    async fn fetch_many(&mut self, ids: &[ReferentialId]) -> Result<Vec<Record<Referential>>, Error> {
-        Ok(Referential::query(Some(ids), 0, None)
+        let records = sqlx::query_as("SELECT * FROM referentials ORDER BY builtin NULLS LAST, name")
             .fetch_all(self.executor())
-            .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        let count = sqlx::query_scalar("SELECT count(*) FROM referentials")
-            .fetch_one(self.executor())
             .await?;
 
-        usize::from_sql(count)
-    }
-
-    async fn fetch_scan(&mut self, offset: usize, size: NonZeroUsize) -> Result<Vec<Record<Referential>>, Error> {
-        Ok(Referential::query(None, offset, Some(size))
-            .fetch_all(self.executor())
-            .await?)
+        Ok(records)
     }
 }
 
@@ -288,10 +249,6 @@ impl<C: Connection> ReadOnlyRepository<Expanded<Referential>> for C {
         Ok(Expanded::<Referential>::query(Some(ids), 0, None)
             .fetch_all(self.executor())
             .await?)
-    }
-
-    async fn count(&mut self) -> Result<usize, Error> {
-        self.repository::<Referential>().count().await
     }
 
     async fn fetch_scan(
