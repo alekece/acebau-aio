@@ -1,7 +1,7 @@
 use std::{future::Future, time::Duration};
 
 use deranged::RangedU32;
-use sqlx::{Connection as _, PgConnection, PgPool, Postgres, migrate::MigrateDatabase, postgres::PgPoolOptions};
+use sqlx::{Connection as _, PgConnection, PgPool, Postgres, postgres::PgPoolOptions};
 use url::Url;
 
 use crate::{
@@ -109,16 +109,6 @@ impl Database {
         MIGRATOR.run(&pool).await.map_err(Error::Migrate)?;
 
         Ok(Self { inner: pool })
-    }
-
-    /// Deletes the database at `url` with everything it holds, then creates it again, empty. Fails with
-    /// [`Error::Recreate`] when the server refuses either step.
-    pub async fn recreate(url: &Url) -> Result<(), Error> {
-        Postgres::force_drop_database(url.as_str())
-            .await
-            .map_err(Error::Recreate)?;
-
-        Postgres::create_database(url.as_str()).await.map_err(Error::Recreate)
     }
 
     /// Checks that the database is reachable.

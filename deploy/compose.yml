@@ -32,10 +32,8 @@ services:
     environment:
       ACEBAU_CONFIG: /etc/acebau/config.toml
       ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
-      # Deletes every record and recreates the database at each start of the API.
-      ACEBAU_RESET_DATABASE: "true"
-    # Stored files are kept in the container, and go with it.
     volumes:
+      - storage:/var/lib/acebau/storage
       - type: bind
         source: ${ACEBAU_CONFIG_FILE:-/etc/acebau/config.toml}
         target: /etc/acebau/config.toml
@@ -119,6 +117,9 @@ volumes:
   database:
     external: true
     name: ${ACEBAU_DATABASE_VOLUME:-acebau-staging-database}
+  storage:
+    external: true
+    name: ${ACEBAU_STORAGE_VOLUME:-acebau-staging-storage}
   caddy:
     external: true
     name: ${ACEBAU_CADDY_VOLUME:-acebau-staging-caddy}

@@ -30,10 +30,6 @@ pub struct ApiConfig {
     #[arg(long, env = "ACEBAU_DATABASE_URL", hide_env_values = true)]
     pub database_url: String,
 
-    /// Deletes the database with all its records at each start, then creates it again, empty; off unless set.
-    #[arg(long, env = "ACEBAU_RESET_DATABASE")]
-    pub reset_database: bool,
-
     #[command(flatten)]
     #[config(no_flatten)]
     pub database: DatabaseConfig,
