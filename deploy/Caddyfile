@@ -1,0 +1,16 @@
+{
+	admin off
+	persist_config off
+	auto_https disable_redirects
+	# The certificate served to clients that send no server name.
+	default_sni {$ACEBAU_STAGING_HOST}
+}
+
+https://{$ACEBAU_STAGING_HOST} {
+	tls internal
+	reverse_proxy web:8080
+}
+
+http://:8081 {
+	respond /health 200
+}

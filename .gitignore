@@ -7,7 +7,7 @@ rustc-ice-*.txt
 lcov.info
 
 # Local configuration, copied from `config.example.toml`
-config.toml
+/config.toml
 
 # Files the local API keeps, as set in `config.example.toml`
 /storage/
