@@ -870,6 +870,9 @@
 					current={current.number}
 					onchange={chooseVersion}
 				/>
+				<IconButton label={m.piece_version_add()} onclick={startVersion}>
+					<PlusIcon />
+				</IconButton>
 				<IconButton
 					label={m.piece_version_delete()}
 					tone="destructive"
@@ -877,9 +880,6 @@
 				>
 					<Trash2Icon />
 				</IconButton>
-				<Button class="ml-auto" onclick={startVersion}>
-					<PlusIcon />{m.piece_version_add()}
-				</Button>
 			</div>
 			{#if autosave.status === 'failed'}
 				<p class="text-sm text-destructive">

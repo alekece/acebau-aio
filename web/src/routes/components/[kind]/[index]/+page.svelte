@@ -1129,22 +1129,22 @@
 					onchange={chooseVersion}
 				/>
 				<IconButton
-					label={m.piece_version_delete()}
-					tone="destructive"
-					onclick={askVersionDeletion}
-				>
-					<Trash2Icon />
-				</IconButton>
-				<Button
-					class="ml-auto"
+					label={m.piece_version_add()}
 					onclick={() => {
 						copyDetails = true;
 						copyProfiles = true;
 						addingVersion = true;
 					}}
 				>
-					<PlusIcon />{m.piece_version_add()}
-				</Button>
+					<PlusIcon />
+				</IconButton>
+				<IconButton
+					label={m.piece_version_delete()}
+					tone="destructive"
+					onclick={askVersionDeletion}
+				>
+					<Trash2Icon />
+				</IconButton>
 			{/if}
 		</div>
 		{#if shownAutosave.status === 'failed'}

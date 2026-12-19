@@ -197,10 +197,11 @@ as the interface describes.
   has one, and its own profiles. The piece's page shows the current version first: choosing another version makes it
   current at once. A version's file can be viewed in 3D, downloaded, or replaced to correct that version, for
   instance a small printing defect; a real change is a new version.
-- **New version** adds the version numbered after the last number the piece gave and makes it current. Its
-  dialog offers « Reprendre la description et le fichier 3MF » and « Copier les profils » of the version shown,
-  both checked and independent; with neither, it starts blank. A copied file is not uploaded again, and replacing
-  it leaves the version it came from unchanged.
+- **New version**, a « + » between the version picker and the version's delete button, adds the version
+  numbered after the last number the piece gave and makes it current. Its dialog offers « Reprendre la
+  description et le fichier 3MF » and « Copier les profils » of the version shown, both checked and independent;
+  with neither, it starts blank. A copied file is not uploaded again, and replacing it leaves the version it came
+  from unchanged.
 - Each version has **print profiles**, one per machine model and nozzle diameter: the printing time, the filament
   mass of one piece, the most pieces that fit on a plate and a quality rating from one to five stars. A full plate
   takes the time and filament of one piece times the pieces on it. A machine can print the piece only with a
@@ -265,11 +266,11 @@ its own page under it.
 - A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
   reseller divider, the labour time of its variants and the environment they are made in, the description, the
   files, the assembled 3D model, the options and the variants. The product shows its current version, whose
-  variants are listed and costed; choosing another version makes it current at once. **New version** adds the
-  version numbered after the last number the product gave and makes it current. Its dialog asks for the price,
-  filled with the current one, and keeps the labour time and environment; « Reprendre la description et les
-  fichiers » and « Reprendre les options et variantes », both checked, start it from those of the current version.
-  A product's first version is made in the only environment when there is just one.
+  variants are listed and costed; choosing another version makes it current at once. **New version**, placed as
+  for printed pieces, adds the version numbered after the last number the product gave and makes it current. Its
+  dialog asks for the price, filled with the current one, and keeps the labour time and environment; « Reprendre
+  la description et les fichiers » and « Reprendre les options et variantes », both checked, start it from those
+  of the current version. A product's first version is made in the only environment when there is just one.
 - A product always has a version: deleting its last one deletes the product, and deleting the current version asks
   for the version that becomes current in its place. A version's archived variants go with it like the others. Past
   sales never block a deletion: a sale keeps its own copy of the name, SKU and price.
