@@ -27,6 +27,7 @@
 	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -51,6 +52,7 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { Deletion } from '#lib/deletion.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { display } from '#lib/display.svelte.js';
@@ -272,12 +274,13 @@
 	$effect.pre(() => {
 		const shown = kind;
 		const id = index;
+		const requestedVersion = Number(page.url.searchParams.get('version')) || undefined;
 
 		untrack(() => {
 			title = '';
 			piece = material = filament = supplier = undefined;
 			loadError = undefined;
-			if (shown === 'pieces') openPiece(id);
+			if (shown === 'pieces') openPiece(id, requestedVersion);
 			if (shown === 'materials') openMaterial(id);
 			if (shown === 'filaments') openFilament(id);
 			if (shown === 'suppliers') openSupplier(id);
@@ -296,14 +299,28 @@
 		profiles: SavedProfile[];
 	};
 
-	/** The piece `id` with its versions, and the file and profiles of its current version. */
-	async function readPiece(id: number): Promise<ShownPiece> {
+	/**
+	 * The piece `id` with its versions, and the file and profiles of its current version; when `versionId` names
+	 * another existing version, it becomes current first.
+	 */
+	async function readPiece(id: number, versionId?: number): Promise<ShownPiece> {
 		const params = { params: { path: { printed_piece_id: id } } };
 		const [record, versions] = await Promise.all([
 			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}', params)),
 			ApiError.unwrap(api.GET('/api/printed-pieces/{printed_piece_id}/versions', params))
 		]);
-		const current = record.current_version;
+		const requested = versions.find((item) => item.id === versionId);
+		const current =
+			requested && requested.id !== record.current_version.id
+				? (
+						await ApiError.unwrap(
+							api.PATCH('/api/printed-pieces/{printed_piece_id}', {
+								...params,
+								body: { current_version_id: requested.id }
+							})
+						)
+					).current_version
+				: record.current_version;
 		const [file, profiles] = await Promise.all([
 			current.file_id ? readFile(current.file_id) : undefined,
 			listProfiles(id, current.id)
@@ -321,12 +338,14 @@
 	}
 
 	/** Shows the piece `id` once no save of it is in flight, by this page or one left since. */
-	function openPiece(id: number) {
+	function openPiece(id: number, versionId?: number) {
 		const load = ++loads;
 
 		settled(pieceResource(id))
 			.then(() =>
-				fresh(() => Promise.all([readPiece(id), ApiError.unwrap(api.GET('/api/machine-models'))]))
+				fresh(() =>
+					Promise.all([readPiece(id, versionId), ApiError.unwrap(api.GET('/api/machine-models'))])
+				)
 			)
 			.then(
 				([loaded, models]) => {
@@ -463,27 +482,43 @@
 		setTimeout(() => (addingVersion = false), 500);
 	}
 
-	/** Asks to delete the version shown; the confirmation deletes that version even if another became current since. */
+	/** Opens the shared confirmation for the version shown, deleting it even if another became current since. */
 	function askVersionDeletion() {
 		if (!piece) return;
 
 		const { id } = piece;
 		const version = $state.snapshot(piece.current);
-		const others = $state.snapshot(piece.versions).filter((item) => item.id !== version.id);
-		const replacing = others.length > 0 ? { versions: others, chosen: '' } : undefined;
+		const path = { printed_piece_id: id, printed_piece_version_id: version.id };
 
-		askDeletion({
+		versionConfirmation = {
 			title: m.delete_title({ name: `${title} v${version.number}` }),
-			description: replacing ? m.piece_version_delete_description() : m.piece_version_delete_last(),
-			replacing,
-			remove: () => {
-				const replacement = deletion?.replacing?.chosen;
-
-				return queuePieceChange(id, () =>
-					deleteVersion(id, version, replacement ? Number(replacement) : undefined)
+			impact: () =>
+				ApiError.unwrap(
+					api.GET(
+						'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/deletion-impact',
+						{ params: { path } }
+					)
+				),
+			replacements: async () => {
+				const versions = await ApiError.unwrap(
+					api.GET('/api/printed-pieces/{printed_piece_id}/versions', {
+						params: { path: { printed_piece_id: id } }
+					})
 				);
-			}
-		});
+
+				return versions
+					.filter((other) => other.id !== version.id)
+					.sort((a, b) => a.number - b.number)
+					.map((other) => ({ id: other.id, label: `v${other.number}` }));
+			},
+			successor: {
+				label: m.piece_version_replacement(),
+				default: (others) => others.at(-1)
+			},
+			action: (replacementId) =>
+				queuePieceChange(id, () => deleteVersion(id, version, replacementId))
+		};
+		confirmingVersion = true;
 	}
 
 	/**
@@ -505,10 +540,7 @@
 			}
 		);
 
-		await ApiError.unwrap(request).catch((error: unknown) => {
-			toast.error(ApiError.message(error));
-			throw error;
-		});
+		await ApiError.unwrap(request);
 
 		if (replacement === undefined) await goto(resolve('/components'));
 		else await refreshPiece(id);
@@ -1066,11 +1098,11 @@
 	let deletion = $state<{
 		title: string;
 		description: string;
-		/** The other versions, one of which becomes current in place of the deleted current version. */
-		replacing?: { versions: PrintedPieceVersion[]; chosen: string };
 		remove: () => unknown;
 	}>();
 	let deleting = $state(false);
+	let versionConfirmation = $state<Deletion>();
+	let confirmingVersion = $state(false);
 
 	function askDeletion(target: NonNullable<typeof deletion>) {
 		deletion = target;
@@ -1557,24 +1589,9 @@
 	bind:open={deleting}
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
-	disabled={deletion?.replacing?.chosen === ''}
 	action={remove}
->
-	{#if deletion?.replacing}
-		{@const replacing = deletion.replacing}
-		<Field.Field>
-			<Field.Label for="version-replacement" required>{m.version_replacement()}</Field.Label>
-			<Select.Root type="single" bind:value={replacing.chosen}>
-				<Select.Trigger id="version-replacement" class="w-full">
-					{@const chosen = replacing.versions.find((item) => String(item.id) === replacing.chosen)}
-					{chosen ? `v${chosen.number}` : m.recipe_choose()}
-				</Select.Trigger>
-				<Select.Content>
-					{#each replacing.versions as version (version.id)}
-						<Select.Item value={String(version.id)} label={`v${version.number}`} />
-					{/each}
-				</Select.Content>
-			</Select.Root>
-		</Field.Field>
-	{/if}
-</DeleteDialog>
+/>
+
+{#if versionConfirmation}
+	<DeletionDialog bind:open={confirmingVersion} {...versionConfirmation} />
+{/if}

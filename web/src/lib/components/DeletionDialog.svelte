@@ -15,7 +15,7 @@
 	import { ScrollArea } from '#lib/components/ui/scroll-area/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { itemPage, kindLabel, type Replacement } from '#lib/deletion.js';
+	import { itemPage, kindLabel, type Replacement, type Successor } from '#lib/deletion.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	type DeletionImpact = components['schemas']['DeletionImpact'];
@@ -29,6 +29,7 @@
 		title,
 		impact,
 		replacements = () => Promise.resolve([]),
+		successor,
 		create,
 		action
 	}: {
@@ -38,6 +39,11 @@
 		impact: () => Promise<DeletionImpact[]>;
 		/** Reads the items that can replace the deleted one; without it, the deletion offers no replacement. */
 		replacements?: () => Promise<Replacement[]>;
+		/**
+		 * When set, one of the remaining replacements must be chosen whenever any exist, even without replaceable
+		 * impact rows.
+		 */
+		successor?: Successor;
 		/**
 		 * Adds a replacement named `name`; with it, a required replacement can be typed as a new name, added when the
 		 * deletion is confirmed.
@@ -61,12 +67,17 @@
 	const expanded = new SvelteSet<string>();
 
 	const replacement = $derived(options.find((option) => String(option.id) === chosen));
-	const replaceable = $derived(options.length > 0 && (rows ?? []).some((row) => row.field));
+	const needsSuccessor = $derived(successor !== undefined && options.length > 0);
+	const replaceable = $derived(
+		needsSuccessor || (options.length > 0 && (rows ?? []).some((row) => row.field))
+	);
 	// Some items are kept only when a replacement takes the deleted item's place in them.
-	const required = $derived((rows ?? []).some((row) => row.effect === 'replacement_required'));
+	const rowRequired = $derived((rows ?? []).some((row) => row.effect === 'replacement_required'));
+	const required = $derived(rowRequired || needsSuccessor);
 	// With `create`, the replacement can also be a new one, typed in the field.
 	const creatable = $derived(create !== undefined && (rows ?? []).some((row) => row.field));
 	const replacing = $derived(replacement !== undefined || newName !== undefined);
+	const pickerLabel = $derived(successor?.label ?? m.deletion_replacement());
 
 	let reads = 0;
 	let session = 0;
@@ -106,7 +117,11 @@
 			rows = touched;
 			options = others;
 			readError = undefined;
-			if (!others.some((option) => String(option.id) === chosen)) chosen = '';
+			if (!others.some((option) => String(option.id) === chosen)) {
+				const fallback = successor?.default(others);
+
+				chosen = fallback ? String(fallback.id) : '';
+			}
 		} catch (error) {
 			if (started === reads) readError = ApiError.message(error);
 		}
@@ -264,14 +279,14 @@
 			</ScrollArea>
 		{/if}
 
-		{#if required && options.length === 0 && !creatable}
+		{#if rowRequired && options.length === 0 && !creatable}
 			<Alert.Root variant="destructive">
 				<CircleAlertIcon />
 				<Alert.Description>{m.deletion_replacement_unavailable()}</Alert.Description>
 			</Alert.Root>
 		{:else if creatable}
 			<div class="flex items-center gap-3">
-				<Field.Label for="deletion-replacement" {required}>{m.deletion_replacement()}</Field.Label>
+				<Field.Label for="deletion-replacement" {required}>{pickerLabel}</Field.Label>
 				<div class="w-56">
 					<CreatableCombobox
 						id="deletion-replacement"
@@ -297,7 +312,7 @@
 			</div>
 		{:else if replaceable}
 			<div class="flex items-center gap-3">
-				<Field.Label for="deletion-replacement" {required}>{m.deletion_replacement()}</Field.Label>
+				<Field.Label for="deletion-replacement" {required}>{pickerLabel}</Field.Label>
 				<Select.Root type="single" bind:value={chosen} onValueChange={dropRefusal}>
 					<Select.Trigger
 						id="deletion-replacement"

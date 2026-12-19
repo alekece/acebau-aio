@@ -15,7 +15,6 @@
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
-	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
@@ -112,12 +111,6 @@
 	let filamentKinds = $state<Entry[]>([]);
 	let filamentLoads = 0;
 	let filamentDialog = 0;
-	let deletion = $state<{
-		title: string;
-		description: string;
-		remove: () => unknown;
-	} | null>(null);
-	let deleting = $state(false);
 	let confirmation = $state<Deletion>();
 	let confirming = $state(false);
 	// The piece whose first profile the dialog adds, with the profile's fields and the models it can be for.
@@ -385,30 +378,30 @@
 		}
 	}
 
-	function askDeletion(target: NonNullable<typeof deletion>) {
-		deletion = target;
-		deleting = true;
-	}
-
-	async function remove() {
-		await deletion?.remove();
-	}
-
 	/** Opens the shared confirmation for `target`, which lists what it touches. */
 	function confirmDeletion(target: Deletion) {
 		confirmation = target;
 		confirming = true;
 	}
 
-	/** Deletes the piece for good, with its versions and their files, then lists what remains. */
-	async function deletePiece(piece: PrintedPiece) {
-		const request = api.DELETE('/api/printed-pieces/{printed_piece_id}', {
-			params: { path: { printed_piece_id: piece.id } }
-		});
+	/** The deletion of the piece with its versions and profiles, then listing what remains. */
+	function pieceDeletion(piece: PrintedPiece): Deletion {
+		const path = { printed_piece_id: piece.id };
 
-		await ApiError.unwrap(request).catch(failed);
-		pieces.deleted(piece.id);
-		await reload(pieces);
+		return {
+			title: m.delete_title({ name: piece.reference }),
+			impact: () =>
+				ApiError.unwrap(
+					api.GET('/api/printed-pieces/{printed_piece_id}/deletion-impact', { params: { path } })
+				),
+			action: async () => {
+				await ApiError.unwrap(
+					api.DELETE('/api/printed-pieces/{printed_piece_id}', { params: { path } })
+				);
+				pieces.deleted(piece.id);
+				await reload(pieces);
+			}
+		};
 	}
 
 	/**
@@ -571,12 +564,7 @@
 													onclick: () => startProfile(piece)
 												}}
 										onduplicate={() => startDuplicatingPiece(piece)}
-										ondelete={() =>
-											askDeletion({
-												title: m.delete_title({ name: piece.reference }),
-												description: m.piece_delete_description(),
-												remove: () => deletePiece(piece)
-											})}
+										ondelete={() => confirmDeletion(pieceDeletion(piece))}
 									/>
 								</Table.Cell>
 							</Table.Row>
@@ -822,10 +810,3 @@
 {#if confirmation}
 	<DeletionDialog bind:open={confirming} {...confirmation} />
 {/if}
-
-<DeleteDialog
-	bind:open={deleting}
-	title={deletion?.title ?? ''}
-	description={deletion?.description ?? ''}
-	action={remove}
-/>

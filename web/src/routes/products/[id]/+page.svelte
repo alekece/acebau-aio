@@ -31,6 +31,7 @@
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
@@ -58,6 +59,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
+	import type { Deletion } from '#lib/deletion.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
@@ -224,11 +226,11 @@
 		title: string;
 		description: string;
 		alsoDeleted?: string[];
-		/** The other versions, one of which becomes current in place of the deleted current version. */
-		replacing?: { versions: ProductVersion[]; chosen: string };
 		remove: () => unknown;
 	}>();
 	let deleting = $state(false);
+	let versionConfirmation = $state<Deletion>();
+	let confirmingVersion = $state(false);
 
 	const previewTitle = $derived(shown?.current ? `${title} · v${shown.current.number}` : '');
 
@@ -481,30 +483,42 @@
 		setTimeout(() => (addingVersion = false), 500);
 	}
 
-	/** Asks to delete the version shown; the confirmation deletes that version even if another became current since. */
+	/** Opens the shared confirmation for the version shown, deleting it even if another became current since. */
 	function askVersionDeletion() {
 		const current = shown?.current;
 
 		if (!shown || !current) return;
 
-		const others = shown.versions.filter((item) => item.id !== current.id);
-		const replacing = others.length > 0 ? { versions: others, chosen: '' } : undefined;
+		const productId = shown.id;
+		const path = { product_id: productId, product_version_id: current.id };
 
-		askDeletion({
+		versionConfirmation = {
 			title: m.delete_title({ name: `${title} v${current.number}` }),
-			description: replacing
-				? m.product_version_delete_description()
-				: m.product_version_delete_last(),
-			alsoDeleted: shown.variants.map((variant) => variant.sku),
-			replacing,
-			remove: () => {
-				const replacement = deletion?.replacing?.chosen;
+			impact: () =>
+				ApiError.unwrap(
+					api.GET('/api/products/{product_id}/versions/{product_version_id}/deletion-impact', {
+						params: { path }
+					})
+				),
+			replacements: async () => {
+				const versions = await ApiError.unwrap(
+					api.GET('/api/products/{product_id}/versions', {
+						params: { path: { product_id: productId } }
+					})
+				);
 
-				return change((id) =>
-					deleteVersion(id, current.id, replacement ? Number(replacement) : undefined)
-				).catch(failed);
-			}
-		});
+				return versions
+					.filter((other) => other.id !== current.id)
+					.sort((a, b) => a.number - b.number)
+					.map((other) => ({ id: other.id, label: `v${other.number}` }));
+			},
+			successor: {
+				label: m.version_replacement(),
+				default: (others) => others.at(-1)
+			},
+			action: (replacementId) => change((id) => deleteVersion(id, current.id, replacementId))
+		};
+		confirmingVersion = true;
 	}
 
 	/**
@@ -1324,26 +1338,9 @@
 	title={deletion?.title ?? ''}
 	description={deletion?.description ?? ''}
 	alsoDeleted={deletion?.alsoDeleted}
-	disabled={deletion?.replacing?.chosen === ''}
 	action={remove}
->
-	{#if deletion?.replacing}
-		{@const replacing = deletion.replacing}
-		<Field.Field>
-			<Field.Label for="version-replacement" required>
-				{m.version_replacement()}
-			</Field.Label>
-			<Select.Root type="single" bind:value={replacing.chosen}>
-				<Select.Trigger id="version-replacement" class="w-full">
-					{@const chosen = replacing.versions.find((item) => String(item.id) === replacing.chosen)}
-					{chosen ? `v${chosen.number}` : m.recipe_choose()}
-				</Select.Trigger>
-				<Select.Content>
-					{#each replacing.versions as version (version.id)}
-						<Select.Item value={String(version.id)} label={`v${version.number}`} />
-					{/each}
-				</Select.Content>
-			</Select.Root>
-		</Field.Field>
-	{/if}
-</DeleteDialog>
+/>
+
+{#if versionConfirmation}
+	<DeletionDialog bind:open={confirmingVersion} {...versionConfirmation} />
+{/if}
