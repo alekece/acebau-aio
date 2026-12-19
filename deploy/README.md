@@ -4,6 +4,9 @@ Each commit of `main` that passes CI runs on the staging server, at `https://<AC
 its images and moves their `:staging` tags; Dockhand, on the server, notices and updates the stack. GitHub never
 connects to the server.
 
+Dockhand deploys a change to `deploy/compose.yml` at its next sync, possibly a few minutes before CD publishes the
+images of the same commit; the next image check brings them.
+
 Staging starts empty: the API deletes its database and creates it again at each start, so at each deploy.
 
 ## Set up the server once

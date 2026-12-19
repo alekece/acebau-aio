@@ -99,7 +99,10 @@ mod tests {
     use std::{error::Error, path::Path};
 
     use acebau_database::types::NonNegative;
-    use sqlx::{Postgres, migrate::MigrateDatabase};
+    use sqlx::{
+        ConnectOptions,
+        postgres::{PgConnectOptions, PgPoolOptions},
+    };
     use tempfile::TempDir;
 
     use super::*;
@@ -147,11 +150,12 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn the_database_is_reset_at_start_only_when_the_configuration_asks() {
-        let mut database_url = Url::parse(&std::env::var("DATABASE_URL").unwrap()).unwrap();
-        database_url.set_path("acebau_reset_database_test");
-
+    #[sqlx::test]
+    async fn the_database_is_reset_at_start_only_when_the_configuration_asks(
+        _: PgPoolOptions,
+        options: PgConnectOptions,
+    ) {
+        let database_url = options.to_url_lossy();
         let storage = TempDir::new().unwrap();
         let config = config(database_url.as_str(), storage.path());
 
@@ -160,8 +164,6 @@ mod tests {
 
             database.singleton::<Settings>().fetch().await.unwrap().overhead_rate
         };
-
-        Database::recreate(&database_url).await.unwrap();
 
         Api::init(ApiConfig {
             overhead_rate: Some(NonNegative::new("0.5".parse().unwrap()).unwrap()),
@@ -182,7 +184,5 @@ mod tests {
         .unwrap();
 
         assert_eq!(overhead_rate().await, Settings::default().overhead_rate);
-
-        Postgres::force_drop_database(database_url.as_str()).await.unwrap();
     }
 }

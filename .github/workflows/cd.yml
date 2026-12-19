@@ -74,9 +74,28 @@ jobs:
           cache-from: type=gha,scope=${{ matrix.name }}
           cache-to: type=gha,scope=${{ matrix.name }},mode=max
 
+  # A commit no longer the newest of `main` stays out of the staging queue: entering it would cancel the newer
+  # commit's pending promotion. Staging then waits for a newer commit that passes CI.
+  newest:
+    name: Check that the commit is the newest
+    needs: image
+    runs-on: ubuntu-latest
+    outputs:
+      newest: ${{ steps.main.outputs.newest }}
+    steps:
+      - id: main
+        env:
+          CANDIDATE: ${{ github.event.workflow_run.head_sha }}
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          main=$(git ls-remote "$REPOSITORY" refs/heads/main | cut -f1)
+          [[ "$main" == "$CANDIDATE" ]] && newest=true || newest=false
+          echo "newest=$newest" | tee -a "$GITHUB_OUTPUT"
+
   staging:
     name: Point staging at the commit
-    needs: image
+    needs: newest
+    if: needs.newest.outputs.newest == 'true'
     runs-on: ubuntu-latest
     # The Git tag only moves forward, so a run that finishes late never takes staging back to an older commit.
     concurrency:
