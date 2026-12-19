@@ -9,10 +9,9 @@ use struct_patch::Patch;
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    ReplacementError, Repository, SqlCompat, Validated,
-    impact::{IMPACT_ITEMS_SQL, ItemRow},
+    Repository, SqlCompat, Validated, Versioned,
+    impact::IMPACT_ITEMS_SQL,
     models::{FileId, PrintProfile, PrintedPiece, PrintedPieceId},
-    replacement::Replacement,
     types::{NonBlank, Positive},
 };
 
@@ -118,8 +117,18 @@ impl PrintedPieceVersion {
 }
 
 impl ChildOf<PrintedPiece> for PrintedPieceVersion {
+    const PARENT_KEY: &'static str = "printed_piece_id";
+
     fn parent_id(&self) -> Option<PrintedPieceId> {
         Some(self.printed_piece_id)
+    }
+}
+
+impl Versioned for PrintedPieceVersion {
+    type Parent = PrintedPiece;
+
+    fn current_version_id(piece: &PrintedPiece) -> Option<PrintedPieceVersionId> {
+        Some(piece.current_version_id)
     }
 }
 
@@ -177,9 +186,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     ) -> Result<Record<PrintedPieceVersion>, Error> {
         let mut transaction = self.begin().await?;
 
-        let piece = transaction.repository::<PrintedPiece>().lock(*printed_piece_id).await?;
-
-        let number = Positive::new(*piece.last_version_number + 1)?;
+        let number = PrintedPieceVersion::next_number(&mut transaction, *printed_piece_id).await?;
 
         let source = match new.copy_from {
             Some(source_id) => Some(
@@ -230,12 +237,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
                 .await?;
         }
 
-        sqlx::query("UPDATE printed_pieces SET current_version_id = $2, last_version_number = $3 WHERE id = $1")
-            .bind(*printed_piece_id)
-            .bind(record.id)
-            .bind(number)
-            .execute(transaction.executor())
-            .await?;
+        PrintedPieceVersion::make_current(&mut transaction, *printed_piece_id, record.id).await?;
 
         transaction.commit().await?;
 
@@ -268,50 +270,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// meanwhile, and with [`ReplacementError::Required`] naming it when it is the piece's current version and the
     /// piece has others: [`Repository::replace`] deletes it.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        let printed_piece_id = transaction
-            .repository::<PrintedPieceVersion>()
-            .fetch_by_id(id)
-            .await?
-            .printed_piece_id;
-
-        let piece = transaction.repository::<PrintedPiece>().lock(printed_piece_id).await?;
-
-        transaction.repository::<PrintedPieceVersion>().lock(id).await?;
-
-        if piece.current_version_id == id {
-            let has_others: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT FROM printed_piece_versions WHERE printed_piece_id = $1 AND id <> $2)",
-            )
-            .bind(printed_piece_id)
-            .bind(id)
-            .fetch_one(transaction.executor())
-            .await?;
-
-            if has_others {
-                let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
-                    "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = 'printed_piece_version' AND id = $1",
-                )))
-                .bind(id)
-                .fetch_one(transaction.executor())
-                .await?;
-
-                return Err(ReplacementError::Required(vec![version.into()]).into());
-            }
-
-            sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
-                .bind(printed_piece_id)
-                .execute(transaction.executor())
-                .await?;
-        } else {
-            sqlx::query("DELETE FROM printed_piece_versions WHERE id = $1")
-                .bind(id)
-                .execute(transaction.executor())
-                .await?;
-        }
-
-        transaction.commit().await
+        PrintedPieceVersion::delete_version(self, id).await
     }
 
     /// Its print profiles, which are part of it, the recipe lines using it, which name `printed_piece_version_id`, and
@@ -348,60 +307,32 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// recipe lines in a variant that has a line of the replacement in the same filament, and with
     /// [`ReplacementError::Unknown`] when the replacement is no other version of its piece.
     async fn replace(&mut self, id: PrintedPieceVersionId, replacement_id: PrintedPieceVersionId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
+        PrintedPieceVersion::replace_version(self, id, replacement_id, async |transaction, replacement| {
+            replacement
+                .refuse_duplicates(
+                    transaction.executor(),
+                    AssertSqlSafe(format!(
+                        "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
+                         JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
+                         WHERE lines.printed_piece_version_id = $1 AND EXISTS ( \
+                             SELECT FROM recipe_lines AS kept \
+                             WHERE kept.product_variant_id = lines.product_variant_id \
+                             AND kept.printed_piece_version_id = $2 AND kept.filament_id = lines.filament_id \
+                         ) \
+                         ORDER BY label, id",
+                    )),
+                )
+                .await?;
 
-        let printed_piece_id = transaction
-            .repository::<PrintedPieceVersion>()
-            .fetch_by_id(id)
-            .await?
-            .printed_piece_id;
-
-        let piece = transaction.repository::<PrintedPiece>().lock(printed_piece_id).await?;
-
-        transaction.repository::<PrintedPieceVersion>().lock(id).await?;
-
-        let found = transaction
-            .repository::<PrintedPieceVersion>()
-            .child(printed_piece_id)
-            .fetch_by_id(replacement_id);
-
-        Replacement::check(id, replacement_id, found)
-            .await?
-            .refuse_duplicates(
-                transaction.executor(),
-                AssertSqlSafe(format!(
-                    "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items \
-                     JOIN recipe_lines AS lines ON items.kind = 'recipe_line' AND items.id = lines.id \
-                     WHERE lines.printed_piece_version_id = $1 AND EXISTS ( \
-                         SELECT FROM recipe_lines AS kept \
-                         WHERE kept.product_variant_id = lines.product_variant_id \
-                         AND kept.printed_piece_version_id = $2 AND kept.filament_id = lines.filament_id \
-                     ) \
-                     ORDER BY label, id",
-                )),
-            )
-            .await?;
-
-        sqlx::query("UPDATE recipe_lines SET printed_piece_version_id = $2 WHERE printed_piece_version_id = $1")
-            .bind(id)
-            .bind(replacement_id)
-            .execute(transaction.executor())
-            .await?;
-
-        if piece.current_version_id == id {
-            sqlx::query("UPDATE printed_pieces SET current_version_id = $2 WHERE id = $1")
-                .bind(printed_piece_id)
+            sqlx::query("UPDATE recipe_lines SET printed_piece_version_id = $2 WHERE printed_piece_version_id = $1")
+                .bind(id)
                 .bind(replacement_id)
                 .execute(transaction.executor())
                 .await?;
-        }
 
-        sqlx::query("DELETE FROM printed_piece_versions WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await
+            Ok(())
+        })
+        .await
     }
 }
 
@@ -411,7 +342,7 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database, ItemKind, ReferenceField,
+        Database, ItemKind, ReferenceField, ReplacementError,
         testing::{
             assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, name, piece,
             store_catalogue, touched,

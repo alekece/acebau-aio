@@ -24,11 +24,11 @@ mod sql;
 #[cfg(test)]
 mod testing;
 pub mod types;
+mod version;
 pub mod views;
 
 use sqlx::migrate::Migrator;
 
-pub(crate) use crate::sql::SqlCompat;
 pub use crate::{
     child::{Child, ChildOf},
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
@@ -46,6 +46,7 @@ pub use crate::{
     sql::TryFromSql,
     views::View,
 };
+pub(crate) use crate::{sql::SqlCompat, version::Versioned};
 
 /// The migrations that bring a database to the current schema. They only add to it.
 pub static MIGRATOR: Migrator = sqlx::migrate!();

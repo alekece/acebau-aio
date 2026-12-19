@@ -7,6 +7,9 @@ use crate::{
 
 /// An entity stored under a record of the entity `P`, its parent, which it names.
 pub trait ChildOf<P: Entity>: Entity {
+    /// The column of its table holding its parent's identifier.
+    const PARENT_KEY: &'static str;
+
     /// The identifier of its parent; none when it is stored under a record of another entity.
     fn parent_id(&self) -> Option<P::Id>;
 }

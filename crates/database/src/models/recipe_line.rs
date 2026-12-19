@@ -300,6 +300,8 @@ impl Entity for RecipeLine {
 }
 
 impl ChildOf<ProductVariant> for RecipeLine {
+    const PARENT_KEY: &'static str = "product_variant_id";
+
     fn parent_id(&self) -> Option<ProductVariantId> {
         Some(self.product_variant_id)
     }
