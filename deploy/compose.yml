@@ -77,7 +77,7 @@ services:
     environment:
       ACEBAU_STAGING_HOST: ${ACEBAU_STAGING_HOST:?Set the host name or IP address browsers open}
     ports:
-      - "${ACEBAU_BIND_ADDRESS:?Set the address to listen on}:443:443"
+      - "${ACEBAU_BIND_ADDRESS:?Set the address to listen on}:${ACEBAU_HTTPS_PORT:-443}:443"
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
