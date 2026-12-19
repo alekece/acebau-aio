@@ -3,7 +3,7 @@
 use sqlx::AssertSqlSafe;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Executor, Identity, ReplacementError, Repository, Transaction,
+    ChildOf, Connection, Entity, Error, Executor, Identity, ItemKind, ReplacementError, Repository, Transaction,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     replacement::Replacement,
     types::Positive,
@@ -11,10 +11,13 @@ use crate::{
 
 /// A version of its parent, numbered from 1: the parent keeps the last number it gave, so a deleted version's number
 /// is never given again, and the parent's current version is one of its own. The parent's table holds
-/// `current_version_id` and `last_version_number`, and an item's kind is its table's name in the singular.
+/// `current_version_id` and `last_version_number`.
 pub(crate) trait Versioned: ChildOf<Self::Parent, Id: PartialEq> {
     /// What it is a version of.
     type Parent: Entity<Id: PartialEq>;
+
+    /// The kind of item a version is in a deletion's impact.
+    const ITEM_KIND: ItemKind;
 
     /// The current version of `parent`; none when it has no version.
     fn current_version_id(parent: &Self::Parent) -> Option<Self::Id>;
@@ -100,12 +103,11 @@ pub(crate) trait Versioned: ChildOf<Self::Parent, Id: PartialEq> {
             .await?;
 
             if has_others {
-                let kind = Self::TABLE.strip_suffix('s').unwrap_or(Self::TABLE);
-
                 let version = sqlx::query_as::<_, ItemRow>(AssertSqlSafe(format!(
-                    "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = '{kind}' AND id = $1",
+                    "WITH {IMPACT_ITEMS_SQL} SELECT * FROM impact_items WHERE kind = $2 AND id = $1",
                 )))
                 .bind(id)
+                .bind(Self::ITEM_KIND)
                 .fetch_one(transaction.executor())
                 .await?;
 

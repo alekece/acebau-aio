@@ -8,8 +8,8 @@ use sqlx::{AssertSqlSafe, Postgres, query::QueryAs};
 use struct_patch::Patch;
 
 use crate::{
-    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated, Versioned,
+    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ItemKind,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     types::{NonBlank, Positive},
@@ -126,6 +126,8 @@ impl ChildOf<PrintedPiece> for PrintedPieceVersion {
 
 impl Versioned for PrintedPieceVersion {
     type Parent = PrintedPiece;
+
+    const ITEM_KIND: ItemKind = ItemKind::PrintedPieceVersion;
 
     fn current_version_id(piece: &PrintedPiece) -> Option<PrintedPieceVersionId> {
         Some(piece.current_version_id)

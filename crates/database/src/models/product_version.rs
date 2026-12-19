@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
-    IsolationLevel, ReadOnlyRepository, Record, Repository, SqlCompat, Validated, Versioned,
+    IsolationLevel, ItemKind, ReadOnlyRepository, Record, Repository, SqlCompat, Validated, Versioned,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{
@@ -247,6 +247,8 @@ impl ChildOf<Product> for ProductVersion {
 
 impl Versioned for ProductVersion {
     type Parent = Product;
+
+    const ITEM_KIND: ItemKind = ItemKind::ProductVersion;
 
     fn current_version_id(product: &Product) -> Option<ProductVersionId> {
         product.current_version_id
