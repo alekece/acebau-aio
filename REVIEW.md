@@ -14,8 +14,8 @@ Reviewers read this file from the base branch, never from the pull request under
 - For docs and agent instructions: they lie or contradict another rule. For CI and config: a check is skipped,
   weakened or misrouted.
 - An API's shape: an operation every kind of record can have that is not part of the generic repository
-  operations, with a default where most kinds share it; or a public name that is not a term of the domain, or that
-  names its mechanism instead of what it does.
+  operations, with a default where most kinds share it; or a public name for a domain concept that is not its term
+  in the domain, or that names its mechanism instead of what it does.
 - Documentation that names the current users or callers of what it documents instead of its contract, such as a
   generic error variant that lists the kinds raising it today.
 - Code the PR adds that breaks a convention of the area it touches, [Rust](crates/AGENTS.md#conventions) or
