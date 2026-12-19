@@ -607,14 +607,18 @@ test('deletes versions down to the product, a replacement becoming current, the 
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
 	await expect(confirmation).toContainText('Supprimer Lampe Brume Tilda v3 ?');
-	await expect(confirmation).toContainText('BRU-LAM-TIL');
-	await expect(confirmation).toContainText(
-		'avec ses options, ses variantes et leurs recettes ; ses fichiers restent disponibles'
+	await expect(confirmation.getByRole('link', { name: 'BRU-LAM-TIL' })).toHaveAttribute(
+		'href',
+		'/products/1/versions/3/variants/1'
 	);
-	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeDisabled();
+	const replacement = confirmation.getByRole('combobox', { name: 'Version qui devient courante' });
+
+	await expect(replacement).toHaveText('v2');
+	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeEnabled();
 	await chooseReplacement(page, 'v1');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v1');
+	await expect(confirmation).toBeHidden();
 	await expect(page.locator('#product-price')).toHaveValue('100');
 
 	await addVersion(page);
@@ -622,21 +626,25 @@ test('deletes versions down to the product, a replacement becoming current, the 
 	await picker.click();
 	await expect(page.getByRole('option', { name: 'v3' })).toBeDisabled();
 	await page.keyboard.press('Escape');
+	// Deleting a middle version (v2 among v1, v2, v4) preselects the most recently created remaining version (v4).
+	await chooseVersion(page, 'v2');
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
-	await chooseReplacement(page, 'v2');
+	await expect(replacement).toHaveText('v4');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
-	await expect(picker).toHaveText('v2');
-	expect((await productVersions(api, 1)).map((version) => version.number)).toEqual([1, 2]);
+	await expect(picker).toHaveText('v4');
+	await expect(confirmation).toBeHidden();
+	expect((await productVersions(api, 1)).map((version) => version.number)).toEqual([1, 4]);
 
 	await chooseVersion(page, 'v1');
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
-	await chooseReplacement(page, 'v2');
+	await expect(replacement).toHaveText('v4');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
-	await expect(picker).toHaveText('v2');
+	await expect(picker).toHaveText('v4');
+	await expect(confirmation).toBeHidden();
 
 	await picker.click();
-	await expect(page.getByRole('option', { name: 'v2' })).toBeEnabled();
-	for (const deleted of ['v1', 'v3']) {
+	await expect(page.getByRole('option', { name: 'v4' })).toBeEnabled();
+	for (const deleted of ['v1', 'v2', 'v3']) {
 		await expect(page.getByRole('option', { name: deleted })).toBeDisabled();
 	}
 	// A disabled option takes no pointer: the hover lands on what holds it.
@@ -648,9 +656,11 @@ test('deletes versions down to the product, a replacement becoming current, the 
 	await expect(page.getByRole('listbox')).toBeHidden();
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
-	await expect(confirmation).toContainText(
-		"C'est la dernière version du produit : le produit est supprimé avec elle"
+	await expect(confirmation.getByRole('link', { name: 'Lampe Brume Tilda' })).toHaveAttribute(
+		'href',
+		'/products/1'
 	);
+	await expect(confirmation.getByRole('combobox')).toHaveCount(0);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page).toHaveURL(/\/products$/);
 	await expect(rows(page)).toContainText(["Aucun produit pour l'instant"]);

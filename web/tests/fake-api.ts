@@ -14,3 +14,14 @@ export async function fakeProductDeletionImpact(
 		route.fulfill({ json: impact })
 	);
 }
+
+/** Answers one printed piece deletion-impact read without changing the other API requests. */
+export async function fakePieceDeletionImpact(
+	page: Page,
+	pieceId: number,
+	impact: DeletionImpact[]
+) {
+	await page.route(`**/api/printed-pieces/${pieceId}/deletion-impact`, (route) =>
+		route.fulfill({ json: impact })
+	);
+}

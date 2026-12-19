@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 
 import type { Page } from '@playwright/test';
 
+import { fakePieceDeletionImpact } from './fake-api.js';
 import { created, upload, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
@@ -131,13 +132,16 @@ async function addVersion(page: Page, copied: { details?: boolean; profiles?: bo
 }
 
 /** Deletes the current version, the version `replacement` becoming current in its place. */
-async function deleteVersion(page: Page, replacement: string) {
+async function deleteVersion(page: Page, replacement: string, preselected?: string) {
 	const confirmation = page.getByRole('alertdialog');
+	const picker = confirmation.getByRole('combobox', { name: 'Version qui devient courante' });
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
-	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeDisabled();
-	await confirmation.getByRole('combobox', { name: 'Version qui devient courante' }).click();
-	await page.getByRole('option', { name: replacement, exact: true }).click();
+	if (preselected) await expect(picker).toHaveText(preselected);
+	if (replacement !== preselected) {
+		await picker.click();
+		await page.getByRole('option', { name: replacement, exact: true }).click();
+	}
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 }
 
@@ -423,22 +427,28 @@ test('copies a version, then deletes versions down to the piece, a replacement b
 	expect(corrected).not.toBe(first.file_id);
 	expect(await fileText(api, first.file_id!)).toBe('v1');
 
-	await deleteVersion(page, 'v1');
+	await deleteVersion(page, 'v1', 'v2');
 	await expect(picker).toHaveText('v1');
+	await expect(page.getByRole('alertdialog')).toBeHidden();
 	expect((await pieceVersions(api, 1)).map((version) => version.number)).toEqual([1, 2]);
 
-	await deleteVersion(page, 'v2');
+	await deleteVersion(page, 'v2', 'v2');
 	await expect(picker).toHaveText('v2');
+	await expect(page.getByRole('alertdialog')).toBeHidden();
 	await picker.click();
 	await expect(page.getByRole('option', { name: 'v3' })).toBeDisabled();
 	await expect(page.getByRole('option', { name: 'v1' })).toBeDisabled();
 	await page.keyboard.press('Escape');
 
 	await page.getByRole('button', { name: 'Supprimer la version' }).click();
-	await expect(page.getByRole('alertdialog')).toContainText(
-		"C'est la dernière version de la pièce : la pièce est supprimée avec elle."
+	const lastConfirmation = page.getByRole('alertdialog');
+
+	await expect(lastConfirmation.getByRole('link', { name: 'ONDRA-SOCLE-M' })).toHaveAttribute(
+		'href',
+		'/components/pieces/1'
 	);
-	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect(lastConfirmation.getByRole('combobox')).toHaveCount(0);
+	await lastConfirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(page).toHaveURL(/\/components$/);
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);
 	expect(await fileText(api, first.file_id!)).toBe('v1');
@@ -544,12 +554,15 @@ test('refuses to delete a version whose recipe lines the replacement already has
 		)
 	);
 	await page.reload();
-	await deleteVersion(page, 'v1');
+	await deleteVersion(page, 'v1', 'v1');
 
-	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText(
-		'Les éléments listés existent déjà pour le remplaçant'
+	const confirmation = page.getByRole('alertdialog');
+	const line = confirmation.getByRole('row').filter({ hasText: 'ONDRA-SOCLE-M' });
+
+	await expect(confirmation).toContainText(
+		'Les éléments en rouge existent déjà chez le remplaçant'
 	);
-	await expect(page.getByRole('region', { name: 'Notifications' })).toContainText('ONDRA-SOCLE-M');
+	await expect(line.getByRole('link')).toHaveClass(/text-destructive/);
 	expect(await pieceVersions(api, 1)).toHaveLength(2);
 });
 
@@ -793,12 +806,38 @@ test('deletes a piece and its versions but keeps their files downloadable', asyn
 	const fileIds = (await pieceVersions(api, 1)).map((version) => version.file_id!);
 
 	await page.goto(LIST);
+	await fakePieceDeletionImpact(page, 1, [
+		{
+			effect: 'deleted',
+			id: 1,
+			kind: 'printed_piece_version',
+			label: 'v1',
+			parents: [{ id: 1, kind: 'printed_piece' }],
+			takes: [
+				{
+					id: 1,
+					kind: 'print_profile',
+					label: 'Kubo K2 · 0,4 mm',
+					parents: [
+						{ id: 1, kind: 'printed_piece' },
+						{ id: 1, kind: 'printed_piece_version' }
+					]
+				}
+			]
+		}
+	]);
 	await rows(page).first().getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
 	await expect(confirmation).toContainText('Supprimer ONDRA-SOCLE-M ?');
-	await expect(confirmation).toContainText('leurs fichiers restent disponibles');
+	await expect(confirmation.getByRole('link', { name: 'v1' })).toHaveAttribute(
+		'href',
+		'/components/pieces/1'
+	);
+	await expect(confirmation.getByRole('combobox')).toHaveCount(0);
+	await confirmation.getByRole('button', { name: 'Voir ce que v1 emporte' }).click();
+	await expect(confirmation.getByRole('link', { name: 'Kubo K2 · 0,4 mm' })).toBeVisible();
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page)).toContainText(["Aucune pièce pour l'instant"]);

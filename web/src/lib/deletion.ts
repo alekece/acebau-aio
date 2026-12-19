@@ -11,12 +11,24 @@ export type Replacement = { id: number; label: string };
 
 type DeletionImpact = components['schemas']['DeletionImpact'];
 
+/** A required successor to pick whenever options remain, such as the next current version. */
+export type Successor = {
+	label: string;
+	/** The option preselected when the picker opens or its previous choice disappears. */
+	default: (options: readonly Replacement[]) => Replacement | undefined;
+};
+
 /** A deletion to confirm: what it is called, what it touches, what can replace the item, and the deletion itself. */
 export type Deletion = {
 	title: string;
 	impact: () => Promise<DeletionImpact[]>;
 	/** Absent when the item's kind offers no replacement. */
 	replacements?: () => Promise<Replacement[]>;
+	/**
+	 * When set, one of the remaining replacements must be chosen whenever any exist, even without replaceable impact
+	 * rows.
+	 */
+	successor?: Successor;
 	/** Adds a replacement named `name`; absent when the kind offers no new replacement. */
 	create?: (name: string) => Promise<Replacement>;
 	action: (replacementId: number | undefined) => Promise<unknown>;
