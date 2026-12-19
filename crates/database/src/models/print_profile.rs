@@ -331,7 +331,7 @@ mod tests {
         let mut database = Database::from(pool);
 
         let piece = NewPrintedPiece {
-            reference: name("ONDRA-SOCLE-M"),
+            reference: name("ORBIT-SOCLE-M"),
             description: None,
             file_id: None,
         };
@@ -345,7 +345,7 @@ mod tests {
 
         let machine_model_id = sqlx::query_scalar(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 200, 78840000) RETURNING id",
+             VALUES ('Bolt Lab', 'P1S', 200, 78840000) RETURNING id",
         )
         .fetch_one(database.executor())
         .await
@@ -391,14 +391,14 @@ mod tests {
 
         let version_id = database
             .repository::<PrintedPiece>()
-            .insert(&piece("ONDRA-SOCLE-M"))
+            .insert(&piece("ORBIT-SOCLE-M"))
             .await
             .unwrap()
             .current_version_id;
 
         let profiles: Vec<PrintProfileId> = sqlx::query_scalar(
             "WITH model AS (INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 200, 78840000) RETURNING id) \
+             VALUES ('Bolt Lab', 'P1S', 200, 78840000) RETURNING id) \
              INSERT INTO print_profiles (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, \
              filament_mass, pieces_per_plate, quality) \
              SELECT $1, model.id, diameter, 5040, 70, 1, 5 FROM model, unnest(ARRAY[400, 600]) AS diameter \

@@ -137,12 +137,12 @@ impl TestApp {
         created
     }
 
-    /// Creates the product Lamp Ondra `name`, its first version, made in a new environment named `name`, and a variant
+    /// Creates the product Lamp Orbit `name`, its first version, made in a new environment named `name`, and a variant
     /// of the version without values. Returns the variant's path and the product, the version and the variant.
     pub async fn create_variant(&self, name: &str) -> (String, [Value; 3]) {
         let environment = json!({ "name": name, "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
         let environment = self.create("/api/environments", &environment).await;
-        let product = json!({ "category": { "name": "Lamp" }, "collection": { "name": "Ondra" }, "name": name });
+        let product = json!({ "category": { "name": "Lamp" }, "collection": { "name": "Orbit" }, "name": name });
         let product = self.create("/api/products", &product).await;
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
         let version = json!({ "price": "120", "labour_time": "1800", "environment_id": environment["id"] });

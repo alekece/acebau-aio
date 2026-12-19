@@ -176,12 +176,12 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn environments_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let app = TestApp::new(pool);
-        let lorient = environment(" Local Lorient ");
+        let lodge = environment(" Local Lodge ");
 
-        let (status, created) = app.json("POST", "/api/environments", &lorient).await;
+        let (status, created) = app.json("POST", "/api/environments", &lodge).await;
 
         assert_eq!(status, StatusCode::CREATED);
-        assert_eq!(created["name"], "Local Lorient");
+        assert_eq!(created["name"], "Local Lodge");
         assert_eq!(created["electricity_price"], "0.2016");
         assert_eq!(created["usage"], "0.35");
         assert_eq!(created["fixed_costs"], Value::Null);
@@ -201,7 +201,7 @@ mod tests {
             .collect();
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(names, ["Atelier maison", "Local Lorient"]);
+        assert_eq!(names, ["Atelier maison", "Local Lodge"]);
         assert_eq!(list["total"], 2);
         assert_eq!(list.get("next"), None, "every environment is the last page");
 
@@ -213,7 +213,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(updated["fixed_costs"], "5400");
         assert_eq!(updated["labour_rate"], "22.50");
-        assert_eq!(updated["name"], "Local Lorient", "fields left out keep their value");
+        assert_eq!(updated["name"], "Local Lodge", "fields left out keep their value");
         assert_eq!(updated["electricity_price"], "0.2016");
 
         let (status, unchanged) = app.json("PATCH", &uri, &json!({})).await;
@@ -290,9 +290,9 @@ mod tests {
     async fn a_patch_preserves_a_stored_name_byte_for_byte(pool: PgPool) {
         let ids: Vec<i64> = sqlx::query_scalar(
             "INSERT INTO environments (name, electricity_price, usage, labour_rate) \
-             VALUES ($1, 0.2, 0.5, 20), ('Local Lorient', 0.2, 0.5, 20) RETURNING id",
+             VALUES ($1, 0.2, 0.5, 20), ('Local Lodge', 0.2, 0.5, 20) RETURNING id",
         )
-        .bind("\u{00a0}Local Lorient")
+        .bind("\u{00a0}Local Lodge")
         .fetch_all(&pool)
         .await
         .unwrap();
@@ -302,7 +302,7 @@ mod tests {
         let (status, updated) = app.json("PATCH", &uri, &json!({ "labour_rate": "25" })).await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(updated["name"], "\u{00a0}Local Lorient");
+        assert_eq!(updated["name"], "\u{00a0}Local Lodge");
         assert_eq!(updated["labour_rate"], "25");
 
         let stored: String = sqlx::query_scalar("SELECT name FROM environments WHERE id = $1")
@@ -311,7 +311,7 @@ mod tests {
             .await
             .unwrap();
 
-        assert_eq!(stored, "\u{00a0}Local Lorient");
+        assert_eq!(stored, "\u{00a0}Local Lodge");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -341,7 +341,7 @@ mod tests {
         let app = TestApp::new(pool);
         let invalid_values = [
             ("name", json!("  ")),
-            ("name", json!("Local\u{0}Lorient")),
+            ("name", json!("Local\u{0}Lodge")),
             ("electricity_price", json!("-0.01")),
             ("electricity_price", json!(0.18)),
             ("electricity_price", json!("cheap")),
@@ -353,7 +353,7 @@ mod tests {
         let mut invalid = Vec::new();
 
         for (field, value) in invalid_values.iter().cloned().chain([("labour_rate", json!(null))]) {
-            let mut body = environment("Local Lorient");
+            let mut body = environment("Local Lodge");
 
             body[field] = value;
             invalid.push(body);
@@ -399,7 +399,7 @@ mod tests {
     #[tokio::test]
     async fn rejected_input_is_not_reflected_in_error_context() {
         let app = TestApp::without_database();
-        let mut invalid_body = environment("Local Lorient");
+        let mut invalid_body = environment("Local Lodge");
         let rejected_body = "do-not-echo-this-decimal";
         let rejected_path = "do-not-echo-this-identifier";
 
@@ -420,17 +420,17 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn environment_names_are_unique(pool: PgPool) {
         let app = TestApp::new(pool);
-        let lorient = environment("Local Lorient");
-        let spaced_lorient = environment(" Local Lorient ");
+        let lodge = environment("Local Lodge");
+        let spaced_lodge = environment(" Local Lodge ");
         let atelier = environment("Atelier maison");
-        let (_, created) = app.json("POST", "/api/environments", &lorient).await;
+        let (_, created) = app.json("POST", "/api/environments", &lodge).await;
         let (_, other) = app.json("POST", "/api/environments", &atelier).await;
-        let (status, error) = app.json("POST", "/api/environments", &spaced_lorient).await;
+        let (status, error) = app.json("POST", "/api/environments", &spaced_lodge).await;
 
         assert_eq!(status, StatusCode::CONFLICT);
         assert_eq!(error["code"], "name_taken");
 
-        let rename = json!({ "name": "Local Lorient" });
+        let rename = json!({ "name": "Local Lodge" });
         let uri = format!("/api/environments/{}", other["id"]);
         let (status, error) = app.json("PATCH", &uri, &rename).await;
 
@@ -536,7 +536,7 @@ mod tests {
         let annex = app.create("/api/environments", &environment("Annexe")).await;
         let uri = format!("/api/environments/{}", workshop["id"]);
         let model =
-            json!({ "brand": "Bambu Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
+            json!({ "brand": "Bolt Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
         let model = app.create("/api/machine-models", &model).await;
         let mut machines = Vec::new();
 
@@ -556,7 +556,7 @@ mod tests {
         let mut versions = Vec::new();
 
         for (name, environments) in [("Desk", vec![&workshop]), ("Floor", vec![&annex, &workshop])] {
-            let product = json!({ "category": { "name": "Lamp" }, "collection": { "name": "Ondra" }, "name": name });
+            let product = json!({ "category": { "name": "Lamp" }, "collection": { "name": "Orbit" }, "name": name });
             let product = app.create("/api/products", &product).await;
             let versions_uri = format!("/api/products/{}/versions", product["id"]);
 
@@ -622,22 +622,22 @@ mod tests {
                 {
                     "kind": "product_version",
                     "id": versions[0].1["id"],
-                    "label": "Lamp Ondra Desk v1",
+                    "label": "Lamp Orbit Desk v1",
                     "parents": [{ "kind": "product", "id": versions[0].0["id"] }],
                     "effect": "deleted",
                     "field": "environment_id",
                     "takes": [
-                        { "kind": "product", "id": versions[0].0["id"], "label": "Lamp Ondra Desk", "parents": [] },
+                        { "kind": "product", "id": versions[0].0["id"], "label": "Lamp Orbit Desk", "parents": [] },
                         {
                             "kind": "product_variant",
                             "id": variants[1]["id"],
-                            "label": "OND-LAM-DES-L",
+                            "label": "ORB-LAM-DES-L",
                             "parents": desk_parents,
                         },
                         {
                             "kind": "product_variant",
                             "id": variants[0]["id"],
-                            "label": "OND-LAM-DES-M",
+                            "label": "ORB-LAM-DES-M",
                             "parents": desk_parents,
                         },
                     ],
@@ -645,7 +645,7 @@ mod tests {
                 {
                     "kind": "product_version",
                     "id": versions[2].1["id"],
-                    "label": "Lamp Ondra Floor v2",
+                    "label": "Lamp Orbit Floor v2",
                     "parents": [{ "kind": "product", "id": versions[2].0["id"] }],
                     "effect": "deleted",
                     "field": "environment_id",
@@ -665,7 +665,7 @@ mod tests {
                 &json!([{
                     "kind": "product_version",
                     "id": versions[2].1["id"],
-                    "label": "Lamp Ondra Floor v2",
+                    "label": "Lamp Orbit Floor v2",
                     "parents": [{ "kind": "product", "id": versions[2].0["id"] }],
                 }])
             ),
@@ -734,7 +734,7 @@ mod tests {
         let uri = format!("/api/environments/{environment_id}");
         let annex = app.create("/api/environments", &environment("Annexe")).await;
         let model =
-            json!({ "brand": "Bambu Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
+            json!({ "brand": "Bolt Lab", "name": "P1S", "power_consumption": "200", "average_lifetime": "78840000" });
         let model = app.create("/api/machine-models", &model).await;
         let machine = json!({
             "nickname": "Bambi",

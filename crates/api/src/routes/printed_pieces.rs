@@ -23,7 +23,7 @@ type PrintedPiecePage = Page<PrintedPieceResponse>;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 pub struct PrintedPieceResponse {
     pub id: PrintedPieceId,
-    /// Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`.
+    /// Unique among pieces: the product, the piece and the size, such as `ORBIT-SOCLE-M`.
     pub reference: NonBlank,
     /// The version shown and printed, one of the piece's own.
     pub current_version: PrintedPieceVersionRecord,
@@ -658,17 +658,17 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_piece_keeps_every_version_and_a_copy_shares_its_file_until_replaced(pool: PgPool) {
         let app = TestApp::new(pool);
-        let file = app.upload_file("ONDRA-SOCLE-M.3mf", MODEL).await;
+        let file = app.upload_file("ORBIT-SOCLE-M.3mf", MODEL).await;
 
         let piece = create(
             &app,
-            &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle", "file_id": file }),
+            &json!({ "reference": "ORBIT-SOCLE-M", "description": "Socle", "file_id": file }),
         )
         .await;
 
         let first = piece["current_version"].clone();
 
-        assert_eq!(piece["reference"], "ONDRA-SOCLE-M");
+        assert_eq!(piece["reference"], "ORBIT-SOCLE-M");
         assert_eq!(
             (
                 &first["printed_piece_id"],
@@ -877,7 +877,7 @@ mod tests {
         let profile_item = json!({
             "kind": "print_profile",
             "id": profile["id"],
-            "label": "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+            "label": "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
             "parents": [
                 { "kind": "printed_piece", "id": piece["id"] },
                 { "kind": "printed_piece_version", "id": v1["id"] },
@@ -886,7 +886,7 @@ mod tests {
         let line_item = json!({
             "kind": "recipe_line",
             "id": line["id"],
-            "label": format!("Lamp Ondra Desk v1 · {sku} · DESK-FOOT"),
+            "label": format!("Lamp Orbit Desk v1 · {sku} · DESK-FOOT"),
             "parents": [
                 { "kind": "product", "id": product["id"] },
                 { "kind": "product_version", "id": version["id"] },
@@ -1040,19 +1040,19 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_piece_refuses_a_taken_reference_a_missing_file_and_another_piece_s_version(pool: PgPool) {
         let app = TestApp::new(pool);
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle" })).await;
-        let other = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR" })).await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-M", "description": "Socle" })).await;
+        let other = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR" })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let other_version = &other["current_version"]["id"];
 
         for (new, status, code) in [
             (
-                json!({ "reference": "ONDRA-SOCLE-M" }),
+                json!({ "reference": "ORBIT-SOCLE-M" }),
                 StatusCode::CONFLICT,
                 "name_taken",
             ),
             (
-                json!({ "reference": "ONDRA-SOCLE-L", "file_id": 0 }),
+                json!({ "reference": "ORBIT-SOCLE-L", "file_id": 0 }),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "unknown_reference",
             ),
@@ -1064,7 +1064,7 @@ mod tests {
 
         for (patch, status, code) in [
             (
-                json!({ "reference": "ONDRA-ABAT-JOUR" }),
+                json!({ "reference": "ORBIT-ABAT-JOUR" }),
                 StatusCode::CONFLICT,
                 "name_taken",
             ),
@@ -1138,7 +1138,7 @@ mod tests {
     async fn a_file_a_version_gives_up_stays_available(pool: PgPool) {
         let app = TestApp::new(pool);
         let file = app.upload_file("socle.3mf", MODEL).await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-S", "file_id": file })).await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-S", "file_id": file })).await;
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = &piece["current_version"];
         let second = add_version(&app, &uri, &json!({})).await;
@@ -1269,7 +1269,7 @@ mod tests {
     /// Creates the machine model `name`, checking it is created, and returns its identifier.
     async fn create_machine_model(app: &TestApp, name: &str) -> Value {
         let body =
-            json!({ "brand": "Bambu Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
+            json!({ "brand": "Bolt Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
         let (status, model) = app.json("POST", "/api/machine-models", &body).await;
 
         assert_eq!(status, StatusCode::CREATED, "{model}");
@@ -1282,7 +1282,7 @@ mod tests {
         let app = TestApp::new(pool);
         let p1s = create_machine_model(&app, "P1S").await;
         let k2 = create_machine_model(&app, "K2").await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
         let profiles_uri = format!("{piece_uri}/versions/{}/profiles", piece["current_version"]["id"]);
 
@@ -1378,7 +1378,7 @@ mod tests {
         let app = TestApp::new(pool);
         let p1s = create_machine_model(&app, "P1S").await;
         let k2 = create_machine_model(&app, "K2").await;
-        let piece = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
+        let piece = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = piece["current_version"]["id"].clone();
         let profiles_uri = |version: &Value| format!("{piece_uri}/versions/{version}/profiles");
@@ -1442,10 +1442,10 @@ mod tests {
     async fn a_copy_takes_only_the_parts_asked_for(pool: PgPool) {
         let app = TestApp::new(pool);
         let p1s = create_machine_model(&app, "P1S").await;
-        let file = app.upload_file("ONDRA-SOCLE-M.3mf", MODEL).await;
+        let file = app.upload_file("ORBIT-SOCLE-M.3mf", MODEL).await;
         let piece = create(
             &app,
-            &json!({ "reference": "ONDRA-SOCLE-M", "description": "Socle", "file_id": file }),
+            &json!({ "reference": "ORBIT-SOCLE-M", "description": "Socle", "file_id": file }),
         )
         .await;
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
@@ -1499,8 +1499,8 @@ mod tests {
         let app = TestApp::new(pool);
         let p1s = create_machine_model(&app, "P1S").await;
         let k2 = create_machine_model(&app, "K2").await;
-        let socle = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
-        let shade = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR" })).await;
+        let socle = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
+        let shade = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR" })).await;
         let socle_uri = format!("/api/printed-pieces/{}", socle["id"]);
         let second = add_version(&app, &socle_uri, &json!({})).await;
         let profile = |machine_model: &Value| {
@@ -1539,9 +1539,9 @@ mod tests {
         assert_eq!(
             named,
             [
-                json!(["ONDRA-ABAT-JOUR", 1]),
-                json!(["ONDRA-SOCLE-M", 1]),
-                json!(["ONDRA-SOCLE-M", 2])
+                json!(["ORBIT-ABAT-JOUR", 1]),
+                json!(["ORBIT-SOCLE-M", 1]),
+                json!(["ORBIT-SOCLE-M", 2])
             ]
         );
         assert_eq!(
@@ -1568,8 +1568,8 @@ mod tests {
     async fn profiles_reject_invalid_values_and_other_pieces_versions(pool: PgPool) {
         let app = TestApp::new(pool);
         let p1s = create_machine_model(&app, "P1S").await;
-        let socle = create(&app, &json!({ "reference": "ONDRA-SOCLE-M" })).await;
-        let abat_jour = create(&app, &json!({ "reference": "ONDRA-ABAT-JOUR-M" })).await;
+        let socle = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
+        let abat_jour = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR-M" })).await;
         let profiles_uri = format!(
             "/api/printed-pieces/{}/versions/{}/profiles",
             socle["id"], socle["current_version"]["id"]

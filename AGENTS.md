@@ -31,6 +31,8 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
   for unlikely situations, such as edits from two tabs at once, guard only what could corrupt stored data and
   accept a display that catches up later.
 - Name things precisely, after what they are in the domain (`machine_models`, `power_consumption`).
+- Tests, example data, documentation, issues and pull requests use neutral, made-up names, such as the collection
+  Orbit or the environment Lodge: never the brand's products or places, nor a real brand standing for any supplier.
 - [The architecture](docs/ARCHITECTURE.md) records decisions, not code: change it only when a decision changes, and
   describe the decision rather than the types or signatures that implement it, which doc comments carry. Otherwise
   it changes with every refactor and trails the code.

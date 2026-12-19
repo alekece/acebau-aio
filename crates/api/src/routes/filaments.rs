@@ -477,10 +477,10 @@ mod tests {
         let app = TestApp::new(pool);
         let pla_matte = filament_kind(&app, "PLA Matte").await;
         let cafe =
-            json!({ "brand": " Elegoo ", "kind": { "name": "PLA Matte" }, "colour": "Café", "shade": "#6F4E37" });
+            json!({ "brand": " Extrudo ", "kind": { "name": "PLA Matte" }, "colour": "Café", "shade": "#6F4E37" });
         let created = create(&app, cafe).await;
 
-        assert_eq!(created["brand"], "Elegoo");
+        assert_eq!(created["brand"], "Extrudo");
         assert_eq!(
             created["kind_id"], pla_matte,
             "a kind given by name is found among the filament kinds"
@@ -491,7 +491,7 @@ mod tests {
 
         create(
             &app,
-            json!({ "brand": "Bambu Lab", "kind": { "id": pla_matte }, "colour": "Blanc", "shade": "#ffffff" }),
+            json!({ "brand": "Bolt Lab", "kind": { "id": pla_matte }, "colour": "Blanc", "shade": "#ffffff" }),
         )
         .await;
 
@@ -504,7 +504,7 @@ mod tests {
             .collect();
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(brands, ["Bambu Lab", "Elegoo"]);
+        assert_eq!(brands, ["Bolt Lab", "Extrudo"]);
 
         let uri = format!("/api/filaments/{}", created["id"]);
         let (status, updated) = app
@@ -553,12 +553,12 @@ mod tests {
         let tpu = filament_kind(&app, "TPU").await;
         let created = create(
             &app,
-            json!({ "brand": "Elegoo", "kind": { "id": petg }, "colour": "Café", "shade": "#6f4e37" }),
+            json!({ "brand": "Extrudo", "kind": { "id": petg }, "colour": "Café", "shade": "#6f4e37" }),
         )
         .await;
         create(
             &app,
-            json!({ "brand": "Elegoo", "kind": { "id": pla }, "colour": "Café", "shade": "#6f4e37" }),
+            json!({ "brand": "Extrudo", "kind": { "id": pla }, "colour": "Café", "shade": "#6f4e37" }),
         )
         .await;
         let kind_uri = format!("{}/entries/{petg}", app.referential("filament_kind").await);
@@ -602,7 +602,7 @@ mod tests {
                 .iter()
                 .map(|filament| (filament["brand"].clone(), filament["kind_id"].clone()))
                 .collect::<Vec<_>>(),
-            [(json!("Elegoo"), Value::Null), (json!("Elegoo"), Value::Null)],
+            [(json!("Extrudo"), Value::Null), (json!("Extrudo"), Value::Null)],
             "two filaments left alike once their kind is cleared are kept"
         );
     }
@@ -619,10 +619,10 @@ mod tests {
         }
 
         for (brand, kind, colour, shade) in [
-            ("Elegoo", "PLA Matte", "Café", "#6f4e37"),
-            ("Elegoo", "PLA Matte", "Blanc", "#ffffff"),
-            ("Bambu Lab", "PLA Matte", "Blanc", "#ffffff"),
-            ("Bambu Lab", "PETG", "Blanc", "#f5f5f5"),
+            ("Extrudo", "PLA Matte", "Café", "#6f4e37"),
+            ("Extrudo", "PLA Matte", "Blanc", "#ffffff"),
+            ("Bolt Lab", "PLA Matte", "Blanc", "#ffffff"),
+            ("Bolt Lab", "PETG", "Blanc", "#f5f5f5"),
         ] {
             create(
                 &app,
@@ -634,7 +634,7 @@ mod tests {
         let (status, brands) = app.get("/api/filaments/brands").await;
 
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(brands, json!([{ "name": "Bambu Lab" }, { "name": "Elegoo" }]));
+        assert_eq!(brands, json!([{ "name": "Bolt Lab" }, { "name": "Extrudo" }]));
 
         let (status, colours) = app.get("/api/filaments/colours").await;
 
@@ -655,13 +655,13 @@ mod tests {
         let pla = json!({ "name": "PLA" });
 
         for body in [
-            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café" }),
+            json!({ "brand": "Extrudo", "kind": pla, "colour": "Café" }),
             json!({ "brand": " ", "kind": pla, "colour": "Café", "shade": "#6f4e37" }),
-            json!({ "brand": "Elegoo", "colour": "Café", "shade": "#6f4e37" }),
-            json!({ "brand": "Elegoo", "kind": "PLA", "colour": "Café", "shade": "#6f4e37" }),
-            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "café" }),
-            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "#6f4e3" }),
-            json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "#6f4e37", "note": "" }),
+            json!({ "brand": "Extrudo", "colour": "Café", "shade": "#6f4e37" }),
+            json!({ "brand": "Extrudo", "kind": "PLA", "colour": "Café", "shade": "#6f4e37" }),
+            json!({ "brand": "Extrudo", "kind": pla, "colour": "Café", "shade": "café" }),
+            json!({ "brand": "Extrudo", "kind": pla, "colour": "Café", "shade": "#6f4e3" }),
+            json!({ "brand": "Extrudo", "kind": pla, "colour": "Café", "shade": "#6f4e37", "note": "" }),
         ] {
             let (status, error) = app.json("POST", "/api/filaments", &body).await;
 
@@ -681,14 +681,14 @@ mod tests {
             .json(
                 "POST",
                 "/api/filaments",
-                &json!({ "brand": "Elegoo", "kind": { "id": wood["id"] }, "colour": "Café", "shade": "#6f4e37" }),
+                &json!({ "brand": "Extrudo", "kind": { "id": wood["id"] }, "colour": "Café", "shade": "#6f4e37" }),
             )
             .await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "unknown_reference", "a kind must be a filament kind");
 
-        let cafe = json!({ "brand": "Elegoo", "kind": pla, "colour": "Café", "shade": "#6f4e37" });
+        let cafe = json!({ "brand": "Extrudo", "kind": pla, "colour": "Café", "shade": "#6f4e37" });
         let created = create(&app, cafe.clone()).await;
         let (status, error) = app.json("POST", "/api/filaments", &cafe).await;
 
@@ -710,13 +710,13 @@ mod tests {
         }
     }
 
-    /// Creates « Elegoo PLA Matte Café », checking it is created, and returns it.
+    /// Creates « Extrudo PLA Matte Café », checking it is created, and returns it.
     async fn create_cafe(app: &TestApp) -> Value {
         let kind = filament_kind(app, "PLA Matte").await;
 
         create(
             app,
-            json!({ "brand": "Elegoo", "kind": { "id": kind }, "colour": "Café", "shade": "#6f4e37" }),
+            json!({ "brand": "Extrudo", "kind": { "id": kind }, "colour": "Café", "shade": "#6f4e37" }),
         )
         .await
     }
@@ -734,8 +734,8 @@ mod tests {
     async fn a_filament_has_its_offers_with_their_price_history_and_its_best_price_per_kilogram(pool: PgPool) {
         let app = TestApp::new(pool);
         let cafe = create_cafe(&app).await;
-        let elegoo = create_supplier(&app, "Elegoo").await;
-        let amazon = create_supplier(&app, "Amazon").await;
+        let extrudo = create_supplier(&app, "Extrudo").await;
+        let allshop = create_supplier(&app, "Allshop").await;
         let filament_uri = format!("/api/filaments/{}", cafe["id"]);
         let offers_uri = format!("{filament_uri}/offers");
 
@@ -743,7 +743,7 @@ mod tests {
 
         let mut offers = Vec::new();
 
-        for (supplier, lot_price) in [(&elegoo, "14.39"), (&amazon, "16.99")] {
+        for (supplier, lot_price) in [(&extrudo, "14.39"), (&allshop, "16.99")] {
             let body = json!({ "supplier_id": supplier, "lot_price": lot_price, "link": "https://example.com/cafe" });
             let (status, offer) = app.json("POST", &offers_uri, &body).await;
 
@@ -764,14 +764,14 @@ mod tests {
         );
         assert_eq!(list["records"][0], read);
 
-        let (_, elegoo_offers) = app.get(&format!("/api/suppliers/{elegoo}/offers")).await;
+        let (_, extrudo_offers) = app.get(&format!("/api/suppliers/{extrudo}/offers")).await;
 
-        assert_eq!(elegoo_offers.as_array().unwrap().len(), 1);
-        assert_eq!(elegoo_offers[0]["item_name"], "Elegoo PLA Matte Café");
-        assert_eq!(elegoo_offers[0]["lot_price"], "14.39");
+        assert_eq!(extrudo_offers.as_array().unwrap().len(), 1);
+        assert_eq!(extrudo_offers[0]["item_name"], "Extrudo PLA Matte Café");
+        assert_eq!(extrudo_offers[0]["lot_price"], "14.39");
 
-        let amazon_uri = format!("{offers_uri}/{}", offers[1]["id"]);
-        let (status, cheaper) = app.json("PATCH", &amazon_uri, &json!({ "lot_price": "13.99" })).await;
+        let allshop_uri = format!("{offers_uri}/{}", offers[1]["id"]);
+        let (status, cheaper) = app.json("PATCH", &allshop_uri, &json!({ "lot_price": "13.99" })).await;
 
         assert_eq!(status, StatusCode::OK, "{cheaper}");
 
@@ -794,7 +794,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::NO_CONTENT);
         assert_eq!(
-            app.get(&format!("/api/suppliers/{elegoo}/offers")).await.1,
+            app.get(&format!("/api/suppliers/{extrudo}/offers")).await.1,
             json!([]),
             "deleting a filament deletes its offers"
         );
@@ -807,15 +807,15 @@ mod tests {
         let kind = filament_kind(&app, "PLA Matte").await;
         let blanc = create(
             &app,
-            json!({ "brand": "Elegoo", "kind": { "id": kind }, "colour": "Blanc", "shade": "#ffffff" }),
+            json!({ "brand": "Extrudo", "kind": { "id": kind }, "colour": "Blanc", "shade": "#ffffff" }),
         )
         .await;
-        let elegoo = create_supplier(&app, "Elegoo").await;
+        let extrudo = create_supplier(&app, "Extrudo").await;
         let offers_uri = format!("/api/filaments/{}/offers", cafe["id"]);
 
         for body in [
-            json!({ "supplier_id": elegoo, "lot_price": "-1" }),
-            json!({ "supplier_id": elegoo }),
+            json!({ "supplier_id": extrudo, "lot_price": "-1" }),
+            json!({ "supplier_id": extrudo }),
         ] {
             let (status, error) = app.json("POST", &offers_uri, &body).await;
 
@@ -827,7 +827,7 @@ mod tests {
             .json(
                 "POST",
                 "/api/filaments/999999/offers",
-                &json!({ "supplier_id": elegoo, "lot_price": "1" }),
+                &json!({ "supplier_id": extrudo, "lot_price": "1" }),
             )
             .await;
 
@@ -838,7 +838,7 @@ mod tests {
             .json(
                 "POST",
                 &offers_uri,
-                &json!({ "supplier_id": elegoo, "lot_price": "14.39" }),
+                &json!({ "supplier_id": extrudo, "lot_price": "14.39" }),
             )
             .await;
         let offer_uri = format!("{offers_uri}/{}", created["id"]);
@@ -853,7 +853,7 @@ mod tests {
         );
         assert_eq!(error["code"], "invalid_input");
 
-        let (status, error) = app.json("PATCH", &offer_uri, &json!({ "brand": "Elegoo" })).await;
+        let (status, error) = app.json("PATCH", &offer_uri, &json!({ "brand": "Extrudo" })).await;
 
         assert_eq!(
             status,
@@ -890,11 +890,11 @@ mod tests {
         let cafe = create_cafe(&app).await;
         let other = create(
             &app,
-            json!({ "brand": "Elegoo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
+            json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
         )
         .await;
         let cafe_uri = format!("/api/filaments/{}", cafe["id"]);
-        let supplier = create_supplier(&app, "Amazon").await;
+        let supplier = create_supplier(&app, "Allshop").await;
         let offer = app
             .create(
                 &format!("{cafe_uri}/offers"),
@@ -918,7 +918,7 @@ mod tests {
                 {
                     "kind": "offer",
                     "id": offer["id"],
-                    "label": "Elegoo PLA Matte Café · Amazon",
+                    "label": "Extrudo PLA Matte Café · Allshop",
                     "parents": [{ "kind": "filament", "id": cafe["id"] }],
                     "effect": "deleted",
                     "takes": [],
@@ -926,7 +926,7 @@ mod tests {
                 {
                     "kind": "recipe_line",
                     "id": line["id"],
-                    "label": format!("Lamp Ondra Desk v1 · {} · DESK-FOOT", variant["sku"].as_str().unwrap()),
+                    "label": format!("Lamp Orbit Desk v1 · {} · DESK-FOOT", variant["sku"].as_str().unwrap()),
                     "parents": [
                         { "kind": "product", "id": product["id"] },
                         { "kind": "product_version", "id": version["id"] },
@@ -961,11 +961,11 @@ mod tests {
         let cafe = create_cafe(&app).await;
         let pearl = create(
             &app,
-            json!({ "brand": "Elegoo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
+            json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
         )
         .await;
         let cafe_uri = format!("/api/filaments/{}", cafe["id"]);
-        let supplier = create_supplier(&app, "Amazon").await;
+        let supplier = create_supplier(&app, "Allshop").await;
 
         app.create(
             &format!("{cafe_uri}/offers"),

@@ -420,14 +420,14 @@ mod tests {
 
         let unreadable_id = database
             .repository::<PrintedPiece>()
-            .insert(&piece("ONDRA-SOCLE"))
+            .insert(&piece("ORBIT-SOCLE"))
             .await
             .unwrap()
             .id;
 
         let exhausted_id = database
             .repository::<PrintedPiece>()
-            .insert(&piece("ONDRA-ABAT"))
+            .insert(&piece("ORBIT-ABAT"))
             .await
             .unwrap()
             .id;
@@ -486,7 +486,7 @@ mod tests {
                 touched(
                     ItemKind::PrintProfile,
                     catalogue.print_profile,
-                    "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+                    "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
                     &[
                         (ItemKind::PrintedPiece, catalogue.printed_piece),
                         (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),
@@ -497,7 +497,7 @@ mod tests {
                 touched(
                     ItemKind::RecipeLine,
                     catalogue.piece_line,
-                    "Lamp Ondra Desk v1 · DESK-A · DESK-FOOT",
+                    "Lamp Orbit Desk v1 · DESK-A · DESK-FOOT",
                     &[
                         (ItemKind::Product, catalogue.product),
                         (ItemKind::ProductVersion, catalogue.product_version),

@@ -478,7 +478,7 @@ mod tests {
     /// A machine model of `power` W lasting `lifetime` printing hours, maintained for `maintenance` € a year.
     fn machine_model(power: u32, lifetime: u32, maintenance: u32) -> MachineModel {
         MachineModel {
-            brand: NonBlank::new("Bambu Lab").unwrap(),
+            brand: NonBlank::new("Bolt Lab").unwrap(),
             name: NonBlank::new("P1S").unwrap(),
             power_consumption: Positive::new(Power::from_watts(power)).unwrap(),
             average_lifetime: Positive::new(Time::from_hours(lifetime)).unwrap(),
@@ -489,7 +489,7 @@ mod tests {
     /// An environment with electricity at `electricity` €/kWh, `usage` and `fixed` € of costs a month.
     fn environment(electricity: Decimal, usage: Decimal, fixed: u32) -> Environment {
         Environment {
-            name: NonBlank::new("Local Lorient").unwrap(),
+            name: NonBlank::new("Local Lodge").unwrap(),
             electricity_price: NonNegative::new(PricePerEnergy::from_euros_per_kilowatt_hour(electricity)).unwrap(),
             usage: Percentage::new(Scalar::from_number(usage)).unwrap(),
             fixed_costs: Some(
@@ -520,14 +520,14 @@ mod tests {
     fn hourly_cost_adds_the_machine_and_its_share_of_the_fixed_costs() {
         let bambi = machine(549, 45, 0);
         let p1s = machine_model(110, 21_900, 55);
-        let lorient = environment(dec!(0.21), dec!(0.35), 450);
+        let lodge = environment(dec!(0.21), dec!(0.35), 450);
         let overhead = Settings::default().overhead_rate;
 
-        let shared = expanded(bambi.clone(), p1s.clone(), lorient.clone(), 2)
+        let shared = expanded(bambi.clone(), p1s.clone(), lodge.clone(), 2)
             .hourly_cost(overhead)
             .and_then(|cost| cost.carried())
             .unwrap();
-        let alone = expanded(bambi.clone(), p1s.clone(), lorient, 1)
+        let alone = expanded(bambi.clone(), p1s.clone(), lodge, 1)
             .hourly_cost(overhead)
             .and_then(|cost| cost.carried())
             .unwrap();
@@ -695,9 +695,9 @@ mod tests {
     async fn accessors_insert_update_and_read_expanded_machines(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P1S', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) \
-             VALUES ('Lorient', 0.2, 0.5, 20)",
+             VALUES ('Lodge', 0.2, 0.5, 20)",
         )
         .execute(&pool)
         .await
@@ -710,7 +710,7 @@ mod tests {
 
         assert_eq!(inserted.entity.nickname, NonBlank::new("Bambi").unwrap());
         assert_eq!(inserted.metadata.machine_model.name, NonBlank::new("P1S").unwrap());
-        assert_eq!(inserted.metadata.environment.name, NonBlank::new("Lorient").unwrap());
+        assert_eq!(inserted.metadata.environment.name, NonBlank::new("Lodge").unwrap());
 
         let patch = MachinePatch {
             nickname: Some(NonBlank::new("Pool machine").unwrap()),
@@ -771,9 +771,9 @@ mod tests {
     async fn deleting_a_machine_touches_nothing(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P1S', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) \
-             VALUES ('Lorient', 0.2, 0.5, 20)",
+             VALUES ('Lodge', 0.2, 0.5, 20)",
         )
         .execute(&pool)
         .await
@@ -802,8 +802,8 @@ mod tests {
     async fn expanded_machines_are_read_by_their_ids_and_page_by_page(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1); \
-             INSERT INTO environments (name, electricity_price, usage, labour_rate) VALUES ('Lorient', 0.2, 0.5, 20)",
+             VALUES ('Bolt Lab', 'P1S', 1, 1); \
+             INSERT INTO environments (name, electricity_price, usage, labour_rate) VALUES ('Lodge', 0.2, 0.5, 20)",
         )
         .execute(&pool)
         .await
@@ -872,7 +872,7 @@ mod tests {
         let mut places = Vec::new();
 
         // Each expanded row keeps the same machine count when another machine is deleted.
-        for city in ["Brest", "Lorient", "Rennes"] {
+        for city in ["Bramble", "Lodge", "Ridge"] {
             let place = database
                 .repository::<Environment>()
                 .insert(

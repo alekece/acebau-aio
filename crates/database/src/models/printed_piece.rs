@@ -32,7 +32,7 @@ pub struct PrintedPieceId(pub i64);
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 #[patch(attribute(doc = "The fields of a printed piece to change; a field left out keeps its value."))]
 pub struct PrintedPiece {
-    /// Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`.
+    /// Unique among pieces: the product, the piece and the size, such as `ORBIT-SOCLE-M`.
     #[patch(attribute(cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -424,7 +424,7 @@ mod tests {
         let profile = touched(
             ItemKind::PrintProfile,
             catalogue.print_profile,
-            "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+            "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
             &[
                 (ItemKind::PrintedPiece, catalogue.printed_piece),
                 (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),
@@ -455,7 +455,7 @@ mod tests {
                 touched(
                     ItemKind::RecipeLine,
                     catalogue.piece_line,
-                    "Lamp Ondra Desk v1 · DESK-A · DESK-FOOT",
+                    "Lamp Orbit Desk v1 · DESK-A · DESK-FOOT",
                     &[
                         (ItemKind::Product, catalogue.product),
                         (ItemKind::ProductVersion, catalogue.product_version),

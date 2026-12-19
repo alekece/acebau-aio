@@ -9,7 +9,7 @@ type NewMachine = components['schemas']['Machine'];
 const LIST = '/machines?tab=machines';
 
 const environment = {
-	name: 'Local Lorient',
+	name: 'Local Lodge',
 	electricity_price: '0.21',
 	usage: '0.35',
 	fixed_costs: '5400',
@@ -17,7 +17,7 @@ const environment = {
 };
 
 const model = {
-	brand: 'Bambu Lab',
+	brand: 'Bolt Lab',
 	name: 'P1S',
 	power_consumption: '110',
 	average_lifetime: '78840000',
@@ -150,7 +150,7 @@ test('lists machines with their model and environment, sorting, search and pages
 
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toHaveText(
-		/Bambi\s*Bambu Lab P1S\s*Disponible\s*0,4\smm\s*Local Lorient/
+		/Bambi\s*Bolt Lab P1S\s*Disponible\s*0,4\smm\s*Local Lodge/
 	);
 	await expect(page.getByText(/Données d'exemple/)).toHaveCount(0);
 
@@ -184,7 +184,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 
 	await dialog.locator('#machine-name').fill('Bambi');
 	await dialog.locator('#machine-model').click();
-	await page.getByRole('option', { name: 'Bambu Lab P1S' }).click();
+	await page.getByRole('option', { name: 'Bolt Lab P1S' }).click();
 	await dialog.locator('#machine-environment').click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 	await dialog.locator('#machine-nozzle').fill('0.6');
@@ -281,7 +281,7 @@ test('model and environment pages list their machines, and their lists count the
 	await expect(rows(page).filter({ hasText: 'H2D' }).getByRole('cell').nth(4)).toHaveText('1');
 
 	await page.goto('/machines?tab=environments');
-	await expect(rows(page).filter({ hasText: 'Local Lorient' }).getByRole('cell').nth(5)).toHaveText(
+	await expect(rows(page).filter({ hasText: 'Local Lodge' }).getByRole('cell').nth(5)).toHaveText(
 		'2'
 	);
 
@@ -294,7 +294,7 @@ test('model and environment pages list their machines, and their lists count the
 
 	await expect(page.getByRole('columnheader', { name: 'Environnement' })).toBeVisible();
 	await expect(attached).toHaveCount(2);
-	await expect(attached.first()).toHaveText(/Bambi\s*Local Lorient\s*0,4\smm\s*Disponible/);
+	await expect(attached.first()).toHaveText(/Bambi\s*Local Lodge\s*0,4\smm\s*Disponible/);
 	await page.getByPlaceholder('Rechercher…').fill('atelier');
 	await expect(attached).toHaveCount(1);
 	await expect(attached.first()).toContainText('Krakken');
@@ -302,7 +302,7 @@ test('model and environment pages list their machines, and their lists count the
 	await page.goto('/machines/environments/1');
 	await expect(page.getByRole('columnheader', { name: 'Modèle' })).toBeVisible();
 	await expect(attached).toHaveCount(2);
-	await expect(attached.last()).toHaveText(/Vieille\s*Bambu Lab H2D/);
+	await expect(attached.last()).toHaveText(/Vieille\s*Bolt Lab H2D/);
 	await changeState(page, attached.last(), 'En panne');
 	await expect.poll(async () => (await readMachine(api, 3)).state).toBe('broken');
 
@@ -318,12 +318,12 @@ test('deleting an environment without a replacement deletes its machines and pro
 	await seedMachines(
 		api,
 		[machine('Bambi'), machine('Krakken'), machine('Ailleurs', { environment_id: 2 })],
-		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }]
+		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120'] }]
 	);
 
 	await page.goto('/machines?tab=environments');
 	await rows(page)
-		.filter({ hasText: 'Local Lorient' })
+		.filter({ hasText: 'Local Lodge' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
 
@@ -333,7 +333,7 @@ test('deleting an environment without a replacement deletes its machines and pro
 	await expect(listed).toHaveText([
 		'Machine Bambi',
 		'Machine Krakken',
-		'Version de produit Lampe Ondra Mira v1 1 élément lié'
+		'Version de produit Lampe Orbit Mono v1 1 élément lié'
 	]);
 	await expect(confirmation.getByRole('link', { name: 'Bambi' })).toHaveAttribute(
 		'href',
@@ -343,7 +343,7 @@ test('deleting an environment without a replacement deletes its machines and pro
 		'target',
 		'_blank'
 	);
-	await expect(confirmation.getByRole('link', { name: 'Lampe Ondra Mira v1' })).toHaveAttribute(
+	await expect(confirmation.getByRole('link', { name: 'Lampe Orbit Mono v1' })).toHaveAttribute(
 		'href',
 		'/products/1?version=1'
 	);
@@ -353,13 +353,13 @@ test('deleting an environment without a replacement deletes its machines and pro
 	);
 
 	await confirmation
-		.getByRole('button', { name: 'Voir ce que Lampe Ondra Mira v1 emporte' })
+		.getByRole('button', { name: 'Voir ce que Lampe Orbit Mono v1 emporte' })
 		.click();
-	await expect(listed.nth(3)).toHaveText('Produit Lampe Ondra Mira');
+	await expect(listed.nth(3)).toHaveText('Produit Lampe Orbit Mono');
 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	await expect(rows(page).filter({ hasText: 'Local Lodge' })).toHaveCount(0);
 	expect(created(await api.GET('/api/products')).records).toHaveLength(0);
 	await page.getByRole('tab', { name: 'Machines' }).click();
 	await expect(rows(page)).toHaveCount(1);
@@ -373,12 +373,12 @@ test('deleting an environment with a replacement moves its machines and product 
 	await seedMachines(
 		api,
 		[machine('Bambi')],
-		[{ category: 'Lampe', collection: 'Ondra', name: 'Mira', prices: ['120'] }]
+		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120'] }]
 	);
 
 	await page.goto('/machines?tab=environments');
 	await rows(page)
-		.filter({ hasText: 'Local Lorient' })
+		.filter({ hasText: 'Local Lodge' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
 
@@ -389,7 +389,7 @@ test('deleting an environment with a replacement moves its machines and product 
 	await confirmation.getByLabel('Remplacer par').click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 
-	await expect(listed).toHaveText(['Machine Bambi', 'Version de produit Lampe Ondra Mira v1']);
+	await expect(listed).toHaveText(['Machine Bambi', 'Version de produit Lampe Orbit Mono v1']);
 	await expect(confirmation.getByRole('link', { name: 'Bambi' })).not.toHaveCSS(
 		'text-decoration-line',
 		'line-through'
@@ -400,7 +400,7 @@ test('deleting an environment with a replacement moves its machines and product 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	expect(new URL((await deletion).url()).searchParams.get('replacement_id')).toBe('2');
 
-	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	await expect(rows(page).filter({ hasText: 'Local Lodge' })).toHaveCount(0);
 	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Atelier maison']);
 	expect((await allMachines(api)).map((item) => item.environment_id)).toEqual([2]);
 	expect(
@@ -418,7 +418,7 @@ test('a replacement deleted meanwhile changes nothing and the confirmation reads
 
 	await page.goto('/machines?tab=environments');
 	await rows(page)
-		.filter({ hasText: 'Local Lorient' })
+		.filter({ hasText: 'Local Lodge' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
 
@@ -443,7 +443,7 @@ test('a replacement deleted meanwhile changes nothing and the confirmation reads
 		'text-decoration-line',
 		'line-through'
 	);
-	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Local Lorient']);
+	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Local Lodge']);
 	expect((await allMachines(api)).map((item) => item.nickname)).toEqual(['Bambi']);
 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
@@ -459,7 +459,7 @@ test('deleting a model lists the machines and print profiles deleted with it', a
 	await seedMachines(api, [machine('Bambi'), machine('Ailleurs', { machine_model_id: 2 })]);
 
 	const piece1 = created(
-		await api.POST('/api/printed-pieces', { body: { reference: 'ONDRA-SOCLE-M' } })
+		await api.POST('/api/printed-pieces', { body: { reference: 'ORBIT-SOCLE-M' } })
 	);
 	const v2 = created(
 		await api.POST('/api/printed-pieces/{printed_piece_id}/versions', {
@@ -509,7 +509,7 @@ test('deleting a model lists the machines and print profiles deleted with it', a
 
 	await expect(
 		confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') })
-	).toHaveText(['Machine Bambi', "Profil d'impression ONDRA-SOCLE-M v2 · Bambu Lab P1S · 0.4 mm"]);
+	).toHaveText(['Machine Bambi', "Profil d'impression ORBIT-SOCLE-M v2 · Bolt Lab P1S · 0.4 mm"]);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'P1S' })).toHaveCount(0);
@@ -768,10 +768,10 @@ test('a late list of what a deletion touches never shows in a deletion asked aft
 
 	await confirmation.getByRole('button', { name: 'Annuler' }).click();
 	await rows(page)
-		.filter({ hasText: 'Local Lorient' })
+		.filter({ hasText: 'Local Lodge' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
-	await expect(confirmation).toContainText('Supprimer Local Lorient ?');
+	await expect(confirmation).toContainText('Supprimer Local Lodge ?');
 	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeEnabled();
 
 	const listed = page.waitForResponse((response) =>
@@ -780,11 +780,11 @@ test('a late list of what a deletion touches never shows in a deletion asked aft
 
 	release();
 	await listed;
-	await expect(confirmation).toContainText('Supprimer Local Lorient ?');
+	await expect(confirmation).toContainText('Supprimer Local Lodge ?');
 	await expect(confirmation).not.toContainText('Bambi');
 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
-	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	await expect(rows(page).filter({ hasText: 'Local Lodge' })).toHaveCount(0);
 	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Atelier maison']);
 	expect((await allMachines(api)).map((item) => item.nickname)).toEqual(['Bambi']);
 });
@@ -803,7 +803,7 @@ test('a save in flight never delays the lists it does not change', async ({ page
 	await page.getByRole('link', { name: 'Machines' }).first().click();
 	await page.getByRole('tab', { name: 'Environnements' }).click();
 
-	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toBeVisible();
+	await expect(rows(page).filter({ hasText: 'Local Lodge' })).toBeVisible();
 	await expect(rows(page).filter({ hasText: 'Atelier maison' })).toBeVisible();
 
 	save.release();
@@ -894,7 +894,7 @@ test('a held machine save never blocks another machine, its counts or the machin
 
 	// A nickname changes no count, so the counts never wait for it.
 	await expect(count('Atelier maison')).toHaveText('1');
-	await expect(count('Local Lorient')).toHaveText('1');
+	await expect(count('Local Lodge')).toHaveText('1');
 
 	await rows(page).filter({ hasText: 'Atelier maison' }).getByRole('link').click();
 	await expect(page.getByRole('main').getByRole('link', { name: 'Krakken' })).toBeVisible();
@@ -944,9 +944,9 @@ test('a deletion reads its list again when the window regains focus, keeping a m
 
 	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
 
-	await expect(count('Local Lorient')).toHaveText('2');
+	await expect(count('Local Lodge')).toHaveText('2');
 	await rows(page)
-		.filter({ hasText: 'Local Lorient' })
+		.filter({ hasText: 'Local Lodge' })
 		.getByRole('button', { name: 'Supprimer' })
 		.click();
 
@@ -965,7 +965,7 @@ test('a deletion reads its list again when the window regains focus, keeping a m
 	await expect(confirmation).toContainText('Krakken');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(rows(page).filter({ hasText: 'Local Lorient' })).toHaveCount(0);
+	await expect(rows(page).filter({ hasText: 'Local Lodge' })).toHaveCount(0);
 	await expect(count('Atelier maison')).toHaveText('1');
 	await page.getByRole('tab', { name: 'Machines' }).click();
 	await expect(rows(page)).toHaveCount(1);

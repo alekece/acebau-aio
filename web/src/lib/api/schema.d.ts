@@ -1538,9 +1538,9 @@ export interface components {
 			/** @description The items the error is about, for a code that names them. */
 			items?: components['schemas']['Item'][];
 		};
-		/** @description One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour. */
+		/** @description One colour of a brand's range of filament, such as Extrudo PLA Matte Café, unique by brand, kind and colour. */
 		Filament: {
-			/** @description Such as Elegoo. */
+			/** @description Such as Extrudo. */
 			brand: components['schemas']['NonBlank'];
 			/** @description The name of the colour, such as Café. */
 			colour: components['schemas']['NonBlank'];
@@ -1620,7 +1620,7 @@ export interface components {
 			uses: number;
 		};
 		/**
-		 * @description The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,
+		 * @description The name a file is received and downloaded with, such as `ORBIT-SOCLE-M.3mf`: not empty, neither `.` nor `..`,
 		 *     and without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included.
 		 */
 		FileName: string;
@@ -1654,7 +1654,7 @@ export interface components {
 			| {
 					/** @enum {string} */
 					kind: 'printed_piece_model';
-					/** @description What names the piece version to a person, such as `ONDRA-SOCLE-L v1`. */
+					/** @description What names the piece version to a person, such as `ORBIT-SOCLE-L v1`. */
 					label: string;
 					printed_piece_id: components['schemas']['PrintedPieceId'];
 					printed_piece_version_id: components['schemas']['PrintedPieceVersionId'];
@@ -1662,7 +1662,7 @@ export interface components {
 			| {
 					/** @enum {string} */
 					kind: 'product_model';
-					/** @description What names the product version to a person, such as `Lampe Ondra Mira v2`. */
+					/** @description What names the product version to a person, such as `Lampe Orbit Mono v2`. */
 					label: string;
 					product_id: components['schemas']['ProductId'];
 					product_version_id: components['schemas']['ProductVersionId'];
@@ -1670,7 +1670,7 @@ export interface components {
 			| {
 					/** @enum {string} */
 					kind: 'product_attachment';
-					/** @description What names the product version to a person, such as `Lampe Ondra Mira v2`. */
+					/** @description What names the product version to a person, such as `Lampe Orbit Mono v2`. */
 					label: string;
 					product_id: components['schemas']['ProductId'];
 					product_version_id: components['schemas']['ProductVersionId'];
@@ -1758,7 +1758,7 @@ export interface components {
 		 * @description The identifier of a machine.
 		 */
 		MachineId: number;
-		/** @description A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT. */
+		/** @description A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT. */
 		MachineModel: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
 			average_lifetime: components['schemas']['Positive_Time'];
@@ -2300,7 +2300,7 @@ export interface components {
 			last_version_number: number;
 			/** @description How many print profiles its current version has. */
 			profile_count: number;
-			/** @description Unique among pieces: the product, the piece and the size, such as `ONDRA-SOCLE-M`. */
+			/** @description Unique among pieces: the product, the piece and the size, such as `ORBIT-SOCLE-M`. */
 			reference: components['schemas']['NonBlank'];
 		};
 		PrintedPieceResponsePage: {
@@ -2353,7 +2353,7 @@ export interface components {
 			/** @description An entry of the product categories, such as Lampe. */
 			category_id: components['schemas']['ReferentialEntryId'];
 			code?: components['schemas']['Code'] | null;
-			/** @description An entry of the collections, such as Ondra. */
+			/** @description An entry of the collections, such as Orbit. */
 			collection_id: components['schemas']['ReferentialEntryId'];
 			current_version_id?: components['schemas']['ProductVersionId'] | null;
 			/**
@@ -2886,7 +2886,7 @@ export interface components {
 			 */
 			lowest: string;
 		};
-		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
+		/** @description A shop or brand materials and filaments are bought from, such as Loft Depot. */
 		Supplier: {
 			email?: components['schemas']['Email'] | null;
 			/** @description Unique among suppliers. */

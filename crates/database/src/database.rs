@@ -298,24 +298,19 @@ mod tests {
     async fn writes_in_a_callers_transaction_are_undone_with_it(pool: PgPool) {
         let mut database = Database::from(pool);
         let mut transaction = database.begin().await.unwrap();
-        let lorient = environment("Lorient").validate(&Default::default()).unwrap();
+        let lodge = environment("Lodge").validate(&Default::default()).unwrap();
 
-        let id = transaction
-            .repository::<Environment>()
-            .insert(&lorient)
-            .await
-            .unwrap()
-            .id;
+        let id = transaction.repository::<Environment>().insert(&lodge).await.unwrap().id;
 
         // The update begins its own transaction, which becomes a savepoint in the caller's.
         let patch = EnvironmentPatch {
-            name: Some(NonBlank::new("Brest").unwrap()),
+            name: Some(NonBlank::new("Bramble").unwrap()),
             ..Default::default()
         };
 
         let updated = transaction.repository::<Environment>().patch(id, patch).await.unwrap();
 
-        assert_eq!(updated.data.name, NonBlank::new("Brest").unwrap());
+        assert_eq!(updated.data.name, NonBlank::new("Bramble").unwrap());
 
         transaction.rollback().await.unwrap();
 
@@ -327,8 +322,8 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_future_that_must_be_send_writes_through_a_transaction_and_its_savepoint(pool: PgPool) {
         let mut database = Database::from(pool);
-        let lorient = environment("Lorient").validate(&Default::default()).unwrap();
-        let brest = environment("Brest").validate(&Default::default()).unwrap();
+        let lodge = environment("Lodge").validate(&Default::default()).unwrap();
+        let bramble = environment("Bramble").validate(&Default::default()).unwrap();
 
         let task = send({
             let mut database = database.clone();
@@ -336,11 +331,11 @@ mod tests {
             async move {
                 let mut transaction = database.begin().await?;
 
-                transaction.repository::<Environment>().insert(&lorient).await?;
+                transaction.repository::<Environment>().insert(&lodge).await?;
 
                 let mut savepoint = transaction.begin().await?;
 
-                savepoint.repository::<Environment>().insert(&brest).await?;
+                savepoint.repository::<Environment>().insert(&bramble).await?;
                 savepoint.commit().await?;
                 transaction.commit().await
             }
@@ -355,17 +350,17 @@ mod tests {
                 .iter()
                 .map(|record| record.data.name.clone())
                 .collect::<Vec<_>>(),
-            [NonBlank::new("Brest").unwrap(), NonBlank::new("Lorient").unwrap()]
+            [NonBlank::new("Bramble").unwrap(), NonBlank::new("Lodge").unwrap()]
         );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_handle_reads_and_writes_the_values_of_the_type_it_is_asked_for(pool: PgPool) {
         let mut database = Database::from(pool);
-        let lorient = environment("Lorient").validate(&Default::default()).unwrap();
+        let lodge = environment("Lodge").validate(&Default::default()).unwrap();
 
         let patch = EnvironmentPatch {
-            name: Some(NonBlank::new("Brest").unwrap()),
+            name: Some(NonBlank::new("Bramble").unwrap()),
             ..Default::default()
         };
 
@@ -374,7 +369,7 @@ mod tests {
 
             async move {
                 let mut transaction = database.begin().await?;
-                let id = transaction.repository::<Environment>().insert(&lorient).await?.id;
+                let id = transaction.repository::<Environment>().insert(&lodge).await?.id;
 
                 transaction.repository::<Environment>().patch(id, patch).await?;
                 transaction.commit().await?;
@@ -384,9 +379,9 @@ mod tests {
         });
 
         let id = task.await.unwrap();
-        let brest = database.repository::<Environment>().fetch_by_id(id).await.unwrap();
+        let bramble = database.repository::<Environment>().fetch_by_id(id).await.unwrap();
 
-        assert_eq!(brest.data.name, NonBlank::new("Brest").unwrap());
+        assert_eq!(bramble.data.name, NonBlank::new("Bramble").unwrap());
         assert_eq!(database.repository::<Environment>().count().await.unwrap(), 1);
         assert!(database.view::<FilamentBrand>().fetch_all().await.unwrap().is_empty());
         assert_eq!(
@@ -404,7 +399,7 @@ mod tests {
         let mut database = Database::from(pool);
         let mut ids = Vec::new();
 
-        for name in ["Lorient", "Brest", "Vannes"] {
+        for name in ["Lodge", "Bramble", "Valley"] {
             let entity = environment(name).validate(&Default::default()).unwrap();
 
             ids.push(database.repository::<Environment>().insert(&entity).await.unwrap().id);
@@ -416,7 +411,7 @@ mod tests {
         assert_eq!(
             read.iter().map(|record| record.id).collect::<Vec<_>>(),
             [ids[0], ids[2]],
-            "Lorient then Vannes, ordered by name"
+            "Lodge then Valley, ordered by name"
         );
     }
 
@@ -492,17 +487,17 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_repeatable_read_transaction_counts_and_scans_the_same_values(pool: PgPool) {
         let mut database = Database::from(pool.clone());
-        let lorient = environment("Lorient").validate(&Default::default()).unwrap();
-        let brest = environment("Brest").validate(&Default::default()).unwrap();
+        let lodge = environment("Lodge").validate(&Default::default()).unwrap();
+        let bramble = environment("Bramble").validate(&Default::default()).unwrap();
 
-        database.repository::<Environment>().insert(&lorient).await.unwrap();
+        database.repository::<Environment>().insert(&lodge).await.unwrap();
 
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
         let total = transaction.repository::<Environment>().count().await.unwrap();
 
         Database::from(pool)
             .repository::<Environment>()
-            .insert(&brest)
+            .insert(&bramble)
             .await
             .unwrap();
 

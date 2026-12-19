@@ -19,7 +19,7 @@ pub enum FileNameError {
     InvalidCharacter(char),
 }
 
-/// The name a file is received and downloaded with, such as `ONDRA-SOCLE-M.3mf`: not empty, neither `.` nor `..`,
+/// The name a file is received and downloaded with, such as `ORBIT-SOCLE-M.3mf`: not empty, neither `.` nor `..`,
 /// and without slash, backslash or control character. It keeps the text exactly, surrounding whitespace included.
 #[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
@@ -113,8 +113,8 @@ mod tests {
     #[test]
     fn file_names_keep_their_text_and_reject_paths_and_control_characters() {
         assert_eq!(
-            FileName::new(" Ondra socle M.3mf").unwrap().as_str(),
-            " Ondra socle M.3mf"
+            FileName::new(" Orbit socle M.3mf").unwrap().as_str(),
+            " Orbit socle M.3mf"
         );
         assert_eq!(FileName::new(""), Err(FileNameError::Empty));
         assert_eq!(FileName::new(".."), Err(FileNameError::Directory));

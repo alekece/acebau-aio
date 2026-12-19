@@ -47,7 +47,7 @@ test('filters by name, type, unused and duplicates, and sums all uploads', async
 
 	created(
 		await api.POST('/api/printed-pieces', {
-			body: { reference: 'ONDRA-SOCLE', file_id: model }
+			body: { reference: 'ORBIT-SOCLE', file_id: model }
 		})
 	);
 
@@ -84,7 +84,7 @@ test('edits name and type on the file page and lists its uses', async ({ page, a
 	const model = await upload(api, 'socle.3mf', 'model-bytes');
 	const piece = created(
 		await api.POST('/api/printed-pieces', {
-			body: { reference: 'ONDRA-SOCLE', file_id: model }
+			body: { reference: 'ORBIT-SOCLE', file_id: model }
 		})
 	);
 
@@ -94,7 +94,7 @@ test('edits name and type on the file page and lists its uses', async ({ page, a
 	await expect(page).toHaveURL(new RegExp(`/files/${model}$`));
 	await expect(page.getByRole('heading', { name: 'socle.3mf' })).toBeVisible();
 	await expect(rows(page)).toHaveCount(1);
-	await expect(rows(page).first()).toContainText('ONDRA-SOCLE v1');
+	await expect(rows(page).first()).toContainText('ORBIT-SOCLE v1');
 	await expect(rows(page).first()).toContainText('Modèle 3D de pièce');
 
 	await page.locator('#file-name').fill('socle-v2.3mf');
@@ -108,7 +108,7 @@ test('edits name and type on the file page and lists its uses', async ({ page, a
 	await expect(page.locator('#file-name')).toHaveValue('socle-v2.3mf');
 	await expect(page.locator('#file-kind')).toContainText('Fichier');
 
-	await rows(page).first().getByRole('link', { name: 'ONDRA-SOCLE v1' }).click();
+	await rows(page).first().getByRole('link', { name: 'ORBIT-SOCLE v1' }).click();
 	await expect(page).toHaveURL(new RegExp(`/components/pieces/${piece.id}$`));
 });
 
@@ -117,7 +117,7 @@ test('confirms deletion with the file uses and detaches them', async ({ page, ap
 	await upload(api, 'socle-copie.3mf', 'shared-bytes');
 	const piece = created(
 		await api.POST('/api/printed-pieces', {
-			body: { reference: 'ONDRA-SOCLE', file_id: model }
+			body: { reference: 'ORBIT-SOCLE', file_id: model }
 		})
 	);
 
@@ -128,7 +128,7 @@ test('confirms deletion with the file uses and detaches them', async ({ page, ap
 
 	const confirmation = page.getByRole('alertdialog');
 	await expect(confirmation).toContainText('socle.3mf');
-	await expect(confirmation).toContainText('ONDRA-SOCLE v1');
+	await expect(confirmation).toContainText('ORBIT-SOCLE v1');
 	await expect(confirmation).toContainText('Modèle 3D de pièce');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
@@ -271,7 +271,7 @@ test('picker filters by format, search and type, pins imports first, and support
 	);
 	const product = created(
 		await api.POST('/api/products', {
-			body: { category: { name: 'Lampe' }, collection: { name: 'Ondra' } }
+			body: { category: { name: 'Lampe' }, collection: { name: 'Orbit' } }
 		})
 	);
 

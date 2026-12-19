@@ -1,4 +1,4 @@
--- Products, named by their category, their collection and an optional name of their own, such as « Lampe Ondra Mira ».
+-- Products, named by their category, their collection and an optional name of their own, such as « Lampe Orbit Mono ».
 -- The category is an entry of the product categories and the collection an entry of the collections. A product's name
 -- has a code for SKUs, unique among products. Products of one category and collection are told apart by their name, of
 -- which only one may be missing.

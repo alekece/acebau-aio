@@ -106,10 +106,10 @@ mod tests {
 
     #[test]
     fn non_blank_text_is_trimmed_and_neither_blank_nor_holding_nul() {
-        assert_eq!(NonBlank::new("  Local Lorient ").unwrap().as_str(), "Local Lorient");
+        assert_eq!(NonBlank::new("  Local Lodge ").unwrap().as_str(), "Local Lodge");
         assert_eq!(NonBlank::new(" \t "), Err(NonBlankError::Blank));
         assert_eq!(
-            NonBlank::new("Local\0Lorient"),
+            NonBlank::new("Local\0Lodge"),
             Err(NonBlankError::InvalidCharacter('\0'))
         );
     }
@@ -126,7 +126,7 @@ mod tests {
             Err(NonBlankError::Blank)
         );
         assert_eq!(
-            NonBlank::try_from_sql("Local\0Lorient".to_owned()),
+            NonBlank::try_from_sql("Local\0Lodge".to_owned()),
             Err(NonBlankError::InvalidCharacter('\0'))
         );
     }

@@ -886,7 +886,7 @@ mod tests {
         .await;
     }
 
-    /// Stores the product Lamp Ondra Floor with two versions, the second current, and returns the first.
+    /// Stores the product Lamp Orbit Floor with two versions, the second current, and returns the first.
     async fn store_floor_versions(database: &mut Database) -> ProductVersionId {
         let environment_id = store_environment(database, "Annexe").await;
         let floor = database
@@ -921,7 +921,7 @@ mod tests {
             Some(untouched),
             ProductVersionId(catalogue.product_version),
             &[
-                touched(ItemKind::Product, catalogue.product, "Lamp Ondra Desk", &[], None),
+                touched(ItemKind::Product, catalogue.product, "Lamp Orbit Desk", &[], None),
                 touched(
                     ItemKind::ProductVariant,
                     catalogue.product_variant,

@@ -395,7 +395,7 @@ mod tests {
     async fn follows_the_repository_contract(pool: PgPool) {
         assert_repository_contract::<Environment, _, _>(
             &mut Database::from(pool),
-            ["Rennes", "Lorient", "Brest"].map(|label| {
+            ["Ridge", "Lodge", "Bramble"].map(|label| {
                 validated(Environment {
                     name: name(label),
                     ..environment(dec!(0.35))
@@ -403,10 +403,10 @@ mod tests {
             }),
             Clone::clone,
             || EnvironmentPatch {
-                name: Some(name("Vannes")),
+                name: Some(name("Valley")),
                 ..Default::default()
             },
-            |row| row.name = name("Vannes"),
+            |row| row.name = name("Valley"),
             |row| &row.name,
         )
         .await;
@@ -417,7 +417,7 @@ mod tests {
         let mut database = Database::from(pool);
         let mut environments = Vec::new();
 
-        for label in ["Atelier", "Annexe", "Vannes"] {
+        for label in ["Atelier", "Annexe", "Valley"] {
             let (new, _) = validated(Environment {
                 name: name(label),
                 ..environment(dec!(0.35))
@@ -432,7 +432,7 @@ mod tests {
 
         let machine_id: i64 = sqlx::query_scalar(
             "WITH model AS (INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1) RETURNING id) \
+             VALUES ('Bolt Lab', 'P1S', 1, 1) RETURNING id) \
              INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
              printed_time) SELECT 'Bambi', id, $1, 0, 400, 0 FROM model RETURNING id",
         )
@@ -511,7 +511,7 @@ mod tests {
             parents,
             takes,
         };
-        let desk_item = item(ItemKind::Product, desk.0, "Lamp Ondra Desk", vec![]);
+        let desk_item = item(ItemKind::Product, desk.0, "Lamp Orbit Desk", vec![]);
         let desk_parents = vec![parent(ItemKind::Product, desk.0)];
         let impacts = database
             .repository::<Environment>()
@@ -529,7 +529,7 @@ mod tests {
             [item(
                 ItemKind::ProductVersion,
                 floor_v2.0,
-                "Lamp Ondra Floor v2",
+                "Lamp Orbit Floor v2",
                 vec![parent(ItemKind::Product, floor.0)]
             )],
             "a current version with versions made elsewhere needs another current version first"
@@ -560,14 +560,14 @@ mod tests {
                 referring(
                     ItemKind::ProductVersion,
                     desk_v1.0,
-                    "Lamp Ondra Desk v1",
+                    "Lamp Orbit Desk v1",
                     desk_parents.clone(),
                     vec![desk_item.clone()],
                 ),
                 referring(
                     ItemKind::ProductVersion,
                     desk_v2.0,
-                    "Lamp Ondra Desk v2",
+                    "Lamp Orbit Desk v2",
                     desk_parents.clone(),
                     vec![
                         desk_item,
@@ -585,7 +585,7 @@ mod tests {
                 referring(
                     ItemKind::ProductVersion,
                     floor_v2.0,
-                    "Lamp Ondra Floor v2",
+                    "Lamp Orbit Floor v2",
                     vec![parent(ItemKind::Product, floor.0)],
                     vec![],
                 ),
