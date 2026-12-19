@@ -4,7 +4,6 @@
 	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import BoxIcon from '@lucide/svelte/icons/box';
 	import { untrack } from 'svelte';
@@ -869,17 +868,9 @@
 					last={shown.record.last_version_number ?? current.number}
 					current={current.number}
 					onchange={chooseVersion}
+					onadd={startVersion}
+					ondelete={askVersionDeletion}
 				/>
-				<IconButton label={m.piece_version_add()} onclick={startVersion}>
-					<PlusIcon />
-				</IconButton>
-				<IconButton
-					label={m.piece_version_delete()}
-					tone="destructive"
-					onclick={askVersionDeletion}
-				>
-					<Trash2Icon />
-				</IconButton>
 			</div>
 			{#if autosave.status === 'failed'}
 				<p class="text-sm text-destructive">

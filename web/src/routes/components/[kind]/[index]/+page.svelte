@@ -2,8 +2,6 @@
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
-	import PlusIcon from '@lucide/svelte/icons/plus';
-	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -1127,24 +1125,13 @@
 					last={piece.lastNumber}
 					current={piece.current.number}
 					onchange={chooseVersion}
-				/>
-				<IconButton
-					label={m.piece_version_add()}
-					onclick={() => {
+					onadd={() => {
 						copyDetails = true;
 						copyProfiles = true;
 						addingVersion = true;
 					}}
-				>
-					<PlusIcon />
-				</IconButton>
-				<IconButton
-					label={m.piece_version_delete()}
-					tone="destructive"
-					onclick={askVersionDeletion}
-				>
-					<Trash2Icon />
-				</IconButton>
+					ondelete={askVersionDeletion}
+				/>
 			{/if}
 		</div>
 		{#if shownAutosave.status === 'failed'}
