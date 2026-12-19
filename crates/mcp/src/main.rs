@@ -42,6 +42,6 @@ async fn main() -> eyre::Result<()> {
     let cli = Cli::parse();
 
     McpServer::new(cli.api_url)?
-        .serve(cli.transport, FilesConfig::json_file_body_limit(cli.max_file_size))
+        .serve(cli.transport, FilesConfig::max_json_upload_bytes(cli.max_file_size))
         .await
 }

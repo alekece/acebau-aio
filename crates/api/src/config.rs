@@ -87,7 +87,7 @@ impl FilesConfig {
     pub const DEFAULT_MAX_FILE_SIZE: &str = "256 MiB";
 
     /// The largest JSON body that can hold the named file, including its base64 encoding and message framing.
-    pub fn json_file_body_limit(max_file_size: DataSize) -> usize {
+    pub fn max_json_upload_bytes(max_file_size: DataSize) -> usize {
         let bytes = crate::multipart::MultipartOptions { limit: max_file_size }.max_file_bytes();
 
         base64::encoded_len(bytes, true)
