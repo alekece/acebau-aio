@@ -7,6 +7,7 @@
 use acebau_database::{Error as DatabaseError, Item, ReplacementError, UniqueViolationKind, models::RecipeLineError};
 use acebau_storage::Error as StorageError;
 use axum::{
+    Extension,
     extract::{
         multipart::{MultipartError, MultipartRejection},
         rejection::{JsonRejection, PathRejection, QueryRejection},
@@ -71,6 +72,13 @@ pub enum ErrorCode {
     /// The browser says a page of another origin sent this request, and the API refuses such requests when they
     /// change data.
     CrossOriginRequest,
+}
+
+impl ErrorCode {
+    /// Whether sending the same request again may succeed.
+    pub fn is_retryable(self) -> bool {
+        self == Self::ConflictRetry
+    }
 }
 
 impl PartialSchema for ErrorCode {
@@ -218,9 +226,10 @@ impl ErrorResponse {
     }
 }
 
+/// The response, which carries its [`ErrorCode`] as an extension.
 impl IntoResponse for ErrorResponse {
     fn into_response(self) -> Response {
-        (self.status, Json(self)).into_response()
+        (self.status, Extension(self.code), Json(self)).into_response()
     }
 }
 

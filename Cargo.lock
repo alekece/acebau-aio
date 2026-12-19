@@ -16,6 +16,7 @@ dependencies = [
  "deranged",
  "derive_more",
  "eyre",
+ "futures-util",
  "http-body-util",
  "percent-encoding",
  "serde",

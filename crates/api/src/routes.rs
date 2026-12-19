@@ -15,6 +15,8 @@ pub mod referentials;
 pub mod settings;
 pub mod suppliers;
 
+use std::time::Duration;
+
 use axum::{Router, extract::DefaultBodyLimit, middleware, routing::get};
 use tower_http::trace::TraceLayer;
 use utoipa::{OpenApi, openapi::OpenApi as OpenApiDocument};
@@ -22,9 +24,11 @@ use utoipa_axum::{router::OpenApiRouter, routes};
 
 use crate::{
     api::{ApiDoc, ApiState},
+    buffered_body::BufferBodyLayer,
     cross_origin::CrossOriginGuard,
     json::Json,
     response::ErrorResponse,
+    retry::{Backoff, RetryPolicy},
 };
 
 /// Every route of the API and its OpenAPI description.
@@ -211,7 +215,8 @@ impl Routes {
         self.0.into_openapi()
     }
 
-    /// The router serving every route over `state`, the OpenAPI document and the shared error answers included.
+    /// The router serving every route over `state`, the OpenAPI document and the shared error answers included. It
+    /// sends a request the database undid to break a deadlock up to three times.
     pub(crate) fn into_router(self, state: ApiState) -> Router {
         let (router, openapi) = self.0.split_for_parts();
 
@@ -219,6 +224,9 @@ impl Routes {
             .route("/api/openapi.json", get(|| async { Json(openapi) }))
             .method_not_allowed_fallback(|| async { ErrorResponse::method_not_allowed() })
             .fallback(|| async { ErrorResponse::not_found() })
+            .layer(
+                RetryPolicy::new(3, Backoff::exponential(Duration::from_millis(20))).layer(BufferBodyLayer::default()),
+            )
             .layer(middleware::from_extractor::<CrossOriginGuard>())
             .layer(TraceLayer::new_for_http())
             .with_state(state)
