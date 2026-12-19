@@ -142,14 +142,8 @@ impl Files {
         let Some(id) = id else {
             return Ok(());
         };
-        let file = transaction
-            .repository::<File>()
-            .lock(id)
-            .await
-            .map_err(|error| match error {
-                Error::NotFound => ErrorResponse::unknown_reference(),
-                other => other.into(),
-            })?;
+
+        let file = transaction.repository::<File>().for_reference(id).await?;
 
         self.require_content(&file).await?;
 

@@ -538,11 +538,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
 
     async fn context(&mut self, _: Option<ProductVersionId>, row: &ProductVersion) -> Result<(), Error> {
         if let Some(id) = row.model_file_id {
-            let file: File = sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR SHARE")
-                .bind(id)
-                .fetch_optional(self.executor())
-                .await?
-                .ok_or(Error::ForeignKeyViolation)?;
+            let file = self.repository::<File>().for_reference(id).await?;
 
             if !file.is_3d_model() {
                 return Err(ProductVersionError::InvalidModel.into());

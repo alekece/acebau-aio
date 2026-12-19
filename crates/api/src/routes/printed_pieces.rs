@@ -599,6 +599,30 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn copying_a_version_does_not_wait_for_another_reference_to_its_file(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let file = app.upload_file("shared.3mf", MODEL).await;
+        let piece = create(&app, &json!({"reference":"A", "file_id":file})).await;
+        let mut other = pool.begin().await.unwrap();
+
+        sqlx::query("SELECT id FROM files WHERE id = $1 FOR KEY SHARE")
+            .bind(file.as_i64().unwrap())
+            .execute(&mut *other)
+            .await
+            .unwrap();
+
+        let uri = format!("/api/printed-pieces/{}/versions", piece["id"]);
+        let body = json!({"copy_from":piece["current_version"]["id"]});
+        let (status, copy) = tokio::time::timeout(Duration::from_secs(2), app.json("POST", &uri, &body))
+            .await
+            .expect("another reference must not block a copy");
+
+        assert_eq!(status, StatusCode::CREATED, "{copy}");
+        assert_eq!(copy["file_id"], file);
+        other.rollback().await.unwrap();
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_piece_attached_after_the_delete_snapshot_keeps_its_model(pool: PgPool) {
         let app = TestApp::new(pool.clone());
         let file = app.upload_file("socle.3mf", MODEL).await;
