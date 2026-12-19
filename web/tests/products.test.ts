@@ -1153,7 +1153,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	const machineModel = created(
 		await api.POST('/api/machine-models', {
 			body: {
-				brand: 'Bambu Lab',
+				brand: 'Bolt Lab',
 				name: 'P1S',
 				power_consumption: '1000',
 				average_lifetime: '36000000',

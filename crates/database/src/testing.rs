@@ -604,7 +604,7 @@ pub(crate) fn referential(label: &str) -> NewReferential {
 pub(crate) async fn store_filaments(database: &mut Database) -> Shade {
     let shade = Shade::new("#cccccc").unwrap();
 
-    for (brand, colour) in [("Polymaker", "Silver"), ("Elegoo", "Pearl")] {
+    for (brand, colour) in [("Plastica", "Silver"), ("Extrudo", "Pearl")] {
         database
             .repository::<Filament>()
             .insert(&NewFilament {
@@ -650,7 +650,7 @@ pub(crate) async fn store_offers(database: &mut Database, offers: &[Offer]) -> V
 
 pub(crate) async fn store_offer_dependencies(database: &mut Database) {
     sqlx::raw_sql(
-        "INSERT INTO suppliers (name) VALUES ('Leroy Merlin'); \
+        "INSERT INTO suppliers (name) VALUES ('Loft Depot'); \
          INSERT INTO materials (name, unit) VALUES ('Câble textile', 'metre')",
     )
     .execute(database.executor())
@@ -673,10 +673,10 @@ pub(crate) struct Catalogue {
     pub(crate) piece_line: i64,
 }
 
-/// Stores a catalogue where the first of each pair of items is used and the second is not: the machine models 1, Bambu
+/// Stores a catalogue where the first of each pair of items is used and the second is not: the machine models 1, Bolt
 /// Lab P1S, and 2, A1; the materials 1, Câble textile in metres, and 2, Box by the piece; the filaments of
-/// [`store_filaments`]; and the suppliers 1, Leroy Merlin, and 2, Amazon. The P1S has the machine Bambi and the print
-/// profile at a 0.4 mm nozzle of the first version of the piece DESK-FOOT. Leroy Merlin offers the material 1 and the
+/// [`store_filaments`]; and the suppliers 1, Loft Depot, and 2, Allshop. The P1S has the machine Bambi and the print
+/// profile at a 0.4 mm nozzle of the first version of the piece DESK-FOOT. Loft Depot offers the material 1 and the
 /// filament 1, and the variant DESK-A of the first version of the product Lamp Orbit Desk takes the material 1 and the
 /// piece printed in the filament 1.
 pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
@@ -719,7 +719,7 @@ pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
     let (machine, print_profile, material_offer, filament_offer, material_line, piece_line) = sqlx::query_as(
         "WITH models AS ( \
              INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1), ('Bambu Lab', 'A1', 1, 1) RETURNING id \
+             VALUES ('Bolt Lab', 'P1S', 1, 1), ('Bolt Lab', 'A1', 1, 1) RETURNING id \
          ), machine AS ( \
              INSERT INTO machines (nickname, machine_model_id, environment_id, purchase_price, nozzle_diameter, \
              printed_time) SELECT 'Bambi', min(id), $1, 0, 400, 0 FROM models RETURNING id \
@@ -727,7 +727,7 @@ pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
              INSERT INTO print_profiles (printed_piece_version_id, machine_model_id, nozzle_diameter, printing_time, \
              filament_mass, pieces_per_plate, quality) SELECT $3, min(id), 400, 1, 1, 1, 1 FROM models RETURNING id \
          ), suppliers AS ( \
-             INSERT INTO suppliers (name) VALUES ('Leroy Merlin'), ('Amazon') RETURNING id \
+             INSERT INTO suppliers (name) VALUES ('Loft Depot'), ('Allshop') RETURNING id \
          ), materials AS ( \
              INSERT INTO materials (name, unit) VALUES ('Câble textile', 'metre'), ('Box', 'piece') RETURNING id \
          ), material_offer AS ( \

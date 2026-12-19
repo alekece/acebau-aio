@@ -17,7 +17,7 @@ const environment = {
 };
 
 const model = {
-	brand: 'Bambu Lab',
+	brand: 'Bolt Lab',
 	name: 'P1S',
 	power_consumption: '110',
 	average_lifetime: '78840000',
@@ -150,7 +150,7 @@ test('lists machines with their model and environment, sorting, search and pages
 
 	await expect(rows(page)).toHaveCount(15);
 	await expect(rows(page).first()).toHaveText(
-		/Bambi\s*Bambu Lab P1S\s*Disponible\s*0,4\smm\s*Local Lodge/
+		/Bambi\s*Bolt Lab P1S\s*Disponible\s*0,4\smm\s*Local Lodge/
 	);
 	await expect(page.getByText(/Données d'exemple/)).toHaveCount(0);
 
@@ -184,7 +184,7 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 
 	await dialog.locator('#machine-name').fill('Bambi');
 	await dialog.locator('#machine-model').click();
-	await page.getByRole('option', { name: 'Bambu Lab P1S' }).click();
+	await page.getByRole('option', { name: 'Bolt Lab P1S' }).click();
 	await dialog.locator('#machine-environment').click();
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 	await dialog.locator('#machine-nozzle').fill('0.6');
@@ -302,7 +302,7 @@ test('model and environment pages list their machines, and their lists count the
 	await page.goto('/machines/environments/1');
 	await expect(page.getByRole('columnheader', { name: 'Modèle' })).toBeVisible();
 	await expect(attached).toHaveCount(2);
-	await expect(attached.last()).toHaveText(/Vieille\s*Bambu Lab H2D/);
+	await expect(attached.last()).toHaveText(/Vieille\s*Bolt Lab H2D/);
 	await changeState(page, attached.last(), 'En panne');
 	await expect.poll(async () => (await readMachine(api, 3)).state).toBe('broken');
 
@@ -509,7 +509,7 @@ test('deleting a model lists the machines and print profiles deleted with it', a
 
 	await expect(
 		confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') })
-	).toHaveText(['Machine Bambi', "Profil d'impression ORBIT-SOCLE-M v2 · Bambu Lab P1S · 0.4 mm"]);
+	).toHaveText(['Machine Bambi', "Profil d'impression ORBIT-SOCLE-M v2 · Bolt Lab P1S · 0.4 mm"]);
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
 	await expect(rows(page).filter({ hasText: 'P1S' })).toHaveCount(0);

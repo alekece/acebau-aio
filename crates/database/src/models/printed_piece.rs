@@ -424,7 +424,7 @@ mod tests {
         let profile = touched(
             ItemKind::PrintProfile,
             catalogue.print_profile,
-            "DESK-FOOT v1 · Bambu Lab P1S · 0.4 mm",
+            "DESK-FOOT v1 · Bolt Lab P1S · 0.4 mm",
             &[
                 (ItemKind::PrintedPiece, catalogue.printed_piece),
                 (ItemKind::PrintedPieceVersion, catalogue.printed_piece_version),

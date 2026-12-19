@@ -8292,7 +8292,7 @@
       },
       "Filament": {
         "type": "object",
-        "description": "One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour.",
+        "description": "One colour of a brand's range of filament, such as Extrudo PLA Matte Café, unique by brand, kind and colour.",
         "required": [
           "brand",
           "colour",
@@ -8301,7 +8301,7 @@
         "properties": {
           "brand": {
             "$ref": "#/components/schemas/NonBlank",
-            "description": "Such as Elegoo."
+            "description": "Such as Extrudo."
           },
           "colour": {
             "$ref": "#/components/schemas/NonBlank",
@@ -8901,7 +8901,7 @@
       },
       "MachineModel": {
         "type": "object",
-        "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
+        "description": "A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT.",
         "required": [
           "brand",
           "name",
@@ -8998,7 +8998,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT.",
+            "description": "A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT.",
             "required": [
               "brand",
               "name",
@@ -12203,7 +12203,7 @@
       },
       "Supplier": {
         "type": "object",
-        "description": "A shop or brand materials and filaments are bought from, such as Leroy Merlin.",
+        "description": "A shop or brand materials and filaments are bought from, such as Loft Depot.",
         "required": [
           "name"
         ],
@@ -12333,7 +12333,7 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A shop or brand materials and filaments are bought from, such as Leroy Merlin.",
+            "description": "A shop or brand materials and filaments are bought from, such as Loft Depot.",
             "required": [
               "name"
             ],

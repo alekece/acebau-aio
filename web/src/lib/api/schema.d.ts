@@ -1538,9 +1538,9 @@ export interface components {
 			/** @description The items the error is about, for a code that names them. */
 			items?: components['schemas']['Item'][];
 		};
-		/** @description One colour of a brand's range of filament, such as Elegoo PLA Matte Café, unique by brand, kind and colour. */
+		/** @description One colour of a brand's range of filament, such as Extrudo PLA Matte Café, unique by brand, kind and colour. */
 		Filament: {
-			/** @description Such as Elegoo. */
+			/** @description Such as Extrudo. */
 			brand: components['schemas']['NonBlank'];
 			/** @description The name of the colour, such as Café. */
 			colour: components['schemas']['NonBlank'];
@@ -1758,7 +1758,7 @@ export interface components {
 		 * @description The identifier of a machine.
 		 */
 		MachineId: number;
-		/** @description A printer model machines are bought as, such as the Bambu Lab H2D. Prices exclude VAT. */
+		/** @description A printer model machines are bought as, such as the Bolt Lab H2D. Prices exclude VAT. */
 		MachineModel: {
 			/** @description The printing hours a machine of this model is expected to last, above 0. */
 			average_lifetime: components['schemas']['Positive_Time'];
@@ -2886,7 +2886,7 @@ export interface components {
 			 */
 			lowest: string;
 		};
-		/** @description A shop or brand materials and filaments are bought from, such as Leroy Merlin. */
+		/** @description A shop or brand materials and filaments are bought from, such as Loft Depot. */
 		Supplier: {
 			email?: components['schemas']['Email'] | null;
 			/** @description Unique among suppliers. */

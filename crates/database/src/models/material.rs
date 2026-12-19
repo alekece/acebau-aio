@@ -438,7 +438,7 @@ mod tests {
                 touched(
                     ItemKind::Offer,
                     catalogue.material_offer,
-                    "Câble textile · Leroy Merlin",
+                    "Câble textile · Loft Depot",
                     &[(ItemKind::Material, 1)],
                     None,
                 ),

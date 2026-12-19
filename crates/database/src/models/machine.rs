@@ -478,7 +478,7 @@ mod tests {
     /// A machine model of `power` W lasting `lifetime` printing hours, maintained for `maintenance` € a year.
     fn machine_model(power: u32, lifetime: u32, maintenance: u32) -> MachineModel {
         MachineModel {
-            brand: NonBlank::new("Bambu Lab").unwrap(),
+            brand: NonBlank::new("Bolt Lab").unwrap(),
             name: NonBlank::new("P1S").unwrap(),
             power_consumption: Positive::new(Power::from_watts(power)).unwrap(),
             average_lifetime: Positive::new(Time::from_hours(lifetime)).unwrap(),
@@ -695,7 +695,7 @@ mod tests {
     async fn accessors_insert_update_and_read_expanded_machines(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P1S', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) \
              VALUES ('Lodge', 0.2, 0.5, 20)",
         )
@@ -771,7 +771,7 @@ mod tests {
     async fn deleting_a_machine_touches_nothing(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P1S', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) \
              VALUES ('Lodge', 0.2, 0.5, 20)",
         )
@@ -802,7 +802,7 @@ mod tests {
     async fn expanded_machines_are_read_by_their_ids_and_page_by_page(pool: PgPool) {
         sqlx::raw_sql(
             "INSERT INTO machine_models (brand, name, power_consumption, average_lifetime) \
-             VALUES ('Bambu Lab', 'P1S', 1, 1); \
+             VALUES ('Bolt Lab', 'P1S', 1, 1); \
              INSERT INTO environments (name, electricity_price, usage, labour_rate) VALUES ('Lodge', 0.2, 0.5, 20)",
         )
         .execute(&pool)

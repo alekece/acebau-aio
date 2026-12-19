@@ -649,7 +649,7 @@ mod tests {
         let materials = store_offers(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
         sqlx::query(
             "INSERT INTO filaments (brand, kind_id, colour, shade) \
-             SELECT 'Elegoo', id, 'Café', '#6f4e37' FROM referential_entries \
+             SELECT 'Extrudo', id, 'Café', '#6f4e37' FROM referential_entries \
              WHERE builtin = 'filament_kind' AND name = 'PLA Matte'",
         )
         .execute(database.executor())
@@ -657,7 +657,7 @@ mod tests {
         .unwrap();
 
         let invalid_shade =
-            sqlx::query("INSERT INTO filaments (brand, colour, shade) VALUES ('Elegoo', 'Blanc', '#FFFFFF')")
+            sqlx::query("INSERT INTO filaments (brand, colour, shade) VALUES ('Extrudo', 'Blanc', '#FFFFFF')")
                 .execute(database.executor())
                 .await;
 

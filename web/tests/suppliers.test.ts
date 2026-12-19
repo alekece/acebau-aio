@@ -8,9 +8,9 @@ type NewSupplier = components['schemas']['Supplier'];
 
 const LIST = '/components?tab=suppliers';
 
-const leroyMerlin = {
-	name: 'Leroy Merlin',
-	website: 'https://leroymerlin.fr',
+const loftDepot = {
+	name: 'Loft Depot',
+	website: 'https://loftdepot.fr',
 	phone: '+33297000000',
 	note: 'Magasin de la Gare'
 };
@@ -55,8 +55,8 @@ function rows(page: Page) {
 
 test('lists suppliers with sorting, search and pages of 15 rows', async ({ page, api }) => {
 	await addSuppliers(api, [
-		leroyMerlin,
-		{ name: 'Packhelp', email: 'contact@packhelp.fr' },
+		loftDepot,
+		{ name: 'Parcelbox', email: 'contact@parcelbox.fr' },
 		...Array.from({ length: 15 }, (_, index) => ({
 			name: `Grossiste ${String(index + 1).padStart(2, '0')}`
 		}))
@@ -72,7 +72,7 @@ test('lists suppliers with sorting, search and pages of 15 rows', async ({ page,
 
 	await page.getByRole('button', { name: 'Nom' }).click();
 	await page.getByRole('button', { name: 'Nom' }).click();
-	await expect(rows(page).first()).toContainText('Packhelp');
+	await expect(rows(page).first()).toContainText('Parcelbox');
 
 	await page.getByPlaceholder('Rechercher…').fill('02 97');
 	await expect(rows(page)).toHaveCount(1);
@@ -81,7 +81,7 @@ test('lists suppliers with sorting, search and pages of 15 rows', async ({ page,
 
 	await rows(page).first().getByRole('cell').nth(1).click();
 	await expect(page).toHaveURL(/\/components\/suppliers\/1$/);
-	await expect(page.getByRole('heading', { name: 'Leroy Merlin' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Loft Depot' })).toBeVisible();
 	await expect(page.locator('#supplier-phone')).toHaveValue('02 97 00 00 00');
 });
 
@@ -98,15 +98,15 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 
 	const dialog = page.getByRole('dialog');
 
-	await dialog.locator('#supplier-name').fill('Leroy Merlin');
+	await dialog.locator('#supplier-name').fill('Loft Depot');
 	await dialog.locator('#supplier-phone').pressSequentially('0297000000');
 	await expect(dialog.locator('#supplier-phone')).toHaveValue('02 97 00 00 00');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/suppliers\/1$/);
-	await expect(page.getByRole('heading', { name: 'Leroy Merlin' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Loft Depot' })).toBeVisible();
 	expect(saved[0]).toEqual({
-		name: 'Leroy Merlin',
+		name: 'Loft Depot',
 		website: null,
 		email: null,
 		phone: '02 97 00 00 00',
@@ -117,7 +117,7 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 
 	const email = page.locator('#supplier-email');
 
-	await email.fill('contact.leroymerlin.fr');
+	await email.fill('contact.loftdepot.fr');
 	await email.press('Tab');
 	await expect(page.locator('#supplier-email-error')).toBeVisible();
 	expect((await supplier(api, 1)).email).toBeNull();
@@ -126,20 +126,20 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 	await page.locator('#supplier-note').press('Tab');
 	await expect.poll(async () => (await supplier(api, 1)).note).toBe('Magasin de la Gare');
 	expect(saved.at(-1)).toEqual({ note: 'Magasin de la Gare' });
-	await expect(email).toHaveValue('contact.leroymerlin.fr');
+	await expect(email).toHaveValue('contact.loftdepot.fr');
 
-	await email.fill('contact@leroymerlin.fr');
+	await email.fill('contact@loftdepot.fr');
 	await email.press('Tab');
-	await expect.poll(async () => (await supplier(api, 1)).email).toBe('contact@leroymerlin.fr');
+	await expect.poll(async () => (await supplier(api, 1)).email).toBe('contact@loftdepot.fr');
 	await expect(page.locator('#supplier-email-error')).toHaveCount(0);
 
 	await page.reload();
-	await expect(page.locator('#supplier-email')).toHaveValue('contact@leroymerlin.fr');
+	await expect(page.locator('#supplier-email')).toHaveValue('contact@loftdepot.fr');
 	await expect(page.locator('#supplier-phone')).toHaveValue('02 97 00 00 00');
 
 	await page.getByRole('link', { name: 'Fournisseurs' }).click();
 
-	const row = rows(page).filter({ hasText: 'Leroy Merlin' });
+	const row = rows(page).filter({ hasText: 'Loft Depot' });
 
 	await expect(row).toContainText('02 97 00 00 00');
 	await row.getByRole('button', { name: 'Supprimer' }).click();
@@ -164,7 +164,7 @@ test('keeps a rejected international phone number from creating a supplier', asy
 	const phone = dialog.locator('#supplier-phone');
 	const create = dialog.getByRole('button', { name: 'Créer' });
 
-	await dialog.locator('#supplier-name').fill('Leroy Merlin');
+	await dialog.locator('#supplier-name').fill('Loft Depot');
 	await phone.fill('+120255501234');
 	await expect(phone).toHaveValue('+120255501234');
 	await expect(phone).toHaveAttribute('aria-invalid', 'true');
@@ -181,7 +181,7 @@ test('keeps a rejected international phone number from creating a supplier', asy
 });
 
 test('a late supplier save does not replace a material heading', async ({ page, api }) => {
-	await addSuppliers(api, [leroyMerlin]);
+	await addSuppliers(api, [loftDepot]);
 	created(await api.POST('/api/materials', { body: { name: 'Douille E14', unit: 'piece' } }));
 
 	await page.goto('/components/suppliers/1');
@@ -215,7 +215,7 @@ test('a late supplier save does not replace a material heading', async ({ page, 
 });
 
 test('clears an optional field on the page', async ({ page, api }) => {
-	await addSuppliers(api, [leroyMerlin]);
+	await addSuppliers(api, [loftDepot]);
 
 	const saved = savedSuppliers(page);
 
@@ -231,28 +231,28 @@ test('clears an optional field on the page', async ({ page, api }) => {
 });
 
 test('duplicates a supplier through the dialog, then opens the copy', async ({ page, api }) => {
-	await addSuppliers(api, [leroyMerlin]);
+	await addSuppliers(api, [loftDepot]);
 
 	await page.goto(LIST);
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
 
 	const dialog = page.getByRole('dialog');
 
-	await expect(dialog.locator('#supplier-name')).toHaveValue('Leroy Merlin (copie)');
+	await expect(dialog.locator('#supplier-name')).toHaveValue('Loft Depot (copie)');
 	await expect(dialog.locator('#supplier-phone')).toHaveValue('02 97 00 00 00');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/suppliers\/2$/);
-	await expect(page.getByRole('heading', { name: 'Leroy Merlin (copie)' })).toBeVisible();
-	expect(await supplier(api, 2)).toMatchObject({ ...leroyMerlin, name: 'Leroy Merlin (copie)' });
+	await expect(page.getByRole('heading', { name: 'Loft Depot (copie)' })).toBeVisible();
+	expect(await supplier(api, 2)).toMatchObject({ ...loftDepot, name: 'Loft Depot (copie)' });
 });
 
 test('says why a supplier request failed from its error code', async ({ page, api }) => {
-	await addSuppliers(api, [leroyMerlin, { name: 'Weldom' }]);
+	await addSuppliers(api, [loftDepot, { name: 'Workbench' }]);
 
 	await page.goto(LIST);
 	await page.getByRole('button', { name: 'Nouveau fournisseur' }).click();
-	await page.getByRole('dialog').locator('#supplier-name').fill('Weldom');
+	await page.getByRole('dialog').locator('#supplier-name').fill('Workbench');
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
@@ -260,11 +260,11 @@ test('says why a supplier request failed from its error code', async ({ page, ap
 	expect(await suppliers(api)).toHaveLength(2);
 
 	await page.goto('/components/suppliers/1');
-	await page.locator('#supplier-name').fill('Weldom');
+	await page.locator('#supplier-name').fill('Workbench');
 	await page.locator('#supplier-name').press('Tab');
 
 	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
-	await expect(page.getByRole('heading', { name: 'Leroy Merlin' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Loft Depot' })).toBeVisible();
 
 	await page.goto('/components/suppliers/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
