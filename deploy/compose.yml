@@ -30,16 +30,12 @@ services:
     <<: *runtime
     image: ghcr.io/alekece/acebau-api:staging
     environment:
-      ACEBAU_CONFIG: /etc/acebau/config.toml
+      ACEBAU_HOST: 0.0.0.0
+      ACEBAU_PORT: 8080
+      ACEBAU_STORAGE_DIR: /var/lib/acebau/storage
       ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
     volumes:
       - storage:/var/lib/acebau/storage
-      - type: bind
-        source: ${ACEBAU_CONFIG_FILE:-/etc/acebau/config.toml}
-        target: /etc/acebau/config.toml
-        read_only: true
-        bind:
-          create_host_path: false
     healthcheck:
       # Asks the health route for 204 No Content.
       test:
@@ -112,14 +108,12 @@ configs:
       	respond /health 200
       }
 
-# Volumes created outside the stack, which removing it keeps. The Caddy volume holds its certificate authority.
+# Named volumes, created on the first start and kept when the stack stops. The Caddy volume holds its certificate
+# authority.
 volumes:
   database:
-    external: true
     name: ${ACEBAU_DATABASE_VOLUME:-acebau-staging-database}
   storage:
-    external: true
     name: ${ACEBAU_STORAGE_VOLUME:-acebau-staging-storage}
   caddy:
-    external: true
     name: ${ACEBAU_CADDY_VOLUME:-acebau-staging-caddy}

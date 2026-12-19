@@ -9,17 +9,14 @@
 | `ACEBAU_STAGING_HOST` | The host name or IP address the HTTPS certificate is issued for. |
 | `ACEBAU_BIND_ADDRESS` | The address HTTPS listens on. |
 | `ACEBAU_HTTPS_PORT` | Optional: the port HTTPS listens on, 443 by default. |
-| `ACEBAU_CONFIG_FILE` | Optional: the settings file, `/etc/acebau/config.toml` by default. |
 | `ACEBAU_DATABASE_VOLUME` | Optional: the database volume, `acebau-staging-database` by default. |
 | `ACEBAU_STORAGE_VOLUME` | Optional: the stored files' volume, `acebau-staging-storage` by default. |
 | `ACEBAU_CADDY_VOLUME` | Optional: Caddy's volume, `acebau-staging-caddy` by default. |
 
-## External volumes
+## Volumes
+
+Created on the first start under these names, then reused.
 
 - `acebau-staging-database`, or `ACEBAU_DATABASE_VOLUME`: the database.
 - `acebau-staging-storage`, or `ACEBAU_STORAGE_VOLUME`: the content of stored files.
 - `acebau-staging-caddy`, or `ACEBAU_CADDY_VOLUME`: Caddy's data, with its certificate authority.
-
-## Settings file
-
-`/etc/acebau/config.toml`, or `ACEBAU_CONFIG_FILE`: the API's settings, mounted read-only.
