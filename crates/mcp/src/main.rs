@@ -57,6 +57,6 @@ async fn main() -> eyre::Result<()> {
     let cli = Cli::parse();
 
     McpServer::new(cli.api_url)?
-        .serve(cli.transport, cli.max_message_size.get())
+        .serve(cli.transport, cli.max_message_size)
         .await
 }

@@ -1,7 +1,7 @@
 //! Files read from multipart form bodies.
 
 use acebau_database::{Error as DatabaseError, types::FileName};
-use acebau_storage::{Storage, Upload};
+use acebau_storage::Storage;
 use acebau_unit::{DataSize, Decimal};
 use axum::{
     body::Body,
@@ -9,7 +9,7 @@ use axum::{
 };
 use http_body_util::Limited;
 
-use crate::response::ErrorResponse;
+use crate::{files::ReceivedFile, response::ErrorResponse};
 
 /// Room in a form, beyond its file, for multipart headers, boundaries and other fields: 1 MiB.
 const FORM_OVERHEAD: usize = 1024 * 1024;
@@ -22,13 +22,6 @@ pub struct Multipart(Request);
 pub struct MultipartOptions {
     /// The largest file the form may hold.
     pub limit: DataSize,
-}
-
-/// A received file with its name.
-#[derive(Debug)]
-pub struct ReceivedFile {
-    pub name: FileName,
-    pub content: Upload,
 }
 
 impl MultipartOptions {

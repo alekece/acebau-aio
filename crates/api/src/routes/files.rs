@@ -1,35 +1,22 @@
 //! The file library: immutable uploads, their editable metadata and the entities using them.
 
-use std::convert::Infallible;
-
 use acebau_database::{
     Connection, Database, IsolationLevel, Record,
     models::{File, FileField, FileId, FilePatch, FileType},
-    types::FileName,
     views::{FileUse, FileUseFilter},
 };
-use axum::{
-    body::Body,
-    extract::{FromRequestParts, State},
-    http::{HeaderValue, StatusCode, header, request::Parts},
-    response::{IntoResponse, Response},
-};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use tokio_util::io::ReaderStream;
-use utoipa::{
-    PartialSchema, ToSchema,
-    openapi::{
-        ObjectBuilder, RefOr,
-        schema::{Schema, Type},
-    },
-};
+use axum::{extract::State, http::StatusCode};
 
 use crate::{
-    files::{FileDetail, FileUpload, Files, JsonFile, LibraryEntry},
-    json::Json,
+    files::{FileDetail, Files, LibraryEntry},
+    json::{Json, JsonFile},
     path::Path,
     query::Query,
-    response::ErrorResponse,
+    request::file::{FileForm, FileRepr, FileUpload},
+    response::{
+        ErrorResponse,
+        file::{FileContent, FileResponse},
+    },
 };
 
 type FileRecord = Record<File>;
@@ -46,138 +33,6 @@ pub struct ImportQuery {
 pub struct LibraryQuery {
     /// Limits the listing to available files whose format fits this field.
     field: Option<FileField>,
-}
-
-/// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
-const ATTR_CHAR_ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'!')
-    .remove(b'#')
-    .remove(b'$')
-    .remove(b'&')
-    .remove(b'+')
-    .remove(b'-')
-    .remove(b'.')
-    .remove(b'^')
-    .remove(b'_')
-    .remove(b'`')
-    .remove(b'|')
-    .remove(b'~');
-
-/// A multipart form holding one file.
-#[derive(ToSchema)]
-#[expect(dead_code, reason = "only describes the request body")]
-pub struct FileForm {
-    /// The file, sent with its name.
-    #[schema(value_type = String, content_media_type = "application/octet-stream")]
-    file: Vec<u8>,
-}
-
-/// A file's content, downloaded with its name.
-pub struct FileContent {
-    name: FileName,
-    content: tokio::fs::File,
-}
-
-/// The download representation requested by the caller.
-pub enum FileRepr {
-    Binary,
-    Json,
-}
-
-/// A named file to download in the requested representation.
-pub enum FileResponse {
-    Binary(FileContent),
-    Json(JsonFile),
-}
-
-impl FileContent {
-    /// The `Content-Disposition` header downloading the content under its name: as is for clients that read UTF-8,
-    /// with every character outside printable ASCII, quote and backslash replaced by `_` for the others.
-    fn content_disposition(&self) -> HeaderValue {
-        let name = self.name.as_str();
-
-        let fallback: String = name
-            .chars()
-            .map(|character| match character {
-                ' '..='~' if character != '"' && character != '\\' => character,
-                _ => '_',
-            })
-            .collect();
-
-        let encoded = utf8_percent_encode(name, ATTR_CHAR_ESCAPES);
-
-        HeaderValue::try_from(format!(
-            "attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
-        ))
-        .unwrap_or(HeaderValue::from_static("attachment"))
-    }
-}
-
-/// Described as binary content of any type.
-impl PartialSchema for FileContent {
-    fn schema() -> RefOr<Schema> {
-        ObjectBuilder::new()
-            .schema_type(Type::String)
-            .content_media_type("application/octet-stream")
-            .into()
-    }
-}
-
-impl ToSchema for FileContent {}
-
-impl IntoResponse for FileContent {
-    fn into_response(self) -> Response {
-        let headers = [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/octet-stream"),
-            ),
-            (header::CONTENT_DISPOSITION, self.content_disposition()),
-        ];
-
-        (headers, Body::from_stream(ReaderStream::new(self.content))).into_response()
-    }
-}
-
-impl<S: Sync> FromRequestParts<S> for FileRepr {
-    type Rejection = Infallible;
-
-    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
-        let accepts_json = parts
-            .headers
-            .get(header::ACCEPT)
-            .and_then(|value| value.to_str().ok())
-            .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
-
-        Ok(if accepts_json { Self::Json } else { Self::Binary })
-    }
-}
-
-impl FileResponse {
-    /// Prepares the file for download. For JSON, fails if the file exceeds the size limit or cannot be read.
-    async fn from_file(file: FileContent, repr: FileRepr, max_file_bytes: usize) -> Result<Self, ErrorResponse> {
-        match repr {
-            FileRepr::Binary => Ok(Self::Binary(file)),
-            FileRepr::Json => JsonFile::from_file(file.name, file.content, max_file_bytes)
-                .await
-                .map(Self::Json),
-        }
-    }
-}
-
-impl IntoResponse for FileResponse {
-    fn into_response(self) -> Response {
-        let mut response = match self {
-            Self::Binary(file) => file.into_response(),
-            Self::Json(file) => Json(file).into_response(),
-        };
-
-        response
-            .headers_mut()
-            .insert(header::VARY, HeaderValue::from_static("Accept"));
-
-        response
-    }
 }
 
 /// Receives a file, kept with its name.
@@ -242,12 +97,7 @@ pub async fn download_file(
     repr: FileRepr,
 ) -> Result<FileResponse, ErrorResponse> {
     let (file, content) = files.read(file_id).await?;
-    let file = FileContent {
-        name: file.data.name,
-        content,
-    };
-
-    FileResponse::from_file(file, repr, files.max_file_bytes()).await
+    FileResponse::from_file(file.data.name, content, repr, files.max_file_bytes()).await
 }
 
 /// Changes a file's name or library classification, leaving its contents unchanged.

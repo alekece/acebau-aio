@@ -4,6 +4,8 @@
 //! translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
+pub mod file;
+
 use acebau_database::{Error as DatabaseError, Item, ReplacementError, UniqueViolationKind, models::RecipeLineError};
 use acebau_storage::Error as StorageError;
 use axum::{

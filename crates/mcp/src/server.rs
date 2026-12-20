@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, sync::Arc, time::Duration};
+use std::{net::SocketAddr, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -55,7 +55,7 @@ impl McpServer {
 
     /// Serves MCP over `transport`. Over HTTP, it refuses a request addressed to a host the configuration does not
     /// allow or sent from a browser page, which carries an `Origin`. Fails when the HTTP address cannot be listened on.
-    pub async fn serve(self, transport: Transport, max_message_bytes: usize) -> eyre::Result<()> {
+    pub async fn serve(self, transport: Transport, max_message_bytes: NonZeroUsize) -> eyre::Result<()> {
         match transport {
             Transport::Http(config) => {
                 let listener = TcpListener::bind(SocketAddr::new(config.host, config.port)).await?;
@@ -63,7 +63,7 @@ impl McpServer {
 
                 let transport = StreamableHttpServerConfig::default()
                     .with_allowed_hosts(&config.allowed_hosts)
-                    .with_max_request_body_bytes(max_message_bytes)
+                    .with_max_request_body_bytes(max_message_bytes.get())
                     .enforce_origin_validation();
 
                 // Ends the open event streams too, which would otherwise keep the server from stopping.
@@ -90,7 +90,7 @@ impl McpServer {
                     .await?;
             }
             Transport::Stdio => {
-                let transport = AsyncRwTransport::new(stdin(), stdout()).with_max_line_length(max_message_bytes);
+                let transport = AsyncRwTransport::new(stdin(), stdout()).with_max_line_length(max_message_bytes.get());
 
                 self.0.serve(transport).await?.waiting().await?;
             }

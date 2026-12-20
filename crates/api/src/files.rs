@@ -12,21 +12,13 @@ use acebau_database::{
     types::FileName,
     views::FileListing,
 };
-use acebau_storage::{Error as StorageError, Storage, StorageKey};
+use acebau_storage::{Error as StorageError, Storage, StorageKey, Upload};
 use acebau_unit::{DataSize, Decimal};
-use axum::{
-    body::to_bytes,
-    extract::{FromRef, FromRequest, Request},
-    http::header,
-};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
-use http_body_util::LengthLimitError;
 use time::OffsetDateTime;
-use tokio::{fs::File as StoredFile, io::AsyncReadExt};
 
 use crate::{
     FilesConfig,
-    multipart::{Multipart, MultipartOptions, ReceivedFile},
+    request::{file::FileUpload, multipart::MultipartOptions},
     response::ErrorResponse,
 };
 
@@ -40,18 +32,11 @@ pub struct Files {
     multipart: MultipartOptions,
 }
 
-/// The formats in which the API accepts file uploads.
-pub enum FileUpload {
-    Multipart(Multipart),
-    Json(JsonFile),
-}
-
-/// A file's name and base64-encoded content.
-#[derive(serde::Deserialize, serde::Serialize, utoipa::ToSchema)]
-pub struct JsonFile {
-    name: FileName,
-    #[schema(content_encoding = "base64", content_media_type = "application/octet-stream")]
-    content: String,
+/// A received file with its name.
+#[derive(Debug)]
+pub struct ReceivedFile {
+    pub name: FileName,
+    pub content: Upload,
 }
 
 /// A library entry, including whether another available upload has the same contents.
@@ -92,9 +77,7 @@ impl Files {
             FileUpload::Json(file) => file,
         };
 
-        let bytes = STANDARD
-            .decode(file.content)
-            .map_err(|_| ErrorResponse::invalid_input().with_context("the file content is not base64"))?;
+        let (name, bytes) = file.into_bytes()?;
 
         if bytes.len() > self.max_file_bytes() {
             return Err(ErrorResponse::file_too_large());
@@ -103,10 +86,7 @@ impl Files {
         let mut content = self.storage.upload()?;
         content.write(&bytes).await?;
 
-        Ok(ReceivedFile {
-            name: file.name,
-            content,
-        })
+        Ok(ReceivedFile { name, content })
     }
 
     /// The largest file accepted by the API in bytes.
@@ -313,74 +293,5 @@ impl Files {
             .ok_or_else(ErrorResponse::not_found)?;
 
         Ok((file, content))
-    }
-}
-
-impl<S: Send + Sync> FromRequest<S> for FileUpload
-where
-    Files: FromRef<S>,
-{
-    type Rejection = ErrorResponse;
-
-    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
-        let is_json = request
-            .headers()
-            .get(header::CONTENT_TYPE)
-            .and_then(|value| value.to_str().ok())
-            .and_then(|value| value.split(';').next())
-            .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"));
-
-        if is_json {
-            JsonFile::from_request(request, state).await.map(Self::Json)
-        } else {
-            Multipart::from_request(request, state).await.map(Self::Multipart)
-        }
-    }
-}
-
-impl JsonFile {
-    /// Reads a stored file for a JSON response, up to the API's configured size limit.
-    pub async fn from_file(name: FileName, file: StoredFile, limit: usize) -> Result<Self, ErrorResponse> {
-        let mut content = Vec::new();
-
-        file.take((limit as u64).saturating_add(1))
-            .read_to_end(&mut content)
-            .await
-            .map_err(StorageError::from)?;
-
-        if content.len() > limit {
-            return Err(ErrorResponse::file_too_large());
-        }
-
-        Ok(Self {
-            name,
-            content: STANDARD.encode(content),
-        })
-    }
-}
-
-impl<S: Send + Sync> FromRequest<S> for JsonFile
-where
-    Files: FromRef<S>,
-{
-    type Rejection = ErrorResponse;
-
-    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
-        let files = Files::from_ref(state);
-        // Allow space for the name and JSON framing in addition to the encoded bytes.
-        let limit = base64::encoded_len(files.max_file_bytes(), true)
-            .unwrap_or(usize::MAX)
-            .saturating_add(1024 * 1024);
-
-        let body = to_bytes(request.into_body(), limit).await.map_err(|error| {
-            if std::error::Error::source(&error).is_some_and(|source| source.is::<LengthLimitError>()) {
-                ErrorResponse::file_too_large()
-            } else {
-                ErrorResponse::invalid_input().with_context("the request body could not be read")
-            }
-        })?;
-
-        serde_json::from_slice(&body)
-            .map_err(|_| ErrorResponse::invalid_input().with_context("the request body is not a JSON file"))
     }
 }

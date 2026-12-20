@@ -3,7 +3,7 @@ use std::net::IpAddr;
 use clap::{Args, Subcommand};
 
 /// How MCP clients reach the server.
-#[derive(Subcommand, Clone)]
+#[derive(Subcommand)]
 pub enum Transport {
     /// Serves MCP over Streamable HTTP at `/mcp` until the process is asked to stop.
     Http(HttpConfig),
@@ -12,7 +12,7 @@ pub enum Transport {
 }
 
 /// How the MCP server listens over HTTP.
-#[derive(Args, Clone)]
+#[derive(Args)]
 pub struct HttpConfig {
     /// Address to listen on.
     // Loopback by default: the server has no authentication yet.
