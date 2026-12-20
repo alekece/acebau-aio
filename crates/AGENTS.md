@@ -50,6 +50,9 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 
 - Use free functions only where a framework requires them (`main`, Axum handlers) and in tests. Put behavior on
   the type that owns the data, a trait or an extension trait.
+- Inline a function or method called from a single place, unless its name tells what its body does not.
+- Import the items a module uses instead of writing their path at each use; rename one with `as` when two names
+  collide.
 - Name variables for the values they hold. Group related statements; use blank lines around control flow, after
   `let` groups and before return expressions, except when the expression stands alone. A `let` whose value is a
   multi-line call chain or block stands alone, with a blank line before and after.
@@ -59,6 +62,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 - Prefer a function, a method, a trait or a parameterized query to a `macro_rules!`: they keep their types visible.
   A macro stays private to the module that declares it and is used only there, unless it is part of a library's
   public interface.
+- Give a flag or a group of values its own enum or struct rather than a `bool` or a tuple whose meaning only the
+  call site tells.
 - A reusable value type offers the usual traits that make sense for it: comparison, ordering, hashing, display,
   and serialization both ways.
 - A module names its error variants after what happened in its own domain, and groups causes that are the same
