@@ -32,12 +32,20 @@ impl<T: Serialize> IntoResponse for Json<T> {
 }
 
 impl JsonFile {
-    /// A named file with its content encoded in base64.
-    pub fn from_bytes(name: FileName, bytes: &[u8]) -> Self {
+    /// A named file with empty content.
+    pub fn empty(name: FileName) -> Self {
         Self {
             name,
-            content: STANDARD.encode(bytes),
+            content: String::new(),
         }
+    }
+
+    /// Replaces the file's content with these bytes, encoded in base64.
+    #[must_use]
+    pub fn with_bytes(mut self, bytes: &[u8]) -> Self {
+        self.content = STANDARD.encode(bytes);
+
+        self
     }
 
     /// The file's name and decoded bytes. Fails when the content is not valid base64.

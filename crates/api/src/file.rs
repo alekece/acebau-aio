@@ -428,7 +428,7 @@ impl FileContent {
             return Err(ErrorResponse::file_too_large());
         }
 
-        Ok(JsonFile::from_bytes(self.name, &content))
+        Ok(JsonFile::empty(self.name).with_bytes(&content))
     }
 }
 
