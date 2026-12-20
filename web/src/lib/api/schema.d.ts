@@ -3856,7 +3856,7 @@ export interface operations {
 					'application/json': components['schemas']['FileRecord'];
 				};
 			};
-			/** @description The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB */
+			/** @description The file exceeds the configured maximum file size, or the request body exceeds the allowed size for its multipart or JSON representation */
 			413: {
 				headers: {
 					[name: string]: unknown;

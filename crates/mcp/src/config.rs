@@ -68,6 +68,7 @@ impl FromStr for MessageSize {
             .parse::<DataSize>()?
             .canonicalize()
             .map_err(|_| ParseError::Inexact)?;
+
         let bytes = size.value();
 
         if bytes < Decimal::ONE || bytes != bytes.trunc() {

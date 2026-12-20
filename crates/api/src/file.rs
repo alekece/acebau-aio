@@ -119,7 +119,7 @@ impl FileLibrary {
         Ok(Self {
             database,
             storage: Storage::open(&config.storage_dir)?,
-            max_file_size: config.max_file_size,
+            max_file_size: *config.max_file_size,
         })
     }
 

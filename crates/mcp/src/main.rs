@@ -8,7 +8,8 @@ use std::io;
 
 use clap::Parser;
 use eyre::Result;
-use tracing_subscriber::EnvFilter;
+use tracing::Level;
+use tracing_subscriber::{EnvFilter, Layer, filter::filter_fn, layer::SubscriberExt, util::SubscriberInitExt};
 use url::Url;
 
 use crate::{
@@ -36,10 +37,18 @@ async fn main() -> Result<()> {
     color_eyre::install()?;
 
     // Logs go to stderr, which the stdio transport leaves free.
-    tracing_subscriber::fmt()
+    let logs = tracing_subscriber::fmt::layer()
         .with_writer(io::stderr)
-        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")))
-        .init();
+        .with_filter(filter_fn(|metadata| {
+            // Verbose protocol and HTTP client logs can contain complete tool arguments or answers.
+            let target = metadata.target();
+            let logs_mcp_payloads = target.starts_with("rmcp::") || target.starts_with("rmcp_openapi::");
+
+            !logs_mcp_payloads || *metadata.level() <= Level::INFO
+        }))
+        .with_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")));
+
+    tracing_subscriber::registry().with(logs).init();
 
     let cli = Cli::parse();
 

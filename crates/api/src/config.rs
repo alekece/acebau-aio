@@ -78,8 +78,13 @@ pub struct FilesConfig {
     pub storage_dir: PathBuf,
 
     /// The largest file the API receives, 256 MiB by default.
-    #[arg(long, env = "ACEBAU_MAX_FILE_SIZE", default_value = "256 MiB")]
-    pub max_file_size: DataSize,
+    #[arg(
+        long,
+        env = "ACEBAU_MAX_FILE_SIZE",
+        default_value = "256 MiB",
+        value_parser = str::parse::<DataSize>.try_map(NonNegative::new)
+    )]
+    pub max_file_size: NonNegative<DataSize>,
 }
 
 /// How the API uses its database connections; an unset value keeps the database's default.
@@ -161,6 +166,14 @@ mod tests {
         ] {
             assert!(TestApiConfig::parse(&invalid).is_err(), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn the_file_size_limit_cannot_be_negative() {
+        let config = TestApiConfig::parse(&["--max-file-size", "0 B"]).unwrap();
+
+        assert_eq!(*config.files.max_file_size, DataSize::default());
+        assert!(TestApiConfig::parse(&["--max-file-size=-1 B"]).is_err());
     }
 
     #[test]

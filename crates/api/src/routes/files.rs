@@ -42,7 +42,7 @@ pub struct LibraryQuery {
     responses(
         (status = CREATED, description = "The received file", body = FileRecord),
         (status = UNPROCESSABLE_ENTITY, description = "Invalid classification or file name, missing file field, or invalid JSON file content", body = ErrorResponse),
-        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The file exceeds the configured maximum file size, or the request body exceeds the allowed size for its multipart or JSON representation", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]

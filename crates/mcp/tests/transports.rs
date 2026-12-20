@@ -14,7 +14,7 @@ use rmcp::{
 };
 use serde_json::{Value, json};
 use tokio::{
-    io::{AsyncBufReadExt, BufReader, join},
+    io::{AsyncBufReadExt, AsyncReadExt, BufReader, join},
     net::TcpListener,
     process::Command,
     time::timeout,
@@ -127,12 +127,20 @@ async fn a_client_over_stdio_can_transfer_files_and_get_tool_errors() {
             .await
             .unwrap()
             .arg("stdio")
+            .env("RUST_LOG", "info,rmcp::service=trace,rmcp_openapi::http_client=trace")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
 
         let client_io = join(server.stdout.take().unwrap(), server.stdin.take().unwrap());
+        let mut stderr = server.stderr.take().unwrap();
+
+        let logs = tokio::spawn(async move {
+            let mut logs = Vec::new();
+            stderr.read_to_end(&mut logs).await.map(|_| logs)
+        });
 
         let client = ().serve(client_io).await.unwrap();
 
@@ -141,6 +149,12 @@ async fn a_client_over_stdio_can_transfer_files_and_get_tool_errors() {
         client.cancel().await.unwrap();
 
         assert!(server.wait().await.unwrap().success());
+
+        let logs = logs.await.unwrap().unwrap();
+        let logs = String::from_utf8_lossy(&logs);
+
+        assert!(logs.contains("HTTP request completed"));
+        assert!(!logs.contains("/wD+"));
     })
     .await
     .expect("stdio server did not finish in time");

@@ -14,8 +14,7 @@ AI assistant ── MCP ── acebau-mcp ───┘
 
 All Rust code lives under `crates/` in one Cargo workspace.
 
-- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and configuration. With `acebau-mcp`, it is
-  the only crate that knows HTTP.
+- `acebau-api`: the HTTP server. Axum routes, their OpenAPI description and configuration.
 - `acebau-mcp`: the MCP server, a client of the REST API that never reaches the database, so the API's rules,
   validation and errors apply unchanged. [rmcp-openapi](https://gitlab.com/lx-industries/rmcp-openapi) generates
   one tool per operation from the API's OpenAPI description, compiled in rather than fetched, so no tool is written

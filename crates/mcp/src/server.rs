@@ -162,6 +162,7 @@ mod tests {
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
         let server = McpServer::new("http://127.0.0.1:8080".parse().unwrap()).unwrap();
+
         let transport = Transport::Http(HttpConfig {
             host: address.ip(),
             port: address.port(),

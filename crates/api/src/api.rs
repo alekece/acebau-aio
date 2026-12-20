@@ -92,6 +92,8 @@ impl Api {
 mod tests {
     use std::error::Error;
 
+    use acebau_database::types::NonNegative;
+
     use super::*;
     use crate::{DatabaseConfig, FilesConfig};
 
@@ -104,7 +106,7 @@ mod tests {
             database: DatabaseConfig::default(),
             files: FilesConfig {
                 storage_dir: "storage".into(),
-                max_file_size: "1 B".parse().unwrap(),
+                max_file_size: NonNegative::new("1 B".parse().unwrap()).unwrap(),
             },
             overhead_rate: None,
             lifetime_warning: None,

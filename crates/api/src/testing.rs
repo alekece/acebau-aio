@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use acebau_database::Database;
+use acebau_database::{Database, types::NonNegative};
 use axum::{
     Router,
     body::Body,
@@ -31,7 +31,7 @@ impl TestApp {
             database.clone(),
             &FilesConfig {
                 storage_dir: storage_dir.path().to_owned(),
-                max_file_size: "1 KiB".parse().unwrap(),
+                max_file_size: NonNegative::new("1 KiB".parse().unwrap()).unwrap(),
             },
         )
         .unwrap();
