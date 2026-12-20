@@ -3283,6 +3283,11 @@ mod tests {
             json!({ "status": "free", "sku": "ORB-LAM-L-CA" }),
             "a regenerated SKU frees the previous one"
         );
+        assert_eq!(
+            sku_preview(&app, &v2, &l_cafe_uri, Some("{name}")).await.1,
+            json!({ "status": "none" }),
+            "a pattern making a blank SKU makes none"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
