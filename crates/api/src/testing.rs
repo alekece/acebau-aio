@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use acebau_database::Database;
+use acebau_database::{Database, types::NonNegative};
 use axum::{
     Router,
     body::Body,
@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{FilesConfig, api::ApiState, files::Files, routes::Routes};
+use crate::{FilesConfig, api::ApiState, file::FileLibrary, routes::Routes};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
@@ -27,17 +27,17 @@ impl TestApp {
     pub fn new(pool: PgPool) -> Self {
         let storage_dir = TempDir::new().unwrap();
         let database = Database::from(pool);
-        let files = Files::open(
+        let file_library = FileLibrary::open(
             database.clone(),
             &FilesConfig {
                 storage_dir: storage_dir.path().to_owned(),
-                max_file_size: "1 KiB".parse().unwrap(),
+                max_file_size: NonNegative::new("1 KiB".parse().unwrap()).unwrap(),
             },
         )
         .unwrap();
 
         Self {
-            router: Routes::default().into_router(ApiState { database, files }),
+            router: Routes::default().into_router(ApiState { database, file_library }),
             storage_dir,
         }
     }

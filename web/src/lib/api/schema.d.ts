@@ -248,7 +248,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Downloads a file's content, named as the file. */
+		/** Downloads a file with its name. An `Accept: application/json` request receives the content as base64. */
 		get: operations['download_file'];
 		put?: never;
 		post?: never;
@@ -1717,6 +1717,11 @@ export interface components {
 			| 'recipe_line'
 			| 'referential'
 			| 'referential_entry';
+		/** @description A file's name and base64-encoded content. */
+		JsonFile: {
+			content: string;
+			name: components['schemas']['FileName'];
+		};
 		/** @description A library entry, including whether another available upload has the same contents. */
 		LibraryEntry: components['schemas']['FileListing'] & {
 			duplicate: boolean;
@@ -3837,6 +3842,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
+				'application/json': components['schemas']['JsonFile'];
 				'multipart/form-data': components['schemas']['FileForm'];
 			};
 		};
@@ -3850,7 +3856,7 @@ export interface operations {
 					'application/json': components['schemas']['FileRecord'];
 				};
 			};
-			/** @description The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB */
+			/** @description The file exceeds the configured maximum file size, or the request body exceeds the allowed size for its multipart or JSON representation */
 			413: {
 				headers: {
 					[name: string]: unknown;
@@ -3859,7 +3865,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Invalid classification, missing file field or invalid file name */
+			/** @description Invalid classification or file name, missing file field, or invalid JSON file content */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -4025,17 +4031,27 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The file's content, as an attachment with its name */
+			/** @description The file's name and content */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
 					'application/octet-stream': components['schemas']['FileContent'];
+					'application/json': components['schemas']['JsonFile'];
 				};
 			};
 			/** @description No file has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The file exceeds the configured maximum file size for a JSON response */
+			413: {
 				headers: {
 					[name: string]: unknown;
 				};

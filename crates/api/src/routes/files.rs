@@ -3,29 +3,14 @@
 use acebau_database::{
     Connection, Database, IsolationLevel, Record,
     models::{File, FileField, FileId, FilePatch, FileType},
-    types::FileName,
     views::{FileUse, FileUseFilter},
 };
-use axum::{
-    body::Body,
-    extract::State,
-    http::{HeaderValue, StatusCode, header},
-    response::{IntoResponse, Response},
-};
-use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
-use tokio_util::io::ReaderStream;
-use utoipa::{
-    PartialSchema, ToSchema,
-    openapi::{
-        ObjectBuilder, RefOr,
-        schema::{Schema, Type},
-    },
-};
+use axum::{extract::State, http::StatusCode};
 
 use crate::{
-    files::{FileDetail, Files, LibraryEntry},
-    json::Json,
-    multipart::Multipart,
+    file::{FileContent, FileDetail, FileLibrary, FileRepr, FileResponse, FileUpload, LibraryEntry},
+    json::{Json, JsonFile},
+    multipart::FileForm,
     path::Path,
     query::Query,
     response::ErrorResponse,
@@ -47,107 +32,31 @@ pub struct LibraryQuery {
     field: Option<FileField>,
 }
 
-/// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
-const ATTR_CHAR_ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
-    .remove(b'!')
-    .remove(b'#')
-    .remove(b'$')
-    .remove(b'&')
-    .remove(b'+')
-    .remove(b'-')
-    .remove(b'.')
-    .remove(b'^')
-    .remove(b'_')
-    .remove(b'`')
-    .remove(b'|')
-    .remove(b'~');
-
-/// A multipart form holding one file.
-#[derive(ToSchema)]
-#[expect(dead_code, reason = "only describes the request body")]
-pub struct FileForm {
-    /// The file, sent with its name.
-    #[schema(value_type = String, content_media_type = "application/octet-stream")]
-    file: Vec<u8>,
-}
-
-/// A file's content, downloaded with its name.
-pub struct FileContent {
-    name: FileName,
-    content: tokio::fs::File,
-}
-
-impl FileContent {
-    /// The `Content-Disposition` header downloading the content under its name: as is for clients that read UTF-8,
-    /// with every character outside printable ASCII, quote and backslash replaced by `_` for the others.
-    fn content_disposition(&self) -> HeaderValue {
-        let name = self.name.as_str();
-
-        let fallback: String = name
-            .chars()
-            .map(|character| match character {
-                ' '..='~' if character != '"' && character != '\\' => character,
-                _ => '_',
-            })
-            .collect();
-
-        let encoded = utf8_percent_encode(name, ATTR_CHAR_ESCAPES);
-
-        HeaderValue::try_from(format!(
-            "attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
-        ))
-        .unwrap_or(HeaderValue::from_static("attachment"))
-    }
-}
-
-/// Described as binary content of any type.
-impl PartialSchema for FileContent {
-    fn schema() -> RefOr<Schema> {
-        ObjectBuilder::new()
-            .schema_type(Type::String)
-            .content_media_type("application/octet-stream")
-            .into()
-    }
-}
-
-impl ToSchema for FileContent {}
-
-impl IntoResponse for FileContent {
-    fn into_response(self) -> Response {
-        let headers = [
-            (
-                header::CONTENT_TYPE,
-                HeaderValue::from_static("application/octet-stream"),
-            ),
-            (header::CONTENT_DISPOSITION, self.content_disposition()),
-        ];
-
-        (headers, Body::from_stream(ReaderStream::new(self.content))).into_response()
-    }
-}
-
 /// Receives a file, kept with its name.
 #[utoipa::path(
     post,
     path = "/api/files",
     tag = "files",
     params(ImportQuery),
-    request_body(content = FileForm, content_type = "multipart/form-data"),
+    request_body(content((FileForm = "multipart/form-data"), (JsonFile = "application/json"))),
     responses(
         (status = CREATED, description = "The received file", body = FileRecord),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid classification, missing file field or invalid file name", body = ErrorResponse),
-        (status = PAYLOAD_TOO_LARGE, description = "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid classification or file name, missing file field, or invalid JSON file content", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The file exceeds the configured maximum file size, or the request body exceeds the allowed size for its multipart or JSON representation", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn upload_file(
-    State(mut files): State<Files>,
+    State(mut file_library): State<FileLibrary>,
     Query(query): Query<ImportQuery>,
-    form: Multipart,
+    upload: FileUpload,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
-    let file = files.receive(form).await?;
+    let file = file_library.receive(upload).await?;
 
-    Ok((StatusCode::CREATED, Json(files.create(file, query.file_type).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(file_library.create(file, query.file_type).await?),
+    ))
 }
 
 /// Reads the library metadata and content availability of a file.
@@ -163,34 +72,32 @@ pub async fn upload_file(
     ),
 )]
 pub async fn get_file(
-    State(mut files): State<Files>,
+    State(mut file_library): State<FileLibrary>,
     Path(file_id): Path<FileId>,
 ) -> Result<Json<FileDetail>, ErrorResponse> {
-    Ok(Json(files.get(file_id).await?))
+    Ok(Json(file_library.get(file_id).await?))
 }
 
-/// Downloads a file's content, named as the file.
+/// Downloads a file with its name. An `Accept: application/json` request receives the content as base64.
 #[utoipa::path(
     get,
     path = "/api/files/{file_id}/content",
     tag = "files",
     params(("file_id" = FileId, Path, description = "The file's identifier")),
     responses(
-        (status = OK, description = "The file's content, as an attachment with its name", content_type = "application/octet-stream", body = FileContent),
+        (status = OK, description = "The file's name and content", content((FileContent = "application/octet-stream"), (JsonFile = "application/json"))),
+        (status = PAYLOAD_TOO_LARGE, description = "The file exceeds the configured maximum file size for a JSON response", body = ErrorResponse),
         (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database or the storage cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn download_file(
-    State(mut files): State<Files>,
+    State(mut file_library): State<FileLibrary>,
     Path(file_id): Path<FileId>,
-) -> Result<FileContent, ErrorResponse> {
-    let (file, content) = files.read(file_id).await?;
-
-    Ok(FileContent {
-        name: file.data.name,
-        content,
-    })
+    repr: FileRepr,
+) -> Result<FileResponse, ErrorResponse> {
+    let (file, content) = file_library.read(file_id).await?;
+    FileResponse::from_file(file.data.name, content, repr, file_library.max_file_size()).await
 }
 
 /// Changes a file's name or library classification, leaving its contents unchanged.
@@ -208,11 +115,11 @@ pub async fn download_file(
     ),
 )]
 pub async fn patch_file(
-    State(mut files): State<Files>,
+    State(mut file_library): State<FileLibrary>,
     Path(file_id): Path<FileId>,
     Json(patch): Json<FilePatch>,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
-    Ok(Json(files.patch(file_id, patch).await?))
+    Ok(Json(file_library.patch(file_id, patch).await?))
 }
 
 /// Deletes a library file and detaches it from every entity using it.
@@ -221,8 +128,11 @@ pub async fn patch_file(
     responses((status = NO_CONTENT, description = "File deleted"),
     (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
     (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse)))]
-pub async fn delete_file(State(mut files): State<Files>, Path(id): Path<FileId>) -> Result<StatusCode, ErrorResponse> {
-    files.delete(id).await?;
+pub async fn delete_file(
+    State(mut file_library): State<FileLibrary>,
+    Path(id): Path<FileId>,
+) -> Result<StatusCode, ErrorResponse> {
+    file_library.delete(id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -240,10 +150,10 @@ pub async fn delete_file(State(mut files): State<Files>, Path(id): Path<FileId>)
     ),
 )]
 pub async fn list_files(
-    State(mut files): State<Files>,
+    State(mut file_library): State<FileLibrary>,
     Query(query): Query<LibraryQuery>,
 ) -> Result<Json<Vec<LibraryEntry>>, ErrorResponse> {
-    Ok(Json(files.list(query.field).await?))
+    Ok(Json(file_library.list(query.field).await?))
 }
 
 /// Lists the records that hold a file and what each record uses it as.
@@ -289,6 +199,61 @@ mod tests {
 
     /// The start of a 3MF file, which is a ZIP archive, with bytes that are not UTF-8.
     const MODEL: &[u8] = b"PK\x03\x04\x14\x00\x00\x00\x08\x00\xff\xfe3D/3dmodel.model";
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_json_file_can_be_uploaded_and_read_as_json_or_bytes(pool: PgPool) {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+        let app = TestApp::new(pool);
+        let payload = json!({"name": "Socle.3mf", "content": STANDARD.encode(MODEL)});
+
+        let (status, uploaded) = app.json("POST", "/api/files", &payload).await;
+
+        assert_eq!(status, StatusCode::CREATED);
+        assert_eq!(uploaded["name"], "Socle.3mf");
+        assert_eq!(uploaded["size"], MODEL.len().to_string());
+
+        let uri = format!("/api/files/{}/content", uploaded["id"]);
+
+        let (status, headers, json_file) = app
+            .send_json(
+                Request::get(&uri)
+                    .header(header::ACCEPT, "application/json")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(json_file, payload);
+        assert_eq!(headers[header::VARY], "Accept");
+
+        let (status, headers, bytes) = app.send(Request::get(&uri).body(Body::empty()).unwrap()).await;
+
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(headers[header::CONTENT_TYPE], "application/octet-stream");
+        assert_eq!(bytes, MODEL);
+    }
+
+    #[tokio::test]
+    async fn a_json_file_with_invalid_content_or_exceeding_the_limit_is_rejected() {
+        use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+        let app = TestApp::without_database();
+
+        let (status, invalid) = app
+            .json("POST", "/api/files", &json!({"name": "Socle.3mf", "content": "*"}))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(invalid["code"], "invalid_input");
+
+        let oversized = json!({"name": "Socle.3mf", "content": STANDARD.encode([0; 1025])});
+        let (status, error) = app.json("POST", "/api/files", &oversized).await;
+
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(error["code"], "file_too_large");
+    }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn renaming_and_classifying_a_file_preserves_its_content(pool: PgPool) {

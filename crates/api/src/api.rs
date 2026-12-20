@@ -15,7 +15,7 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, files::Files, routes::Routes};
+use crate::{ApiConfig, Error, file::FileLibrary, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
@@ -25,11 +25,11 @@ use crate::{ApiConfig, Error, files::Files, routes::Routes};
 )]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database and the files.
+/// What the routes share: the database and the file library.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
-    pub(crate) files: Files,
+    pub(crate) file_library: FileLibrary,
 }
 
 /// An API ready to serve requests.
@@ -44,7 +44,7 @@ impl Api {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
-        let files = Files::open(database.clone(), &config.files)?;
+        let file_library = FileLibrary::open(database.clone(), &config.files)?;
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -55,7 +55,7 @@ impl Api {
             database.singleton::<Settings>().insert_if_new(&settings).await?;
         }
 
-        Ok(Self::new(listener, ApiState { database, files }))
+        Ok(Self::new(listener, ApiState { database, file_library }))
     }
 
     /// An API serving `state` on `listener`.
@@ -92,6 +92,8 @@ impl Api {
 mod tests {
     use std::error::Error;
 
+    use acebau_database::types::NonNegative;
+
     use super::*;
     use crate::{DatabaseConfig, FilesConfig};
 
@@ -104,7 +106,7 @@ mod tests {
             database: DatabaseConfig::default(),
             files: FilesConfig {
                 storage_dir: "storage".into(),
-                max_file_size: "1 B".parse().unwrap(),
+                max_file_size: NonNegative::new("1 B".parse().unwrap()).unwrap(),
             },
             overhead_rate: None,
             lifetime_warning: None,

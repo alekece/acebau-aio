@@ -10,17 +10,27 @@ ignore = []
 
 [licenses]
 # Permissive licenses compatible with the workspace's MIT license.
-allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0", "Zlib"]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "MIT-0", "Unicode-3.0", "Zlib"]
+# Licenses allowed for one crate only, such as a data license on bundled data.
+exceptions = [{ crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] }]
 
 [bans]
 multiple-versions = "deny"
 # Duplicates that only upstream releases can remove; drop each entry once its crates agree on one version.
 skip = [
+    { crate = "base64:0.22", reason = "sqlx-core is behind hyper-util and rmcp-openapi" },
+    { crate = "core-foundation:0.9", reason = "system-configuration is behind rustls-platform-verifier" },
     { crate = "darling:0.21", reason = "clap-config-fallback-derive is behind serde_with_macros" },
     { crate = "darling_core:0.21", reason = "clap-config-fallback-derive is behind serde_with_macros" },
     { crate = "darling_macro:0.21", reason = "clap-config-fallback-derive is behind serde_with_macros" },
+    { crate = "email_address:0.2", reason = "jsonschema is behind acebau-database" },
+    { crate = "getrandom:0.3", reason = "jsonschema is behind the rest of the ecosystem" },
     { crate = "hashbrown:0.16", reason = "sqlx-core's hashlink is behind its indexmap" },
+    { crate = "http:0.2", reason = "actix-http, through rmcp-actix-web, is behind the rest of the ecosystem" },
+    { crate = "r-efi:5", reason = "getrandom 0.3 is behind getrandom 0.4" },
     { crate = "syn:2", reason = "the ecosystem is moving from syn 2 to syn 3" },
+    { crate = "tower-http:0.6", reason = "reqwest is behind acebau-api" },
+    { crate = "windows-link:0.2", reason = "backtrace is behind the rest of the ecosystem" },
 ]
 
 [sources]

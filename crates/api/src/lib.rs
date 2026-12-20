@@ -5,7 +5,7 @@ mod buffered_body;
 mod config;
 mod cross_origin;
 mod error;
-mod files;
+mod file;
 mod json;
 mod multipart;
 mod path;

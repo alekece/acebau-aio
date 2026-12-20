@@ -1161,6 +1161,11 @@
         ],
         "requestBody": {
           "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonFile"
+              }
+            },
             "multipart/form-data": {
               "schema": {
                 "$ref": "#/components/schemas/FileForm"
@@ -1181,7 +1186,7 @@
             }
           },
           "413": {
-            "description": "The file is larger than the configured maximum file size, 256 MiB by default, or the whole form is larger than that size plus 1 MiB",
+            "description": "The file exceeds the configured maximum file size, or the request body exceeds the allowed size for its multipart or JSON representation",
             "content": {
               "application/json": {
                 "schema": {
@@ -1191,7 +1196,7 @@
             }
           },
           "422": {
-            "description": "Invalid classification, missing file field or invalid file name",
+            "description": "Invalid classification or file name, missing file field, or invalid JSON file content",
             "content": {
               "application/json": {
                 "schema": {
@@ -1383,7 +1388,7 @@
         "tags": [
           "files"
         ],
-        "summary": "Downloads a file's content, named as the file.",
+        "summary": "Downloads a file with its name. An `Accept: application/json` request receives the content as base64.",
         "operationId": "download_file",
         "parameters": [
           {
@@ -1398,17 +1403,32 @@
         ],
         "responses": {
           "200": {
-            "description": "The file's content, as an attachment with its name",
+            "description": "The file's name and content",
             "content": {
               "application/octet-stream": {
                 "schema": {
                   "$ref": "#/components/schemas/FileContent"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
                 }
               }
             }
           },
           "404": {
             "description": "No file has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file exceeds the configured maximum file size for a JSON response",
             "content": {
               "application/json": {
                 "schema": {
@@ -8799,6 +8819,24 @@
           "referential",
           "referential_entry"
         ]
+      },
+      "JsonFile": {
+        "type": "object",
+        "description": "A file's name and base64-encoded content.",
+        "required": [
+          "name",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "contentMediaType": "application/octet-stream"
+          },
+          "name": {
+            "$ref": "#/components/schemas/FileName"
+          }
+        }
       },
       "LibraryEntry": {
         "allOf": [

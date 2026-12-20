@@ -31,6 +31,7 @@ services:
     image: ghcr.io/alekece/acebau-api:staging
     environment:
       ACEBAU_CONFIG: /etc/acebau/config.toml
+      ACEBAU_MAX_FILE_SIZE:
       ACEBAU_DATABASE_URL: ${ACEBAU_DATABASE_URL:?Set the database URL, with its password URL-encoded}
     volumes:
       - ./config.toml:/etc/acebau/config.toml:ro
@@ -53,6 +54,21 @@ services:
       database:
         condition: service_healthy
 
+  # The MCP server, whose tools call the API.
+  mcp:
+    <<: *runtime
+    image: ghcr.io/alekece/acebau-api:staging
+    entrypoint: ["acebau-mcp"]
+    command: ["http"]
+    environment:
+      ACEBAU_API_URL: http://api:8080
+      ACEBAU_MCP_MAX_MESSAGE_SIZE:
+      RUST_LOG:
+      ACEBAU_MCP_ALLOWED_HOSTS: ${ACEBAU_STAGING_HOST:?Set the host name or IP address browsers open}
+    depends_on:
+      api:
+        condition: service_healthy
+
   web:
     <<: *runtime
     image: ghcr.io/alekece/acebau-web:staging
@@ -65,7 +81,7 @@ services:
       api:
         condition: service_healthy
 
-  # Serves the web app over HTTPS, with a certificate signed by Caddy's own authority.
+  # Serves the web app, and the MCP server at `/mcp`, over HTTPS, with a certificate signed by Caddy's own authority.
   proxy:
     <<: *runtime
     image: caddy:2-alpine
