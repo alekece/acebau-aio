@@ -286,11 +286,29 @@ test('adds a filament with two offers, one from a supplier typed anew, and lists
 	await expect(offerRows(page)).toHaveCount(2);
 	await expect(page.locator('#offer-0-price')).toHaveValue('14.39');
 	await expect(page.locator('#offer-1-price')).toHaveValue('16.99');
-	await expect(
-		offerRows(page)
-			.filter({ hasText: 'Boutique Nord' })
-			.getByRole('link', { name: 'Ouvrir le lien' })
-	).toHaveAttribute('href', 'https://nord.example/cafe');
+	const link = page.locator('#offer-0-link');
+	const openLink = page
+		.locator('[data-slot="input-group"]')
+		.filter({ has: link })
+		.getByRole('link', { name: 'Ouvrir le lien' });
+
+	await expect(openLink).toHaveAttribute('href', 'https://nord.example/cafe');
+	await link.fill('javascript:void(0)');
+	await expect(openLink).toHaveCount(0);
+
+	const editedUrl = 'https://nord.example/edited-offer';
+	await page.context().route(editedUrl, (route) => route.fulfill({ body: 'Supplier offer' }));
+	await link.fill(editedUrl);
+	await expect(openLink).toHaveAttribute('href', editedUrl);
+
+	const popupPromise = page.waitForEvent('popup');
+	await openLink.click();
+
+	const popup = await popupPromise;
+
+	await expect(popup).toHaveURL(editedUrl);
+	await expect.poll(async () => (await filamentOffers(api, 1))[0].link).toBe(editedUrl);
+	await popup.close();
 
 	await page.getByRole('link', { name: 'Filaments' }).click();
 	await expect(rows(page).first()).toContainText('14,39 €/kg');
