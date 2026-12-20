@@ -58,7 +58,7 @@ const ATTR_CHAR_ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
 
 /// The files the API keeps, with how it receives them.
 #[derive(Clone)]
-pub struct Files {
+pub struct FileLibrary {
     database: Database,
     storage: Storage,
     max_file_size: DataSize,
@@ -112,7 +112,7 @@ pub enum FileResponse {
     Json(JsonFile),
 }
 
-impl Files {
+impl FileLibrary {
     /// The files whose metadata `database` holds, kept and received as `config` says. Fails when the storage
     /// cannot be opened.
     pub fn open(database: Database, config: &FilesConfig) -> Result<Self, StorageError> {
@@ -352,7 +352,7 @@ impl Files {
 
 impl<S: Send + Sync> FromRequest<S> for FileUpload
 where
-    Files: FromRef<S>,
+    FileLibrary: FromRef<S>,
 {
     type Rejection = ErrorResponse;
 

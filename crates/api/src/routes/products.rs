@@ -24,7 +24,7 @@ use serde::Deserialize;
 use utoipa::ToSchema;
 
 use crate::{
-    file::Files,
+    file::FileLibrary,
     json::Json,
     path::Path,
     query::{Query, Replacement},
@@ -368,7 +368,7 @@ pub async fn list_product_versions(
 )]
 pub async fn create_product_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path(product_id): Path<ProductId>,
     Json(new): Json<NewProductVersion>,
 ) -> Result<(StatusCode, Json<ProductVersionRecord>), ErrorResponse> {
@@ -431,7 +431,7 @@ pub async fn get_product_version(
 )]
 pub async fn update_product_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(patch): Json<ProductVersionPatch>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
@@ -639,7 +639,7 @@ pub async fn list_product_version_files(
 )]
 pub async fn add_product_version_file(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVersionFile>,
 ) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
@@ -685,7 +685,7 @@ pub async fn add_product_version_file(
 )]
 pub async fn update_product_version_file(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
     Json(patch): Json<ProductVersionFilePatchRequest>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
@@ -1003,7 +1003,7 @@ pub async fn list_product_variants(
 )]
 pub async fn add_product_variant(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVariant>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
@@ -1161,7 +1161,7 @@ pub async fn preview_product_variant_sku(
 )]
 pub async fn copy_product_variant(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
@@ -1289,7 +1289,7 @@ pub async fn get_product_variant(
 )]
 pub async fn update_product_variant(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {

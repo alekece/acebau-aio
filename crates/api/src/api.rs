@@ -15,7 +15,7 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, file::Files, routes::Routes};
+use crate::{ApiConfig, Error, file::FileLibrary, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
@@ -29,7 +29,7 @@ pub(crate) struct ApiDoc;
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
-    pub(crate) files: Files,
+    pub(crate) files: FileLibrary,
 }
 
 /// An API ready to serve requests.
@@ -44,7 +44,7 @@ impl Api {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
-        let files = Files::open(database.clone(), &config.files)?;
+        let files = FileLibrary::open(database.clone(), &config.files)?;
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)

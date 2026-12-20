@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    file::Files,
+    file::FileLibrary,
     json::Json,
     path::Path,
     query::{Query, Replacement},
@@ -117,7 +117,7 @@ pub async fn list_printed_pieces(
 )]
 pub async fn create_printed_piece(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Json(new): Json<NewPrintedPiece>,
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
@@ -284,7 +284,7 @@ pub async fn list_printed_piece_versions(
 )]
 pub async fn add_printed_piece_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path(printed_piece_id): Path<PrintedPieceId>,
     Json(body): Json<NewPrintedPieceVersionBody>,
 ) -> Result<(StatusCode, Json<PrintedPieceVersionRecord>), ErrorResponse> {
@@ -329,7 +329,7 @@ pub async fn add_printed_piece_version(
 )]
 pub async fn update_printed_piece_version(
     State(mut database): State<Database>,
-    State(files): State<Files>,
+    State(files): State<FileLibrary>,
     Path((printed_piece_id, printed_piece_version_id)): Path<(PrintedPieceId, PrintedPieceVersionId)>,
     Json(patch): Json<PrintedPieceVersionPatch>,
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {

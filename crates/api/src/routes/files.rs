@@ -8,7 +8,7 @@ use acebau_database::{
 use axum::{extract::State, http::StatusCode};
 
 use crate::{
-    file::{FileContent, FileDetail, FileRepr, FileResponse, FileUpload, Files, LibraryEntry},
+    file::{FileContent, FileDetail, FileLibrary, FileRepr, FileResponse, FileUpload, LibraryEntry},
     json::{Json, JsonFile},
     multipart::FileForm,
     path::Path,
@@ -47,7 +47,7 @@ pub struct LibraryQuery {
     ),
 )]
 pub async fn upload_file(
-    State(mut files): State<Files>,
+    State(mut files): State<FileLibrary>,
     Query(query): Query<ImportQuery>,
     upload: FileUpload,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
@@ -69,7 +69,7 @@ pub async fn upload_file(
     ),
 )]
 pub async fn get_file(
-    State(mut files): State<Files>,
+    State(mut files): State<FileLibrary>,
     Path(file_id): Path<FileId>,
 ) -> Result<Json<FileDetail>, ErrorResponse> {
     Ok(Json(files.get(file_id).await?))
@@ -89,7 +89,7 @@ pub async fn get_file(
     ),
 )]
 pub async fn download_file(
-    State(mut files): State<Files>,
+    State(mut files): State<FileLibrary>,
     Path(file_id): Path<FileId>,
     repr: FileRepr,
 ) -> Result<FileResponse, ErrorResponse> {
@@ -112,7 +112,7 @@ pub async fn download_file(
     ),
 )]
 pub async fn patch_file(
-    State(mut files): State<Files>,
+    State(mut files): State<FileLibrary>,
     Path(file_id): Path<FileId>,
     Json(patch): Json<FilePatch>,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
@@ -125,7 +125,10 @@ pub async fn patch_file(
     responses((status = NO_CONTENT, description = "File deleted"),
     (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
     (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse)))]
-pub async fn delete_file(State(mut files): State<Files>, Path(id): Path<FileId>) -> Result<StatusCode, ErrorResponse> {
+pub async fn delete_file(
+    State(mut files): State<FileLibrary>,
+    Path(id): Path<FileId>,
+) -> Result<StatusCode, ErrorResponse> {
     files.delete(id).await?;
 
     Ok(StatusCode::NO_CONTENT)
@@ -144,7 +147,7 @@ pub async fn delete_file(State(mut files): State<Files>, Path(id): Path<FileId>)
     ),
 )]
 pub async fn list_files(
-    State(mut files): State<Files>,
+    State(mut files): State<FileLibrary>,
     Query(query): Query<LibraryQuery>,
 ) -> Result<Json<Vec<LibraryEntry>>, ErrorResponse> {
     Ok(Json(files.list(query.field).await?))

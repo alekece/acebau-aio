@@ -10,7 +10,7 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http_body_util::LengthLimitError;
 use serde::Serialize;
 
-use crate::{file::Files, response::ErrorResponse};
+use crate::{file::FileLibrary, response::ErrorResponse};
 
 /// A JSON body: read from a request, rejecting a malformed one as invalid input, or written to a response.
 #[derive(Debug, FromRequest)]
@@ -52,12 +52,12 @@ impl JsonFile {
 
 impl<S: Send + Sync> FromRequest<S> for JsonFile
 where
-    Files: FromRef<S>,
+    FileLibrary: FromRef<S>,
 {
     type Rejection = ErrorResponse;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
-        let max_bytes = Files::from_ref(state)
+        let max_bytes = FileLibrary::from_ref(state)
             .max_file_size()
             .canonicalize()
             .ok()

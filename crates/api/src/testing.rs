@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{FilesConfig, api::ApiState, file::Files, routes::Routes};
+use crate::{FilesConfig, api::ApiState, file::FileLibrary, routes::Routes};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
@@ -27,7 +27,7 @@ impl TestApp {
     pub fn new(pool: PgPool) -> Self {
         let storage_dir = TempDir::new().unwrap();
         let database = Database::from(pool);
-        let files = Files::open(
+        let files = FileLibrary::open(
             database.clone(),
             &FilesConfig {
                 storage_dir: storage_dir.path().to_owned(),
