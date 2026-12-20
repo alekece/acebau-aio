@@ -284,54 +284,55 @@
 				<CircleAlertIcon />
 				<Alert.Description>{m.deletion_replacement_unavailable()}</Alert.Description>
 			</Alert.Root>
-		{:else if creatable}
-			<div class="flex items-center gap-3">
+		{:else if creatable || replaceable}
+			<div class="flex min-w-0 flex-wrap items-center gap-3">
 				<Field.Label for="deletion-replacement" {required}>{pickerLabel}</Field.Label>
-				<div class="w-56">
-					<CreatableCombobox
-						id="deletion-replacement"
-						{required}
-						bind:value={
-							() => replacement?.label ?? newName ?? '',
-							(name) => {
-								const existing = options.find((option) => option.label === name);
+				<div class="min-w-0 grow basis-56">
+					{#if creatable}
+						<CreatableCombobox
+							id="deletion-replacement"
+							{required}
+							bind:value={
+								() => replacement?.label ?? newName ?? '',
+								(name) => {
+									const existing = options.find((option) => option.label === name);
 
-								chosen = existing ? String(existing.id) : '';
-								newName = existing || name === m.deletion_no_replacement() ? undefined : name;
-								dropRefusal();
+									chosen = existing ? String(existing.id) : '';
+									newName = existing || name === m.deletion_no_replacement() ? undefined : name;
+									dropRefusal();
+								}
 							}
-						}
-						options={[
-							...(required ? [] : [m.deletion_no_replacement()]),
-							...options.map((option) => option.label)
-						]}
-						placeholder={required ? m.deletion_choose_replacement() : m.deletion_no_replacement()}
-						oncreate={(name: string) => (newName = name)}
-					/>
+							options={[
+								...(required ? [] : [m.deletion_no_replacement()]),
+								...options.map((option) => option.label)
+							]}
+							placeholder={required ? m.deletion_choose_replacement() : m.deletion_no_replacement()}
+							oncreate={(name: string) => (newName = name)}
+						/>
+					{:else}
+						<Select.Root type="single" bind:value={chosen} onValueChange={dropRefusal}>
+							<Select.Trigger
+								id="deletion-replacement"
+								class="w-full"
+								aria-required={required || undefined}
+								aria-invalid={refusal !== undefined || undefined}
+							>
+								<span class="truncate">
+									{replacement?.label ??
+										(required ? m.deletion_choose_replacement() : m.deletion_no_replacement())}
+								</span>
+							</Select.Trigger>
+							<Select.Content>
+								{#if !required}
+									<Select.Item value="" label={m.deletion_no_replacement()} />
+								{/if}
+								{#each options as option (option.id)}
+									<Select.Item value={String(option.id)} label={option.label} />
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					{/if}
 				</div>
-			</div>
-		{:else if replaceable}
-			<div class="flex items-center gap-3">
-				<Field.Label for="deletion-replacement" {required}>{pickerLabel}</Field.Label>
-				<Select.Root type="single" bind:value={chosen} onValueChange={dropRefusal}>
-					<Select.Trigger
-						id="deletion-replacement"
-						class="w-56"
-						aria-required={required || undefined}
-						aria-invalid={refusal !== undefined || undefined}
-					>
-						{replacement?.label ??
-							(required ? m.deletion_choose_replacement() : m.deletion_no_replacement())}
-					</Select.Trigger>
-					<Select.Content>
-						{#if !required}
-							<Select.Item value="" label={m.deletion_no_replacement()} />
-						{/if}
-						{#each options as option (option.id)}
-							<Select.Item value={String(option.id)} label={option.label} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
 			</div>
 		{/if}
 
