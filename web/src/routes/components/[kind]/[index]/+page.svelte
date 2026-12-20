@@ -46,6 +46,7 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -761,6 +762,17 @@
 		return body;
 	}
 
+	/** Returns the current offer link when it is an absolute web address. */
+	function offerLinkHref(link: string): string | undefined {
+		try {
+			const url = new URL(link);
+
+			return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined;
+		} catch {
+			return undefined;
+		}
+	}
+
 	/** Queues a save of what changed in the offer, as it is when left; a required field left blank is not sent. */
 	function saveOffer(offer: SavedOffer) {
 		const item = offered;
@@ -1471,6 +1483,7 @@
 {/snippet}
 
 {#snippet offerRow(offer: ShownOffer, id: string, withLot: boolean, pending: boolean)}
+	{@const linkHref = offerLinkHref(offer.link)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<CreatableCombobox
@@ -1521,7 +1534,27 @@
 			</Table.Cell>
 		{/if}
 		<Table.Cell>
-			<Input id={`${id}-link`} type="url" aria-label={m.offer_link()} bind:value={offer.link} />
+			<InputGroup.Root>
+				<InputGroup.Input
+					id={`${id}-link`}
+					type="url"
+					aria-label={m.offer_link()}
+					bind:value={offer.link}
+				/>
+				{#if linkHref}
+					<InputGroup.Addon align="inline-end" class="py-0 pr-0.5">
+						<IconButton
+							label={m.offer_open()}
+							href={linkHref}
+							target="_blank"
+							rel="noreferrer"
+							onclick={(event: MouseEvent) => event.stopPropagation()}
+						>
+							<ExternalLinkIcon />
+						</IconButton>
+					</InputGroup.Addon>
+				{/if}
+			</InputGroup.Root>
 		</Table.Cell>
 		<Table.Cell>
 			<RowEditActions
@@ -1530,13 +1563,7 @@
 				onconfirm={confirmOffer}
 				oncancel={() => (newOffer = null)}
 				onremove={() => askOfferDeletion(offer as SavedOffer)}
-			>
-				{#if offer.link && !pending}
-					<IconButton label={m.offer_open()} href={offer.link} target="_blank" rel="noreferrer">
-						<ExternalLinkIcon />
-					</IconButton>
-				{/if}
-			</RowEditActions>
+			/>
 		</Table.Cell>
 	</Table.Row>
 {/snippet}
