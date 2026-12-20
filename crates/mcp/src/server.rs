@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, num::NonZeroUsize, sync::Arc, time::Duration};
+use std::{io, net::SocketAddr, num::NonZeroUsize, sync::Arc, time::Duration};
 
 use axum::{
     Router,
@@ -6,6 +6,7 @@ use axum::{
 };
 use rmcp::{
     ServiceExt,
+    service::{QuitReason, ServerInitializeError},
     transport::{
         async_rw::AsyncRwTransport,
         streamable_http_server::{
@@ -14,6 +15,7 @@ use rmcp::{
     },
 };
 use rmcp_openapi::Server;
+use thiserror::Error;
 use tokio::{
     io::{stdin, stdout},
     net::TcpListener,
@@ -21,10 +23,34 @@ use tokio::{
         self,
         unix::{SignalKind, signal},
     },
+    task::JoinError,
 };
 use url::Url;
 
 use crate::{config::Transport, openapi::ApiDocument};
+
+/// The MCP server could not start or stopped on an error.
+#[derive(Debug, Error)]
+pub enum McpServerError {
+    #[error("cannot describe the Acebau API as OpenAPI")]
+    ApiDocument(#[from] serde_json::Error),
+    #[error("cannot load the Acebau API tools")]
+    Tools(#[from] rmcp_openapi::Error),
+    #[error("cannot listen on {address}")]
+    Bind {
+        address: SocketAddr,
+        #[source]
+        source: io::Error,
+    },
+    #[error("cannot install the stop signal handler")]
+    Signal(#[source] io::Error),
+    #[error("cannot serve MCP over HTTP")]
+    Http(#[source] io::Error),
+    #[error("cannot initialize MCP over stdio")]
+    StdioInitialize(#[source] Box<ServerInitializeError>),
+    #[error("MCP over stdio stopped on an error")]
+    Stdio(#[from] JoinError),
+}
 
 /// An MCP server with one tool per operation of the Acebau API, named after its operation ID. A tool calls the API
 /// and returns its answer. A failed request is a tool error carrying the API's error body.
@@ -33,7 +59,7 @@ pub struct McpServer(Server);
 impl McpServer {
     /// A server with the tools of every operation of the API, calling the API at `api_url`. Fails when the API's
     /// OpenAPI description cannot be turned into tools.
-    pub fn new(api_url: Url) -> eyre::Result<Self> {
+    pub fn new(api_url: Url) -> Result<Self, McpServerError> {
         let document = ApiDocument::new()?;
         let error_body = document.error_body();
 
@@ -54,12 +80,18 @@ impl McpServer {
     }
 
     /// Serves MCP over `transport`. Over HTTP, it refuses a request addressed to a host the configuration does not
-    /// allow or sent from a browser page, which carries an `Origin`. Fails when the HTTP address cannot be listened on.
-    pub async fn serve(self, transport: Transport, max_message_bytes: NonZeroUsize) -> eyre::Result<()> {
+    /// allow or sent from a browser page, which carries an `Origin`. Fails when the transport cannot start or stops
+    /// on an error.
+    pub async fn serve(self, transport: Transport, max_message_bytes: NonZeroUsize) -> Result<(), McpServerError> {
         match transport {
             Transport::Http(config) => {
-                let listener = TcpListener::bind(SocketAddr::new(config.host, config.port)).await?;
-                let mut terminate = signal(SignalKind::terminate())?;
+                let address = SocketAddr::new(config.host, config.port);
+
+                let listener = TcpListener::bind(address)
+                    .await
+                    .map_err(|source| McpServerError::Bind { address, source })?;
+
+                let mut terminate = signal(SignalKind::terminate()).map_err(McpServerError::Signal)?;
 
                 let transport = StreamableHttpServerConfig::default()
                     .with_allowed_hosts(&config.allowed_hosts)
@@ -84,15 +116,24 @@ impl McpServer {
                     cancellation.cancel();
                 };
 
-                tracing::info!(address = %listener.local_addr()?, "listening");
+                tracing::info!(address = %listener.local_addr().map_err(McpServerError::Http)?, "listening");
                 axum::serve(listener, Router::new().nest_service("/mcp", service))
                     .with_graceful_shutdown(shutdown)
-                    .await?;
+                    .await
+                    .map_err(McpServerError::Http)?;
             }
             Transport::Stdio => {
                 let transport = AsyncRwTransport::new(stdin(), stdout()).with_max_line_length(max_message_bytes.get());
 
-                self.0.serve(transport).await?.waiting().await?;
+                let service = self
+                    .0
+                    .serve(transport)
+                    .await
+                    .map_err(|source| McpServerError::StdioInitialize(Box::new(source)))?;
+
+                if let QuitReason::JoinError(source) = service.waiting().await? {
+                    return Err(source.into());
+                }
             }
         }
 
@@ -112,6 +153,24 @@ mod tests {
         fn calling(api_url: &str) -> Server {
             McpServer::new(api_url.parse().unwrap()).unwrap().0
         }
+    }
+
+    #[tokio::test]
+    async fn http_reports_the_address_it_cannot_bind() {
+        use crate::config::HttpConfig;
+
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = McpServer::new("http://127.0.0.1:8080".parse().unwrap()).unwrap();
+        let transport = Transport::Http(HttpConfig {
+            host: address.ip(),
+            port: address.port(),
+            allowed_hosts: vec!["127.0.0.1".to_owned()],
+        });
+
+        let error = server.serve(transport, NonZeroUsize::MIN).await.unwrap_err();
+
+        assert!(matches!(error, McpServerError::Bind { address: failed, .. } if failed == address));
     }
 
     #[test]

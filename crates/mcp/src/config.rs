@@ -1,8 +1,19 @@
 use std::{net::IpAddr, num::NonZeroUsize, str::FromStr};
 
-use acebau_unit::DataSize;
+use acebau_unit::{DataSize, Decimal, ParseError};
 use clap::{Args, Subcommand};
-use eyre::WrapErr;
+use thiserror::Error;
+
+/// Why an MCP message size cannot be used as a transport limit.
+#[derive(Debug, Error)]
+pub enum MessageSizeError {
+    #[error(transparent)]
+    Quantity(#[from] ParseError),
+    #[error("the message size must be at least one whole byte")]
+    NotPositiveWholeBytes,
+    #[error("the message size is too large for this platform")]
+    TooLarge,
+}
 
 /// How MCP clients reach the server.
 #[derive(Subcommand)]
@@ -42,24 +53,26 @@ pub struct MessageSize(DataSize);
 
 impl MessageSize {
     /// The validated limit in the format expected by the transports.
-    pub fn bytes(self) -> eyre::Result<NonZeroUsize> {
-        let bytes = usize::try_from(self.0.value())?;
+    pub fn bytes(self) -> Result<NonZeroUsize, MessageSizeError> {
+        let bytes = usize::try_from(self.0.value()).map_err(|_| MessageSizeError::TooLarge)?;
 
-        NonZeroUsize::try_from(bytes).wrap_err("the message size must be at least one whole byte")
+        NonZeroUsize::new(bytes).ok_or(MessageSizeError::NotPositiveWholeBytes)
     }
 }
 
 impl FromStr for MessageSize {
-    type Err = eyre::Report;
+    type Err = MessageSizeError;
 
     fn from_str(value: &str) -> Result<Self, Self::Err> {
-        let size = value.parse::<DataSize>()?.canonicalize()?;
+        let size = value
+            .parse::<DataSize>()?
+            .canonicalize()
+            .map_err(|_| ParseError::Inexact)?;
         let bytes = size.value();
 
-        eyre::ensure!(
-            bytes == bytes.trunc(),
-            "the message size must be at least one whole byte"
-        );
+        if bytes < Decimal::ONE || bytes != bytes.trunc() {
+            return Err(MessageSizeError::NotPositiveWholeBytes);
+        }
 
         let message_size = Self(size);
         message_size.bytes()?;

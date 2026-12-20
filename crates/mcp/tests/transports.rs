@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, process::Stdio, time::Duration};
+use std::{io, net::SocketAddr, process::Stdio, time::Duration};
 
 use axum::{
     Json, Router,
@@ -7,7 +7,9 @@ use axum::{
     routing::{get, post},
 };
 use rmcp::{
-    RoleClient, ServiceExt, model::CallToolRequestParams, service::RunningService,
+    RoleClient, ServiceExt,
+    model::CallToolRequestParams,
+    service::{RunningService, ServiceError},
     transport::StreamableHttpClientTransport,
 };
 use serde_json::{Value, json};
@@ -26,7 +28,7 @@ const TEST_TIMEOUT: Duration = Duration::from_secs(30);
 struct TestApi;
 
 impl TestApi {
-    async fn server_command() -> eyre::Result<Command> {
+    async fn server_command() -> io::Result<Command> {
         let listener = TcpListener::bind("127.0.0.1:0").await?;
         let address = listener.local_addr()?;
 
@@ -68,7 +70,7 @@ impl TestApi {
         Ok(command)
     }
 
-    async fn assert_read_fails(client: &RunningService<RoleClient, ()>) -> eyre::Result<()> {
+    async fn assert_read_fails(client: &RunningService<RoleClient, ()>) -> Result<(), ServiceError> {
         let arguments = serde_json::Map::from_iter([("supplier_id".to_owned(), json!(1))]);
 
         let result = client
@@ -84,7 +86,7 @@ impl TestApi {
         Ok(())
     }
 
-    async fn assert_file_calls(client: &RunningService<RoleClient, ()>) -> eyre::Result<()> {
+    async fn assert_file_calls(client: &RunningService<RoleClient, ()>) -> Result<(), ServiceError> {
         let file = json!({"name": "Socle.3mf", "content": "/wD+"});
 
         for body in [

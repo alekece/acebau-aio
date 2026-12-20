@@ -7,6 +7,7 @@ mod server;
 use std::io;
 
 use clap::Parser;
+use eyre::Result;
 use tracing_subscriber::EnvFilter;
 use url::Url;
 
@@ -31,7 +32,7 @@ struct Cli {
 }
 
 #[tokio::main]
-async fn main() -> eyre::Result<()> {
+async fn main() -> Result<()> {
     color_eyre::install()?;
 
     // Logs go to stderr, which the stdio transport leaves free.
@@ -44,5 +45,7 @@ async fn main() -> eyre::Result<()> {
 
     McpServer::new(cli.api_url)?
         .serve(cli.transport, cli.max_message_size.bytes()?)
-        .await
+        .await?;
+
+    Ok(())
 }
