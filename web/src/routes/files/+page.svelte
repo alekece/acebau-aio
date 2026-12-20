@@ -181,9 +181,9 @@
 			{/snippet}
 		</FileTable>
 	{:else if files.loaded}
-		<EmptyState icon={FileIcon} label={m.file_library_empty()} />
+		<EmptyState class="rounded-lg border" icon={FileIcon} label={m.file_library_empty()} />
 	{/if}
-	{#if files.loaded}
+	{#if files.items.length}
 		<p class="text-sm text-muted-foreground">
 			{m.file_library_total({ size: formatFileSize(total) })}
 		</p>
