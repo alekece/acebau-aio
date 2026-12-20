@@ -1,5 +1,5 @@
 {
-  "merged_until": "2026-12-19T12:39:26Z",
+  "merged_until": "2026-12-20T10:11:43Z",
   "nits": [
     {
       "id": "414-6423373887-0",
@@ -25,24 +25,20 @@
     },
     {
       "id": "413-6423230285-0",
-      "state": "proposed",
-      "ref": "refactor: stream the frame that takes a body over the replay limit without copying it"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/pull/426",
+      "settled": "2026-12-20"
     },
     {
       "id": "413-6423245012-0",
-      "state": "proposed",
-      "ref": "refactor: say a retry policy sends each request at least once"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/pull/425",
+      "settled": "2026-12-20"
     },
     {
       "id": "403-6423179475-0",
-      "state": "pending",
-      "review_url": "https://github.com/alekece/acebau-aio/pull/403#pullrequestreview-6423179475",
-      "path": "crates/api/src/routes/materials.rs",
-      "line": 295,
-      "reason": "`crates/AGENTS.md` says: “A `let` whose value is a multi-line call chain or block stands alone, with a blank line before and after.” The transaction declaration directly follows such a chain.",
-      "suggestion": "Separate the offer construction from opening the transaction here and in add_filament_offer.",
-      "commit": "94e03eb7e71c78129367513d81a7bf295cf2ceae",
-      "cause": "Multi-line let not standing alone with blank lines around it (crates/AGENTS.md convention), widespread across crates"
+      "state": "proposed",
+      "ref": "refactor: stand multi-line lets apart with blank lines"
     },
     {
       "id": "402-6416145347-0",
@@ -75,8 +71,9 @@
     },
     {
       "id": "366-6409471120-0",
-      "state": "proposed",
-      "ref": "The nits cleanup workflow sends fix pull requests to the chore template"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/issues/427",
+      "settled": "2026-12-20"
     },
     {
       "id": "365-6409383621-0",
@@ -115,14 +112,91 @@
     },
     {
       "id": "329-6409333600-0",
-      "state": "proposed",
-      "ref": "The review rule on public names reads as covering generic infrastructure names"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/issues/428",
+      "settled": "2026-12-20"
     },
     {
       "id": "329-6409356117-0",
       "state": "fixed",
       "ref": "dd7f016",
       "settled": "2026-12-19"
+    },
+    {
+      "id": "457-6425385825-0",
+      "state": "proposed",
+      "ref": "The repository instructions still say the MCP server will come"
+    },
+    {
+      "id": "439-6424084778-0",
+      "state": "fixed",
+      "ref": "4d8763b",
+      "settled": "2026-12-20"
+    },
+    {
+      "id": "435-6424022353-0",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/435#pullrequestreview-6424022353",
+      "path": "web/messages/fr.json",
+      "line": 82,
+      "reason": "Nine message keys from the removed drop zones and dialogs (`piece_file`, `piece_file_hint`, `file_drop`, `product_model_drop`, `file_formats_model`, `file_formats_3mf`, `piece_version_file_drop`, `product_file`, `product_file_add_description`) are no longer referenced anywhere in `web/src/` (same keys in `web/messages/en.json`).",
+      "suggestion": "Remove the unused keys from `web/messages/fr.json` and `web/messages/en.json`.",
+      "commit": "e8de5628e631f613e2c521e937dbdbf7f42876c6",
+      "cause": "Unused message keys left in messages/fr.json and en.json"
+    },
+    {
+      "id": "435-6424022353-1",
+      "state": "proposed",
+      "ref": "A failed request leaves the file screens stuck or out of date"
+    },
+    {
+      "id": "435-6424022353-2",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/435#pullrequestreview-6424022353",
+      "path": "web/src/lib/components/LibraryPicker.svelte",
+      "line": 117,
+      "reason": "If a user overrides the OS file picker filter and imports a format incompatible with `field`, `FileImportButton` uploads it to the library and `imported` silently returns because `GET /api/files?field=...` omits it.",
+      "suggestion": "Show a toast noting that the file was added to the library but does not fit this field.",
+      "commit": "e8de5628e631f613e2c521e937dbdbf7f42876c6",
+      "cause": "Library picker import incompatible with the field is silently dropped"
+    },
+    {
+      "id": "431-6423882981-0",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/431#pullrequestreview-6423882981",
+      "path": "web/src/routes/components/+page.svelte",
+      "line": 222,
+      "reason": "Opening another tab's create or duplicate dialog while `openFilamentDialog` is awaiting choices does not increment `filamentDialog`, so the filament dialog can replace the other dialog when its requests resolve.",
+      "suggestion": "Increment `filamentDialog` in `startCreating` and `startDuplicating*` for other kinds, or bail out in `openFilamentDialog` if `creating !== null` or `tab.current !== 'filaments'`.",
+      "commit": "fb2a88157feec9ccdeb9d2e9ad2af134f549e001",
+      "cause": "Filament dialog opening can replace another tab dialog"
+    },
+    {
+      "id": "430-6423882314-0",
+      "state": "proposed",
+      "ref": "A failed request leaves the file screens stuck or out of date"
+    },
+    {
+      "id": "430-6423882314-1",
+      "state": "proposed",
+      "ref": "A failed request leaves the file screens stuck or out of date"
+    },
+    {
+      "id": "430-6423882314-2",
+      "state": "pending",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/430#pullrequestreview-6423882314",
+      "path": "web/src/routes/files/+page.svelte",
+      "line": 51,
+      "reason": "Filtering query, type, unused, and duplicates outside TableView does not reset view.page to 1 when the filtered list still spans multiple pages.",
+      "suggestion": "Reset view.page = 1 whenever query, type, unused, or duplicates changes.",
+      "commit": "f4a63f03b1b4612a85d3a6d669c3cc4ce68e1f52",
+      "cause": "External filters do not reset the table page"
+    },
+    {
+      "id": "429-6423844920-0",
+      "state": "fixed",
+      "ref": "8f0b111",
+      "settled": "2026-12-20"
     }
   ]
 }
