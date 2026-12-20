@@ -16,8 +16,11 @@ test('opens the file library from the sidebar and imports a file', async ({ page
 	await page.getByRole('link', { name: 'Bibliothèque de fichiers' }).click();
 
 	await expect(page).toHaveURL(/\/files$/);
-	await expect(page.getByText('Aucun fichier trouvé')).toBeVisible();
-	await expect(page.getByText(/0\s*o au total/)).toBeVisible();
+	const empty = page.getByText('Aucun fichier trouvé');
+	await expect(empty).toBeVisible();
+	await expect(empty).toHaveCSS('border-top-style', 'solid');
+	await expect(empty).toHaveCSS('border-top-width', '1px');
+	await expect(page.getByText(/au total$/)).toHaveCount(0);
 
 	const chooserPromise = page.waitForEvent('filechooser');
 	await page.getByRole('button', { name: 'Importer un fichier' }).click();
@@ -78,6 +81,10 @@ test('filters by name, type, unused and duplicates, and sums all uploads', async
 	await page.getByPlaceholder('Rechercher…').fill('notice');
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('notice.pdf');
+
+	await page.getByPlaceholder('Rechercher…').fill('sans-résultat');
+	await expect(page.getByText('Aucun fichier trouvé')).toBeVisible();
+	await expect(page.getByText(/au total$/)).toBeVisible();
 });
 
 test('edits name and type on the file page and lists its uses', async ({ page, api }) => {
