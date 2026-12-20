@@ -4,10 +4,11 @@ mod config;
 mod openapi;
 mod server;
 
-use std::io;
+use std::{io, num::NonZeroUsize};
 
 use acebau_unit::DataSize;
 use clap::Parser;
+use eyre::WrapErr;
 use tracing_subscriber::EnvFilter;
 use url::Url;
 
@@ -21,11 +22,26 @@ struct Cli {
     api_url: Url,
 
     /// The largest incoming MCP message, including any base64 file content.
-    #[arg(long, global = true, env = "ACEBAU_MCP_MAX_MESSAGE_SIZE", default_value = "343 MiB")]
-    max_message_size: DataSize,
+    #[arg(
+        long,
+        global = true,
+        env = "ACEBAU_MCP_MAX_MESSAGE_SIZE",
+        default_value = "343 MiB",
+        value_parser = Self::parse_message_size
+    )]
+    max_message_size: NonZeroUsize,
 
     #[command(subcommand)]
     transport: Transport,
+}
+
+impl Cli {
+    fn parse_message_size(value: &str) -> eyre::Result<NonZeroUsize> {
+        let size: DataSize = value.parse()?;
+        let bytes = usize::try_from(size.canonicalize()?.value().trunc())?;
+
+        NonZeroUsize::try_from(bytes).wrap_err("the message size must be at least one byte")
+    }
 }
 
 #[tokio::main]
@@ -40,11 +56,7 @@ async fn main() -> eyre::Result<()> {
 
     let cli = Cli::parse();
 
-    let max_message_bytes = usize::try_from(cli.max_message_size.canonicalize()?.value().trunc())?;
-
-    eyre::ensure!(max_message_bytes > 0, "--max-message-size must be at least one byte");
-
     McpServer::new(cli.api_url)?
-        .serve(cli.transport, max_message_bytes)
+        .serve(cli.transport, cli.max_message_size.get())
         .await
 }
