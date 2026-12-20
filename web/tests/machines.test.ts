@@ -376,6 +376,14 @@ test('deleting an environment with a replacement moves its machines and product 
 		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120'] }]
 	);
 
+	const replacementName = 'Atelier de montage des grandes pièces et des séries de production';
+	created(
+		await api.PATCH('/api/environments/{environment_id}', {
+			params: { path: { environment_id: 2 } },
+			body: { name: replacementName }
+		})
+	);
+
 	await page.goto('/machines?tab=environments');
 	await rows(page)
 		.filter({ hasText: 'Local Lodge' })
@@ -386,8 +394,28 @@ test('deleting an environment with a replacement moves its machines and product 
 	const listed = confirmation.getByRole('row').filter({ hasNot: page.getByRole('columnheader') });
 
 	await expect(listed).toHaveCount(2);
-	await confirmation.getByLabel('Remplacer par').click();
-	await page.getByRole('option', { name: 'Atelier maison' }).click();
+	await page.setViewportSize({ width: 360, height: 800 });
+
+	const replacement = confirmation.getByLabel('Remplacer par');
+	const label = confirmation.locator('label[for="deletion-replacement"]');
+	const section = label.locator('..');
+
+	await replacement.click();
+	await page.getByRole('option', { name: replacementName }).click();
+	await expect(replacement).toHaveText(replacementName);
+	await expect
+		.poll(async () => {
+			const field = (await replacement.boundingBox())!;
+			const bounds = (await section.boundingBox())!;
+			const labelBounds = (await label.boundingBox())!;
+
+			return (
+				Math.abs(field.x - bounds.x) < 1 &&
+				Math.abs(field.width - bounds.width) < 1 &&
+				field.y >= labelBounds.y + labelBounds.height
+			);
+		})
+		.toBe(true);
 
 	await expect(listed).toHaveText(['Machine Basil', 'Version de produit Lampe Orbit Mono v1']);
 	await expect(confirmation.getByRole('link', { name: 'Basil' })).not.toHaveCSS(
@@ -401,7 +429,7 @@ test('deleting an environment with a replacement moves its machines and product 
 	expect(new URL((await deletion).url()).searchParams.get('replacement_id')).toBe('2');
 
 	await expect(rows(page).filter({ hasText: 'Local Lodge' })).toHaveCount(0);
-	expect((await allEnvironments(api)).map((item) => item.name)).toEqual(['Atelier maison']);
+	expect((await allEnvironments(api)).map((item) => item.name)).toEqual([replacementName]);
 	expect((await allMachines(api)).map((item) => item.environment_id)).toEqual([2]);
 	expect(
 		created(
