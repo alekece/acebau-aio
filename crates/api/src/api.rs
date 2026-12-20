@@ -25,11 +25,11 @@ use crate::{ApiConfig, Error, file::FileLibrary, routes::Routes};
 )]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database and the files.
+/// What the routes share: the database and the file library.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
-    pub(crate) files: FileLibrary,
+    pub(crate) file_library: FileLibrary,
 }
 
 /// An API ready to serve requests.
@@ -44,7 +44,7 @@ impl Api {
         let database_url = Url::parse(&config.database_url).map_err(Error::DatabaseUrl)?;
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
-        let files = FileLibrary::open(database.clone(), &config.files)?;
+        let file_library = FileLibrary::open(database.clone(), &config.files)?;
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -55,7 +55,7 @@ impl Api {
             database.singleton::<Settings>().insert_if_new(&settings).await?;
         }
 
-        Ok(Self::new(listener, ApiState { database, files }))
+        Ok(Self::new(listener, ApiState { database, file_library }))
     }
 
     /// An API serving `state` on `listener`.

@@ -368,7 +368,7 @@ pub async fn list_product_versions(
 )]
 pub async fn create_product_version(
     State(mut database): State<Database>,
-    State(files): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Path(product_id): Path<ProductId>,
     Json(new): Json<NewProductVersion>,
 ) -> Result<(StatusCode, Json<ProductVersionRecord>), ErrorResponse> {
@@ -377,7 +377,9 @@ pub async fn create_product_version(
 
     let record = transaction.repository::<ProductVersion>().insert(&input).await?;
 
-    files.check_version_copy(&mut transaction, &record, &input.1).await?;
+    file_library
+        .check_version_copy(&mut transaction, &record, &input.1)
+        .await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
@@ -431,13 +433,13 @@ pub async fn get_product_version(
 )]
 pub async fn update_product_version(
     State(mut database): State<Database>,
-    State(files): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(patch): Json<ProductVersionPatch>,
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    files
+    file_library
         .check_selection(
             &mut transaction,
             patch.model_file_id.flatten(),
@@ -639,13 +641,13 @@ pub async fn list_product_version_files(
 )]
 pub async fn add_product_version_file(
     State(mut database): State<Database>,
-    State(files): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVersionFile>,
 ) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    files
+    file_library
         .check_selection(&mut transaction, Some(new.file_id), FileField::Attachment)
         .await?;
 
@@ -685,13 +687,13 @@ pub async fn add_product_version_file(
 )]
 pub async fn update_product_version_file(
     State(mut database): State<Database>,
-    State(files): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id, file_id)): Path<(ProductId, ProductVersionId, FileId)>,
     Json(patch): Json<ProductVersionFilePatchRequest>,
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    files
+    file_library
         .check_selection(&mut transaction, patch.file_id, FileField::Attachment)
         .await?;
 
@@ -1003,13 +1005,13 @@ pub async fn list_product_variants(
 )]
 pub async fn add_product_variant(
     State(mut database): State<Database>,
-    State(files): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
     Json(new): Json<NewProductVariant>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    files
+    file_library
         .check_selection(&mut transaction, new.photo_file_id, FileField::Photo)
         .await?;
 
@@ -1161,7 +1163,7 @@ pub async fn preview_product_variant_sku(
 )]
 pub async fn copy_product_variant(
     State(mut database): State<Database>,
-    State(files): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
@@ -1218,7 +1220,7 @@ pub async fn copy_product_variant(
         .copy(product_variant_id, copy)
         .await?;
 
-    files
+    file_library
         .check_selection(&mut transaction, record.photo_file_id, FileField::Photo)
         .await?;
     transaction.commit().await?;
@@ -1289,13 +1291,13 @@ pub async fn get_product_variant(
 )]
 pub async fn update_product_variant(
     State(mut database): State<Database>,
-    State(files): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
     Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    files
+    file_library
         .check_selection(&mut transaction, patch.photo_file_id.flatten(), FileField::Photo)
         .await?;
 

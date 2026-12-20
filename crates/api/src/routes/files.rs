@@ -47,13 +47,16 @@ pub struct LibraryQuery {
     ),
 )]
 pub async fn upload_file(
-    State(mut files): State<FileLibrary>,
+    State(mut file_library): State<FileLibrary>,
     Query(query): Query<ImportQuery>,
     upload: FileUpload,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
-    let file = files.receive(upload).await?;
+    let file = file_library.receive(upload).await?;
 
-    Ok((StatusCode::CREATED, Json(files.create(file, query.file_type).await?)))
+    Ok((
+        StatusCode::CREATED,
+        Json(file_library.create(file, query.file_type).await?),
+    ))
 }
 
 /// Reads the library metadata and content availability of a file.
@@ -69,10 +72,10 @@ pub async fn upload_file(
     ),
 )]
 pub async fn get_file(
-    State(mut files): State<FileLibrary>,
+    State(mut file_library): State<FileLibrary>,
     Path(file_id): Path<FileId>,
 ) -> Result<Json<FileDetail>, ErrorResponse> {
-    Ok(Json(files.get(file_id).await?))
+    Ok(Json(file_library.get(file_id).await?))
 }
 
 /// Downloads a file with its name. An `Accept: application/json` request receives the content as base64.
@@ -89,12 +92,12 @@ pub async fn get_file(
     ),
 )]
 pub async fn download_file(
-    State(mut files): State<FileLibrary>,
+    State(mut file_library): State<FileLibrary>,
     Path(file_id): Path<FileId>,
     repr: FileRepr,
 ) -> Result<FileResponse, ErrorResponse> {
-    let (file, content) = files.read(file_id).await?;
-    FileResponse::from_file(file.data.name, content, repr, files.max_file_size()).await
+    let (file, content) = file_library.read(file_id).await?;
+    FileResponse::from_file(file.data.name, content, repr, file_library.max_file_size()).await
 }
 
 /// Changes a file's name or library classification, leaving its contents unchanged.
@@ -112,11 +115,11 @@ pub async fn download_file(
     ),
 )]
 pub async fn patch_file(
-    State(mut files): State<FileLibrary>,
+    State(mut file_library): State<FileLibrary>,
     Path(file_id): Path<FileId>,
     Json(patch): Json<FilePatch>,
 ) -> Result<Json<FileRecord>, ErrorResponse> {
-    Ok(Json(files.patch(file_id, patch).await?))
+    Ok(Json(file_library.patch(file_id, patch).await?))
 }
 
 /// Deletes a library file and detaches it from every entity using it.
@@ -126,10 +129,10 @@ pub async fn patch_file(
     (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
     (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse)))]
 pub async fn delete_file(
-    State(mut files): State<FileLibrary>,
+    State(mut file_library): State<FileLibrary>,
     Path(id): Path<FileId>,
 ) -> Result<StatusCode, ErrorResponse> {
-    files.delete(id).await?;
+    file_library.delete(id).await?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -147,10 +150,10 @@ pub async fn delete_file(
     ),
 )]
 pub async fn list_files(
-    State(mut files): State<FileLibrary>,
+    State(mut file_library): State<FileLibrary>,
     Query(query): Query<LibraryQuery>,
 ) -> Result<Json<Vec<LibraryEntry>>, ErrorResponse> {
-    Ok(Json(files.list(query.field).await?))
+    Ok(Json(file_library.list(query.field).await?))
 }
 
 /// Lists the records that hold a file and what each record uses it as.

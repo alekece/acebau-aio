@@ -27,7 +27,7 @@ impl TestApp {
     pub fn new(pool: PgPool) -> Self {
         let storage_dir = TempDir::new().unwrap();
         let database = Database::from(pool);
-        let files = FileLibrary::open(
+        let file_library = FileLibrary::open(
             database.clone(),
             &FilesConfig {
                 storage_dir: storage_dir.path().to_owned(),
@@ -37,7 +37,7 @@ impl TestApp {
         .unwrap();
 
         Self {
-            router: Routes::default().into_router(ApiState { database, files }),
+            router: Routes::default().into_router(ApiState { database, file_library }),
             storage_dir,
         }
     }
