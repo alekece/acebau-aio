@@ -806,6 +806,19 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
         assert_eq!(listed, json!([offers[0], cheaper]));
 
+        let (status, body) = app.delete(&allshop_uri).await;
+
+        assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+        assert_eq!(app.get(&offers_uri).await.1, json!([offers[0]]));
+
+        let (_, read) = app.get(&filament_uri).await;
+
+        assert_eq!(
+            (&read["offer_count"], &read["best_price"]),
+            (&json!(1), &json!("14.39")),
+            "deleting the cheapest offer brings back the next best price"
+        );
+
         let (status, _) = app.delete(&filament_uri).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
