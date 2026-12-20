@@ -30,6 +30,7 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import Section from '#lib/components/Section.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { TableView } from '#lib/table-view.svelte.js';
@@ -492,7 +493,7 @@
 	const costOf = (id: number) =>
 		shown?.pricing?.cost.recipe_lines.find((line) => line.recipe_line_id === id);
 
-	// Sorted on demand, otherwise in the order of its groups; a recipe is short enough for a single page.
+	// Sorted on demand, otherwise in the order of its groups.
 	const recipeView = new TableView(
 		() => ordered,
 		{
@@ -502,7 +503,7 @@
 			cost: (line) =>
 				new Big((display.shown_cost && costOf(line.id)?.cost?.[display.shown_cost]) ?? -1)
 		},
-		'whole'
+		'table'
 	);
 
 	function versionsOf(line: RecipeLineForm) {
@@ -796,6 +797,7 @@
 						{/if}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={recipeView} />
 			</Section>
 		</form>
 	</main>

@@ -683,10 +683,7 @@ test('refuses a page size that is not a whole number above 0', async ({ page, ap
 	expect((await readSettings(api)).list_rows_per_page).toBe(15);
 });
 
-test('shows a table inside a page by the nested page size, and a recipe whole', async ({
-	page,
-	api
-}) => {
+test('uses the nested page size for the machines and recipe tables', async ({ page, api }) => {
 	const environment = created(
 		await api.POST('/api/environments', {
 			body: {
@@ -765,8 +762,19 @@ test('shows a table inside a page by the nested page size, and a recipe whole', 
 		await page.locator('#line-new-quantity').fill('1');
 		await page.getByRole('button', { name: 'Valider la ligne' }).click();
 	}
-	// Every line of the recipe on one page.
-	await expect(page.locator('[id^="line-"][id$="-element"]')).toHaveCount(3);
+	const elements = page.locator('[id^="line-"][id$="-element"]');
+	await expect(elements).toHaveText(['Douille E14', 'Domino 4 entrées']);
+	await page.getByRole('button', { name: 'Page suivante' }).click();
+	await expect(elements).toHaveText(['Carton 30×20×20']);
+
+	await page.goto('/settings?tab=display');
+	await page.locator('#nested-page-size').fill('3');
+	await page.locator('#nested-page-size').blur();
+	await expect.poll(async () => (await readSettings(api)).table_rows_per_page).toBe(3);
+
+	await page.goto('/products/1/versions/1/variants/1');
+	await expect(elements).toHaveText(['Douille E14', 'Domino 4 entrées', 'Carton 30×20×20']);
+	await expect(page.getByRole('button', { name: 'Page suivante' })).toBeHidden();
 });
 
 test('keeps the products settings in the API and shows the SKU the pattern makes', async ({
