@@ -243,6 +243,7 @@ mod tests {
     async fn a_request_over_an_inner_limit_is_sent_once_whole() {
         let attempts = Attempts::default();
         let answers = vec![ErrorResponse::conflict_retry()];
+
         let router = attempts
             .router(answers, BufferBodyLayer::new(4))
             .layer(BufferBodyLayer::default());

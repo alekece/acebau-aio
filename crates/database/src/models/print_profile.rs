@@ -314,6 +314,7 @@ mod tests {
                     pieces_per_plate: None,
                     quality: Rating::new(5).unwrap(),
                 };
+
                 let expected = PrintProfile {
                     printed_piece_version_id: version_id,
                     machine_model_id: new.machine_model_id,

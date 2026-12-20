@@ -159,6 +159,7 @@ impl<C: Connection> Repository<Product> for C {
             .repository::<ReferentialEntry>()
             .resolve(&new.category)
             .await?;
+
         let collection_id = transaction
             .repository::<ReferentialEntry>()
             .resolve(&new.collection)
@@ -286,6 +287,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let category_id = database
             .repository::<ReferentialEntry>()
             .resolve::<ProductCategories>(&ReferentialEntryRef::Name(name("Lamp")))
@@ -328,11 +330,13 @@ mod tests {
     async fn deleting_a_product_takes_its_versions_with_their_variants(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = store_catalogue(&mut database).await;
+
         let floor = database
             .repository::<Product>()
             .insert(&product("Floor"))
             .await
             .unwrap();
+
         let variant = touched(
             ItemKind::ProductVariant,
             catalogue.product_variant,

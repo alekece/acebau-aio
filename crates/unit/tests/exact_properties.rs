@@ -97,6 +97,7 @@ proptest! {
         let magnitude = limit + offset;
         let mantissa = if negative { -magnitude } else { magnitude };
         let value = Decimal::from_i128_with_scale(mantissa, 0);
+
         let expected = Decimal::try_from_i128_with_scale(mantissa * WATT_HOURS_PER_KILOWATT_HOUR, 0)
             .map_err(|_| InexactError);
 

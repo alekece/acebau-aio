@@ -280,6 +280,7 @@ mod tests {
             .resolve(&notice)
             .await
             .unwrap();
+
         let label_id = database
             .repository::<ReferentialEntry>()
             .resolve(&ReferentialEntryRef::<FileTypes>::Name(name("Label")))

@@ -182,6 +182,7 @@ impl<C: Connection> Singleton<Settings> for C {
         let current: Settings = sqlx::query_as("SELECT * FROM settings FOR UPDATE")
             .fetch_one(transaction.executor())
             .await?;
+
         let settings = patch.apply(current);
 
         sqlx::query(
@@ -268,6 +269,7 @@ mod tests {
             overhead_rate: Some(NonNegative::new(Scalar::from_number(Decimal::new(5, 1))).unwrap()),
             ..SettingsPatch::default()
         };
+
         let second = SettingsPatch {
             mass_unit: Some(PreferredMassUnit::Kilogram),
             ..SettingsPatch::default()
@@ -303,18 +305,22 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_singleton_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let initial = Settings {
             shown_cost: ShownCost::BestPrice,
             ..Default::default()
         };
+
         let patch = || SettingsPatch {
             length_unit: Some(PreferredLengthUnit::Metre),
             ..Default::default()
         };
+
         let expected = Settings {
             length_unit: PreferredLengthUnit::Metre,
             ..initial.clone()
         };
+
         let mut transaction = database.begin().await.unwrap();
 
         assert_singleton_contract(&mut transaction, &initial, patch(), &expected).await;

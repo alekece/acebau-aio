@@ -468,6 +468,7 @@ mod tests {
     async fn a_page_is_read_at_repeatable_read_so_a_read_committed_transaction_refuses_it(pool: PgPool) {
         let mut database = Database::from(pool);
         let mut read_committed = database.begin().await.unwrap();
+
         let page = PageQuery::Page {
             limit: NonZeroUsize::new(10).unwrap(),
             offset: 0,

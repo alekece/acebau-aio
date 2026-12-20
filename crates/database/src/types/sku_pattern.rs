@@ -122,6 +122,7 @@ impl SkuPattern {
             let (part_name, text_after_part) = text_from_brace
                 .split_once('}')
                 .ok_or_else(|| SkuPatternError::UnknownPart(text_from_brace.to_owned()))?;
+
             let part = SkuPart::named(part_name).ok_or_else(|| SkuPatternError::UnknownPart(part_name.to_owned()))?;
 
             segments.extend([SkuSegment::Part(part), SkuSegment::Text(text_after_part)]);

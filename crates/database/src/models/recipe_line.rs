@@ -552,6 +552,7 @@ mod tests {
             filament_id: FilamentId(3),
             count: count(1),
         };
+
         let material = RecipeElement::Material {
             material_id: MaterialId(4),
             quantity: quantity(dec!(1.5)),
@@ -666,6 +667,7 @@ mod tests {
             .insert(&piece("DESK-FOOT"))
             .await
             .unwrap();
+
         let filament_id = FilamentId(1);
 
         store_filaments(&mut database).await;
@@ -693,10 +695,12 @@ mod tests {
             element,
             packaging,
         };
+
         let cable = RecipeElement::Material {
             material_id: materials[0],
             quantity: quantity(dec!(1.5)),
         };
+
         let box_ = RecipeElement::Material {
             material_id: materials[1],
             quantity: quantity(dec!(1)),

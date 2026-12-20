@@ -208,14 +208,17 @@ mod tests {
     /// Asserts that `covered` matches every foreign key to `target_table` recorded in `pg_constraint`.
     async fn assert_all_foreign_keys_covered(database: &mut Database, target_table: &str, covered: &[ForeignKeyLink]) {
         let actual = foreign_keys_to(database, target_table).await;
+
         let schema: String = sqlx::query_scalar("SELECT current_schema()")
             .fetch_one(database.executor())
             .await
             .unwrap();
+
         let expected: BTreeSet<_> = covered
             .iter()
             .map(|link| (schema.clone(), link.table.to_owned(), link.column.to_owned()))
             .collect();
+
         let uncovered: Vec<_> = actual.difference(&expected).collect();
         let stale: Vec<_> = expected.difference(&actual).collect();
 
@@ -337,6 +340,7 @@ mod tests {
         store_catalogue(&mut database).await;
 
         let replacement_id = store_environment(&mut database, "Annexe").await;
+
         let links = [
             ForeignKeyLink::moved(
                 "machines",
@@ -444,6 +448,7 @@ mod tests {
             .resolve::<MaterialCategories>(&ReferentialEntryRef::Name(name("Électricité")))
             .await
             .unwrap();
+
         let material_category_replacement = database
             .repository::<ReferentialEntry>()
             .resolve::<MaterialCategories>(&ReferentialEntryRef::Name(name("Quincaillerie")))
@@ -461,6 +466,7 @@ mod tests {
             .resolve::<FilamentKinds>(&ReferentialEntryRef::Name(name("PLA")))
             .await
             .unwrap();
+
         let filament_kind_replacement = database
             .repository::<ReferentialEntry>()
             .resolve::<FilamentKinds>(&ReferentialEntryRef::Name(name("PETG")))
@@ -472,6 +478,7 @@ mod tests {
             .resolve::<ProductCategories>(&ReferentialEntryRef::Name(name("Lamp")))
             .await
             .unwrap();
+
         let product_category_replacement = database
             .repository::<ReferentialEntry>()
             .resolve::<ProductCategories>(&ReferentialEntryRef::Name(name("Sconce")))
@@ -483,6 +490,7 @@ mod tests {
             .resolve::<Collections>(&ReferentialEntryRef::Name(name("Orbit")))
             .await
             .unwrap();
+
         let collection_replacement = database
             .repository::<ReferentialEntry>()
             .resolve::<Collections>(&ReferentialEntryRef::Name(name("Sol")))
@@ -494,11 +502,13 @@ mod tests {
             .resolve::<FileTypes>(&ReferentialEntryRef::Name(name("Notice")))
             .await
             .unwrap();
+
         let file_type_replacement = database
             .repository::<ReferentialEntry>()
             .resolve::<FileTypes>(&ReferentialEntryRef::Name(name("Fiche")))
             .await
             .unwrap();
+
         let stored_file = database.repository::<File>().insert(&file("notice.pdf")).await.unwrap();
 
         sqlx::query(

@@ -69,6 +69,7 @@ where
 
     survivors.sort_by(|left, right| key(left).cmp(key(right)));
     expected.extend(survivors);
+
     let rows = RepositoryRows {
         records: expected,
         deleted: removed.id,
@@ -190,6 +191,7 @@ async fn read_across_connections<T, E>(
     }
 
     let mut transaction = database.begin().await.unwrap();
+
     let page = PageQuery::Page {
         limit: NonZeroUsize::MIN,
         offset: 0,
@@ -785,6 +787,7 @@ pub(crate) struct Colours {
 /// version's option Couleur picks Café, Blé and Noir, with the variants FLOOR-CA and FLOOR-BL.
 pub(crate) async fn store_colours(database: &mut Database) -> Colours {
     let environment_id = store_environment(database, "Annexe").await;
+
     let floor = database
         .repository::<Product>()
         .insert(&product("Floor"))
@@ -802,6 +805,7 @@ pub(crate) async fn store_colours(database: &mut Database) -> Colours {
         .insert(&referential("Couleur"))
         .await
         .unwrap();
+
     let mut values = Vec::new();
 
     for label in ["Café", "Blé", "Noir", "Lin"] {
@@ -831,6 +835,7 @@ pub(crate) async fn store_colours(database: &mut Database) -> Colours {
         ))
         .await
         .unwrap();
+
     let mut variants = Vec::new();
 
     for (value_id, sku) in [(values[0], "FLOOR-CA"), (values[1], "FLOOR-BL")] {

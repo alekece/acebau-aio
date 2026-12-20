@@ -488,6 +488,7 @@ mod tests {
         create_referential(&app, "Couleur", "colour").await;
 
         let (status, referentials) = app.get("/api/referentials").await;
+
         let shown: Vec<_> = referentials
             .as_array()
             .unwrap()
@@ -791,6 +792,7 @@ mod tests {
         }
 
         let (_, referentials) = app.get("/api/referentials").await;
+
         let names: Vec<_> = referentials
             .as_array()
             .unwrap()
@@ -810,11 +812,13 @@ mod tests {
         let material = json!({ "name": "Câble textile", "unit": "metre", "category": { "name": "Électrique" } });
         let material = app.create("/api/materials", &material).await;
         let material_uri = format!("/api/materials/{}", material["id"]);
+
         let category_uri = format!(
             "{}/entries/{}",
             app.referential("material_category").await,
             material["category_id"]
         );
+
         let collection_uri = format!(
             "{}/entries/{}",
             app.referential("collection").await,

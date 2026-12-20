@@ -152,9 +152,11 @@ mod tests {
     #[test]
     fn a_numbered_sku_takes_the_smallest_number_from_2_not_taken() {
         let pattern = SkuPattern::new("{collection}-{category}").unwrap();
+
         let builder = SkuBuilder::new(&pattern)
             .collection(Some(code("VAL")))
             .category(Some(code("LAM")));
+
         let none_taken = HashSet::new();
         let others_taken = HashSet::from([sku("VAL-LAM-2"), sku("VAL")]);
         let taken = HashSet::from([sku("VAL-LAM"), sku("VAL-LAM-2"), sku("VAL-LAM-4")]);

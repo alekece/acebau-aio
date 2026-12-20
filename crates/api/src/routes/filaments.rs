@@ -345,6 +345,7 @@ pub async fn list_filament_offers(
             ..OfferFilter::default()
         })
         .await?;
+
     let prices = transaction.view::<OfferPrice>().find(prices).await?;
 
     transaction.commit().await?;
@@ -380,6 +381,7 @@ pub async fn add_filament_offer(
         .into_new_offer()?
         .offer(OfferItem::Filament(filament_id))
         .validate(&Default::default())?;
+
     let mut transaction = database.begin().await?;
 
     transaction.repository::<Filament>().lock(filament_id).await?;
@@ -492,8 +494,10 @@ mod tests {
     async fn filaments_are_created_listed_read_updated_and_deleted(pool: PgPool) {
         let app = TestApp::new(pool);
         let pla_matte = filament_kind(&app, "PLA Matte").await;
+
         let cafe =
             json!({ "brand": " Extrudo ", "kind": { "name": "PLA Matte" }, "colour": "Café", "shade": "#6F4E37" });
+
         let created = create(&app, cafe).await;
 
         assert_eq!(created["brand"], "Extrudo");
@@ -512,6 +516,7 @@ mod tests {
         .await;
 
         let (status, list) = app.get("/api/filaments").await;
+
         let brands: Vec<_> = list["records"]
             .as_array()
             .unwrap()
@@ -523,6 +528,7 @@ mod tests {
         assert_eq!(brands, ["Bolt Lab", "Extrudo"]);
 
         let uri = format!("/api/filaments/{}", created["id"]);
+
         let (status, updated) = app
             .json(
                 "PATCH",
@@ -567,11 +573,13 @@ mod tests {
         let petg = filament_kind(&app, "PETG").await;
         let pla = filament_kind(&app, "PLA").await;
         let tpu = filament_kind(&app, "TPU").await;
+
         let created = create(
             &app,
             json!({ "brand": "Extrudo", "kind": { "id": petg }, "colour": "Café", "shade": "#6f4e37" }),
         )
         .await;
+
         create(
             &app,
             json!({ "brand": "Extrudo", "kind": { "id": pla }, "colour": "Café", "shade": "#6f4e37" }),
@@ -686,6 +694,7 @@ mod tests {
         }
 
         let material_categories = app.referential("material_category").await;
+
         let (_, wood) = app
             .json(
                 "POST",
@@ -693,6 +702,7 @@ mod tests {
                 &json!({ "name": "Bois" }),
             )
             .await;
+
         let (status, error) = app
             .json(
                 "POST",
@@ -821,11 +831,13 @@ mod tests {
         let app = TestApp::new(pool);
         let cafe = create_cafe(&app).await;
         let kind = filament_kind(&app, "PLA Matte").await;
+
         let blanc = create(
             &app,
             json!({ "brand": "Extrudo", "kind": { "id": kind }, "colour": "Blanc", "shade": "#ffffff" }),
         )
         .await;
+
         let extrudo = create_supplier(&app, "Extrudo").await;
         let offers_uri = format!("/api/filaments/{}/offers", cafe["id"]);
 
@@ -857,7 +869,9 @@ mod tests {
                 &json!({ "supplier_id": extrudo, "lot_price": "14.39" }),
             )
             .await;
+
         let offer_uri = format!("{offers_uri}/{}", created["id"]);
+
         let (status, error) = app
             .json("PATCH", &offer_uri, &json!({ "quantity_per_lot": "500" }))
             .await;
@@ -904,26 +918,33 @@ mod tests {
     async fn deleting_a_filament_lists_then_deletes_its_offers_and_the_recipe_lines_using_it(pool: PgPool) {
         let app = TestApp::new(pool);
         let cafe = create_cafe(&app).await;
+
         let other = create(
             &app,
             json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
         )
         .await;
+
         let cafe_uri = format!("/api/filaments/{}", cafe["id"]);
         let supplier = create_supplier(&app, "Allshop").await;
+
         let offer = app
             .create(
                 &format!("{cafe_uri}/offers"),
                 &json!({ "supplier_id": supplier, "lot_price": "14.39" }),
             )
             .await;
+
         let piece = app
             .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
             .await;
+
         let (variant_uri, [product, version, variant]) = app.create_variant("Desk").await;
         let lines_uri = format!("{variant_uri}/recipe-lines");
+
         let line =
             json!({ "kind": "printed_piece", "printed_piece_id": piece["id"], "filament_id": cafe["id"], "count": 1 });
+
         let line = app.create(&lines_uri, &line).await;
         let (status, impact) = app.get(&format!("{cafe_uri}/deletion-impact")).await;
 
@@ -975,11 +996,13 @@ mod tests {
     async fn a_replacement_takes_the_recipe_lines_of_a_deleted_filament(pool: PgPool) {
         let app = TestApp::new(pool);
         let cafe = create_cafe(&app).await;
+
         let pearl = create(
             &app,
             json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" }),
         )
         .await;
+
         let cafe_uri = format!("/api/filaments/{}", cafe["id"]);
         let supplier = create_supplier(&app, "Allshop").await;
 
@@ -992,10 +1015,13 @@ mod tests {
         let piece = app
             .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
             .await;
+
         let (variant_uri, _) = app.create_variant("Desk").await;
         let lines_uri = format!("{variant_uri}/recipe-lines");
+
         let line =
             json!({ "kind": "printed_piece", "printed_piece_id": piece["id"], "filament_id": cafe["id"], "count": 1 });
+
         let line = app.create(&lines_uri, &line).await;
         let (status, error) = app.delete(&format!("{cafe_uri}?replacement_id=999")).await;
 

@@ -118,12 +118,14 @@ mod tests {
         let directory = TempDir::new().unwrap();
         let storage = Storage::open(directory.path()).unwrap();
         let limit = DataSize::from_bytes(4);
+
         let body = b"--acebau-test-boundary\r\nContent-Disposition: form-data; name=\"note\"\r\n\r\n\
                      a note larger than the file limit\r\n\
                      --acebau-test-boundary\r\nContent-Disposition: form-data; name=\"file\"; \
                      filename=\"socle.3mf\"\r\n\r\n123\r\n\
                      --acebau-test-boundary\r\nContent-Disposition: form-data; name=\"file\"; \
                      filename=\"pied.3mf\"\r\n\r\n12345\r\n--acebau-test-boundary--\r\n";
+
         let multipart = Multipart::from_request(form(Body::from(&body[..])), &()).await.unwrap();
 
         let received = multipart.receive(&storage, limit).await.unwrap();
@@ -133,6 +135,7 @@ mod tests {
 
         let nameless = b"--acebau-test-boundary\r\nContent-Disposition: form-data; name=\"file\"\r\n\r\n\
                          123\r\n--acebau-test-boundary--\r\n";
+
         let multipart = Multipart::from_request(form(Body::from(&nameless[..])), &())
             .await
             .unwrap();
@@ -156,6 +159,7 @@ mod tests {
         let mut body = b"--acebau-test-boundary\r\nContent-Disposition: form-data; name=\"file\"; \
                          filename=\"socle.3mf\"\r\n\r\n"
             .to_vec();
+
         body.extend_from_slice(content);
         body.extend_from_slice(b"\r\n--acebau-test-boundary--\r\n");
         body

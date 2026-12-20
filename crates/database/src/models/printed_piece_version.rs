@@ -326,6 +326,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let base = database
             .repository::<PrintedPiece>()
             .insert(&piece("Base"))
@@ -420,6 +421,7 @@ mod tests {
     async fn deleting_a_piece_s_last_version_takes_its_profiles_its_recipe_lines_and_the_piece(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = store_catalogue(&mut database).await;
+
         let arm = database
             .repository::<PrintedPiece>()
             .insert(&piece("DESK-ARM"))

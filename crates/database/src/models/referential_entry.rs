@@ -937,11 +937,13 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let sizes = database
             .repository::<Referential>()
             .insert(&referential("Size"))
             .await
             .unwrap();
+
         let entries = [("Small", "SMA"), ("Medium", "MED"), ("Large", "LAR")].map(|(label, abbreviation)| {
             let code = code(abbreviation);
 
@@ -985,10 +987,12 @@ mod tests {
         let unused = store_term(&mut database, "collection", "Lumen", Some("LUM")).await;
         let notice = store_term(&mut database, "file_type", "Notice", None).await;
         let electrique = store_term(&mut database, "material_category", "Électrique", None).await;
+
         let pla: ReferentialEntryId = sqlx::query_scalar("SELECT kind_id FROM filaments WHERE id = 1")
             .fetch_one(database.executor())
             .await
             .unwrap();
+
         let version_parents = [
             (ItemKind::Product, catalogue.product),
             (ItemKind::ProductVersion, catalogue.product_version),
@@ -1160,6 +1164,7 @@ mod tests {
         let mut database = Database::from(pool);
         let colours = store_colours(&mut database).await;
         let [cafe, ble, noir, lin] = colours.values;
+
         let version_parents = [
             (ItemKind::Product, colours.product),
             (ItemKind::ProductVersion, colours.product_version),
@@ -1236,6 +1241,7 @@ mod tests {
             .fetch_by_id(crate::models::ProductVersionOptionId(colours.option))
             .await
             .unwrap();
+
         let variant = database
             .repository::<ProductVariant>()
             .fetch_by_id(crate::models::ProductVariantId(colours.variants[0]))
@@ -1261,6 +1267,7 @@ mod tests {
             .insert(&referential("Taille"))
             .await
             .unwrap();
+
         let small = database
             .repository::<ReferentialEntry>()
             .insert(&(

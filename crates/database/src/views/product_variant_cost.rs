@@ -449,10 +449,12 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
     ) -> Result<RecipeCostPreview, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
         let settings = transaction.singleton::<Settings>().fetch().await?;
+
         let basis = transaction
             .view::<ProductVariantCost>()
             .basis_for(&[element], &settings)
             .await?;
+
         transaction.commit().await?;
 
         Ok(
@@ -975,6 +977,7 @@ mod tests {
         let [(_, first), (second_version, second)] = variant_ids[..] else {
             unreachable!()
         };
+
         // An hour of labour at 20 € an hour, and an empty recipe.
         let labour_only = |product_variant_id| ProductVariantCost {
             product_variant_id,

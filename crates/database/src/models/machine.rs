@@ -489,6 +489,7 @@ mod tests {
             .hourly_cost(overhead)
             .and_then(|cost| cost.carried())
             .unwrap();
+
         let alone = expanded(basil.clone(), p200.clone(), lodge, 1)
             .hourly_cost(overhead)
             .and_then(|cost| cost.carried())
@@ -573,6 +574,7 @@ mod tests {
     #[test]
     fn lifetime_used_is_the_printed_hours_over_the_lifetime_and_can_pass_1() {
         let warning = Settings::default().lifetime_warning;
+
         let printed = |hours, lifetime| {
             expanded(
                 machine(0, 0, hours),
