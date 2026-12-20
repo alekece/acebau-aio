@@ -270,6 +270,7 @@ mod tests {
         let (_, abat_jour) = app
             .upload("POST", "/api/files", "ORBIT-ABAT-JOUR-M.3mf", b"abat-jour")
             .await;
+
         let socle_uri = format!("/api/files/{}", socle["id"]);
         let abat_jour_uri = format!("/api/files/{}", abat_jour["id"]);
 
@@ -390,6 +391,7 @@ mod tests {
         let app = TestApp::new(pool);
         let (_, file) = app.upload("POST", "/api/files", "socle.3mf", MODEL).await;
         let boundary = "acebau-test-boundary";
+
         let body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; \
              filename=\"replacement.3mf\"\r\n\r\nreplacement\r\n--{boundary}"

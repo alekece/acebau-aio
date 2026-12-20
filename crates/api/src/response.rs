@@ -91,6 +91,7 @@ impl PartialSchema for ErrorCode {
                     .description(code.get_documentation()),
             )
         });
+
         schema
             .description(Some(
                 "What went wrong, as a stable name a client maps to a translated message. Names are frozen: \

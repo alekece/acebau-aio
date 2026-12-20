@@ -152,6 +152,7 @@ impl<C: Connection> View<ProductVariantFigures> for C {
             .await?;
 
         let version_ids: Vec<ProductVersionId> = variants.iter().map(|variant| variant.product_version_id).collect();
+
         let versions = transaction
             .repository::<ProductVersion>()
             .fetch_many(&version_ids)

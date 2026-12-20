@@ -98,11 +98,14 @@ mod tests {
             lot_price: offers[index].lot_price,
             quantity_per_lot: offers[index].quantity_per_lot,
         });
+
         let latest = OfferPrice {
             lot_price: new_price,
             ..second.clone()
         };
+
         let prices = [first, second, latest];
+
         let filter = OfferPriceFilter {
             offer_id: Some(offer_id),
             ..OfferPriceFilter::default()
@@ -115,9 +118,11 @@ mod tests {
     async fn finds_the_prices_of_the_offers_of_a_filament(pool: PgPool) {
         let mut database = Database::from(pool);
         let material_offer = offer(dec!(15), dec!(10));
+
         let [material_offer_id] = store_offers(&mut database, std::slice::from_ref(&material_offer)).await[..] else {
             unreachable!()
         };
+
         let filament_offer = Offer {
             item: OfferItem::Filament(FilamentId(1)),
             ..offer(dec!(20), dec!(1000))
@@ -149,10 +154,12 @@ mod tests {
             lot_price: offer.lot_price,
             quantity_per_lot: offer.quantity_per_lot,
         };
+
         let prices = [
             price(material_offer_id, &material_offer),
             price(filament_offer_id, &filament_offer),
         ];
+
         let filter = OfferPriceFilter {
             filament_id: Some(FilamentId(1)),
             ..OfferPriceFilter::default()

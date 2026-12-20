@@ -75,16 +75,19 @@ mod tests {
 
         let allshop = SupplierId(2);
         let cable = offer(dec!(12.90), dec!(10));
+
         let bulb = Offer {
             item: OfferItem::Material(MaterialId(2)),
             supplier_id: allshop,
             ..offer(dec!(3), dec!(1))
         };
+
         let spool = Offer {
             item: OfferItem::Filament(FilamentId(1)),
             supplier_id: allshop,
             ..offer(dec!(16.99), dec!(1000))
         };
+
         let mut ids = Vec::new();
 
         for data in [&cable, &spool, &bulb] {
@@ -100,11 +103,13 @@ mod tests {
             },
             item_name: name(item_name),
         };
+
         let all = [
             listed(2, &bulb, "Ampoule"),
             listed(0, &cable, "Câble textile"),
             listed(1, &spool, "Extrudo PLA Matte Café"),
         ];
+
         let filter = SupplierOfferFilter {
             supplier_id: Some(allshop),
         };

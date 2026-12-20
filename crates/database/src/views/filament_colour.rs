@@ -44,6 +44,7 @@ mod tests {
     async fn follows_the_view_contract(pool: PgPool) {
         let mut database = Database::from(pool);
         let shade = store_filaments(&mut database).await;
+
         let colours = ["Pearl", "Silver"].map(|colour| FilamentColour {
             name: name(colour),
             shade: shade.clone(),

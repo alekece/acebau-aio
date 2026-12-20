@@ -896,14 +896,17 @@ mod tests {
         let uri = format!("/api/printed-pieces/{}", piece["id"]);
         let v1 = piece["current_version"].clone();
         let v1_uri = format!("{uri}/versions/{}", v1["id"]);
+
         let profile = json!({
             "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "3600", "filament_mass": "50", "quality": 4,
         });
+
         let profile = app.create(&format!("{v1_uri}/profiles"), &profile).await;
         let filament = json!({ "brand": "Filaqo", "kind": { "name": "PLA" }, "colour": "Moka", "shade": "#6f4e37" });
         let filament = app.create("/api/filaments", &filament).await;
         let (variant_uri, [product, version, variant]) = app.create_variant("Desk").await;
         let lines_uri = format!("{variant_uri}/recipe-lines");
+
         let piece_line = |version: &Value| {
             json!({
                 "kind": "printed_piece",
@@ -913,9 +916,11 @@ mod tests {
                 "count": 2,
             })
         };
+
         let line = app.create(&lines_uri, &piece_line(&v1)).await;
         let sku = variant["sku"].as_str().unwrap();
         let piece_item = json!({ "kind": "printed_piece", "id": piece["id"], "label": "DESK-FOOT", "parents": [] });
+
         let profile_item = json!({
             "kind": "print_profile",
             "id": profile["id"],
@@ -925,6 +930,7 @@ mod tests {
                 { "kind": "printed_piece_version", "id": v1["id"] },
             ],
         });
+
         let line_item = json!({
             "kind": "recipe_line",
             "id": line["id"],
@@ -935,12 +941,14 @@ mod tests {
                 { "kind": "product_variant", "id": variant["id"] },
             ],
         });
+
         let v1_item = json!({
             "kind": "printed_piece_version",
             "id": v1["id"],
             "label": "DESK-FOOT v1",
             "parents": [{ "kind": "printed_piece", "id": piece["id"] }],
         });
+
         let deleted = |item: &Value, field: Option<&str>, takes: Value| {
             let mut impact = item.clone();
 
@@ -953,6 +961,7 @@ mod tests {
 
             impact
         };
+
         let line_impact = deleted(&line_item, Some("printed_piece_version_id"), json!([]));
 
         assert_eq!(
@@ -974,7 +983,9 @@ mod tests {
             &json!({ "copy_from": v1["id"], "copy_print_profiles": false }),
         )
         .await;
+
         let v2_uri = format!("{uri}/versions/{}", v2["id"]);
+
         let v2_item = json!({
             "kind": "printed_piece_version",
             "id": v2["id"],
@@ -1278,6 +1289,7 @@ mod tests {
                 .unwrap();
 
             let uri = format!("/api/printed-pieces/{}", piece["id"]);
+
             let uri = if target == "piece" {
                 uri
             } else {
@@ -1324,6 +1336,7 @@ mod tests {
     async fn create_machine_model(app: &TestApp, name: &str) -> Value {
         let body =
             json!({ "brand": "Bolt Lab", "name": name, "power_consumption": "200", "average_lifetime": "78840000" });
+
         let (status, model) = app.json("POST", "/api/machine-models", &body).await;
 
         assert_eq!(status, StatusCode::CREATED, "{model}");
@@ -1349,6 +1362,7 @@ mod tests {
         let p200_profile = json!({
             "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
         });
+
         let k20_profile = json!({
             "machine_model_id": k20, "nozzle_diameter": "600", "printing_time": "3720", "filament_mass": "74", "quality": 4,
         });
@@ -1385,6 +1399,7 @@ mod tests {
         assert_eq!(list["records"][0], read);
 
         let faster_uri = format!("{profiles_uri}/{}", faster["id"]);
+
         let (status, rated) = app
             .json("PATCH", &faster_uri, &json!({ "quality": 5, "pieces_per_plate": 4 }))
             .await;
@@ -1442,6 +1457,7 @@ mod tests {
                 "machine_model_id": machine_model, "nozzle_diameter": "400", "printing_time": "5040",
                 "filament_mass": "70", "pieces_per_plate": 3, "quality": quality,
             });
+
             let (status, created) = app.json("POST", &profiles_uri(&first), &profile).await;
 
             assert_eq!(status, StatusCode::CREATED, "{created}");
@@ -1497,14 +1513,17 @@ mod tests {
         let app = TestApp::new(pool);
         let p200 = create_machine_model(&app, "P200").await;
         let file = app.upload_file("ORBIT-SOCLE-M.3mf", MODEL).await;
+
         let piece = create(
             &app,
             &json!({ "reference": "ORBIT-SOCLE-M", "description": "Socle", "file_id": file }),
         )
         .await;
+
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
         let first = piece["current_version"]["id"].clone();
         let profiles_uri = |version: &Value| format!("{piece_uri}/versions/{version}/profiles");
+
         let profile = json!({
             "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70",
             "quality": 5,
@@ -1557,6 +1576,7 @@ mod tests {
         let shade = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR" })).await;
         let socle_uri = format!("/api/printed-pieces/{}", socle["id"]);
         let second = add_version(&app, &socle_uri, &json!({})).await;
+
         let profile = |machine_model: &Value| {
             json!({
                 "machine_model_id": machine_model, "nozzle_diameter": "400", "printing_time": "5040",
@@ -1585,6 +1605,7 @@ mod tests {
         );
 
         let (status, listed) = app.get(&format!("/api/machine-models/{p200}/print-profiles")).await;
+
         let named: Vec<_> = listed
             .as_array()
             .unwrap()
@@ -1627,10 +1648,12 @@ mod tests {
         let p200 = create_machine_model(&app, "P200").await;
         let socle = create(&app, &json!({ "reference": "ORBIT-SOCLE-M" })).await;
         let abat_jour = create(&app, &json!({ "reference": "ORBIT-ABAT-JOUR-M" })).await;
+
         let profiles_uri = format!(
             "/api/printed-pieces/{}/versions/{}/profiles",
             socle["id"], socle["current_version"]["id"]
         );
+
         let profile = |quality: Value| json!({ "machine_model_id": p200, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": quality });
 
         for body in [
@@ -1648,6 +1671,7 @@ mod tests {
         let unknown_model = json!({
             "machine_model_id": 999_999, "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 3,
         });
+
         let (status, error) = app.json("POST", &profiles_uri, &unknown_model).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);

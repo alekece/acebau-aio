@@ -181,6 +181,7 @@ pub async fn list_supplier_offers(
     let filter = SupplierOfferFilter {
         supplier_id: Some(supplier_id),
     };
+
     let offers = transaction.view::<SupplierOffer>().find(filter).await?;
 
     transaction.commit().await?;
@@ -215,6 +216,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED);
 
         let (status, list) = app.get("/api/suppliers").await;
+
         let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
@@ -226,6 +228,7 @@ mod tests {
         assert_eq!(names, ["Allshop", "Loft Depot"]);
 
         let uri = format!("/api/suppliers/{}", created["id"]);
+
         let changeset = json!({
             "website": "https://www.loftdepot.fr",
             "email": " contact@loftdepot.fr ",
@@ -268,6 +271,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_suppliers_are_rejected_as_invalid_input(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let invalid_values = [
             ("name", json!(" ")),
             ("name", json!(null)),
@@ -299,6 +303,7 @@ mod tests {
         let (_, created) = app
             .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
             .await;
+
         let uri = format!("/api/suppliers/{}", created["id"]);
 
         for (field, value) in invalid_values {
@@ -359,9 +364,11 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn supplier_names_are_unique(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let (_, created) = app
             .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
             .await;
+
         let (_, other) = app.json("POST", "/api/suppliers", &json!({ "name": "Allshop" })).await;
 
         let (status, error) = app
@@ -396,6 +403,7 @@ mod tests {
 
         let (status, first) = app.get("/api/suppliers?limit=2").await;
         let (_, last) = app.get("/api/suppliers?limit=2&offset=2").await;
+
         let names = |page: &Value| {
             page["records"]
                 .as_array()
@@ -423,10 +431,13 @@ mod tests {
         let filament = json!({ "brand": "Extrudo", "kind": { "name": "PLA" }, "colour": "Pearl", "shade": "#eeeeee" });
         let filament = app.create("/api/filaments", &filament).await;
         let cable_offer = json!({ "supplier_id": loft_depot["id"], "lot_price": "12.90", "quantity_per_lot": "10" });
+
         let cable_offer = app
             .create(&format!("/api/materials/{}/offers", cable["id"]), &cable_offer)
             .await;
+
         let filament_offer = json!({ "supplier_id": loft_depot["id"], "lot_price": "14.39" });
+
         let filament_offer = app
             .create(&format!("/api/filaments/{}/offers", filament["id"]), &filament_offer)
             .await;

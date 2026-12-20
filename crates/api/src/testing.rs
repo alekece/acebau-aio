@@ -27,6 +27,7 @@ impl TestApp {
     pub fn new(pool: PgPool) -> Self {
         let storage_dir = TempDir::new().unwrap();
         let database = Database::from(pool);
+
         let file_library = FileLibrary::open(
             database.clone(),
             &FilesConfig {
@@ -91,6 +92,7 @@ impl TestApp {
     /// A request sending `content` as a file named `name` in a multipart form with `method`.
     pub fn upload_request(method: &str, uri: &str, name: &str, content: &[u8]) -> Request<Body> {
         let boundary = "acebau-test-boundary";
+
         let mut body = format!(
             "--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"{name}\"\r\n\
              Content-Type: application/octet-stream\r\n\r\n"

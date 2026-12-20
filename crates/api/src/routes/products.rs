@@ -1770,6 +1770,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn products_grow_the_referentials_and_code_their_names(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let mono = create(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "Mono" }),
@@ -1818,6 +1819,7 @@ mod tests {
         assert_eq!(named["code"], "MON", "a freed code is given again");
 
         let (status, list) = app.get("/api/products").await;
+
         let codes: Vec<_> = list["records"]
             .as_array()
             .unwrap()
@@ -1864,16 +1866,19 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn products_count_in_the_uses_of_their_entries_and_follow_their_renames_and_deletion(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let mono = create(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "Mono" }),
         )
         .await;
+
         let collection_uri = format!(
             "{}/entries/{}",
             app.referential("collection").await,
             mono["collection_id"]
         );
+
         let category_uri = format!(
             "{}/entries/{}",
             app.referential("product_category").await,
@@ -1893,6 +1898,7 @@ mod tests {
         }
 
         let product_uri = format!("/api/products/{}", mono["id"]);
+
         let (status, moved) = app
             .json("PATCH", &product_uri, &json!({ "collection": { "name": "Lumen" } }))
             .await;
@@ -1960,6 +1966,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_products_are_rejected(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let material_category = {
             let referential = app.referential("material_category").await;
             let (_, entry) = app
@@ -1997,6 +2004,7 @@ mod tests {
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let uri = format!("/api/products/{}", product["id"]);
 
         for patch in [
@@ -2041,11 +2049,13 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_new_version_starts_from_the_current_one_and_becomes_current(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let orbit = create(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let product_uri = format!("/api/products/{}", orbit["id"]);
         let versions_uri = format!("{product_uri}/versions");
 
@@ -2156,6 +2166,7 @@ mod tests {
         );
 
         let (status, list) = app.get(&versions_uri).await;
+
         let numbers: Vec<_> = list
             .as_array()
             .unwrap()
@@ -2201,7 +2212,9 @@ mod tests {
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Lumen" } }),
         )
         .await;
+
         let other_uri = format!("/api/products/{}", other["id"]);
+
         let (status, error) = app
             .json("PATCH", &other_uri, &json!({ "current_version_id": v1["id"] }))
             .await;
@@ -2242,16 +2255,19 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_replacement_making_two_products_alike_is_refused_and_changes_nothing(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let lampe = create(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let applique = create(
             &app,
             json!({ "category": { "name": "Applique" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let lampe_uri = format!(
             "{}/entries/{}",
             app.referential("product_category").await,
@@ -2324,7 +2340,9 @@ mod tests {
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let product_uri = format!("/api/products/{}", product["id"]);
+
         let (status, v1) = app
             .json(
                 "POST",
@@ -2343,6 +2361,7 @@ mod tests {
         assert_eq!(v1["model_file_id"], model);
 
         let notice = app.upload_file("Notice Orbit.pdf", b"%PDF notice").await;
+
         let (status, file) = app
             .json(
                 "POST",
@@ -2497,6 +2516,7 @@ mod tests {
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Lumen" } }),
         )
         .await;
+
         let elsewhere = format!(
             "/api/products/{}/versions/{}/files/{}",
             other["id"], v1["id"], notice["id"]
@@ -2556,6 +2576,7 @@ mod tests {
                 retyped["file_type_id"], notice["file_type_id"]
             ))
             .await;
+
         let (_, files) = app.get(&format!("{v1_uri}/files")).await;
 
         assert_eq!(status, StatusCode::NO_CONTENT);
@@ -2580,6 +2601,7 @@ mod tests {
                 &json!({ "file_id": notice["id"], "file_type": { "name": "Notice" } }),
             )
             .await;
+
         let other_version = app
             .json(
                 "POST",
@@ -2680,6 +2702,7 @@ mod tests {
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Alpha" } }),
         )
         .await;
+
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
 
         let (status, v1) = app
@@ -2837,11 +2860,13 @@ mod tests {
         let (taille_uri, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
         let (couleur_uri, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé", "Lin"]).await;
         let [cafe, ble, lin] = [&colours[0], &colours[1], &colours[2]];
+
         let (_, lampe) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let (_, applique) = with_version(
             &app,
             json!({ "category": { "name": "Applique" }, "collection": { "name": "Orbit" } }),
@@ -2854,18 +2879,21 @@ mod tests {
             json!({ "referential_id": taille, "value_ids": [sizes[0]["id"], sizes[1]["id"]] }),
         )
         .await;
+
         let socle = add_option(
             &app,
             &lampe,
             json!({ "referential_id": couleur, "name": "Couleur du socle", "value_ids": [lin["id"], cafe["id"]] }),
         )
         .await;
+
         let abat_jour = add_option(
             &app,
             &lampe,
             json!({ "referential_id": couleur, "name": "Couleur de l'abat-jour", "value_ids": [ble["id"]] }),
         )
         .await;
+
         let applique_couleur = add_option(
             &app,
             &applique,
@@ -2901,13 +2929,16 @@ mod tests {
         );
 
         let (status, _) = app.json("PATCH", &taille_uri, &json!({ "name": "Dimension" })).await;
+
         let (m_cafe_ble, _) = add_variant(
             &app,
             &lampe,
             json!({ "values": [value(&size, &sizes[0]), value(&socle, cafe), value(&abat_jour, ble)] }),
         )
         .await;
+
         let (_, impact) = app.get(&format!("{taille_uri}/deletion-impact")).await;
+
         let size_impact = impact
             .as_array()
             .unwrap()
@@ -2946,11 +2977,13 @@ mod tests {
         let app = TestApp::new(pool);
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café"]).await;
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M"]).await;
+
         let (_, lampe) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let (_, collections) = app.get(&app.referential("collection").await).await;
         let collections = &collections["id"];
 
@@ -2982,7 +3015,9 @@ mod tests {
             json!({ "referential_id": taille, "value_ids": [sizes[0]["id"]] }),
         )
         .await;
+
         let option_uri = format!("{lampe}/options/{}", option["id"]);
+
         let (status, recoloured) = app
             .json("PATCH", &option_uri, &json!({ "referential_id": couleur }))
             .await;
@@ -2999,6 +3034,7 @@ mod tests {
             json!({ "category": { "name": "Applique" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let elsewhere = format!("{other}/options/{}", option["id"]);
 
         assert_eq!(
@@ -3018,11 +3054,13 @@ mod tests {
     async fn a_new_version_can_start_from_the_options_of_the_current_one(pool: PgPool) {
         let app = TestApp::new(pool);
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
+
         let (versions_uri, v1) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let socle = add_option(
             &app,
             &v1,
@@ -3089,6 +3127,7 @@ mod tests {
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["L"]).await;
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé", "Lin"]).await;
         let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+
         let (versions_uri, v1) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
@@ -3116,6 +3155,7 @@ mod tests {
             json!({ "values": [value(colour, cafe), value(size, &sizes[0])] }),
         )
         .await;
+
         let (l_ble, l_ble_uri) = add_variant(
             &app,
             &v2,
@@ -3250,23 +3290,27 @@ mod tests {
         let app = TestApp::new(pool);
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Lin"]).await;
+
         let (_, version) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Valoria" }, "name": "Nova" }),
         )
         .await;
+
         let size = add_option(
             &app,
             &version,
             json!({ "referential_id": taille, "value_ids": [sizes[0]["id"], sizes[1]["id"]] }),
         )
         .await;
+
         let colour = add_option(
             &app,
             &version,
             json!({ "referential_id": couleur, "value_ids": [colours[0]["id"], colours[1]["id"]] }),
         )
         .await;
+
         let values = |size_value: &Value, colour_value: &Value| json!({ "values": [value(&size, size_value), value(&colour, colour_value)] });
 
         let (m_cafe, m_cafe_uri) = add_variant(&app, &version, values(&sizes[0], &colours[0])).await;
@@ -3340,23 +3384,27 @@ mod tests {
         let app = TestApp::new(pool);
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
+
         let (_, version) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Nuvo" } }),
         )
         .await;
+
         let size = add_option(
             &app,
             &version,
             json!({ "referential_id": taille, "value_ids": [sizes[0]["id"], sizes[1]["id"]] }),
         )
         .await;
+
         let colour = add_option(
             &app,
             &version,
             json!({ "referential_id": couleur, "value_ids": [colours[0]["id"], colours[1]["id"]] }),
         )
         .await;
+
         let sku_uri = format!("{version}/variants/sku");
         let l_cafe = json!({ "values": [value(&size, &sizes[1]), value(&colour, &colours[0])] });
         let l_ble = json!({ "values": [value(&size, &sizes[1]), value(&colour, &colours[1])] });
@@ -3437,34 +3485,40 @@ mod tests {
         let app = TestApp::new(pool);
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["M", "L"]).await;
         let (couleur_uri, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé"]).await;
+
         let (_, lampe) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let (_, applique) = with_version(
             &app,
             json!({ "category": { "name": "Applique" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let size = add_option(
             &app,
             &lampe,
             json!({ "referential_id": taille, "value_ids": [sizes[1]["id"]] }),
         )
         .await;
+
         let colour = add_option(
             &app,
             &lampe,
             json!({ "referential_id": couleur, "value_ids": [colours[0]["id"], colours[1]["id"]] }),
         )
         .await;
+
         let elsewhere = add_option(
             &app,
             &applique,
             json!({ "referential_id": couleur, "value_ids": [colours[0]["id"]] }),
         )
         .await;
+
         let [l, cafe, ble] = [&sizes[1], &colours[0], &colours[1]];
 
         for values in [
@@ -3482,6 +3536,7 @@ mod tests {
         }
 
         let photo = app.upload_file("Lampe Orbit L Café.jpg", b"JPEG").await;
+
         let (variant, variant_uri) = add_variant(
             &app,
             &lampe,
@@ -3519,10 +3574,13 @@ mod tests {
                 &json!({ "name": "Teinte" }),
             )
             .await;
+
         let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
+
         let (status_code, _) = app
             .json("PATCH", &cafe_uri, &json!({ "name": "Moka", "code": "MO" }))
             .await;
+
         let (_, variant) = app.get(&variant_uri).await;
 
         assert_eq!((status, status_code), (StatusCode::OK, StatusCode::OK));
@@ -3590,22 +3648,26 @@ mod tests {
     async fn lampe_orbit_l_cafe_and_l_ble(app: &TestApp) -> (String, String, [Value; 2], [Value; 3], [Value; 2]) {
         let (_, taille, sizes) = attribute(app, "Taille", "code", &["L"]).await;
         let (couleur_uri, couleur, colours) = attribute(app, "Couleur", "colour", &["Café", "Blé"]).await;
+
         let (versions_uri, _) = with_version(
             app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
         )
         .await;
+
         let (_, v2) = app.json("POST", &versions_uri, &json!({})).await;
         let v2 = format!("{versions_uri}/{}", v2["id"]);
         let [l, cafe, ble] = [&sizes[0], &colours[0], &colours[1]];
 
         let size = add_option(app, &v2, json!({ "referential_id": taille, "value_ids": [l["id"]] })).await;
+
         let colour = add_option(
             app,
             &v2,
             json!({ "referential_id": couleur, "value_ids": [cafe["id"], ble["id"]] }),
         )
         .await;
+
         let (l_cafe, _) = add_variant(app, &v2, json!({ "values": [value(&size, l), value(&colour, cafe)] })).await;
         let (l_ble, _) = add_variant(app, &v2, json!({ "values": [value(&size, l), value(&colour, ble)] })).await;
 
@@ -3621,8 +3683,10 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn unpicking_a_value_or_removing_an_option_deletes_the_variants_taking_it(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let (v2, couleur_uri, [size, colour], [l, cafe, ble], [l_cafe, l_ble]) =
             lampe_orbit_l_cafe_and_l_ble(&app).await;
+
         let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
         let (_, read_cafe) = app.get(&cafe_uri).await;
         assert_eq!(read_cafe["uses"], 2, "the option and the variant count as uses");
@@ -3643,6 +3707,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK);
 
         let colour_uri = format!("{v2}/options/{}", colour["id"]);
+
         let (status, unpicked) = app
             .get(&format!("{v2}/variants?option={}&value={}", colour["id"], ble["id"]))
             .await;
@@ -3673,8 +3738,10 @@ mod tests {
         let (status, _) = app
             .json("PATCH", &colour_uri, &json!({ "value_ids": [cafe["id"], ble["id"]] }))
             .await;
+
         let (new_l_ble, _) =
             add_variant(&app, &v2, json!({ "values": [value(&size, &l), value(&colour, &ble)] })).await;
+
         let (_, removed) = app.get(&format!("{v2}/variants?option={}", colour["id"])).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -3704,6 +3771,7 @@ mod tests {
         let (v2, _, [size, colour], [l, cafe, _], [l_cafe, l_ble]) = lampe_orbit_l_cafe_and_l_ble(&app).await;
         let l_uri = format!("/api/referentials/{}/entries/{}", size["referential_id"], l["id"]);
         let photo = app.upload_file("L Café.png", b"PNG").await;
+
         let (status, _) = app
             .json(
                 "PATCH",
@@ -3756,11 +3824,14 @@ mod tests {
     async fn a_replacement_value_takes_the_variants_and_options_unless_two_variants_become_alike(pool: PgPool) {
         let app = TestApp::new(pool);
         let (v2, couleur_uri, [_, colour], [_, cafe, ble], [l_cafe, l_ble]) = lampe_orbit_l_cafe_and_l_ble(&app).await;
+
         let lin = app
             .create(&format!("{couleur_uri}/entries"), &json!({ "name": "Lin" }))
             .await;
+
         let cafe_uri = format!("{couleur_uri}/entries/{}", cafe["id"]);
         let (status, impact) = app.get(&format!("{cafe_uri}/deletion-impact")).await;
+
         let shown: Vec<_> = impact
             .as_array()
             .unwrap()
@@ -3841,6 +3912,7 @@ mod tests {
         let (_, taille, sizes) = attribute(&app, "Taille", "code", &["L"]).await;
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Café", "Blé", "Lin"]).await;
         let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+
         let (versions_uri, v1) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" } }),
@@ -3946,6 +4018,7 @@ mod tests {
         let (_, v3_options) = app.get(&format!("{v3}/options")).await;
         let (_, v2_variants) = app.get(&format!("{v2}/variants")).await;
         let (_, v3_variants) = app.get(&format!("{v3}/variants")).await;
+
         let skus = |variants: &Value| -> Vec<Value> {
             variants
                 .as_array()
@@ -3998,16 +4071,20 @@ mod tests {
         let app = TestApp::new(pool);
         let (_, couleur, colours) = attribute(&app, "Couleur", "colour", &["Sable", "Brume", "Ardoise"]).await;
         let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+
         let (versions_uri, v1) = with_version(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Nordis" } }),
         )
         .await;
+
         let colour = add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
         let [sable, brume, ardoise] = [&colours[0], &colours[1], &colours[2]];
         let (sable_variant, _) = add_variant(&app, &v1, json!({ "values": [value(&colour, sable)] })).await;
+
         let (brume_variant, brume_uri) =
             add_variant(&app, &v1, json!({ "values": [value(&colour, brume)], "price": "180" })).await;
+
         let skus = |variants: &Value| -> Vec<Value> {
             variants
                 .as_array()
@@ -4115,12 +4192,15 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_a_product_deletes_its_variants_but_keeps_their_photos(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let product = create(
             &app,
             json!({ "category": { "name": "Lampe" }, "collection": { "name": "Orbit" }, "name": "Mono" }),
         )
         .await;
+
         let product_uri = format!("/api/products/{}", product["id"]);
+
         let (_, version) = app
             .json(
                 "POST",
@@ -4128,6 +4208,7 @@ mod tests {
                 &first_version(&app, "120").await,
             )
             .await;
+
         let version_uri = format!("{product_uri}/versions/{}", version["id"]);
         let photo = app.upload_file("Lampe Orbit Mono.png", b"PNG").await;
 
@@ -4157,6 +4238,7 @@ mod tests {
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Velia" }, "name": name }),
         )
         .await;
+
         let product_uri = format!("/api/products/{}", product["id"]);
         let mut versions = Vec::new();
 
@@ -4241,6 +4323,7 @@ mod tests {
         );
 
         let (status, list) = app.get(&format!("{product_uri}/versions")).await;
+
         let numbers: Vec<_> = list
             .as_array()
             .unwrap()
@@ -4267,6 +4350,7 @@ mod tests {
         let product_uri = format!("/api/products/{}", product["id"]);
         let v1_uri = format!("{product_uri}/versions/{}", v1["id"]);
         let (other_uri, _) = velia_with_versions(&app, "Brisa", &["90"]).await;
+
         let variant_item = json!({
             "kind": "product_variant",
             "id": variant["id"],
@@ -4276,6 +4360,7 @@ mod tests {
                 { "kind": "product_version", "id": v1["id"] },
             ],
         });
+
         let deleted = |item: &Value, takes: Value| {
             let mut impact = item.clone();
 
@@ -4283,6 +4368,7 @@ mod tests {
             impact["takes"] = takes;
             impact
         };
+
         let product_item = json!({ "kind": "product", "id": product["id"], "label": "Lamp Orbit Desk", "parents": [] });
 
         assert_eq!(
@@ -4304,6 +4390,7 @@ mod tests {
             "label": "Lamp Orbit Desk v1",
             "parents": [{ "kind": "product", "id": product["id"] }],
         });
+
         let v2_item = json!({
             "kind": "product_version",
             "id": v2["id"],
@@ -4392,10 +4479,12 @@ mod tests {
         let (product_uri, _) = velia_with_versions(&app, "Arden", &[]).await;
         let versions_uri = format!("{product_uri}/versions");
         let body = first_version(&app, "100").await;
+
         let ((first_status, first), (second_status, second)) = tokio::join!(
             app.json("POST", &versions_uri, &body),
             app.json("POST", &versions_uri, &body)
         );
+
         let mut numbers = [first["number"].as_i64(), second["number"].as_i64()];
 
         numbers.sort();
@@ -4430,6 +4519,7 @@ mod tests {
             app.json("POST", "/api/printed-pieces", &json!({ "reference": "NIMBO-BASE-M" }))
                 .await,
         );
+
         let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
         let v2 = created(app.json("POST", &format!("{piece_uri}/versions"), &json!({})).await);
 
@@ -4441,6 +4531,7 @@ mod tests {
             )
             .await,
         );
+
         let cable = created(
             app.json(
                 "POST",
@@ -4449,6 +4540,7 @@ mod tests {
             )
             .await,
         );
+
         let box_ = created(
             app.json(
                 "POST",
@@ -4501,14 +4593,17 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_variant_has_one_recipe_line_per_element(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let (_, v1) = with_version(
             &app,
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let (_, variant_uri) = add_variant(&app, &v1, json!({ "values": [] })).await;
         let lines_uri = format!("{variant_uri}/recipe-lines");
         let elements = recipe_elements(&app).await;
+
         let (status, wheat) = app
             .json(
                 "POST",
@@ -4600,11 +4695,13 @@ mod tests {
         let app = TestApp::new(pool);
         let (_, couleur, colours) = attribute(&app, "Colour", "colour", &["Moka", "Wheat", "Linen"]).await;
         let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+
         let (versions_uri, v1) = with_version(
             &app,
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let colour = add_option(&app, &v1, json!({ "referential_id": couleur, "value_ids": colour_ids })).await;
         let (_, moka_uri) = add_variant(&app, &v1, json!({ "values": [value(&colour, &colours[0])] })).await;
         let elements = recipe_elements(&app).await;
@@ -4645,9 +4742,11 @@ mod tests {
                 "packaging": false,
             })
         };
+
         let cable_line = json!({
             "kind": "material", "material_id": elements.cable["id"], "quantity": "1.5", "packaging": false,
         });
+
         let box_line = json!({
             "kind": "material", "material_id": elements.box_["id"], "quantity": "1", "packaging": true,
         });
@@ -4663,6 +4762,7 @@ mod tests {
         );
 
         let base_uri = format!("{moka_uri}/recipe-lines/{}", base["id"]);
+
         let (status, changed) = app
             .json(
                 "PATCH",
@@ -4728,6 +4828,7 @@ mod tests {
         );
 
         let recipe_of_moka = recipe(&app, &moka_uri).await;
+
         let (status, wheat) = app
             .json(
                 "POST",
@@ -4781,6 +4882,7 @@ mod tests {
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" }, "name": "Mini" }),
         )
         .await;
+
         let (status, error) = app
             .json(
                 "POST",
@@ -4815,6 +4917,7 @@ mod tests {
 
         let v2 = format!("{versions_uri}/{}", v2["id"]);
         let (_, v2_variants) = app.get(&format!("{v2}/variants")).await;
+
         let moka_copy = v2_variants
             .as_array()
             .unwrap()
@@ -4867,18 +4970,22 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn recipe_lines_go_with_their_variant_and_the_elements_they_use(pool: PgPool) {
         let app = TestApp::new(pool.clone());
+
         let lines = || async {
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM recipe_lines")
                 .fetch_one(&pool)
                 .await
                 .unwrap()
         };
+
         let elements = recipe_elements(&app).await;
+
         let product = create(
             &app,
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" }, "name": "Mini" }),
         )
         .await;
+
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
         let mut version_ids = Vec::new();
         let mut variant_uris = Vec::new();
@@ -4923,6 +5030,7 @@ mod tests {
         assert_eq!(lines().await, 8);
 
         let piece_uri = format!("/api/printed-pieces/{}", elements.piece["id"]);
+
         let deletions = [
             format!("{piece_uri}/versions/{}", elements.versions[0]["id"]),
             format!("/api/materials/{}", elements.cable["id"]),
@@ -4969,6 +5077,7 @@ mod tests {
     async fn a_variant_costs_each_piece_on_the_machines_of_its_environment_plus_its_materials_and_labour(pool: PgPool) {
         let app = TestApp::new(pool);
         let elements = recipe_elements(&app).await;
+
         let created = |(status, value): (StatusCode, Value)| {
             assert_eq!(status, StatusCode::CREATED, "{value}");
 
@@ -4983,6 +5092,7 @@ mod tests {
             )
             .await,
         );
+
         let mut machine_models = Vec::new();
 
         // Bought 1000 €, lasting 1000 then 500 printing hours: 1 and 2 € an hour, plus 30 % of overhead.
@@ -5059,6 +5169,7 @@ mod tests {
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let (variant, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
         let cost_uri = format!("{variant_uri}/cost");
 
@@ -5073,6 +5184,7 @@ mod tests {
             json!({ "kind": "material", "material_id": elements.cable["id"], "quantity": "1.5" }),
             json!({ "kind": "material", "material_id": elements.box_["id"], "quantity": "1" }),
         ];
+
         let mut line_ids = Vec::new();
 
         for line in lines {
@@ -5081,6 +5193,7 @@ mod tests {
 
         let cost =
             |best_price: &str, best_quality: &str| json!({ "best_price": best_price, "best_quality": best_quality });
+
         let line_cost =
             |line_id: &Value, cost: Value| json!({ "recipe_line_id": line_id, "cost": cost, "missing": null });
 
@@ -5114,8 +5227,10 @@ mod tests {
 
             created(app.json("POST", "/api/environments", &environment).await)
         };
+
         let annex = environment("Annex", "30").await;
         let depot = environment("Depot", "20").await;
+
         let machine = json!({
             "nickname": "Fir",
             "machine_model_id": machine_models[1],
@@ -5182,6 +5297,7 @@ mod tests {
         );
 
         let piece_line_uri = format!("{variant_uri}/recipe-lines/{}", line_ids[0]);
+
         let use_piece_version = async |version: &Value| {
             let (status, body) = app
                 .json(
@@ -5213,6 +5329,7 @@ mod tests {
             app.json("POST", "/api/materials", &json!({ "name": "Bulb", "unit": "piece" }))
                 .await,
         );
+
         let bulb_line = add_line(
             &app,
             &variant_uri,
@@ -5245,6 +5362,7 @@ mod tests {
             )
             .await,
         );
+
         let (status, body) = app
             .json(
                 "PATCH",
@@ -5268,6 +5386,7 @@ mod tests {
     async fn variant_figures_and_version_spans_follow_the_cost_and_loss_settings(pool: PgPool) {
         let app = TestApp::new(pool);
         let elements = recipe_elements(&app).await;
+
         let workshop = app
             .create(
                 "/api/environments",
@@ -5337,7 +5456,9 @@ mod tests {
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let (variant, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
+
         let line = add_line(
             &app,
             &variant_uri,
@@ -5350,10 +5471,12 @@ mod tests {
             }),
         )
         .await;
+
         let version_figures_uri = format!("{version_uri}/figures");
         let variant_cost_uri = format!("{variant_uri}/cost");
         let variant_figures_uri = format!("{variant_uri}/figures");
         let margin = |rate: &str| json!({ "rate": rate, "under_target": false });
+
         let figures = |printing: &str, total: &str, direct: &str, reseller: &str| {
             json!({
                 "product_variant_id": variant["id"],
@@ -5372,6 +5495,7 @@ mod tests {
                 "reseller_margin": margin(reseller),
             })
         };
+
         let span = |value: Value| json!({ "lowest": value, "highest": value });
 
         let assert_figures = async |printing: &str, total: &str, direct: &str, reseller: &str| {
@@ -5429,6 +5553,7 @@ mod tests {
     async fn variants_give_their_reseller_price_split_cost_and_margins_and_versions_their_span(pool: PgPool) {
         let app = TestApp::new(pool);
         let elements = recipe_elements(&app).await;
+
         let created = |(status, value): (StatusCode, Value)| {
             assert_eq!(status, StatusCode::CREATED, "{value}");
 
@@ -5450,17 +5575,20 @@ mod tests {
 
         let (_, colour, colours) = attribute(&app, "Colour", "colour", &["Moka", "Wheat", "Linen", "Sand"]).await;
         let colour_ids: Vec<_> = colours.iter().map(|colour| colour["id"].clone()).collect();
+
         let (_, version_uri) = with_version(
             &app,
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let option = add_option(
             &app,
             &version_uri,
             json!({ "referential_id": colour, "value_ids": colour_ids }),
         )
         .await;
+
         let figures_uri = format!("{version_uri}/figures");
 
         let version = app.get(&version_uri).await.1;
@@ -5509,6 +5637,7 @@ mod tests {
         // At the version's price of 120 €: 1.5 m of cable, a box and 30 min of labour at 20 €/h.
         let (moka, moka_uri) =
             add_variant(&app, &version_uri, json!({ "values": [value(&option, &colours[0])] })).await;
+
         let cable_line = add_line(&app, &moka_uri, material(&elements.cable, "1.5")).await;
 
         add_line(&app, &moka_uri, material(&elements.box_, "1")).await;
@@ -5579,6 +5708,7 @@ mod tests {
             "direct_margin": margin("0.8980416667", json!(false)),
             "reseller_margin": margin("0.7756916667", json!(true)),
         });
+
         let wheat_figures = json!({
             "unpriced_lines": 0,
             "product_variant_id": wheat["id"],
@@ -5595,6 +5725,7 @@ mod tests {
             "direct_margin": margin("0.9141333333", json!(false)),
             "reseller_margin": margin("0.8110933333", json!(false)),
         });
+
         let linen_figures = json!({
             "unpriced_lines": 1,
             "product_variant_id": linen["id"],
@@ -5948,11 +6079,13 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_version_labour_cost_follows_its_labour_time_and_environment(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let (_, version_uri) = with_version(
             &app,
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
         )
         .await;
+
         let figures_uri = format!("{version_uri}/figures");
         let annex = json!({ "name": "Annex", "electricity_price": "0", "usage": "0.5", "labour_rate": "30" });
         let annex = app.create("/api/environments", &annex).await;

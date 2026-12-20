@@ -315,6 +315,7 @@ mod tests {
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
         let shade = Shade::new("#cccccc").unwrap();
+
         let kind_id = database
             .repository::<ReferentialEntry>()
             .resolve::<FilamentKinds>(&ReferentialEntryRef::Name(name("PLA")))

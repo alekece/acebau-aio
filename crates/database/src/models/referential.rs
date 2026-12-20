@@ -408,6 +408,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let rows = assert_repository_contract::<Referential, _, _>(
             &mut database,
             ["Size", "Finish", "Colour"].map(|label| {
@@ -438,15 +439,18 @@ mod tests {
     async fn deleting_an_attribute_deletes_its_values_and_the_options_using_it_with_their_variants(pool: PgPool) {
         let mut database = Database::from(pool);
         let colours = store_colours(&mut database).await;
+
         let taille = database
             .repository::<Referential>()
             .insert(&referential("Taille"))
             .await
             .unwrap();
+
         let version_parents = [
             (ItemKind::Product, colours.product),
             (ItemKind::ProductVersion, colours.product_version),
         ];
+
         let value = |index: usize, label: &str| {
             touched(
                 ItemKind::ReferentialEntry,
@@ -456,6 +460,7 @@ mod tests {
                 None,
             )
         };
+
         let variant = |index: usize, label: &str| Item {
             kind: ItemKind::ProductVariant,
             id: colours.variants[index],

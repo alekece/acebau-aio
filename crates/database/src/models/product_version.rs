@@ -584,11 +584,13 @@ mod tests {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let workshop = store_environment(&mut database, "Workshop").await;
+
         let v1 = database
             .repository::<ProductVersion>()
             .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
+
         let mut file_ids = Vec::new();
 
         for label in ["desk.stl", "notice.pdf", "desk.jpg"] {
@@ -659,11 +661,13 @@ mod tests {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let workshop = store_environment(&mut database, "Workshop").await;
+
         let v1 = database
             .repository::<ProductVersion>()
             .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
+
         let model = database.repository::<File>().insert(&file("desk.stl")).await.unwrap();
         let notice = database.repository::<File>().insert(&file("notice.pdf")).await.unwrap();
 
@@ -713,10 +717,12 @@ mod tests {
     async fn a_first_version_needs_a_labour_time_and_takes_the_environment_only_when_there_is_one(pool: PgPool) {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+
         let refusal = |result: Result<Record<ProductVersion>, Error>| match result {
             Err(Error::InvalidValue(error)) => Some(error.to_string()),
             _ => None,
         };
+
         let unplaced = NewProductVersion {
             environment_id: None,
             ..first_version(EnvironmentId(0))
@@ -733,6 +739,7 @@ mod tests {
         );
 
         let workshop = store_environment(&mut database, "Workshop").await;
+
         let untimed = NewProductVersion {
             labour_time: None,
             ..first_version(workshop)
@@ -757,6 +764,7 @@ mod tests {
         assert_eq!(v1.environment_id, workshop, "the only environment");
 
         store_environment(&mut database, "Annex").await;
+
         let floor = database
             .repository::<Product>()
             .insert(&product("Floor"))
@@ -791,6 +799,7 @@ mod tests {
         let mut database = Database::from(pool);
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let workshop = store_environment(&mut database, "Workshop").await;
+
         let versions = [(1, 50), (2, 60), (3, 70)].map(|(number, price)| {
             let price = NonNegative::new(Price::from_euros(price)).unwrap();
 
@@ -832,6 +841,7 @@ mod tests {
     /// Stores the product Lamp Orbit Floor with two versions, the second current, and returns the first.
     async fn store_floor_versions(database: &mut Database) -> ProductVersionId {
         let environment_id = store_environment(database, "Annexe").await;
+
         let floor = database
             .repository::<Product>()
             .insert(&product("Floor"))
@@ -891,6 +901,7 @@ mod tests {
             copy_variants: true,
             ..NewProductVersion::default()
         };
+
         let current = database
             .repository::<ProductVersion>()
             .insert(&(desk, new))
@@ -935,6 +946,7 @@ mod tests {
             .insert(&(desk, NewProductVersion::default()))
             .await
             .unwrap();
+
         let second = database
             .repository::<ProductVersion>()
             .insert(&(desk, NewProductVersion::default()))

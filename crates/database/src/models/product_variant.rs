@@ -882,6 +882,7 @@ mod tests {
             .insert(&referential("Couleur"))
             .await
             .unwrap();
+
         let mut colours = Vec::new();
 
         for label in ["Café", "Blé", "Lin"] {

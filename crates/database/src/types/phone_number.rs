@@ -85,6 +85,7 @@ impl TryFromSql for PhoneNumber {
         let is_e164 = (7..=15).contains(&digits.len())
             && digits.bytes().all(|byte| byte.is_ascii_digit())
             && !digits.starts_with('0');
+
         let is_valid_if_french = digits
             .strip_prefix(Self::FRANCE)
             .is_none_or(|national| national.len() == 9 && !national.starts_with('0'));

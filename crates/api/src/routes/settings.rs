@@ -80,8 +80,10 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn a_changed_overhead_rate_applies_to_the_next_hourly_cost(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let model =
             json!({ "brand": "Brand", "name": "A", "power_consumption": "1000", "average_lifetime": "3600000" });
+
         let place = json!({ "name": "A", "electricity_price": "0.5", "usage": "0.35", "labour_rate": "20" });
         let model_id = app.create("/api/machine-models", &model).await["id"].clone();
         let place_id = app.create("/api/environments", &place).await["id"].clone();
@@ -114,6 +116,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn settings_accept_the_ends_of_their_bounds(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let ends = json!({
             "loss_rate": "0",
             "overhead_rate": "0",

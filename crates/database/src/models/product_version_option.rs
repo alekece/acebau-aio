@@ -527,10 +527,12 @@ mod tests {
                 value_ids: value_ids.iter().copied().map(ReferentialEntryId::new).collect(),
             },
         };
+
         let value = |option_id, value_id| ProductVariantValue {
             option_id: ProductVersionOptionId(option_id),
             value_id: ReferentialEntryId::new(value_id),
         };
+
         let options = [option(1, &[10, 11]), option(2, &[]), option(3, &[30])];
 
         assert_eq!(
@@ -563,16 +565,19 @@ mod tests {
         let mut database = Database::from(pool);
         let workshop = store_environment(&mut database, "Workshop").await;
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+
         let version = database
             .repository::<ProductVersion>()
             .insert(&(desk.id, first_version(workshop)))
             .await
             .unwrap();
+
         let couleur = database
             .repository::<Referential>()
             .insert(&referential("Couleur"))
             .await
             .unwrap();
+
         let cafe = database
             .repository::<ReferentialEntry>()
             .insert(&(
@@ -618,6 +623,7 @@ mod tests {
             .insert(&referential("Couleur"))
             .await
             .unwrap();
+
         let cafe = database
             .repository::<ReferentialEntry>()
             .insert(&(

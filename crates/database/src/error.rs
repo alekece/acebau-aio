@@ -294,6 +294,7 @@ mod tests {
             "products_category_id_collection_id_name_key",
             "products_unnamed",
         ];
+
         let codes = ["referential_entries_referential_id_code_key", "products_code_key"];
         let units = ["offers_material_unit_fkey", "recipe_lines_material_unit_fkey"];
 
@@ -364,6 +365,7 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap_err();
+
         let second_builtin = sqlx::query("INSERT INTO referentials (builtin, shape) VALUES ('collection', 'code')")
             .execute(&pool)
             .await

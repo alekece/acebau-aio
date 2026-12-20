@@ -460,12 +460,14 @@ mod tests {
             .unwrap();
 
         let parent = |kind, id| Parent { kind, id };
+
         let item = |kind, id, label: &str, parents| Item {
             kind,
             id,
             label: label.to_owned(),
             parents,
         };
+
         let referring = |kind, id, label: &str, parents, takes| DeletionImpact {
             kind,
             id,
@@ -475,13 +477,16 @@ mod tests {
             parents,
             takes,
         };
+
         let desk_item = item(ItemKind::Product, desk.0, "Lamp Orbit Desk", vec![]);
         let desk_parents = vec![parent(ItemKind::Product, desk.0)];
+
         let impacts = database
             .repository::<Environment>()
             .deletion_impact(workshop)
             .await
             .unwrap();
+
         let error = database.repository::<Environment>().delete(workshop).await.unwrap_err();
 
         let Error::Replacement(ReplacementError::Required(versions)) = error else {
@@ -573,6 +578,7 @@ mod tests {
         store_catalogue(&mut database).await;
 
         let annex = store_environment(&mut database, "Annexe").await;
+
         let workshop = database
             .repository::<Environment>()
             .fetch_all()

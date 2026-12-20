@@ -304,6 +304,7 @@ pub async fn add_material_offer(
     let offer = new
         .offer(OfferItem::Material(material_id))
         .validate(&Default::default())?;
+
     let mut transaction = database.begin().await?;
 
     transaction.repository::<Material>().lock(material_id).await?;
@@ -423,6 +424,7 @@ mod tests {
         assert_eq!(carton["kind"], "packaging");
 
         let (status, list) = app.get("/api/materials").await;
+
         let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
@@ -472,11 +474,13 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn materials_take_their_category_by_id_or_by_name_and_follow_its_renames_and_deletion(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let cable = create(
             &app,
             json!({ "name": "Câble textile", "unit": "metre", "category": { "name": "Électrique" } }),
         )
         .await;
+
         let electrique = cable["category_id"].clone();
 
         assert!(electrique.is_i64(), "a category given by a new name is added: {cable}");
@@ -486,6 +490,7 @@ mod tests {
             json!({ "name": "Douille E14", "unit": "piece", "category": { "id": electrique } }),
         )
         .await;
+
         let wireclip = create(
             &app,
             json!({ "name": "Domino Wireclip", "unit": "piece", "category": { "name": "Électrique" } }),
@@ -555,9 +560,11 @@ mod tests {
         let categories = app.referential("material_category").await;
         let couleur = json!({ "name": "Couleur", "shape": "colour" });
         let (_, couleur) = app.json("POST", "/api/referentials", &couleur).await;
+
         let (_, collection) = app
             .json("POST", &format!("{collections}/entries"), &json!({ "name": "Lumen" }))
             .await;
+
         let (_, cafe) = app
             .json(
                 "POST",
@@ -587,6 +594,7 @@ mod tests {
 
         let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
         let uri = format!("/api/materials/{}", socket["id"]);
+
         let (status, error) = app
             .json("PATCH", &uri, &json!({ "category": { "id": collection["id"] } }))
             .await;
@@ -614,6 +622,7 @@ mod tests {
 
         let (status, first) = app.get("/api/materials?limit=2").await;
         let (_, last) = app.get("/api/materials?limit=2&offset=2").await;
+
         let names = |page: &Value| {
             page["records"]
                 .as_array()
@@ -704,9 +713,11 @@ mod tests {
     async fn a_material_has_its_offers_and_their_best_unit_price(pool: PgPool) {
         let app = TestApp::new(pool);
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
+
         let (_, supplier) = app
             .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
             .await;
+
         let material_uri = format!("/api/materials/{}", cable["id"]);
         let offers_uri = format!("{material_uri}/offers");
         let supplier_offers_uri = format!("/api/suppliers/{}/offers", supplier["id"]);
@@ -722,6 +733,7 @@ mod tests {
                 "lot_price": lot_price,
                 "quantity_per_lot": quantity_per_lot,
             });
+
             let (status, offer) = app.json("POST", &offers_uri, &body).await;
 
             assert_eq!(status, StatusCode::CREATED, "{offer}");
@@ -753,6 +765,7 @@ mod tests {
         assert_eq!(supplier_offers[0]["lot_price"], offers[0]["lot_price"]);
 
         let first_uri = format!("{offers_uri}/{}", offers[0]["id"]);
+
         let (status, cheaper) = app
             .json(
                 "PATCH",
@@ -836,9 +849,11 @@ mod tests {
         let app = TestApp::new(pool);
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
         let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
+
         let (_, supplier) = app
             .json("POST", "/api/suppliers", &json!({ "name": "Loft Depot" }))
             .await;
+
         let offers_uri = format!("/api/materials/{}/offers", cable["id"]);
         let offer = |lot_price: &str, quantity_per_lot: &str| json!({ "supplier_id": supplier["id"], "lot_price": lot_price, "quantity_per_lot": quantity_per_lot });
 
@@ -906,11 +921,13 @@ mod tests {
     ) {
         let app = TestApp::new(pool);
         let cable = create(&app, json!({ "name": "Câble textile", "unit": "metre" })).await;
+
         let tape = create(
             &app,
             json!({ "name": "Ruban adhésif", "unit": "metre", "kind": "packaging" }),
         )
         .await;
+
         let socket = create(&app, json!({ "name": "Douille E14", "unit": "piece" })).await;
         let supplier = app.create("/api/suppliers", &json!({ "name": "Loft Depot" })).await;
         let cable_uri = format!("/api/materials/{}", cable["id"]);
@@ -920,6 +937,7 @@ mod tests {
         let lines_uri = format!("{variant_uri}/recipe-lines");
         let line = json!({ "kind": "material", "material_id": cable["id"], "quantity": "1.5" });
         let line = app.create(&lines_uri, &line).await;
+
         let offer_impact = json!({
             "kind": "offer",
             "id": offer["id"],

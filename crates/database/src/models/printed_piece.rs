@@ -332,6 +332,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let rows = assert_repository_contract::<PrintedPiece, _, _>(
             &mut database,
             ["Foot", "Base", "Arm"].map(|label| (piece(label), name(label))),
@@ -351,16 +352,19 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_piece_and_its_versions_can_be_deleted_with_immediate_constraints(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let file_id = database
             .repository::<File>()
             .insert(&file("base.3mf"))
             .await
             .unwrap()
             .id;
+
         let new = NewPrintedPiece {
             file_id: Some(file_id),
             ..piece("BASE")
         };
+
         let id = database.repository::<PrintedPiece>().insert(&new).await.unwrap().id;
         let mut transaction = database.begin().await.unwrap();
 
@@ -394,6 +398,7 @@ mod tests {
     async fn deleting_a_piece_takes_its_versions_with_their_profiles_and_the_recipe_lines_using_them(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = store_catalogue(&mut database).await;
+
         let profile = touched(
             ItemKind::PrintProfile,
             catalogue.print_profile,

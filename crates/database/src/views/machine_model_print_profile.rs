@@ -103,6 +103,7 @@ mod tests {
                 pieces_per_plate: None,
                 quality: Rating::new(4).unwrap(),
             };
+
             let id = database
                 .repository::<PrintProfile>()
                 .insert(&(version_id, new))
@@ -118,6 +119,7 @@ mod tests {
         }
 
         let [vase_b_small, vase_a_large, vase_a_small] = profiles.try_into().unwrap();
+
         let filter = MachineModelPrintProfileFilter {
             machine_model_id: Some(small),
         };

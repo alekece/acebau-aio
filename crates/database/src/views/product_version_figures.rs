@@ -295,6 +295,7 @@ mod tests {
                 })
                 .collect::<Vec<_>>()
         };
+
         let listed = |(version_id, variant_id)| (version_id, vec![variant_id]);
 
         assert_eq!(

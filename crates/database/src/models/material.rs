@@ -360,6 +360,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let rows = assert_repository_contract::<Material, _, _>(
             &mut database,
             ["Tape", "Cord", "Cable"].map(|label| {

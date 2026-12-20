@@ -310,6 +310,7 @@ mod tests {
             values: Vec::new(),
             others: None,
         };
+
         let unnamed_spec = SkuSpec {
             product_version_id: unnamed_version.id,
             name: None,

@@ -528,10 +528,12 @@ mod tests {
     #[test]
     fn a_filament_offer_is_a_lot_of_one_kilogram() {
         let material = offer(dec!(19.99), dec!(500));
+
         let spool = Offer {
             item: OfferItem::Filament(FilamentId(1)),
             ..offer(dec!(19.99), dec!(1000))
         };
+
         let short_spool = Offer {
             quantity_per_lot: Positive::new(Scalar::from_number(dec!(500))).unwrap(),
             ..spool.clone()
@@ -548,6 +550,7 @@ mod tests {
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_change_of_lot_price_or_quantity_adds_to_the_price_history(pool: PgPool) {
         let mut database = Database::from(pool);
+
         let ids = store_offers(
             &mut database,
             &[offer(dec!(12.90), dec!(10)), offer(dec!(25), dec!(20))],
@@ -589,6 +592,7 @@ mod tests {
     async fn changing_the_unit_of_a_material_with_offers_fails_without_changing_the_offer(pool: PgPool) {
         let mut database = Database::from(pool);
         let ids = store_offers(&mut database, &[offer(dec!(12.90), dec!(10))]).await;
+
         let patch = crate::models::MaterialPatch {
             unit: Some(MaterialUnit::Piece),
             ..crate::models::MaterialPatch::default()
@@ -701,6 +705,7 @@ mod tests {
             filament_id: Some(FilamentId(1)),
             ..OfferFilter::default()
         };
+
         let offers = database.repository::<Offer>().find(filter).await.unwrap();
 
         assert_eq!(offers, [Record { id, data: spool }]);

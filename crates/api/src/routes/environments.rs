@@ -211,6 +211,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED);
 
         let (status, list) = app.get("/api/environments").await;
+
         let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
@@ -291,6 +292,7 @@ mod tests {
             ] {
                 let (_, written) = app.json("PATCH", &uri, &patch).await;
                 let (_, read) = app.get(&uri).await;
+
                 let wanted =
                     if patch.as_object().unwrap().contains_key("fixed_costs") && patch["fixed_costs"] == changed {
                         changed_expected.clone()
@@ -314,6 +316,7 @@ mod tests {
         .fetch_all(&pool)
         .await
         .unwrap();
+
         let app = TestApp::new(pool.clone());
         let id = ids.first().copied().unwrap();
         let uri = format!("/api/environments/{id}");
@@ -342,6 +345,7 @@ mod tests {
         .fetch_one(&pool)
         .await
         .unwrap();
+
         let app = TestApp::new(pool);
         let uri = format!("/api/environments/{id}");
 
@@ -357,6 +361,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_environments_are_rejected_as_invalid_input(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let invalid_values = [
             ("name", json!("  ")),
             ("name", json!("Local\u{0}Lodge")),
@@ -368,6 +373,7 @@ mod tests {
             ("usage", json!("1.00000000000000000000000000001")),
             ("fixed_costs", json!("-1")),
         ];
+
         let mut invalid = Vec::new();
 
         for (field, value) in invalid_values.iter().cloned().chain([("labour_rate", json!(null))]) {
@@ -388,6 +394,7 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from("{"))
             .unwrap();
+
         let (status, _, error) = app.send_json(request).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -553,8 +560,10 @@ mod tests {
         let workshop = app.create("/api/environments", &environment("Atelier")).await;
         let annex = app.create("/api/environments", &environment("Annexe")).await;
         let uri = format!("/api/environments/{}", workshop["id"]);
+
         let model =
             json!({ "brand": "Bolt Lab", "name": "P200", "power_consumption": "200", "average_lifetime": "78840000" });
+
         let model = app.create("/api/machine-models", &model).await;
         let mut machines = Vec::new();
 
@@ -593,6 +602,7 @@ mod tests {
         let size = app
             .create("/api/referentials", &json!({ "name": "Taille", "shape": "code" }))
             .await;
+
         let entries_uri = format!("/api/referentials/{}/entries", size["id"]);
         let medium = app.create(&entries_uri, &json!({ "name": "M" })).await;
         let large = app.create(&entries_uri, &json!({ "name": "L" })).await;
@@ -610,6 +620,7 @@ mod tests {
         }
 
         let (status, impact) = app.get(&format!("{uri}/deletion-impact")).await;
+
         let desk_parents = json!([
             { "kind": "product", "id": versions[0].0["id"] },
             { "kind": "product_version", "id": versions[0].1["id"] },
@@ -751,9 +762,12 @@ mod tests {
         let environment_id = &version["environment_id"];
         let uri = format!("/api/environments/{environment_id}");
         let annex = app.create("/api/environments", &environment("Annexe")).await;
+
         let model =
             json!({ "brand": "Bolt Lab", "name": "P200", "power_consumption": "200", "average_lifetime": "78840000" });
+
         let model = app.create("/api/machine-models", &model).await;
+
         let machine = json!({
             "nickname": "Basil",
             "machine_model_id": model["id"],
@@ -762,6 +776,7 @@ mod tests {
             "nozzle_diameter": "400",
             "printed_time": "0",
         });
+
         let machine = app.create("/api/machines", &machine).await;
 
         for replacement_id in [environment_id.clone(), json!(999)] {
@@ -777,6 +792,7 @@ mod tests {
         assert_eq!(app.get(&uri).await.0, StatusCode::NOT_FOUND);
 
         let (_, machine) = app.get(&format!("/api/machines/{}", machine["id"])).await;
+
         let (_, version) = app
             .get(&format!("/api/products/{}/versions/{}", product["id"], version["id"]))
             .await;

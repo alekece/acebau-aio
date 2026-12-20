@@ -198,6 +198,7 @@ pub async fn list_machine_model_print_profiles(
     let filter = MachineModelPrintProfileFilter {
         machine_model_id: Some(machine_model_id),
     };
+
     let profiles = transaction.view::<MachineModelPrintProfile>().find(filter).await?;
 
     transaction.commit().await?;
@@ -247,6 +248,7 @@ mod tests {
         }
 
         let (status, list) = app.get("/api/machine-models").await;
+
         let names: Vec<_> = list["records"]
             .as_array()
             .unwrap()
@@ -301,6 +303,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_machine_models_are_rejected_as_invalid_input(pool: PgPool) {
         let app = TestApp::new(pool);
+
         let invalid_values = [
             ("brand", json!(" ")),
             ("brand", json!("Bolt\u{0}Lab")),
@@ -343,6 +346,7 @@ mod tests {
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from(r#"{"power_consumption":"0","power_consumption":"500"}"#))
             .unwrap();
+
         let (status, _, error) = app.send_json(request).await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -410,6 +414,7 @@ mod tests {
         let p200_uri = format!("/api/machine-models/{}", p200["id"]);
         let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
         let environment = app.create("/api/environments", &environment).await;
+
         let machine = json!({
             "nickname": "Basil",
             "machine_model_id": p200["id"],
@@ -418,15 +423,20 @@ mod tests {
             "nozzle_diameter": "400",
             "printed_time": "0",
         });
+
         let machine = app.create("/api/machines", &machine).await;
+
         let piece = app
             .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
             .await;
+
         let piece_version = &piece["current_version"]["id"];
         let profiles_uri = format!("/api/printed-pieces/{}/versions/{piece_version}/profiles", piece["id"]);
+
         let profile = json!({
             "machine_model_id": p200["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
         });
+
         let profile = app.create(&profiles_uri, &profile).await;
 
         assert_eq!(
@@ -481,6 +491,7 @@ mod tests {
         let p200_uri = format!("/api/machine-models/{}", p200["id"]);
         let environment = json!({ "name": "Atelier", "electricity_price": "0.2", "usage": "0.5", "labour_rate": "20" });
         let environment = app.create("/api/environments", &environment).await;
+
         let machine = json!({
             "nickname": "Basil",
             "machine_model_id": p200["id"],
@@ -489,17 +500,22 @@ mod tests {
             "nozzle_diameter": "400",
             "printed_time": "0",
         });
+
         let machine = app.create("/api/machines", &machine).await;
+
         let piece = app
             .create("/api/printed-pieces", &json!({ "reference": "DESK-FOOT" }))
             .await;
+
         let piece_version = &piece["current_version"]["id"];
         let profiles_uri = format!("/api/printed-pieces/{}/versions/{piece_version}/profiles", piece["id"]);
+
         let profile = |model: &Value| {
             json!({
                 "machine_model_id": model["id"], "nozzle_diameter": "400", "printing_time": "5040", "filament_mass": "70", "quality": 5,
             })
         };
+
         let p200_profile = app.create(&profiles_uri, &profile(&p200)).await;
         let a100_profile = app.create(&profiles_uri, &profile(&a100)).await;
         let replaced_uri = format!("{p200_uri}?replacement_id={}", a100["id"]);

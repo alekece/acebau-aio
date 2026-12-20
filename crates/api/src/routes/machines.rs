@@ -363,7 +363,9 @@ mod tests {
         let piece = app
             .create("/api/printed-pieces", &json!({ "reference": "PIECE" }))
             .await;
+
         let piece_version = &piece["current_version"];
+
         let profiles_uri = format!(
             "/api/printed-pieces/{}/versions/{}/profiles",
             piece["id"], piece_version["id"]
@@ -392,6 +394,7 @@ mod tests {
                 }),
             )
             .await;
+
         let supplier = app.create("/api/suppliers", &json!({ "name": "Supplier" })).await;
 
         app.create(
@@ -402,6 +405,7 @@ mod tests {
 
         let (variant_uri, [product, version, _]) = app.create_variant("Product").await;
         let version_uri = format!("/api/products/{}/versions/{}", product["id"], version["id"]);
+
         let (status, changed) = app
             .json("PATCH", &version_uri, &json!({ "environment_id": environment["id"] }))
             .await;
@@ -537,6 +541,7 @@ mod tests {
     async fn invalid_machines_are_rejected(pool: PgPool) {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
+
         let invalid_values = [
             ("nickname", json!(" "), "invalid_input"),
             ("nickname", json!("Bam\u{0}bi"), "invalid_input"),
@@ -576,6 +581,7 @@ mod tests {
         let created = app
             .create("/api/machines", &machine("Basil", &machine_model_id, &environment_id))
             .await;
+
         let uri = format!("/api/machines/{}", created["id"]);
 
         for (field, value, code) in
@@ -619,6 +625,7 @@ mod tests {
 
         assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(error["code"], "unavailable");
+
         let machines: i64 = sqlx::query_scalar("SELECT count(*) FROM machines")
             .fetch_one(&pool)
             .await
@@ -629,6 +636,7 @@ mod tests {
         let created = app
             .create("/api/machines", &machine("Basil", &machine_model_id, &environment_id))
             .await;
+
         let uri = format!("/api/machines/{}", created["id"]);
         let (status, _) = app.json("PATCH", &uri, &json!({ "environment_id": unreadable })).await;
 
@@ -643,9 +651,11 @@ mod tests {
     async fn machine_nicknames_are_unique(pool: PgPool) {
         let app = TestApp::new(pool);
         let (machine_model_id, environment_id) = create_machine_model_and_environment(&app, "A").await;
+
         let created = app
             .create("/api/machines", &machine("Basil", &machine_model_id, &environment_id))
             .await;
+
         let other = app
             .create("/api/machines", &machine("Kestrel", &machine_model_id, &environment_id))
             .await;
@@ -657,6 +667,7 @@ mod tests {
         assert_eq!(error["code"], "name_taken");
 
         let rename = json!({ "nickname": "Basil" });
+
         let (status, error) = app
             .json("PATCH", &format!("/api/machines/{}", other["id"]), &rename)
             .await;
