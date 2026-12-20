@@ -7,8 +7,6 @@
 
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import { api } from '#lib/api/client.js';
-	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
@@ -18,8 +16,6 @@
 		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon },
 		{ href: resolve('/files'), label: m.file_library_title, icon: FolderOpenIcon }
 	];
-
-	const health = api.GET('/api/health');
 </script>
 
 <Sidebar.Root collapsible="icon">
@@ -73,23 +69,6 @@
 
 		<Sidebar.Separator class="mx-0" />
 
-		<p
-			class="flex items-center gap-2 overflow-hidden px-2 text-xs whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]:hidden"
-		>
-			{#await health}
-				<SwatchDot class="size-1.5 border-0 bg-muted-foreground/50" />…
-			{:then { error, response }}
-				{#if response.status === 204}
-					<SwatchDot class="size-1.5 border-0 bg-success" />{m.api_available()}
-				{:else if error?.code === 'unavailable'}
-					<SwatchDot class="size-1.5 border-0 bg-warning" />{m.api_unavailable()}
-				{:else}
-					<SwatchDot class="size-1.5 border-0 bg-destructive" />{m.api_unreachable()}
-				{/if}
-			{:catch}
-				<SwatchDot class="size-1.5 border-0 bg-destructive" />{m.api_unreachable()}
-			{/await}
-		</p>
 		<p
 			class="overflow-hidden px-2 pb-1 text-xs whitespace-nowrap text-muted-foreground group-data-[collapsible=icon]:hidden"
 		>
