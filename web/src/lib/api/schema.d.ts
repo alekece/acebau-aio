@@ -1145,8 +1145,8 @@ export interface paths {
 		head?: never;
 		/**
 		 * Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
-		 *     piece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body
-		 *     with no other field changes nothing and answers the line as it is.
+		 *     piece, or the quantity of a material. A partial edit names the kind of the line, and omitted fields keep their
+		 *     values. A replacement supplies a complete element and keeps the line's identifier.
 		 */
 		patch: operations['update_recipe_line'];
 		trace?: never;
@@ -2619,8 +2619,13 @@ export interface components {
 		 * @description The identifier of a line of a variant's recipe.
 		 */
 		RecipeLineId: number;
-		/** @description The fields of a recipe line to change, of the kind of element the line has; a field left out keeps its value. */
+		/** @description A replacement element or a partial edit of a recipe line. A field left out of a partial edit keeps its value. */
 		RecipeLinePatch:
+			| {
+					element: components['schemas']['RecipeElement'];
+					/** @enum {string} */
+					kind: 'replace';
+			  }
 			| {
 					/** Format: int32 */
 					count?: number;
@@ -7750,7 +7755,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another line of the variant has this piece version and filament (`recipe_element_taken`) */
+			/** @description Another line of the variant has this material or this piece version and filament (`recipe_element_taken`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -7759,7 +7764,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`) */
+			/** @description The body is malformed or a value breaks a rule, a partial edit is of the other kind than the line (`recipe_line_kind_mismatch`), or the piece, version, filament or material reference is invalid (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

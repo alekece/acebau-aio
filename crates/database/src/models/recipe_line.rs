@@ -74,7 +74,7 @@ pub enum RecipeElement {
 pub struct RecipeLine {
     /// The variant whose recipe it is in; it never changes.
     pub product_variant_id: ProductVariantId,
-    /// What it uses; the piece or the material never changes.
+    /// The printed piece or material it uses.
     #[sqlx(flatten)]
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub element: RecipeElement,
@@ -111,7 +111,7 @@ pub enum NewRecipeLine {
     },
 }
 
-/// The fields of a recipe line to change, of the kind of element the line has; a field left out keeps its value.
+/// A replacement element or a partial edit of a recipe line. A field left out of a partial edit keeps its value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(
     feature = "serde",
@@ -120,6 +120,8 @@ pub enum NewRecipeLine {
 )]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub enum RecipeLinePatch {
+    /// The complete printed piece or material to use in place of the line's element.
+    Replace { element: RecipeElement },
     /// The version, the filament and the count of a line of a printed piece.
     PrintedPiece {
         /// One of the piece's versions.
@@ -174,11 +176,19 @@ struct RecipeElementColumns {
     quantity: Option<Positive<Scalar>>,
 }
 
+/// The material facts needed to store a recipe line and report whether it counts as packaging.
+#[derive(sqlx::FromRow)]
+struct RecipeMaterial {
+    unit: MaterialUnit,
+    packaging: bool,
+}
+
 impl RecipeLinePatch {
-    /// `element` changed as this patch says. Fails with [`RecipeLineError::OtherElement`] when this patch is of the
-    /// other kind of element.
+    /// `element` changed as this patch says. Fails with [`RecipeLineError::OtherElement`] when a partial edit is
+    /// of the other kind of element.
     pub fn apply(self, element: RecipeElement) -> Result<RecipeElement, RecipeLineError> {
         match (self, element) {
+            (Self::Replace { element }, _) => Ok(element),
             (
                 Self::PrintedPiece {
                     printed_piece_version_id: new_printed_piece_version_id,
@@ -236,6 +246,24 @@ impl From<RecipeElement> for RecipeElementColumns {
     }
 }
 
+impl RecipeElement {
+    /// The element's material facts, or none for a printed piece. Fails with [`Error::ForeignKeyViolation`] when
+    /// the material does not exist.
+    async fn material(self, connection: &mut impl Connection) -> Result<Option<RecipeMaterial>, Error> {
+        let Self::Material { material_id, .. } = self else {
+            return Ok(None);
+        };
+
+        let material = sqlx::query_as("SELECT unit, kind = 'packaging' AS packaging FROM materials WHERE id = $1")
+            .bind(material_id)
+            .fetch_optional(connection.executor())
+            .await?
+            .ok_or(Error::ForeignKeyViolation)?;
+
+        Ok(Some(material))
+    }
+}
+
 impl FromRow<'_, PgRow> for RecipeElement {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
         let printed_piece_id = row.try_get("printed_piece_id")?;
@@ -279,7 +307,7 @@ impl RecipeLineFilter {
 }
 
 impl TryPatch<RecipeLinePatch> for RecipeLine {
-    /// Fails with [`RecipeLineError::OtherElement`] when the patch is of the other kind of element than the line's.
+    /// Fails with [`RecipeLineError::OtherElement`] when a partial edit is of the other kind of element.
     fn try_apply(&mut self, patch: RecipeLinePatch) -> Result<(), Error> {
         self.element = patch.apply(self.element)?;
 
@@ -394,7 +422,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
     ) -> Result<Record<RecipeLine>, Error> {
         let mut transaction = self.begin().await?;
 
-        let (element, material_unit, packaging) = match *new {
+        let element = match *new {
             NewRecipeLine::PrintedPiece {
                 printed_piece_id,
                 printed_piece_version_id,
@@ -410,35 +438,21 @@ impl<C: Connection> Repository<RecipeLine> for C {
                         .ok_or(Error::ForeignKeyViolation)?,
                 };
 
-                let element = RecipeElement::PrintedPiece {
+                RecipeElement::PrintedPiece {
                     printed_piece_id,
                     printed_piece_version_id,
                     filament_id,
                     count,
-                };
-
-                (element, None, false)
+                }
             }
-            NewRecipeLine::Material { material_id, quantity } => {
-                let (material_unit, packaging): (MaterialUnit, bool) =
-                    sqlx::query_as("SELECT unit, kind = 'packaging' FROM materials WHERE id = $1")
-                        .bind(material_id)
-                        .fetch_optional(transaction.executor())
-                        .await?
-                        .ok_or(Error::ForeignKeyViolation)?;
-
-                (
-                    RecipeElement::Material { material_id, quantity },
-                    Some(material_unit),
-                    packaging,
-                )
-            }
+            NewRecipeLine::Material { material_id, quantity } => RecipeElement::Material { material_id, quantity },
         };
 
+        let material = element.material(&mut transaction).await?;
         let line = RecipeLine {
             product_variant_id: *product_variant_id,
             element,
-            packaging,
+            packaging: material.as_ref().is_some_and(|material| material.packaging),
         }
         .validate(&Default::default())?;
 
@@ -454,7 +468,7 @@ impl<C: Connection> Repository<RecipeLine> for C {
         .bind(columns.filament_id)
         .bind(columns.count)
         .bind(columns.material_id)
-        .bind(material_unit)
+        .bind(material.as_ref().map(|material| material.unit))
         .bind(columns.quantity)
         .fetch_one(transaction.executor())
         .await?;
@@ -478,21 +492,23 @@ impl<C: Connection> Repository<RecipeLine> for C {
     }
 
     async fn update(&mut self, id: RecipeLineId, row: Validated<RecipeLine>) -> Result<Record<RecipeLine>, Error> {
-        let columns = RecipeElementColumns::from(row.element);
+        let mut line = row.into_inner();
+        let columns = RecipeElementColumns::from(line.element);
+        let material = line.element.material(self).await?;
 
         let updated = sqlx::query(
-            "UPDATE recipe_lines SET printed_piece_version_id=$2, filament_id=$3, count=$4, quantity=$5 \
-             WHERE id=$1 AND product_variant_id=$6 AND printed_piece_id IS NOT DISTINCT FROM $7 \
-             AND material_id IS NOT DISTINCT FROM $8",
+            "UPDATE recipe_lines SET printed_piece_id=$2, printed_piece_version_id=$3, filament_id=$4, count=$5, \
+             material_id=$6, material_unit=$7, quantity=$8 WHERE id=$1 AND product_variant_id=$9",
         )
         .bind(id)
+        .bind(columns.printed_piece_id)
         .bind(columns.printed_piece_version_id)
         .bind(columns.filament_id)
         .bind(columns.count)
-        .bind(columns.quantity)
-        .bind(row.product_variant_id)
-        .bind(columns.printed_piece_id)
         .bind(columns.material_id)
+        .bind(material.as_ref().map(|material| material.unit))
+        .bind(columns.quantity)
+        .bind(line.product_variant_id)
         .execute(self.executor())
         .await?;
 
@@ -500,10 +516,9 @@ impl<C: Connection> Repository<RecipeLine> for C {
             return Err(Error::NotFound);
         }
 
-        Ok(Record {
-            id,
-            data: row.into_inner(),
-        })
+        line.packaging = material.is_some_and(|material| material.packaging);
+
+        Ok(Record { id, data: line })
     }
 
     /// Deletes the line for good.

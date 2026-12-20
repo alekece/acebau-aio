@@ -1632,8 +1632,8 @@ pub async fn add_recipe_line(
 }
 
 /// Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed
-/// piece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body
-/// with no other field changes nothing and answers the line as it is.
+/// piece, or the quantity of a material. A partial edit names the kind of the line, and omitted fields keep their
+/// values. A replacement supplies a complete element and keeps the line's identifier.
 #[utoipa::path(
     patch,
     path = "/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/recipe-lines/{recipe_line_id}",
@@ -1648,8 +1648,8 @@ pub async fn add_recipe_line(
     responses(
         (status = OK, description = "The recipe line as saved", body = RecipeLineRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, the version has no such variant, or the variant no such recipe line", body = ErrorResponse),
-        (status = CONFLICT, description = "Another line of the variant has this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another line of the variant has this material or this piece version and filament (`recipe_element_taken`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, a partial edit is of the other kind than the line (`recipe_line_kind_mismatch`), or the piece, version, filament or material reference is invalid (`unknown_reference`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -4693,6 +4693,99 @@ mod tests {
             recipe_before,
             "a refused line or replacement changes nothing"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn replacing_a_recipe_element_keeps_the_line_and_refuses_invalid_replacements(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, version) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Nimbo" } }),
+        )
+        .await;
+
+        let (variant, variant_uri) = add_variant(&app, &version, json!({ "values": [] })).await;
+        let elements = recipe_elements(&app).await;
+        let line = add_line(
+            &app,
+            &variant_uri,
+            json!({
+                "kind": "printed_piece", "printed_piece_id": elements.piece["id"],
+                "filament_id": elements.filament["id"], "count": 1,
+            }),
+        )
+        .await;
+
+        add_line(
+            &app,
+            &variant_uri,
+            json!({ "kind": "material", "material_id": elements.cable["id"], "quantity": "1.5" }),
+        )
+        .await;
+
+        let (status, piece) = app
+            .json("POST", "/api/printed-pieces", &json!({ "reference": "NIMBO-LID" }))
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{piece}");
+
+        let lines_uri = format!("{variant_uri}/recipe-lines");
+        let line_uri = format!("{lines_uri}/{}", line["id"]);
+        let printed_piece = json!({
+            "kind": "printed_piece", "printed_piece_id": piece["id"],
+            "printed_piece_version_id": piece["current_version"]["id"],
+            "filament_id": elements.filament["id"], "count": 2,
+        });
+
+        let packaging = json!({ "kind": "material", "material_id": elements.box_["id"], "quantity": "3" });
+
+        for (element, is_packaging) in [(&printed_piece, false), (&packaging, true), (&printed_piece, false)] {
+            let (status, saved) = app
+                .json("PATCH", &line_uri, &json!({ "kind": "replace", "element": element }))
+                .await;
+
+            assert_eq!(status, StatusCode::OK, "{saved}");
+
+            let mut expected = element.clone();
+
+            expected["id"] = line["id"].clone();
+            expected["product_variant_id"] = variant["id"].clone();
+            expected["packaging"] = json!(is_packaging);
+
+            assert_eq!(saved, expected);
+
+            let (status, lines) = app.get(&lines_uri).await;
+
+            assert_eq!(status, StatusCode::OK, "{lines}");
+            assert!(lines.as_array().unwrap().contains(&expected), "{lines}");
+        }
+
+        let (_, before) = app.get(&lines_uri).await;
+        let mut wrong_version = printed_piece.clone();
+
+        wrong_version["printed_piece_version_id"] = elements.versions[0]["id"].clone();
+
+        for (element, status, code) in [
+            (wrong_version, StatusCode::UNPROCESSABLE_ENTITY, "unknown_reference"),
+            (
+                json!({ "kind": "material", "material_id": 999, "quantity": "1" }),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "unknown_reference",
+            ),
+            (
+                json!({ "kind": "material", "material_id": elements.cable["id"], "quantity": "1.5" }),
+                StatusCode::CONFLICT,
+                "recipe_element_taken",
+            ),
+        ] {
+            let (actual, error) = app
+                .json("PATCH", &line_uri, &json!({ "kind": "replace", "element": element }))
+                .await;
+
+            assert_eq!(actual, status, "{error}");
+            assert_eq!(error["code"], code);
+            assert_eq!(app.get(&lines_uri).await.1, before);
+        }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
