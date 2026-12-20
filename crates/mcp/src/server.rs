@@ -116,7 +116,10 @@ impl McpServer {
                     cancellation.cancel();
                 };
 
-                tracing::info!(address = %listener.local_addr().map_err(McpServerError::Http)?, "listening");
+                if let Ok(address) = listener.local_addr() {
+                    tracing::info!(%address, "listening");
+                }
+
                 axum::serve(listener, Router::new().nest_service("/mcp", service))
                     .with_graceful_shutdown(shutdown)
                     .await

@@ -127,7 +127,7 @@ async fn a_client_over_stdio_can_transfer_files_and_get_tool_errors() {
             .await
             .unwrap()
             .arg("stdio")
-            .env("RUST_LOG", "info,rmcp::service=trace,rmcp_openapi::http_client=trace")
+            .env_remove("RUST_LOG")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -63,6 +63,7 @@ services:
     environment:
       ACEBAU_API_URL: http://api:8080
       ACEBAU_MCP_MAX_MESSAGE_SIZE:
+      RUST_LOG:
       ACEBAU_MCP_ALLOWED_HOSTS: ${ACEBAU_STAGING_HOST:?Set the host name or IP address browsers open}
     depends_on:
       api:
