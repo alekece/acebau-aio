@@ -1,6 +1,8 @@
-use std::net::IpAddr;
+use std::{net::IpAddr, num::NonZeroUsize, str::FromStr};
 
+use acebau_unit::DataSize;
 use clap::{Args, Subcommand};
+use eyre::WrapErr;
 
 /// How MCP clients reach the server.
 #[derive(Subcommand)]
@@ -32,4 +34,36 @@ pub struct HttpConfig {
         default_value = "localhost,127.0.0.1,::1"
     )]
     pub allowed_hosts: Vec<String>,
+}
+
+/// An MCP message limit of at least one whole byte, canonicalized to bytes.
+#[derive(Clone, Copy, Debug)]
+pub struct MessageSize(DataSize);
+
+impl MessageSize {
+    /// The validated limit in the format expected by the transports.
+    pub fn bytes(self) -> eyre::Result<NonZeroUsize> {
+        let bytes = usize::try_from(self.0.value())?;
+
+        NonZeroUsize::try_from(bytes).wrap_err("the message size must be at least one whole byte")
+    }
+}
+
+impl FromStr for MessageSize {
+    type Err = eyre::Report;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        let size = value.parse::<DataSize>()?.canonicalize()?;
+        let bytes = size.value();
+
+        eyre::ensure!(
+            bytes == bytes.trunc(),
+            "the message size must be at least one whole byte"
+        );
+
+        let message_size = Self(size);
+        message_size.bytes()?;
+
+        Ok(message_size)
+    }
 }

@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{FilesConfig, api::ApiState, files::Files, routes::Routes};
+use crate::{FilesConfig, api::ApiState, file::Files, routes::Routes};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {

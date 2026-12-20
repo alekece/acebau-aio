@@ -15,7 +15,7 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, files::Files, routes::Routes};
+use crate::{ApiConfig, Error, file::Files, routes::Routes};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]

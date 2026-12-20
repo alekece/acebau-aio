@@ -2,13 +2,15 @@
 
 use acebau_database::types::FileName;
 use axum::{
-    extract::FromRequest,
+    body::to_bytes,
+    extract::{FromRef, FromRequest, Request},
     response::{IntoResponse, Response},
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
+use http_body_util::LengthLimitError;
 use serde::Serialize;
 
-use crate::response::ErrorResponse;
+use crate::{file::Files, response::ErrorResponse};
 
 /// A JSON body: read from a request, rejecting a malformed one as invalid input, or written to a response.
 #[derive(Debug, FromRequest)]
@@ -45,5 +47,37 @@ impl JsonFile {
             .map_err(|_| ErrorResponse::invalid_input().with_context("the file content is not base64"))?;
 
         Ok((self.name, bytes))
+    }
+}
+
+impl<S: Send + Sync> FromRequest<S> for JsonFile
+where
+    Files: FromRef<S>,
+{
+    type Rejection = ErrorResponse;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
+        let max_bytes = Files::from_ref(state)
+            .max_file_size()
+            .canonicalize()
+            .ok()
+            .and_then(|size| usize::try_from(size.value().trunc()).ok())
+            .unwrap_or(usize::MAX);
+
+        // Allow space for the name and JSON framing in addition to the encoded bytes.
+        let limit = base64::encoded_len(max_bytes, true)
+            .unwrap_or(usize::MAX)
+            .saturating_add(1024 * 1024);
+
+        let body = to_bytes(request.into_body(), limit).await.map_err(|error| {
+            if std::error::Error::source(&error).is_some_and(|source| source.is::<LengthLimitError>()) {
+                ErrorResponse::file_too_large()
+            } else {
+                ErrorResponse::invalid_input().with_context("the request body could not be read")
+            }
+        })?;
+
+        serde_json::from_slice(&body)
+            .map_err(|_| ErrorResponse::invalid_input().with_context("the request body is not a JSON file"))
     }
 }

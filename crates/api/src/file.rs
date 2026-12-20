@@ -1,7 +1,7 @@
 //! Files, such as the 3MF models of printed pieces: their metadata in the database and their content in the
 //! storage.
 
-use std::collections::HashMap;
+use std::{collections::HashMap, convert::Infallible};
 
 use acebau_database::{
     Connection, Database, Error, Record,
@@ -14,22 +14,54 @@ use acebau_database::{
 };
 use acebau_storage::{Error as StorageError, Storage, StorageKey, Upload};
 use acebau_unit::{DataSize, Decimal};
+use axum::{
+    body::Body,
+    extract::{FromRef, FromRequest, FromRequestParts, Request},
+    http::{HeaderValue, header, request::Parts},
+    response::{IntoResponse, Response},
+};
+use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use time::OffsetDateTime;
+use tokio::io::AsyncReadExt;
+use tokio_util::io::ReaderStream;
+use utoipa::{
+    PartialSchema, ToSchema,
+    openapi::{
+        ObjectBuilder, RefOr,
+        schema::{Schema, Type},
+    },
+};
 
 use crate::{
     FilesConfig,
-    request::{file::FileUpload, multipart::MultipartOptions},
+    json::{Json, JsonFile},
+    multipart::Multipart,
     response::ErrorResponse,
 };
 
 type FileRecord = Record<File>;
+
+/// The characters a file name keeps unencoded in a `filename*` parameter: RFC 8187's `attr-char`.
+const ATTR_CHAR_ESCAPES: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'!')
+    .remove(b'#')
+    .remove(b'$')
+    .remove(b'&')
+    .remove(b'+')
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'^')
+    .remove(b'_')
+    .remove(b'`')
+    .remove(b'|')
+    .remove(b'~');
 
 /// The files the API keeps, with how it receives them.
 #[derive(Clone)]
 pub struct Files {
     database: Database,
     storage: Storage,
-    multipart: MultipartOptions,
+    max_file_size: DataSize,
 }
 
 /// A received file with its name.
@@ -56,6 +88,30 @@ pub struct FileDetail {
     missing_content: bool,
 }
 
+/// The formats in which the API accepts file uploads.
+pub enum FileUpload {
+    Multipart(Multipart),
+    Json(JsonFile),
+}
+
+/// The download representation requested by the caller.
+pub enum FileRepr {
+    Binary,
+    Json,
+}
+
+/// A file's content, downloaded with its name.
+pub struct FileContent {
+    name: FileName,
+    content: tokio::fs::File,
+}
+
+/// A named file to download in the requested representation.
+pub enum FileResponse {
+    Binary(FileContent),
+    Json(JsonFile),
+}
+
 impl Files {
     /// The files whose metadata `database` holds, kept and received as `config` says. Fails when the storage
     /// cannot be opened.
@@ -63,9 +119,7 @@ impl Files {
         Ok(Self {
             database,
             storage: Storage::open(&config.storage_dir)?,
-            multipart: MultipartOptions {
-                limit: config.max_file_size,
-            },
+            max_file_size: config.max_file_size,
         })
     }
 
@@ -73,13 +127,13 @@ impl Files {
     /// unavailable storage.
     pub async fn receive(&self, upload: FileUpload) -> Result<ReceivedFile, ErrorResponse> {
         let file = match upload {
-            FileUpload::Multipart(form) => return form.receive(&self.storage, self.multipart).await,
+            FileUpload::Multipart(form) => return form.receive(&self.storage, self.max_file_size).await,
             FileUpload::Json(file) => file,
         };
 
         let (name, bytes) = file.into_bytes()?;
 
-        if bytes.len() > self.max_file_bytes() {
+        if DataSize::from_bytes(bytes.len()) > self.max_file_size {
             return Err(ErrorResponse::file_too_large());
         }
 
@@ -89,9 +143,9 @@ impl Files {
         Ok(ReceivedFile { name, content })
     }
 
-    /// The largest file accepted by the API in bytes.
-    pub fn max_file_bytes(&self) -> usize {
-        self.multipart.max_file_bytes()
+    /// The largest file accepted by the API.
+    pub fn max_file_size(&self) -> DataSize {
+        self.max_file_size
     }
 
     /// Saves `file` as a new file.
@@ -293,5 +347,145 @@ impl Files {
             .ok_or_else(ErrorResponse::not_found)?;
 
         Ok((file, content))
+    }
+}
+
+impl<S: Send + Sync> FromRequest<S> for FileUpload
+where
+    Files: FromRef<S>,
+{
+    type Rejection = ErrorResponse;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
+        let is_json = request
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.split(';').next())
+            .is_some_and(|media_type| media_type.trim().eq_ignore_ascii_case("application/json"));
+
+        if is_json {
+            JsonFile::from_request(request, state).await.map(Self::Json)
+        } else {
+            Multipart::from_request(request, state).await.map(Self::Multipart)
+        }
+    }
+}
+
+impl<S: Sync> FromRequestParts<S> for FileRepr {
+    type Rejection = Infallible;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let accepts_json = parts
+            .headers
+            .get(header::ACCEPT)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.trim().eq_ignore_ascii_case("application/json"));
+
+        Ok(if accepts_json { Self::Json } else { Self::Binary })
+    }
+}
+
+impl FileContent {
+    /// The `Content-Disposition` header downloading the content under its name: as is for clients that read UTF-8,
+    /// with every character outside printable ASCII, quote and backslash replaced by `_` for the others.
+    fn content_disposition(&self) -> HeaderValue {
+        let name = self.name.as_str();
+
+        let fallback: String = name
+            .chars()
+            .map(|character| match character {
+                ' '..='~' if character != '"' && character != '\\' => character,
+                _ => '_',
+            })
+            .collect();
+
+        let encoded = utf8_percent_encode(name, ATTR_CHAR_ESCAPES);
+
+        HeaderValue::try_from(format!(
+            "attachment; filename=\"{fallback}\"; filename*=UTF-8''{encoded}"
+        ))
+        .unwrap_or(HeaderValue::from_static("attachment"))
+    }
+
+    /// Reads a stored file for a JSON response, up to the API's configured size limit.
+    async fn into_json(self, limit: DataSize) -> Result<JsonFile, ErrorResponse> {
+        let max_bytes = limit
+            .canonicalize()
+            .ok()
+            .and_then(|size| u64::try_from(size.value().trunc()).ok())
+            .unwrap_or(u64::MAX);
+
+        let mut content = Vec::new();
+
+        self.content
+            .take(max_bytes.saturating_add(1))
+            .read_to_end(&mut content)
+            .await
+            .map_err(acebau_storage::Error::from)?;
+
+        if DataSize::from_bytes(content.len()) > limit {
+            return Err(ErrorResponse::file_too_large());
+        }
+
+        Ok(JsonFile::from_bytes(self.name, &content))
+    }
+}
+
+/// Described as binary content of any type.
+impl PartialSchema for FileContent {
+    fn schema() -> RefOr<Schema> {
+        ObjectBuilder::new()
+            .schema_type(Type::String)
+            .content_media_type("application/octet-stream")
+            .into()
+    }
+}
+
+impl ToSchema for FileContent {}
+
+impl IntoResponse for FileContent {
+    fn into_response(self) -> Response {
+        let headers = [
+            (
+                header::CONTENT_TYPE,
+                HeaderValue::from_static("application/octet-stream"),
+            ),
+            (header::CONTENT_DISPOSITION, self.content_disposition()),
+        ];
+
+        (headers, Body::from_stream(ReaderStream::new(self.content))).into_response()
+    }
+}
+
+impl FileResponse {
+    /// Prepares the file for download. For JSON, fails if the file exceeds the size limit or cannot be read.
+    pub async fn from_file(
+        name: FileName,
+        content: tokio::fs::File,
+        repr: FileRepr,
+        max_file_size: DataSize,
+    ) -> Result<Self, ErrorResponse> {
+        let file = FileContent { name, content };
+
+        match repr {
+            FileRepr::Binary => Ok(Self::Binary(file)),
+            FileRepr::Json => file.into_json(max_file_size).await.map(Self::Json),
+        }
+    }
+}
+
+impl IntoResponse for FileResponse {
+    fn into_response(self) -> Response {
+        let mut response = match self {
+            Self::Binary(file) => file.into_response(),
+            Self::Json(file) => Json(file).into_response(),
+        };
+
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Accept"));
+
+        response
     }
 }

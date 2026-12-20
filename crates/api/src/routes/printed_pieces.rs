@@ -14,7 +14,7 @@ use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 
 use crate::{
-    files::Files,
+    file::Files,
     json::Json,
     path::Path,
     query::{Query, Replacement},

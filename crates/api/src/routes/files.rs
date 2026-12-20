@@ -8,15 +8,12 @@ use acebau_database::{
 use axum::{extract::State, http::StatusCode};
 
 use crate::{
-    files::{FileDetail, Files, LibraryEntry},
+    file::{FileContent, FileDetail, FileRepr, FileResponse, FileUpload, Files, LibraryEntry},
     json::{Json, JsonFile},
+    multipart::FileForm,
     path::Path,
     query::Query,
-    request::file::{FileForm, FileRepr, FileUpload},
-    response::{
-        ErrorResponse,
-        file::{FileContent, FileResponse},
-    },
+    response::ErrorResponse,
 };
 
 type FileRecord = Record<File>;
@@ -97,7 +94,7 @@ pub async fn download_file(
     repr: FileRepr,
 ) -> Result<FileResponse, ErrorResponse> {
     let (file, content) = files.read(file_id).await?;
-    FileResponse::from_file(file.data.name, content, repr, files.max_file_bytes()).await
+    FileResponse::from_file(file.data.name, content, repr, files.max_file_size()).await
 }
 
 /// Changes a file's name or library classification, leaving its contents unchanged.

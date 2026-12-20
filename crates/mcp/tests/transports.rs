@@ -190,8 +190,8 @@ async fn a_client_over_http_can_transfer_files_and_get_tool_errors() {
 }
 
 #[tokio::test]
-async fn a_message_size_smaller_than_one_byte_is_rejected_at_startup() {
-    for size in ["0 B", "0.5 B"] {
+async fn a_message_size_must_be_a_positive_whole_number_of_bytes() {
+    for size in ["0 B", "0.5 B", "1.5 B"] {
         let output = Command::new(env!("CARGO_BIN_EXE_acebau-mcp"))
             .args(["stdio", "--max-message-size", size])
             .stdin(Stdio::null())
@@ -200,6 +200,6 @@ async fn a_message_size_smaller_than_one_byte_is_rejected_at_startup() {
             .unwrap();
 
         assert!(!output.status.success());
-        assert!(String::from_utf8_lossy(&output.stderr).contains("the message size must be at least one byte"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("the message size must be at least one whole byte"));
     }
 }
