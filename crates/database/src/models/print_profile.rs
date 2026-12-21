@@ -286,6 +286,7 @@ mod tests {
             reference: name("ORBIT-SOCLE-M"),
             description: None,
             file_id: None,
+            copy_print_profiles_from: None,
         };
 
         let version_id = database

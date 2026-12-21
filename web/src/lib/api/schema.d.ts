@@ -530,8 +530,8 @@ export interface paths {
 		get: operations['list_printed_pieces'];
 		put?: never;
 		/**
-		 * Creates a printed piece with its version 1, which is current, holding the description and the file received
-		 *     beforehand when given.
+		 * Creates a printed piece with its version 1, which is current, with an optional description, file and copies
+		 *     of another version’s print profiles.
 		 */
 		post: operations['create_printed_piece'];
 		delete?: never;
@@ -1974,6 +1974,7 @@ export interface components {
 		};
 		/** @description A printed piece to create, with its version 1, which is current. */
 		NewPrintedPiece: {
+			copy_print_profiles_from?: components['schemas']['PrintedPieceVersionId'] | null;
 			description?: components['schemas']['NonBlank'] | null;
 			file_id?: components['schemas']['FileId'] | null;
 			/** @description Unique among pieces. */
@@ -5310,7 +5311,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, or the file or source version does not exist (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

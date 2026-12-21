@@ -2988,7 +2988,7 @@
         "tags": [
           "printed pieces"
         ],
-        "summary": "Creates a printed piece with its version 1, which is current, holding the description and the file received\nbeforehand when given.",
+        "summary": "Creates a printed piece with its version 1, which is current, with an optional description, file and copies\nof another version’s print profiles.",
         "operationId": "create_printed_piece",
         "requestBody": {
           "content": {
@@ -3022,7 +3022,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)",
+            "description": "The body is malformed, a value breaks a rule, or the file or source version does not exist (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9679,6 +9679,17 @@
           "reference"
         ],
         "properties": {
+          "copy_print_profiles_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PrintedPieceVersionId",
+                "description": "Copy this version's print profiles into version 1. Omit or pass `null` to start without profiles."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "description": {
             "oneOf": [
               {
