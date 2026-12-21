@@ -92,7 +92,7 @@ impl ProductVariantFigures {
         unpriced_lines: usize,
         settings: &Settings,
     ) -> Self {
-        let price = variant.public_price.excluding_vat();
+        let price = variant.public_price.price.map(|price| Exact::from(*price));
         let reseller_price = price.clone().map(|price| version.reseller_price(price));
         let complete = unpriced_lines == 0;
 
@@ -101,7 +101,7 @@ impl ProductVariantFigures {
 
         Self {
             product_variant_id: variant.id,
-            price: variant.public_price.price,
+            price: variant.public_price.price.map(|price| *price),
             price_including_vat: variant.public_price.price_including_vat,
             direct_margin: margin(price, settings.direct_target_margin),
             reseller_margin: margin(reseller_price.clone(), settings.reseller_target_margin),

@@ -11628,7 +11628,7 @@
           "price": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/Price",
+                "$ref": "#/components/schemas/NonNegative_Price",
                 "description": "The public price excluding VAT."
               },
               {

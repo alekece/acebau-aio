@@ -4199,7 +4199,7 @@ mod tests {
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn vat_changes_only_the_public_price_including_tax(pool: PgPool) {
-        let app = TestApp::new(pool);
+        let app = TestApp::new(pool.clone());
         let (_, version) = with_version(
             &app,
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Orbit" } }),
@@ -4245,19 +4245,32 @@ mod tests {
 
         change_rate("0.2").await;
 
-        let ttc = json!({ "price_including_vat": "79.00" });
+        let ttc = json!({ "price_including_vat": "19.95" });
+        let saved = app.json("PATCH", &variant, &ttc).await.1;
+
+        assert_eq!(saved["price"], "16.625");
+        assert_eq!(app.get(&variant).await.1["price_including_vat"], "19.95");
+
+        let ttc = json!({ "price_including_vat": "19.99" });
         let proposed = app.json("POST", preview, &ttc).await.1;
 
         assert_eq!(
             proposed,
-            json!({ "price": "65.8333333333", "price_including_vat": "79" })
+            json!({ "price": "16.6583333333", "price_including_vat": "19.99" })
         );
         assert_eq!(app.json("PATCH", &variant, &ttc).await.0, StatusCode::OK);
         assert_eq!(
             app.json("PATCH", &variant, &json!({ "weight": "500" })).await.0,
             StatusCode::OK
         );
-        assert_eq!(app.get(&variant).await.1["price_including_vat"], "79");
+        assert_eq!(app.get(&variant).await.1["price_including_vat"], "19.99");
+
+        let stored: String = sqlx::query_scalar("SELECT price::text FROM product_variants")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(stored, "16.6583333333");
 
         change_rate("0").await;
 
@@ -4267,7 +4280,7 @@ mod tests {
         assert_eq!(zero["price_including_vat"], proposed["price"]);
 
         change_rate("0.2").await;
-        assert_eq!(app.get(&variant).await.1["price_including_vat"], "79");
+        assert_eq!(app.get(&variant).await.1["price_including_vat"], "19.99");
 
         let clear = json!({ "price_including_vat": null });
         let cleared = app.json("PATCH", &variant, &clear).await.1;
