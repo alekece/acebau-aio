@@ -19,7 +19,6 @@
 		collections,
 		environments,
 		labourCost,
-		resellerPrice,
 		onchange,
 		fill = false,
 		part
@@ -33,7 +32,6 @@
 		environments: Environment[];
 		/** What the version's labour costs, as the API calculated it; left out, it does not show. */
 		labourCost?: string | null;
-		resellerPrice?: string;
 		/**
 		 * Called when a category, collection or environment is picked; typed fields report their changes through the
 		 * form.
@@ -41,8 +39,8 @@
 		onchange: (field: 'category' | 'collection' | 'environment_id') => void;
 		/** Lets the description grow to the height of its card. */
 		fill?: boolean;
-		/** Shows only the price and where and how long a variant takes to make, or only what names and describes it. */
-		part?: 'price' | 'identity';
+		/** Shows only the manufacturing and reseller settings, or only what names and describes the product. */
+		part?: 'making' | 'identity';
 	} = $props();
 
 	const euro = euros();
@@ -78,15 +76,17 @@
 
 {#if part !== 'identity'}
 	<div class="grid items-start gap-4 sm:grid-cols-3">
-		<Field.Field>
-			<Field.Label for="product-price" required>{m.product_price()}</Field.Label>
-			<QuantityInput
-				id="product-price"
-				required
-				bind:value={form.price}
-				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-			/>
-		</Field.Field>
+		{#if part !== 'making'}
+			<Field.Field>
+				<Field.Label for="product-price" required>{m.product_price()}</Field.Label>
+				<QuantityInput
+					id="product-price"
+					required
+					bind:value={form.price}
+					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+				/>
+			</Field.Field>
+		{/if}
 		<Field.Field>
 			<Field.Label for="product-divider" required hint={m.product_divider_hint()}>
 				{m.product_divider()}
@@ -98,12 +98,6 @@
 				units={[{ label: '÷', factor: 1 }]}
 			/>
 		</Field.Field>
-		{#if resellerPrice !== undefined}
-			<Field.Field>
-				<Field.Label for="product-reseller-price">{m.product_reseller_price()}</Field.Label>
-				<ShownValue id="product-reseller-price" value={exactly(euro, resellerPrice)} />
-			</Field.Field>
-		{/if}
 	</div>
 	<!-- Where and how long a variant takes to make. -->
 	<div class="grid items-start gap-4 sm:grid-cols-3">
@@ -156,7 +150,7 @@
 		{/if}
 	</div>
 {/if}
-{#if part !== 'price'}
+{#if part !== 'making'}
 	<!-- What names the product shares a line. -->
 	<div class="grid items-start gap-4 sm:grid-cols-3">
 		{@render vocabulary(

@@ -1,4 +1,6 @@
 <script lang="ts">
+	import ShownValue from '#lib/components/ShownValue.svelte';
+	import { euros, exactly } from '#lib/format.js';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import { display } from '#lib/display.svelte.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -12,6 +14,7 @@
 		values = $bindable(),
 		form = $bindable(),
 		options,
+		resellerPrice,
 		onchange,
 		part
 	}: {
@@ -19,6 +22,8 @@
 		values: ProductVariantValue[];
 		/** The price and characteristics, shown only when given. */
 		form?: VariantForm;
+		/** The reseller price calculated by the API, or null when it could not be refreshed. */
+		resellerPrice?: string | null;
 		/** The options of the version the variant takes a value of. */
 		options: VariantOption[];
 		/** Called when a value is picked; typed fields report their changes through the form. */
@@ -27,6 +32,7 @@
 		part?: 'main' | 'characteristics';
 	} = $props();
 
+	const euro = euros();
 	const lengths = [
 		{ name: 'cm', label: 'cm', factor: 10 * MICROMETRES_PER_MILLIMETRE },
 		{ name: 'mm', label: 'mm', factor: MICROMETRES_PER_MILLIMETRE }
@@ -92,6 +98,15 @@
 					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 				/>
 			</Field.Field>
+			{#if resellerPrice !== undefined}
+				<Field.Field>
+					<Field.Label for="variant-reseller-price">{m.product_reseller_price()}</Field.Label>
+					<ShownValue
+						id="variant-reseller-price"
+						value={resellerPrice === null ? '—' : exactly(euro, resellerPrice)}
+					/>
+				</Field.Field>
+			{/if}
 		</div>
 		{#if options.length}{@render choices()}{/if}
 	{/if}

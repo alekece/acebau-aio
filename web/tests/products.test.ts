@@ -292,30 +292,89 @@ test('lists products with their current version and its price, and opens one', a
 	await expect(page).toHaveURL(/\/products\/1$/);
 	await expect(page.getByRole('heading', { name: 'Lampe Orbit Mono' })).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	await expect(page.locator('#product-price')).toHaveValue('157.5');
+	await expect(page.locator('#product-divider')).toBeVisible();
 });
 
-test('a failed figures refresh does not lose a later edit back to the original price', async ({
+test('edits variant prices independently from the version default', async ({ page, api }) => {
+	await seedLamp(api, [
+		['M', 'Café'],
+		['L', 'Lin']
+	]);
+
+	await page.goto('/products/1');
+	const making = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'Prix et fabrication' }) });
+	await expect(making).toBeVisible();
+	await expect(making.locator('#product-price, #product-reseller-price')).toHaveCount(0);
+
+	const price = page.locator('#variant-price');
+	const reseller = page.locator('#variant-reseller-price');
+	const inherited = variantRow(page, 'NUV-LAM-M-CA');
+	const explicit = variantRow(page, 'NUV-LAM-L-LI');
+
+	await explicit.getByRole('link', { name: 'NUV-LAM-L-LI' }).click();
+	await expect(price).toHaveValue('');
+	await price.fill('157.5');
+	await price.press('Tab');
+	await expect
+		.poll(
+			async () => (await variantsOf(api, 1, 2)).find((item) => item.sku === 'NUV-LAM-L-LI')?.price
+		)
+		.toBe('157.5');
+	await page.reload();
+	await expect(price).toHaveValue('157.5');
+	await expect(reseller).toHaveAttribute('aria-readonly', 'true');
+	await expect(reseller).toHaveText('71,59 €');
+
+	const editDefault = 'Modifier le prix par défaut de la version';
+	await page.getByRole('button', { name: editDefault }).click();
+	const dialog = page.getByRole('dialog', { name: editDefault });
+	await expect(dialog.locator('#version-default-price')).toHaveValue('157.5');
+	await dialog.locator('#version-default-price').fill('220');
+	await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+	await expect(dialog).toHaveCount(0);
+	await page.reload();
+	await expect(price).toHaveValue('157.5');
+	await expect(reseller).toHaveText('71,59 €');
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await inherited.getByRole('link', { name: 'NUV-LAM-M-CA' }).click();
+	await expect(price).toHaveValue('');
+	await expect(reseller).toHaveText('100,00 €');
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await explicit.getByRole('link', { name: 'NUV-LAM-L-LI' }).click();
+	await price.fill('');
+	await price.press('Tab');
+	await expect(reseller).toHaveText('100,00 €');
+	await page.reload();
+	await expect(price).toHaveValue('');
+	await expect(reseller).toHaveText('100,00 €');
+	expect((await variantsOf(api, 1, 2)).map((item) => item.price)).toEqual([null, null]);
+});
+
+test('a failed figures refresh does not lose a later edit back to the original pricing setting', async ({
 	page,
 	api
 }) => {
 	await seedLamp(api, [['M', 'Café']]);
 	await page.goto('/products/1');
-	const product = page.locator('#product-price');
-	await expect(product).toHaveValue('157.5');
+	const divider = page.locator('#product-divider');
+	await expect(divider).toHaveValue('2.2');
 	await page.route(
 		'**/versions/2/figures',
 		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
 		{ times: 1 }
 	);
-	await product.fill('170');
-	await product.press('Tab');
-	await expect.poll(async () => (await currentVersionOf(api, 1))?.price).toBe('170');
-	await product.fill('157.5');
-	await product.press('Tab');
-	await expect.poll(async () => (await currentVersionOf(api, 1))?.price).toBe('157.5');
+	await divider.fill('2');
+	await divider.press('Tab');
+	await expect.poll(async () => (await currentVersionOf(api, 1))?.reseller_divider).toBe('2');
+	await divider.fill('2.2');
+	await divider.press('Tab');
+	await expect.poll(async () => (await currentVersionOf(api, 1))?.reseller_divider).toBe('2.2');
 
-	await page.getByRole('link', { name: 'NUV-LAM-M-CA' }).click();
+	await page.goto('/products/1/versions/2/variants/1');
 	const variant = page.locator('#variant-price');
 	await expect(variant).toHaveValue('');
 	await page.route(
@@ -425,7 +484,7 @@ test('saves each field when it is left, to the product or its current version', 
 	await expect(page.getByRole('heading', { name: 'Lampe Orbit' })).toBeVisible();
 
 	await page.locator('#product-name').fill('Mono');
-	await page.locator('#product-price').fill('135');
+	await page.locator('#product-divider').fill('2.5');
 	await expect(page.getByRole('heading', { name: 'Lampe Orbit Mono' })).toBeVisible();
 	await page.locator('#product-description').fill('Lampe à poser en PLA.');
 	await page.locator('#product-divider').click();
@@ -442,7 +501,7 @@ test('saves each field when it is left, to the product or its current version', 
 
 	expect(product).toMatchObject({ name: 'Mono', code: 'MON' });
 	expect(collections.find((entry) => entry.id === product.collection_id)?.name).toBe('Vela');
-	expect((await currentVersionOf(api, 1))?.price).toBe('135');
+	expect((await currentVersionOf(api, 1))?.reseller_divider).toBe('2.5');
 	// The only environment shows without a choice.
 	await expect(page.locator('#product-environment')).toHaveText('Atelier');
 	await expect(page.getByRole('combobox', { name: 'Environnement' })).toHaveCount(0);
@@ -465,7 +524,7 @@ test('edits the labour time and environment of the current version, its labour c
 	await expect(labourCost).toHaveText(/^10,00\s€$/);
 
 	await page.locator('#product-labour-time').fill('45');
-	await page.locator('#product-price').click();
+	await page.locator('#product-divider').click();
 	await expect(labourCost).toHaveText(/^15,00\s€$/);
 	await page.locator('#product-environment').click();
 	await page.getByRole('option', { name: 'Annexe' }).click();
@@ -604,7 +663,6 @@ test('a new version can start from another price, without the files', async ({ p
 
 	await addVersion(page, false, '139');
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	await expect(page.locator('#product-price')).toHaveValue('139');
 	await expect(page.locator('#product-description')).toHaveValue('');
 	await expect(page.getByText('Aucun fichier')).toBeVisible();
 	expect(await currentVersionOf(api, 1)).toMatchObject({ price: '139', description: null });
@@ -623,7 +681,6 @@ test('a new version can change the price and keep the description and files', as
 
 	await addVersion(page, true, '139');
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
-	await expect(page.locator('#product-price')).toHaveValue('139');
 	await expect(page.locator('#product-description')).toHaveValue('Première version.');
 	await expect(page.getByText('notice.pdf')).toBeVisible();
 	expect(await currentVersionOf(api, 1)).toMatchObject({
@@ -670,7 +727,7 @@ test('deletes versions down to the product, a replacement becoming current, the 
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 	await expect(picker).toHaveText('v1');
 	await expect(confirmation).toBeHidden();
-	await expect(page.locator('#product-price')).toHaveValue('100');
+	expect((await currentVersionOf(api, 1))?.price).toBe('100');
 
 	await addVersion(page);
 	await expect(picker).toHaveText('v4');
@@ -1375,10 +1432,17 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 		.getByRole('button')
 		.hover();
 	await expect(tooltip).toHaveText('Objectif : 70 %');
-	await expect(page.locator('#product-reseller-price')).toHaveText('71,59 €');
-	await page.locator('#product-price').fill('220');
-	await page.locator('#product-price').press('Tab');
-	await expect(page.locator('#product-reseller-price')).toHaveText('100,00 €');
+	await variantRow(page, 'NUV-LAM-L-LI').getByRole('link', { name: 'NUV-LAM-L-LI' }).click();
+	const resellerField = page.locator('#variant-reseller-price');
+	await expect(resellerField).toHaveText('71,59 €');
+	await page.getByRole('button', { name: 'Modifier le prix par défaut de la version' }).click();
+	const defaultDialog = page.getByRole('dialog', {
+		name: 'Modifier le prix par défaut de la version'
+	});
+	await defaultDialog.locator('#version-default-price').fill('220');
+	await defaultDialog.getByRole('button', { name: 'Enregistrer' }).click();
+	await expect(resellerField).toHaveText('100,00 €');
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 
 	await breadcrumb(page).click();
 	const product = rows(page).first();

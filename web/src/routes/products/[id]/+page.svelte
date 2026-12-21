@@ -117,7 +117,6 @@
 	/** The fields of the form, by the identifier of their input, with the part of the product each one changes. */
 	const FIELDS = {
 		'product-name': 'name',
-		'product-price': 'price',
 		'product-divider': 'divider',
 		'product-labour-time': 'labour_time',
 		'product-description': 'description'
@@ -366,7 +365,7 @@
 		id: number,
 		version: number | undefined,
 		current: ProductForm,
-		field: keyof ProductForm
+		field: Exclude<keyof ProductForm, 'price'>
 	) {
 		if (!saved || current[field] === saved[field]) return;
 
@@ -382,7 +381,6 @@
 			if (field !== 'name') showVocabularies(await listVocabularies());
 		} else if (version !== undefined) {
 			const values = {
-				price: { price: current.price },
 				divider: { reseller_divider: current.divider },
 				labour_time: { labour_time: current.labour_time },
 				environment_id: { environment_id: current.environment_id ?? undefined },
@@ -416,7 +414,7 @@
 	}
 
 	/** Queues a save of the field as it is when it is left, so later edits never join it. */
-	function save(field: keyof ProductForm) {
+	function save(field: Exclude<keyof ProductForm, 'price'>) {
 		const current = $state.snapshot(form);
 		const version = shown?.current?.id;
 
@@ -906,9 +904,8 @@
 							collections={names.collections}
 							{environments}
 							labourCost={shown.figures?.labour_cost}
-							resellerPrice={shown.figures?.version_reseller_price}
 							onchange={save}
-							part="price"
+							part="making"
 						/>
 					</Field.Group>
 				</Section>
