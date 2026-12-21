@@ -363,6 +363,20 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 		attributeValue(page, 0).getByRole('button', { name: 'Effacer la couleur' })
 	).toBeHidden();
 
+	await page.getByRole('table').nth(1).getByRole('button', { name: 'Nouvelle valeur' }).click();
+	await page.locator('#attribute-value-new-name').fill('Nacre');
+	const pending = page.getByRole('row').filter({ has: page.locator('#attribute-value-new-name') });
+
+	await pending.getByLabel('Aspect de Couleur de la valeur').click();
+	await page.getByRole('option', { name: 'Dégradé horizontal' }).click();
+	await pending.getByLabel('Couleur de la valeur 2', { exact: true }).fill('#f5f1e7');
+	await pending.getByRole('button', { name: 'Valider la ligne' }).click();
+	await expect
+		.poll(
+			async () => (await entriesOf(api, colour.id)).find((entry) => entry.name === 'Nacre')?.shade
+		)
+		.toBe('linear-gradient(to right, #c8c8c8, #f5f1e7)');
+
 	await attributes(page).getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
