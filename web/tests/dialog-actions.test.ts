@@ -38,7 +38,7 @@ test('keeps supplier actions visible while keyboard and pointer scroll the field
 	await expect(trigger).toBeFocused();
 });
 
-test('keeps actions visible in the wider product creation dialog', async ({ page }) => {
+test('keeps product actions visible while tabbing through the wider form', async ({ page }) => {
 	await page.setViewportSize({ width: 1280, height: 420 });
 	await page.goto('/products');
 	const trigger = page.getByRole('button', { name: 'Nouveau produit' });
@@ -52,7 +52,18 @@ test('keeps actions visible in the wider product creation dialog', async ({ page
 	await expect(cancel).toBeInViewport({ ratio: 1 });
 	await expect(create).toBeInViewport({ ratio: 1 });
 
-	await description.scrollIntoViewIfNeeded();
+	for (let tab = 0; tab < 20; tab++) {
+		await page.keyboard.press('Tab');
+		if (await description.evaluate((field) => field === document.activeElement)) break;
+	}
+
+	await expect(description).toBeFocused();
+	await expect(description).toBeInViewport();
+	await expect(cancel).toBeInViewport({ ratio: 1 });
+	await expect(create).toBeInViewport({ ratio: 1 });
+
+	await dialog.locator('[data-slot=dialog-body]').hover();
+	await page.mouse.wheel(0, 600);
 	await expect(description).toBeInViewport({ ratio: 1 });
 	await expect(cancel).toBeInViewport({ ratio: 1 });
 	await expect(create).toBeInViewport({ ratio: 1 });
