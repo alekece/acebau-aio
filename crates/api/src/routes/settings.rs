@@ -131,6 +131,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{settings}");
 
+        assert_eq!(app.get("/api/settings").await.1, settings);
+
         for (name, value) in ends.as_object().unwrap() {
             assert_eq!(&settings[name], value, "{name}");
         }

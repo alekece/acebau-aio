@@ -724,26 +724,6 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
-	'/api/products/price-preview': {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		get?: never;
-		put?: never;
-		/**
-		 * Converts a proposed public price at the current VAT rate without saving it.
-		 *     Give either `price` excluding VAT or `price_including_vat`. A cleared price has neither amount.
-		 */
-		post: operations['preview_product_price'];
-		delete?: never;
-		options?: never;
-		head?: never;
-		patch?: never;
-		trace?: never;
-	};
 	'/api/products/{product_id}': {
 		parameters: {
 			query?: never;
@@ -1064,7 +1044,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
-		 *     new variant does. The copy takes its source's price unless either public price is given, and links the same photo
+		 *     new variant does. The copy takes its source's price unless `price` is given, and links the same photo
 		 *     and keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
 		 *     its recipe lines unless `copy_recipe` is `false`.
 		 */
@@ -1109,7 +1089,7 @@ export interface paths {
 			cookie?: never;
 		};
 		/**
-		 * Tells what a variant sells for and the margins it leaves: both public prices, its reseller price excluding VAT, the
+		 * Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
 		 *     manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
 		 *     direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
 		 *     target margin. When a line of its recipe has no cost, the cost leaves it out and is a minimum, and the margins are
@@ -2024,6 +2004,7 @@ export interface components {
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
+			price?: components['schemas']['NonNegative_Price'] | null;
 			/** @description Its values: one of each option of its version that uses values, among those the option uses. */
 			values: components['schemas']['ProductVariantValue'][];
 			weight?: components['schemas']['Positive_Mass'] | null;
@@ -2262,11 +2243,6 @@ export interface components {
 		 * @example 0.5
 		 */
 		Price: string;
-		/** @description Supply one public price. Null clears it. Omit both to keep the existing or copied price. */
-		PriceInput: {
-			price?: components['schemas']['NonNegative_Price'] | null;
-			price_including_vat?: components['schemas']['NonNegative_Price'] | null;
-		};
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €/kg.
@@ -2414,6 +2390,7 @@ export interface components {
 			copy_characteristics?: boolean;
 			/** @description Whether it takes copies of its source's recipe lines; `true` by default. */
 			copy_recipe?: boolean;
+			price?: components['schemas']['NonNegative_Price'] | null;
 			/** @description Its values, as [`NewProductVariant::values`] gives them. */
 			values: components['schemas']['ProductVariantValue'][];
 		};
@@ -2437,7 +2414,6 @@ export interface components {
 			direct_margin: components['schemas']['Margin'] | null;
 			manufacturing_cost: components['schemas']['CostSplit'] | null;
 			price: components['schemas']['Price'] | null;
-			price_including_vat: components['schemas']['Price'] | null;
 			product_variant_id: components['schemas']['ProductVariantId'];
 			reseller_margin: components['schemas']['Margin'] | null;
 			reseller_price: components['schemas']['Price'] | null;
@@ -2459,17 +2435,19 @@ export interface components {
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
+			price?: components['schemas']['NonNegative_Price'] | null;
 			/** @description All its values, as [`NewProductVariant::values`] gives them. */
 			values?: components['schemas']['ProductVariantValue'][];
 			weight?: components['schemas']['Positive_Mass'] | null;
 			width?: components['schemas']['Positive_Length'] | null;
 		};
-		ProductVariantRecord: (components['schemas']['PublicPrice'] & {
+		ProductVariantRecord: {
 			/** @description Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored. */
 			archived: boolean;
 			height?: components['schemas']['Positive_Length'] | null;
 			length?: components['schemas']['Positive_Length'] | null;
 			photo_file_id?: components['schemas']['FileId'] | null;
+			price?: components['schemas']['NonNegative_Price'] | null;
 			/** @description The version it is a variant of; it never changes. */
 			product_version_id: components['schemas']['ProductVersionId'];
 			/**
@@ -2484,7 +2462,7 @@ export interface components {
 			values: components['schemas']['ProductVariantValue'][];
 			weight?: components['schemas']['Positive_Mass'] | null;
 			width?: components['schemas']['Positive_Length'] | null;
-		}) & {
+		} & {
 			id: components['schemas']['ProductVariantId'];
 		};
 		/** @description The value a variant takes for an option of its version. */
@@ -2495,7 +2473,7 @@ export interface components {
 		};
 		/**
 		 * @description What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-		 *     their span, and what their labour costs. A span leaves out the archived variants.
+		 *     their span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.
 		 */
 		ProductVersionFigures: {
 			/** @description How many active variants contribute to the figures. */
@@ -2509,7 +2487,6 @@ export interface components {
 			labour_cost: components['schemas']['Price'] | null;
 			manufacturing_cost: components['schemas']['Span_Price'] | null;
 			price: components['schemas']['Span_Price'] | null;
-			price_including_vat: components['schemas']['Span_Price'] | null;
 			product_version_id: components['schemas']['ProductVersionId'];
 			reseller_margin: components['schemas']['Span_Margin'] | null;
 			reseller_price: components['schemas']['Span_Price'] | null;
@@ -2595,11 +2572,6 @@ export interface components {
 			reseller_divider: components['schemas']['ResellerDivider'];
 		} & {
 			id: components['schemas']['ProductVersionId'];
-		};
-		/** @description Both amounts of a variant's public price at the current VAT rate. */
-		PublicPrice: {
-			price: components['schemas']['NonNegative_Price'] | null;
-			price_including_vat: components['schemas']['Price'] | null;
 		};
 		/**
 		 * Format: int32
@@ -2977,38 +2949,6 @@ export interface components {
 		 *     stored text exactly.
 		 */
 		WebAddress: string;
-		/** @description A variant request with at most one public price, including or excluding VAT. */
-		WithPrice_NewProductVariant: {
-			copy_recipe_from?: components['schemas']['ProductVariantId'] | null;
-			height?: components['schemas']['Positive_Length'] | null;
-			length?: components['schemas']['Positive_Length'] | null;
-			photo_file_id?: components['schemas']['FileId'] | null;
-			/** @description Its values: one of each option of its version that uses values, among those the option uses. */
-			values: components['schemas']['ProductVariantValue'][];
-			weight?: components['schemas']['Positive_Mass'] | null;
-			width?: components['schemas']['Positive_Length'] | null;
-		} & components['schemas']['PriceInput'];
-		/** @description A variant request with at most one public price, including or excluding VAT. */
-		WithPrice_ProductVariantCopy: {
-			/** @description Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default. */
-			copy_characteristics?: boolean;
-			/** @description Whether it takes copies of its source's recipe lines; `true` by default. */
-			copy_recipe?: boolean;
-			/** @description Its values, as [`NewProductVariant::values`] gives them. */
-			values: components['schemas']['ProductVariantValue'][];
-		} & components['schemas']['PriceInput'];
-		/** @description A variant request with at most one public price, including or excluding VAT. */
-		WithPrice_ProductVariantPatch: {
-			/** @description `true` archives the variant, `false` restores it. */
-			archived?: boolean;
-			height?: components['schemas']['Positive_Length'] | null;
-			length?: components['schemas']['Positive_Length'] | null;
-			photo_file_id?: components['schemas']['FileId'] | null;
-			/** @description All its values, as [`NewProductVariant::values`] gives them. */
-			values?: components['schemas']['ProductVariantValue'][];
-			weight?: components['schemas']['Positive_Mass'] | null;
-			width?: components['schemas']['Positive_Length'] | null;
-		} & components['schemas']['PriceInput'];
 	};
 	responses: never;
 	parameters: never;
@@ -6167,48 +6107,6 @@ export interface operations {
 			};
 		};
 	};
-	preview_product_price: {
-		parameters: {
-			query?: never;
-			header?: never;
-			path?: never;
-			cookie?: never;
-		};
-		requestBody: {
-			content: {
-				'application/json': components['schemas']['PriceInput'];
-			};
-		};
-		responses: {
-			/** @description Both public prices */
-			200: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['PublicPrice'];
-				};
-			};
-			/** @description The body is malformed, both prices were given or the amount is out of range */
-			422: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-			/** @description The database cannot be reached */
-			503: {
-				headers: {
-					[name: string]: unknown;
-				};
-				content: {
-					'application/json': components['schemas']['ErrorResponse'];
-				};
-			};
-		};
-	};
 	get_product: {
 		parameters: {
 			query?: never;
@@ -7262,7 +7160,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['WithPrice_NewProductVariant'];
+				'application/json': components['schemas']['NewProductVariant'];
 			};
 		};
 		responses: {
@@ -7473,7 +7371,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['WithPrice_ProductVariantPatch'];
+				'application/json': components['schemas']['ProductVariantPatch'];
 			};
 		};
 		responses: {
@@ -7540,7 +7438,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['WithPrice_ProductVariantCopy'];
+				'application/json': components['schemas']['ProductVariantCopy'];
 			};
 		};
 		responses: {
