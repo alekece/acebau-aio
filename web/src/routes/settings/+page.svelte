@@ -1144,32 +1144,34 @@
 		</Dialog.Header>
 		{#if newAttribute}
 			{@const attribute = newAttribute}
-			<div class="grid gap-4 sm:grid-cols-2">
-				<Field.Field>
-					<Field.Label for="attribute-new-name" required>{m.option_name()}</Field.Label>
-					<Input
-						id="attribute-new-name"
-						aria-invalid={newAttributeError !== undefined || undefined}
-						bind:value={attribute.name}
-					/>
-				</Field.Field>
-				<Field.Field>
-					<Field.Label for="attribute-new-kind">{m.option_kind()}</Field.Label>
-					<Select.Root type="single" bind:value={attribute.shape}>
-						<Select.Trigger id="attribute-new-kind" class="w-full">
-							{attributeKinds[attribute.shape]()}
-						</Select.Trigger>
-						<Select.Content>
-							{#each Object.entries(attributeKinds) as [shape, label] (shape)}
-								<Select.Item value={shape} label={label()} />
-							{/each}
-						</Select.Content>
-					</Select.Root>
-				</Field.Field>
-				{#if newAttributeError}
-					<p class="text-sm text-destructive sm:col-span-2">{newAttributeError}</p>
-				{/if}
-			</div>
+			<Dialog.Body>
+				<div class="grid gap-4 sm:grid-cols-2">
+					<Field.Field>
+						<Field.Label for="attribute-new-name" required>{m.option_name()}</Field.Label>
+						<Input
+							id="attribute-new-name"
+							aria-invalid={newAttributeError !== undefined || undefined}
+							bind:value={attribute.name}
+						/>
+					</Field.Field>
+					<Field.Field>
+						<Field.Label for="attribute-new-kind">{m.option_kind()}</Field.Label>
+						<Select.Root type="single" bind:value={attribute.shape}>
+							<Select.Trigger id="attribute-new-kind" class="w-full">
+								{attributeKinds[attribute.shape]()}
+							</Select.Trigger>
+							<Select.Content>
+								{#each Object.entries(attributeKinds) as [shape, label] (shape)}
+									<Select.Item value={shape} label={label()} />
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					</Field.Field>
+					{#if newAttributeError}
+						<p class="text-sm text-destructive sm:col-span-2">{newAttributeError}</p>
+					{/if}
+				</div>
+			</Dialog.Body>
 			<Dialog.Footer>
 				<Dialog.Close>
 					{#snippet child({ props })}

@@ -349,15 +349,17 @@
 				{creating?.copy ? m.duplicate_description() : m.create_essentials()}
 			</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group>
-			<ProductFields
-				bind:form={draft}
-				categories={names.categories}
-				collections={names.collections}
-				{environments}
-				onchange={() => {}}
-			/>
-		</Field.Group>
+		<Dialog.Body>
+			<Field.Group>
+				<ProductFields
+					bind:form={draft}
+					categories={names.categories}
+					collections={names.collections}
+					{environments}
+					onchange={() => {}}
+				/>
+			</Field.Group>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}

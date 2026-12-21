@@ -1061,15 +1061,17 @@
 			<Dialog.Title>{m.variant_edit_version_default_price()}</Dialog.Title>
 			<Dialog.Description>{m.variant_edit_version_default_price_description()}</Dialog.Description>
 		</Dialog.Header>
-		<Field.Field>
-			<Field.Label for="version-default-price" required>{m.product_price()}</Field.Label>
-			<QuantityInput
-				id="version-default-price"
-				required
-				bind:value={defaultPrice}
-				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-			/>
-		</Field.Field>
+		<Dialog.Body>
+			<Field.Field>
+				<Field.Label for="version-default-price" required>{m.product_price()}</Field.Label>
+				<QuantityInput
+					id="version-default-price"
+					required
+					bind:value={defaultPrice}
+					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+				/>
+			</Field.Field>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}

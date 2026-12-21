@@ -1204,53 +1204,55 @@
 				{creating?.source ? m.duplicate_description() : m.create_essentials()}
 			</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group>
-			<VariantFields bind:values={draftValues} options={variantChoices} onchange={previewSku} />
-			<Field.Field>
-				<Field.Label for="variant-sku" hint={m.variant_sku_hint()}>{m.variant_sku()}</Field.Label>
-				<ShownValue
-					id="variant-sku"
-					class="font-mono"
-					value={skuPreview && skuPreview.status !== 'none' ? skuPreview.sku : ''}
-					invalid={valuesTaken}
-				/>
-				{#if valuesTaken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
-			</Field.Field>
-			{#if creating?.source}
-				<Field.Field orientation="horizontal">
-					<Checkbox id="variant-copy-characteristics" bind:checked={copyCharacteristics} />
-					<Field.Label for="variant-copy-characteristics">
-						{m.variant_copy_characteristics()}
-					</Field.Label>
-				</Field.Field>
-				<Field.Field orientation="horizontal">
-					<Checkbox id="variant-copy-recipe" bind:checked={copyRecipe} />
-					<Field.Label for="variant-copy-recipe">{m.variant_copy_recipe()}</Field.Label>
-				</Field.Field>
-			{:else if shown && shown.variants.length > 0}
-				{@const startingVariant = shown.variants.find(
-					(variant) => String(variant.id) === recipeSource
-				)}
+		<Dialog.Body>
+			<Field.Group>
+				<VariantFields bind:values={draftValues} options={variantChoices} onchange={previewSku} />
 				<Field.Field>
-					<Field.Label for="variant-recipe-source">{m.variant_recipe_source()}</Field.Label>
-					<Select.Root type="single" bind:value={recipeSource}>
-						<Select.Trigger id="variant-recipe-source" class="w-full">
-							{#if startingVariant}
-								<span class="font-mono">{startingVariant.sku}</span>
-							{:else}
-								{m.variant_recipe_empty()}
-							{/if}
-						</Select.Trigger>
-						<Select.Content>
-							<Select.Item value="" label={m.variant_recipe_empty()} />
-							{#each shown.variants as variant (variant.id)}
-								<Select.Item value={String(variant.id)} label={variant.sku} class="font-mono" />
-							{/each}
-						</Select.Content>
-					</Select.Root>
+					<Field.Label for="variant-sku" hint={m.variant_sku_hint()}>{m.variant_sku()}</Field.Label>
+					<ShownValue
+						id="variant-sku"
+						class="font-mono"
+						value={skuPreview && skuPreview.status !== 'none' ? skuPreview.sku : ''}
+						invalid={valuesTaken}
+					/>
+					{#if valuesTaken}<Field.Error>{m.variant_sku_taken()}</Field.Error>{/if}
 				</Field.Field>
-			{/if}
-		</Field.Group>
+				{#if creating?.source}
+					<Field.Field orientation="horizontal">
+						<Checkbox id="variant-copy-characteristics" bind:checked={copyCharacteristics} />
+						<Field.Label for="variant-copy-characteristics">
+							{m.variant_copy_characteristics()}
+						</Field.Label>
+					</Field.Field>
+					<Field.Field orientation="horizontal">
+						<Checkbox id="variant-copy-recipe" bind:checked={copyRecipe} />
+						<Field.Label for="variant-copy-recipe">{m.variant_copy_recipe()}</Field.Label>
+					</Field.Field>
+				{:else if shown && shown.variants.length > 0}
+					{@const startingVariant = shown.variants.find(
+						(variant) => String(variant.id) === recipeSource
+					)}
+					<Field.Field>
+						<Field.Label for="variant-recipe-source">{m.variant_recipe_source()}</Field.Label>
+						<Select.Root type="single" bind:value={recipeSource}>
+							<Select.Trigger id="variant-recipe-source" class="w-full">
+								{#if startingVariant}
+									<span class="font-mono">{startingVariant.sku}</span>
+								{:else}
+									{m.variant_recipe_empty()}
+								{/if}
+							</Select.Trigger>
+							<Select.Content>
+								<Select.Item value="" label={m.variant_recipe_empty()} />
+								{#each shown.variants as variant (variant.id)}
+									<Select.Item value={String(variant.id)} label={variant.sku} class="font-mono" />
+								{/each}
+							</Select.Content>
+						</Select.Root>
+					</Field.Field>
+				{/if}
+			</Field.Group>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}
@@ -1268,25 +1270,27 @@
 			<Dialog.Title>{m.piece_version_add()}</Dialog.Title>
 			<Dialog.Description>{m.product_version_add_description()}</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group>
-			<Field.Field>
-				<Field.Label for="version-price" required>{m.product_price()}</Field.Label>
-				<QuantityInput
-					id="version-price"
-					required
-					bind:value={newPrice}
-					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-				/>
-			</Field.Field>
-			<Field.Field orientation="horizontal">
-				<Checkbox id="version-copy-details" bind:checked={copyDetails} />
-				<Field.Label for="version-copy-details">{m.product_version_copy_details()}</Field.Label>
-			</Field.Field>
-			<Field.Field orientation="horizontal">
-				<Checkbox id="version-copy" bind:checked={copyVariants} />
-				<Field.Label for="version-copy">{m.product_version_copy()}</Field.Label>
-			</Field.Field>
-		</Field.Group>
+		<Dialog.Body>
+			<Field.Group>
+				<Field.Field>
+					<Field.Label for="version-price" required>{m.product_price()}</Field.Label>
+					<QuantityInput
+						id="version-price"
+						required
+						bind:value={newPrice}
+						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+					/>
+				</Field.Field>
+				<Field.Field orientation="horizontal">
+					<Checkbox id="version-copy-details" bind:checked={copyDetails} />
+					<Field.Label for="version-copy-details">{m.product_version_copy_details()}</Field.Label>
+				</Field.Field>
+				<Field.Field orientation="horizontal">
+					<Checkbox id="version-copy" bind:checked={copyVariants} />
+					<Field.Label for="version-copy">{m.product_version_copy()}</Field.Label>
+				</Field.Field>
+			</Field.Group>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}

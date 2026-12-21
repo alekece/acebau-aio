@@ -727,21 +727,23 @@
 				{creating?.copy ? m.duplicate_description() : m.create_essentials()}
 			</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group>
-			{#if creating?.kind === 'machines'}
-				<MachineFields
-					bind:machine={draft as MachineDraft}
-					models={models.items}
-					environments={environments.items}
-					full={creating.copy}
-					onchange={() => {}}
-				/>
-			{:else if creating?.kind === 'models'}
-				<ModelFields bind:model={draft as NewModel} />
-			{:else if creating?.kind === 'environments'}
-				<EnvironmentFields bind:environment={draft as NewEnvironment} />
-			{/if}
-		</Field.Group>
+		<Dialog.Body>
+			<Field.Group>
+				{#if creating?.kind === 'machines'}
+					<MachineFields
+						bind:machine={draft as MachineDraft}
+						models={models.items}
+						environments={environments.items}
+						full={creating.copy}
+						onchange={() => {}}
+					/>
+				{:else if creating?.kind === 'models'}
+					<ModelFields bind:model={draft as NewModel} />
+				{:else if creating?.kind === 'environments'}
+					<EnvironmentFields bind:environment={draft as NewEnvironment} />
+				{/if}
+			</Field.Group>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}

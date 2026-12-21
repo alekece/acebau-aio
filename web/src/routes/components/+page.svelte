@@ -803,28 +803,30 @@
 				{creating?.copy ? m.duplicate_description() : m.create_essentials()}
 			</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group>
-			{#if creating?.kind === 'pieces'}
-				<PieceFields bind:piece={draft as PieceForm} />
-			{:else if creating?.kind === 'materials'}
-				<MaterialFields bind:material={draft as MaterialForm} onchange={() => {}} />
-			{:else if creating?.kind === 'filaments'}
-				<FilamentFields
-					bind:filament={draft as FilamentForm}
-					bind:choices={filamentChoices}
-					onchange={() => {}}
-				/>
-			{:else if creating?.kind === 'suppliers'}
-				<SupplierFields bind:supplier={draft as SupplierForm} bind:invalid={draftInvalid} />
-			{/if}
-			{#if creating?.offerSource}
-				<Field.Field orientation="horizontal">
-					<Checkbox id="duplicate-offers" bind:checked={copyOffers} />
-					<Field.Label for="duplicate-offers">{m.duplicate_offers()}</Field.Label>
-				</Field.Field>
-				{#if offerUnitMismatch}<Field.Error>{m.duplicate_offers_unit()}</Field.Error>{/if}
-			{/if}
-		</Field.Group>
+		<Dialog.Body>
+			<Field.Group>
+				{#if creating?.kind === 'pieces'}
+					<PieceFields bind:piece={draft as PieceForm} />
+				{:else if creating?.kind === 'materials'}
+					<MaterialFields bind:material={draft as MaterialForm} onchange={() => {}} />
+				{:else if creating?.kind === 'filaments'}
+					<FilamentFields
+						bind:filament={draft as FilamentForm}
+						bind:choices={filamentChoices}
+						onchange={() => {}}
+					/>
+				{:else if creating?.kind === 'suppliers'}
+					<SupplierFields bind:supplier={draft as SupplierForm} bind:invalid={draftInvalid} />
+				{/if}
+				{#if creating?.offerSource}
+					<Field.Field orientation="horizontal">
+						<Checkbox id="duplicate-offers" bind:checked={copyOffers} />
+						<Field.Label for="duplicate-offers">{m.duplicate_offers()}</Field.Label>
+					</Field.Field>
+					{#if offerUnitMismatch}<Field.Error>{m.duplicate_offers_unit()}</Field.Error>{/if}
+				{/if}
+			</Field.Group>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}
@@ -847,7 +849,9 @@
 			<Dialog.Title>{m.profile_add()}</Dialog.Title>
 			<Dialog.Description>{profiled?.reference}</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group><ProfileFields bind:profile models={profileModels} /></Field.Group>
+		<Dialog.Body>
+			<Field.Group><ProfileFields bind:profile models={profileModels} /></Field.Group>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}
