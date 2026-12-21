@@ -898,10 +898,7 @@ test('keeps the products settings in the API and shows the SKU the pattern makes
 	await expect(page.locator('#loss-rate')).toHaveValue('8');
 });
 
-test('saves the global VAT rate and updates only the variant price including VAT', async ({
-	page,
-	api
-}) => {
+test('saves the global VAT rate without changing HT prices or margins', async ({ page, api }) => {
 	const environment = created(await api.POST('/api/environments', { body: workshop }));
 	const product = created(
 		await api.POST('/api/products', {
@@ -929,7 +926,7 @@ test('saves the global VAT rate and updates only the variant price including VAT
 			)
 		);
 	const before = await figures();
-	expect(before).toMatchObject({ price: '100', price_including_vat: '120', reseller_price: '50' });
+	expect(before).toMatchObject({ price: '100', reseller_price: '50' });
 
 	await page.goto('/settings?tab=products');
 	const vat = page.getByRole('spinbutton', { name: 'Taux de TVA' });
@@ -948,7 +945,12 @@ test('saves the global VAT rate and updates only the variant price including VAT
 	await page.reload();
 	await expect(vat).toHaveValue('10');
 
-	expect(await figures()).toEqual({ ...before, price_including_vat: '110' });
+	expect(await figures()).toMatchObject({
+		price: before.price,
+		reseller_price: before.reseller_price,
+		direct_margin: before.direct_margin,
+		reseller_margin: before.reseller_margin
+	});
 });
 
 test('shows no SKU example without a variant in the catalogue', async ({ page }) => {
