@@ -26,6 +26,7 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -101,8 +102,18 @@
 		suppliers: m.components_tab_suppliers
 	});
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
-	let creating = $state<{ kind: Kind; copy: boolean } | null>(null);
+	let creating = $state<{
+		kind: Kind;
+		copy: boolean;
+		offerSource?: { id: number; unit?: MaterialForm['unit'] };
+	} | null>(null);
 	let draft = $state<FilamentForm | MaterialForm | SupplierForm | PieceForm>(filamentForm());
+	let copyOffers = $state(false);
+	const offerUnitMismatch = $derived(
+		copyOffers &&
+			creating?.offerSource?.unit !== undefined &&
+			(draft as MaterialForm).unit !== creating.offerSource.unit
+	);
 	let draftInvalid = $state(false);
 	// The category a material copy keeps, until the dialog edits it.
 	let draftCategory = $state<number | null>(null);
@@ -211,7 +222,7 @@
 	}
 
 	/** Loads what a filament's fields pick from, then opens the dialog with `form`. */
-	async function openFilamentDialog(form: FilamentForm, copy: boolean) {
+	async function openFilamentDialog(form: FilamentForm, source?: number) {
 		const opening = ++filamentDialog;
 
 		try {
@@ -223,7 +234,12 @@
 			draft = form;
 			draftInvalid = false;
 			draftCategory = null;
-			creating = { kind: 'filaments', copy };
+			copyOffers = false;
+			creating = {
+				kind: 'filaments',
+				copy: source !== undefined,
+				offerSource: source === undefined ? undefined : { id: source }
+			};
 		} catch (error: unknown) {
 			if (opening === filamentDialog) toast.error(ApiError.message(error));
 		}
@@ -288,7 +304,7 @@
 
 	function startCreating(kind: Kind) {
 		if (kind === 'filaments') {
-			void openFilamentDialog(filamentForm(), false);
+			void openFilamentDialog(filamentForm());
 
 			return;
 		}
@@ -312,7 +328,12 @@
 	function startDuplicatingMaterial(material: Material) {
 		draft = { ...materialForm(material), name: m.copy_of({ name: material.name }) };
 		draftCategory = material.category_id ?? null;
-		creating = { kind: 'materials', copy: true };
+		copyOffers = false;
+		creating = {
+			kind: 'materials',
+			copy: true,
+			offerSource: { id: material.id, unit: material.unit }
+		};
 	}
 
 	/** Prefills the dialog with the piece's reference and current description; the copy starts without a file. */
@@ -327,13 +348,14 @@
 	function startDuplicatingFilament(filament: Filament) {
 		const form = filamentForm(filament, kindName(filament));
 
-		void openFilamentDialog({ ...form, colour: m.copy_of({ name: form.colour }) }, true);
+		void openFilamentDialog({ ...form, colour: m.copy_of({ name: form.colour }) }, filament.id);
 	}
 
 	/** Creates the item, then opens it to fill in the rest. */
 	async function create() {
 		const kind = creating?.kind;
 		const item = $state.snapshot(draft);
+		const copy_offers_from = copyOffers ? creating?.offerSource?.id : undefined;
 
 		if (kind === 'suppliers') {
 			const body = supplierBody(item as SupplierForm);
@@ -347,7 +369,7 @@
 
 		if (kind === 'materials') {
 			const category = draftCategory === null ? null : { id: draftCategory };
-			const body = { ...materialBody(item as MaterialForm), category };
+			const body = { ...materialBody(item as MaterialForm), category, copy_offers_from };
 			const created = await ApiError.unwrap(api.POST('/api/materials', { body })).catch(failed);
 
 			creating = null;
@@ -370,7 +392,7 @@
 		}
 
 		if (kind === 'filaments') {
-			const body = filamentBody(item as FilamentForm);
+			const body = { ...filamentBody(item as FilamentForm), copy_offers_from };
 			const created = await ApiError.unwrap(api.POST('/api/filaments', { body })).catch(failed);
 
 			creating = null;
@@ -773,6 +795,13 @@
 			{:else if creating?.kind === 'suppliers'}
 				<SupplierFields bind:supplier={draft as SupplierForm} bind:invalid={draftInvalid} />
 			{/if}
+			{#if creating?.offerSource}
+				<Field.Field orientation="horizontal">
+					<Checkbox id="duplicate-offers" bind:checked={copyOffers} />
+					<Field.Label for="duplicate-offers">{m.duplicate_offers()}</Field.Label>
+				</Field.Field>
+				{#if offerUnitMismatch}<Field.Error>{m.duplicate_offers_unit()}</Field.Error>{/if}
+			{/if}
 		</Field.Group>
 		<Dialog.Footer>
 			<Dialog.Close>
@@ -780,7 +809,10 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={create} disabled={creating?.kind === 'suppliers' && draftInvalid}>
+			<ActionButton
+				action={create}
+				disabled={offerUnitMismatch || (creating?.kind === 'suppliers' && draftInvalid)}
+			>
 				{m.create()}
 			</ActionButton>
 		</Dialog.Footer>

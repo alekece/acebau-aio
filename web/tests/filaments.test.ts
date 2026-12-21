@@ -400,3 +400,41 @@ test('waits for filament kinds and choices when those requests arrive late', asy
 	await choose(page, '#filament-colour', 'Café');
 	await expect(dialog.locator('#filament-shade')).toHaveValue('#6f4e37');
 });
+
+test('duplicates a filament with or without its supplier offers', async ({ page, api }) => {
+	await seedFilaments(api, [cafe], ['Boutique Nord']);
+	created(
+		await api.POST('/api/filaments/{filament_id}/offers', {
+			params: { path: { filament_id: 1 } },
+			body: { supplier_id: 1, lot_price: '14.39', link: 'https://example.com/offer' }
+		})
+	);
+	const original = await filamentOffers(api, 1);
+
+	await page.goto(LIST);
+	const source = rows(page).filter({ hasText: cafe.colour, hasNotText: '(copie)' });
+	await source.getByRole('button', { name: 'Dupliquer' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
+	const checkbox = dialog.getByRole('checkbox', { name: 'Dupliquer les offres' });
+	await expect(checkbox).not.toBeChecked();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page).toHaveURL(/\/components\/filaments\/2$/);
+	expect(await filamentOffers(api, 2)).toEqual([]);
+
+	await page.getByRole('link', { name: 'Filaments' }).click();
+	await source.getByRole('button', { name: 'Dupliquer' }).click();
+	await choose(page, '#filament-colour', 'Copy with offers');
+	await checkbox.click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page).toHaveURL(/\/components\/filaments\/3$/);
+	const copied = await filamentOffers(api, 3);
+
+	expect(copied).toHaveLength(1);
+	expect(copied[0]).toMatchObject({
+		supplier_id: 1,
+		lot_price: '14.39',
+		link: 'https://example.com/offer'
+	});
+	expect(copied[0].id).not.toBe(original[0].id);
+	expect(await filamentOffers(api, 1)).toEqual(original);
+});

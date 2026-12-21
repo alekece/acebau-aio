@@ -32,6 +32,9 @@ pub enum OfferError {
     /// The offer is of a filament, whose brand is its own and not the offer's.
     #[error("a filament offer has no brand of its own")]
     FilamentOfferHasBrand,
+    /// A material copy must count its supplier lots in the source material’s unit.
+    #[error("the material and its offer source use different units")]
+    DifferentMaterialUnit,
 }
 
 /// The item an offer sells.
@@ -139,6 +142,32 @@ pub struct OfferFilter {
 }
 
 impl OfferItem {
+    /// Copies the current offers to another item, starting new price histories.
+    pub(super) async fn copy_offers_to(
+        self,
+        transaction: &mut Transaction<'_>,
+        destination: Self,
+    ) -> Result<(), Error> {
+        let filter = OfferFilter {
+            material_id: self.material_id(),
+            filament_id: self.filament_id(),
+            ..Default::default()
+        };
+        let offers = transaction.repository::<Offer>().find(filter).await?;
+
+        for record in offers {
+            let copy = Offer {
+                item: destination,
+                ..record.data
+            }
+            .validate(&())?;
+
+            transaction.repository::<Offer>().insert(&copy).await?;
+        }
+
+        Ok(())
+    }
+
     /// The quantity every lot of the item holds, when the item imposes one: a filament comes in spools of 1 kg.
     pub fn fixed_quantity_per_lot(self) -> Option<Mass> {
         match self {

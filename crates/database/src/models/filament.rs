@@ -11,7 +11,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
-    models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    models::{FilamentKinds, ItemOffers, OfferItem, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
 };
 
@@ -75,6 +75,34 @@ impl Expandable for Filament {
 }
 
 impl Filament {
+    /// Creates a filament with the current offers of `source`.
+    /// Fails with [`Error::NotFound`] when the source does not exist.
+    /// Creation also fails on the same errors as an ordinary filament insert.
+    pub async fn create_with_offers(
+        database: &mut impl Connection,
+        new: &NewFilament,
+        source: FilamentId,
+    ) -> Result<Record<Expanded<Self>>, Error> {
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Filament>().fetch_by_id(source).await?;
+
+        let created = transaction.repository::<Self>().insert(new).await?;
+
+        OfferItem::Filament(source)
+            .copy_offers_to(&mut transaction, OfferItem::Filament(created.id))
+            .await?;
+
+        let record = transaction
+            .repository::<Expanded<Self>>()
+            .fetch_by_id(created.id)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
     /// The query reading, ordered by brand, kind and colour, every filament or only those of `ids` when set, and at
     /// most `size` of them from the `offset`-th when set.
     fn query(

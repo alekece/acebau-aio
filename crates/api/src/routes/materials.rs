@@ -93,25 +93,44 @@ pub async fn list_materials(
     Ok(Json(page.map(Into::into)))
 }
 
+/// The fields of a new material, with an optional source for its supplier offers.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateMaterialRequest {
+    #[serde(flatten)]
+    material: NewMaterial,
+    /// The material whose current offers the new material takes.
+    copy_offers_from: Option<MaterialId>,
+}
+
 /// Creates a material. Its category is a material category given by its identifier, or by its name, which the
 /// material categories gain with the material when they lack it.
 #[utoipa::path(
     post,
     path = "/api/materials",
     tag = "materials",
-    request_body = NewMaterial,
+    request_body = CreateMaterialRequest,
     responses(
         (status = CREATED, description = "The created material", body = MaterialResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)", body = ErrorResponse),
+        (status = NOT_FOUND, description = "No material has the given offer source identifier (`not_found`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, the source uses another unit (`invalid_input`), or the category is no material category (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another material has this name", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn create_material(
     State(mut database): State<Database>,
-    Json(new): Json<NewMaterial>,
+    Json(request): Json<CreateMaterialRequest>,
 ) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
-    let record = database.repository::<Material>().expand().insert(&new).await?;
+    let record = match request.copy_offers_from {
+        Some(source) => Material::create_with_offers(&mut database, &request.material, source).await?,
+        None => {
+            database
+                .repository::<Material>()
+                .expand()
+                .insert(&request.material)
+                .await?
+        }
+    };
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -707,6 +726,85 @@ mod tests {
         let (status, renamed) = app.json("PATCH", &uri, &json!({ "name": "Câble tressé" })).await;
 
         assert_eq!(status, StatusCode::OK, "other fields still change: {renamed}");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_material_copy_keeps_current_offers_only_in_the_same_unit(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let source = create(&app, json!({ "name": "Câble", "unit": "metre" })).await;
+        let supplier = app.create("/api/suppliers", &json!({ "name": "Loft Depot" })).await;
+        let source_offers = format!("/api/materials/{}/offers", source["id"]);
+        let offer = app
+            .create(
+                &source_offers,
+                &json!({
+                    "supplier_id": supplier["id"], "brand": "Maison", "link": "https://example.com/cable",
+                    "lot_price": "12.90", "quantity_per_lot": "10",
+                }),
+            )
+            .await;
+
+        let (status, current) = app
+            .json(
+                "PATCH",
+                &format!("{source_offers}/{}", offer["id"]),
+                &json!({ "lot_price": "15" }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::OK);
+
+        for (unit, id, status, code) in [
+            (
+                "piece",
+                source["id"].clone(),
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "invalid_input",
+            ),
+            ("metre", json!(999), StatusCode::NOT_FOUND, "not_found"),
+        ] {
+            let (response, error) = app
+                .json(
+                    "POST",
+                    "/api/materials",
+                    &json!({ "name": "Copie", "unit": unit, "copy_offers_from": id }),
+                )
+                .await;
+
+            assert_eq!(response, status, "{error}");
+            assert_eq!(error["code"], code);
+            assert_eq!(
+                app.get("/api/materials").await.1["records"].as_array().unwrap().len(),
+                1
+            );
+        }
+
+        let copy = create(
+            &app,
+            json!({ "name": "Copie", "unit": "metre", "copy_offers_from": source["id"] }),
+        )
+        .await;
+        let (_, copied) = app.get(&format!("/api/materials/{}/offers", copy["id"])).await;
+
+        assert_eq!(copy["offer_count"], 1);
+        assert_eq!(copied.as_array().unwrap().len(), 1);
+        assert_ne!(copied[0]["id"], current["id"]);
+
+        for field in ["supplier_id", "brand", "link", "lot_price", "quantity_per_lot"] {
+            assert_eq!(copied[0][field], current[field]);
+        }
+
+        let counts = sqlx::query_scalar::<_, i64>(
+            "SELECT count(*) FROM offer_prices WHERE offer_id IN ($1, $2) GROUP BY offer_id ORDER BY offer_id",
+        )
+        .bind(current["id"].as_i64().unwrap())
+        .bind(copied[0]["id"].as_i64().unwrap())
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(counts, [2, 1]);
+        assert_eq!(app.get(&source_offers).await.1, json!([current]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
