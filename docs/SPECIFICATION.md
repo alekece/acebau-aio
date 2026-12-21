@@ -139,14 +139,15 @@ Each screen's design refines these rules.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
 - The loss rate and the overhead rate are global settings.
 
-## Machines screen
+## Fleet screen
 
-One page, **Machines**, with three tabs: Machines, Models and Environments, each listing its items as the interface
+One page, **Fleet**, with three tabs: Machines, Models and Environments, each listing its items as the interface
 describes.
 
 ### Machines
 
-- Columns: nickname, model, nozzle, environment and state.
+- Columns: nickname, model, nozzle, environment, state, hourly cost and lifetime used. The hourly cost matches
+  the machine’s page and includes its unit.
 - A machine is available, in maintenance or broken. A new machine is available. Its state changes where it shows,
   in a list, on its page or in the table of a model or an environment, without opening it. Only an available
   machine can be used for production, but every machine shares its environment's fixed costs.
@@ -154,7 +155,9 @@ describes.
 - Its page shows its state, its hourly cost and the lifetime used, then its fields: nickname, model,
   environment, purchase price, additional parts, purchase date, nozzle diameter and printed hours.
 - The lifetime used is the machine's printed hours over its model's lifetime, as a percentage that can pass 100 %.
-  It turns to a warning from a threshold set in the configuration, 80 % by default, and to an alert from 100 %.
+  It turns to a warning at the configured threshold, 80 % by default, and to an alert from 100 %. The list shows
+  only the percentage, changing its text colour for warnings and alerts. On hover or keyboard focus it gives
+  printed hours, the model’s rated hours, and the hours remaining or the overrun.
 
 ### Models
 
