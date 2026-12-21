@@ -74,11 +74,17 @@ export type ProductForm = {
 /** An attribute, such as Couleur, with its values in their order. */
 export type Attribute = { id: number; name: string; values: Entry[] };
 
-/**
- * A variant's price and its packed dimensions and weight, as its form edits them in €, µm and g; an empty text stands
- * for none.
- */
-export type VariantForm = Record<'price' | 'length' | 'width' | 'height' | 'weight', string>;
+/** A variant's public prices, packed dimensions and weight in €, µm and g. */
+export type VariantForm = Record<'length' | 'width' | 'height' | 'weight', string> &
+	components['schemas']['PublicPrice'] & {
+		/** Only the typed amount goes back to the API. */
+		editedPrice?: components['schemas']['PriceInput'];
+	};
+
+/** Both public prices at the current VAT rate, without saving the edit. */
+export function previewPrice(body: components['schemas']['PriceInput']) {
+	return ApiError.unwrap(api.POST('/api/products/price-preview', { body }));
+}
 
 /** An option of a version as a variant picks its value: its name and the values it uses, in their order. */
 export type VariantOption = { id: number; name: string; values: Entry[] };
@@ -380,7 +386,8 @@ export function variantOptions(
 /** The form of the variant. */
 export function variantForm(variant?: ProductVariant): VariantForm {
 	return {
-		price: variant?.price ?? '',
+		price: variant?.price ?? null,
+		price_including_vat: variant?.price_including_vat ?? null,
 		length: variant?.length ?? '',
 		width: variant?.width ?? '',
 		height: variant?.height ?? '',
@@ -448,13 +455,13 @@ export function addVariant(
 	id: number,
 	version: number,
 	values: ProductVariantValue[],
-	price: string | null,
+	price: components['schemas']['PriceInput'],
 	recipeSource: number | null = null
 ) {
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { values, price, copy_recipe_from: recipeSource }
+			body: { values, ...price, copy_recipe_from: recipeSource }
 		})
 	);
 }
@@ -468,7 +475,7 @@ export function copyVariant(
 	version: number,
 	variant: number,
 	values: ProductVariantValue[],
-	price: string | null,
+	price: components['schemas']['PriceInput'],
 	copied: { characteristics: boolean; recipe: boolean }
 ) {
 	return ApiError.unwrap(
@@ -479,7 +486,7 @@ export function copyVariant(
 				body: {
 					values,
 					copy_characteristics: copied.characteristics,
-					price,
+					...price,
 					copy_recipe: copied.recipe
 				}
 			}

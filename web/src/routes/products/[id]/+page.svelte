@@ -756,7 +756,7 @@
 		const current = shown?.current;
 		const source = creating?.source;
 		const values = $state.snapshot(draftValues);
-		const price = draftVariant.price || null;
+		const price = draftVariant.editedPrice ?? {};
 		const copied = { characteristics: copyCharacteristics, recipe: copyRecipe };
 		const startingRecipe = recipeSource === '' ? null : Number(recipeSource);
 

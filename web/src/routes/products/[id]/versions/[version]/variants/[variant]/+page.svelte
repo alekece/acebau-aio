@@ -126,6 +126,7 @@
 	/** The fields of the form, by the identifier of their input. */
 	const FIELDS = {
 		'variant-price': 'price',
+		'variant-price-including-vat': 'price_including_vat',
 		'variant-length': 'length',
 		'variant-width': 'width',
 		'variant-height': 'height',
@@ -331,10 +332,16 @@
 		const target = address;
 
 		return autosave.save(async () => {
-			const updated = await changeVariant(target.id, target.version, target.variant, await body());
+			const patch = await body();
+			const updated = await changeVariant(target.id, target.version, target.variant, patch);
 			if (shown && resource(target) === resource(address)) {
 				shown.variant = updated;
 				saved = variantForm(updated);
+				if (patch === form.editedPrice) {
+					form.price = updated.price;
+					form.price_including_vat = updated.price_including_vat;
+					form.editedPrice = undefined;
+				}
 			}
 			await refreshPricing(target);
 		}, resource(target));
@@ -361,7 +368,12 @@
 	}
 
 	/** Saves the field as it is when it is left. */
-	function saveField(field: keyof VariantForm) {
+	function saveField(field: (typeof FIELDS)[keyof typeof FIELDS]) {
+		if (field === 'price' || field === 'price_including_vat') {
+			const edit = form.editedPrice;
+			if (edit && field in edit) void change(() => edit);
+			return;
+		}
 		const value = form[field] ?? '';
 
 		if (!saved || (value === saved[field] && autosave.status !== 'saving')) return;

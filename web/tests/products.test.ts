@@ -321,6 +321,7 @@ test('a blank variant price stays unset and zero is a price', async ({ page, api
 	await expect(reseller).toHaveText('0,00 €');
 	await page.reload();
 	await expect(price).toHaveValue('0');
+	await expect(page.locator('#variant-price-including-vat')).toHaveValue('0');
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('0,00 €');
 	await expect(block('Prix HT')).not.toContainText('sans prix');
@@ -330,6 +331,57 @@ test('a blank variant price stays unset and zero is a price', async ({ page, api
 	await expect(block('Prix HT')).not.toContainText('sans prix');
 	await page.goto('/products');
 	await expect(rows(page).first().getByRole('cell').nth(6)).toHaveText('—');
+});
+
+test('the last public price edit wins, even when previews finish out of order', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café', '12.123456789']]);
+	await page.goto('/products/1/versions/2/variants/1');
+	const ht = page.locator('#variant-price');
+	const ttc = page.locator('#variant-price-including-vat');
+	await expect(ht).toHaveValue('12.123457');
+	await ttc.focus();
+	await ttc.press('Tab');
+	await page.locator('#variant-weight').fill('123');
+	await page.locator('#variant-weight').blur();
+	await expect
+		.poll(async () => (await variantsOf(api, 1, 2))[0])
+		.toMatchObject({ weight: '123', price: '12.123456789' });
+	await ttc.fill('120');
+	await expect(ht).toHaveValue('100');
+	const release = Promise.withResolvers<void>();
+	await page.route(
+		'**/products/price-preview',
+		async (route) => {
+			const response = await route.fetch();
+			await release.promise;
+			await route.fulfill({ response });
+		},
+		{ times: 1 }
+	);
+	const preview = page.waitForRequest('**/products/price-preview');
+	await ttc.fill('144');
+	await preview;
+	await ht.fill('90');
+	await expect(ttc).toHaveValue('108');
+	const late = page.waitForResponse('**/products/price-preview');
+	release.resolve();
+	await late;
+	await ht.press('Tab');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBe('90');
+	await expect(ht).toHaveValue('90');
+	await page.reload();
+	await expect(ht).toHaveValue('90');
+	await expect(ttc).toHaveValue('108');
+	await ttc.clear();
+	await expect(ht).toHaveValue('');
+	await ttc.press('Tab');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBeNull();
+	await page.reload();
+	await expect(ht).toHaveValue('');
+	await expect(ttc).toHaveValue('');
 });
 
 test('a failed figures refresh does not lose a later edit back to the original pricing setting', async ({
@@ -1410,6 +1462,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
+	await expect(block('Prix TTC')).toContainText('144,00 € – 189,00 €');
 	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
 	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
 	await expect(incomplete).toContainText('≥ 32,76 €');
@@ -1523,7 +1576,8 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	await expect(sku).toHaveText('NUV-LAM-M-CA');
 	await pickValue(page, dialog, 'Taille', 'L');
 	await expect(sku).toHaveText('NUV-LAM-L-CA');
-	await dialog.locator('#variant-price').fill('189');
+	await dialog.locator('#variant-price-including-vat').fill('226.8');
+	await expect(dialog.locator('#variant-price')).toHaveValue('189');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/1$/);
@@ -1560,7 +1614,9 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	await pickValue(page, copy, 'Couleur', 'Blé');
 	await expect(copy.locator('#variant-sku')).toHaveText('NUV-LAM-L-BL');
 	await expect(copy.locator('#variant-price')).toHaveValue('189');
-	await copy.locator('#variant-price').fill('220');
+	await expect(copy.locator('#variant-price-including-vat')).toHaveValue('226.8');
+	await copy.locator('#variant-price-including-vat').fill('264');
+	await expect(copy.locator('#variant-price')).toHaveValue('220');
 	await expect(copy.getByLabel('Reprendre sa photo et ses caractéristiques')).toBeChecked();
 	await copy.getByRole('button', { name: 'Créer' }).click();
 

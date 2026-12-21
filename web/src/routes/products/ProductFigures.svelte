@@ -30,7 +30,7 @@
 <div
 	class={[
 		'grid gap-3 sm:grid-cols-2',
-		'active_variants' in figures ? 'xl:grid-cols-5' : 'xl:grid-cols-4'
+		'active_variants' in figures ? 'lg:grid-cols-3 2xl:grid-cols-6' : 'xl:grid-cols-4'
 	]}
 >
 	{#if 'active_variants' in figures}
@@ -45,6 +45,11 @@
 			unpriced={'unpriced_variants' in figures ? figures.unpriced_variants : 0}
 		/>
 	</Figure>
+	{#if 'active_variants' in figures}
+		<Figure label={m.product_price_including_vat()}>
+			<FigureValue value={figures.price_including_vat} />
+		</Figure>
+	{/if}
 	<Figure label={m.figure_cost()}>
 		<FigureValue
 			value={cost && 'total' in cost ? cost.total : cost}
