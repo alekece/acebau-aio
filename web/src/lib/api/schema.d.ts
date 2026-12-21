@@ -2029,8 +2029,7 @@ export interface components {
 		NewProductVersionFile: {
 			/** @description The file, received beforehand. */
 			file_id: components['schemas']['FileId'];
-			/** @description Its type, an entry of the file types, which gain an entry given by a name they lack. */
-			file_type: components['schemas']['ReferentialEntryRef'];
+			file_type?: components['schemas']['ReferentialEntryRef'] | null;
 		};
 		/** @description An option to add to a product version. */
 		NewProductVersionOption: {
@@ -2498,7 +2497,7 @@ export interface components {
 		ProductVersionFilePatch: {
 			/** @description Another library file to link in place of this one, keeping its purpose. */
 			file_id?: components['schemas']['FileId'];
-			/** @description Its type, as [`NewProductVersionFile::file_type`] gives it. */
+			/** @description Its attachment classification, as [`NewProductVersionFile::file_type`] gives it. */
 			file_type?: components['schemas']['ReferentialEntryRef'];
 		};
 		/** @description A library file identified within a product version, with its purpose on that version. */

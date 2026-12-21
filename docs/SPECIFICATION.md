@@ -413,7 +413,7 @@ Products, Machines and Display.
   entries each holds, and showing the chosen one's terms or values on the right, in a table edited in place. Each
   shows how many items use it.
 - The vocabularies are the built-in referentials fields pick from: collections, product categories, material
-  categories, filament kinds and file types. There is no other vocabulary, since each one feeds a field of a screen;
+  categories and filament kinds. There is no other vocabulary, since each one feeds a field of a screen;
   they can be neither created, renamed nor deleted. The terms of collections and product categories also have a
   code for SKUs. A vocabulary grows here or by typing a new term in its field.
 - An attribute has a name, a type, text or colour, kept once created, and values, each with a code; a colour value
@@ -422,10 +422,10 @@ Products, Machines and Display.
 - Renaming a term, an attribute or an attribute value renames it wherever it is used, products and variants
   included.
 - Any of them can be deleted, in the confirmation every deletion opens. A term or an attribute value lists the variants
-  deleted with their value, and the materials, filaments, files and options losing their category, kind, file
-  type or value. « Remplacer par… » offers the other entries of the same referential, or a new one typed in it, added
-  when the deletion is confirmed. A collection or product category that products take lists them as requiring a
-  replacement: « Remplacer par… » then offers no « Aucun remplacement », and the deletion waits until one is picked.
+  deleted with their value, and the materials, filaments and options losing their category, kind or value.
+  « Remplacer par… » offers the other entries of the same referential, or a new one typed in it, added when the
+  deletion is confirmed. A collection or product category that products take lists them as requiring a replacement:
+  « Remplacer par… » then offers no « Aucun remplacement », and the deletion waits until one is picked.
   An attribute lists its values and its options, each taking the variants taking one of its values, without a
   replacement.
 

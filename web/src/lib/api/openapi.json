@@ -9834,8 +9834,7 @@
         "type": "object",
         "description": "A file to add to a product version.",
         "required": [
-          "file_id",
-          "file_type"
+          "file_id"
         ],
         "properties": {
           "file_id": {
@@ -9843,8 +9842,15 @@
             "description": "The file, received beforehand."
           },
           "file_type": {
-            "$ref": "#/components/schemas/ReferentialEntryRef",
-            "description": "Its type, an entry of the file types, which gain an entry given by a name they lack."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReferentialEntryRef",
+                "description": "Its optional attachment classification, an entry of the file types. A new name adds a classification."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -11226,7 +11232,7 @@
           },
           "file_type": {
             "$ref": "#/components/schemas/ReferentialEntryRef",
-            "description": "Its type, as [`NewProductVersionFile::file_type`] gives it."
+            "description": "Its attachment classification, as [`NewProductVersionFile::file_type`] gives it."
           }
         }
       },

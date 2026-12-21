@@ -101,7 +101,7 @@ pub struct ProductVersionFilePatchRequest {
     #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
     #[schema(nullable = false)]
     pub file_id: Option<FileId>,
-    /// Its type, as [`NewProductVersionFile::file_type`] gives it.
+    /// Its attachment classification, as [`NewProductVersionFile::file_type`] gives it.
     #[serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")]
     #[schema(nullable = false, value_type = Option<ReferentialEntryRefSchema>)]
     pub file_type: Option<ReferentialEntryRef<FileTypes>>,
@@ -2614,6 +2614,23 @@ mod tests {
         assert_eq!(same_version.1["code"], "name_taken");
         assert_eq!(other_version.0, StatusCode::CREATED, "{}", other_version.1);
         assert_eq!(other_version.1["id"], notice["id"]);
+
+        let (status, v3) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
+
+        assert_eq!(status, StatusCode::CREATED, "{v3}");
+
+        let (status, unclassified) = app
+            .json(
+                "POST",
+                &format!("{product_uri}/versions/{}/files", v3["id"]),
+                &json!({ "file_id": notice["id"] }),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{unclassified}");
+        assert_eq!(unclassified["id"], notice["id"]);
+        assert_eq!(unclassified["file_type_id"], Value::Null);
+        assert_eq!(entries(&app, "file_type").await, [json!(["Notice", null, 2])]);
 
         let file_types = app.referential("file_type").await;
 

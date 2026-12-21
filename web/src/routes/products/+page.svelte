@@ -59,7 +59,7 @@
 	} from './products.js';
 
 	const products = new ApiList(listProducts);
-	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
+	let vocabularies = $state<Vocabularies>({ categories: [], collections: [] });
 	// The attributes, which name the variants' values.
 	let attributes = $state<Attribute[]>([]);
 	// The environments a first version can be made in; the API takes the only one by itself.
