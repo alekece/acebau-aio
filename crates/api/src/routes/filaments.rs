@@ -68,6 +68,15 @@ pub struct FilamentPatchRequest {
     pub note: Option<Option<NonBlank>>,
 }
 
+/// The fields of a new filament, with an optional source for its supplier offers.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateFilamentRequest {
+    #[serde(flatten)]
+    filament: NewFilament,
+    /// The filament whose current offers the new filament takes.
+    copy_offers_from: Option<FilamentId>,
+}
+
 impl From<Record<Expanded<Filament>>> for FilamentResponse {
     fn from(filament: Record<Expanded<Filament>>) -> Self {
         let Expanded { entity, metadata } = filament.data;
@@ -133,9 +142,10 @@ pub async fn list_filaments(
     post,
     path = "/api/filaments",
     tag = "filaments",
-    request_body = NewFilament,
+    request_body = CreateFilamentRequest,
     responses(
         (status = CREATED, description = "The created filament", body = FilamentResponse),
+        (status = NOT_FOUND, description = "No filament has the given offer source identifier (`not_found`)", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as an invalid shade, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another filament has this brand, kind and colour (`name_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
@@ -143,9 +153,52 @@ pub async fn list_filaments(
 )]
 pub async fn create_filament(
     State(mut database): State<Database>,
-    Json(new): Json<NewFilament>,
+    Json(request): Json<CreateFilamentRequest>,
 ) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
-    let record = database.repository::<Filament>().expand().insert(&new).await?;
+    let record = match request.copy_offers_from {
+        Some(source) => {
+            let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+            transaction.repository::<Filament>().ensure_exists(source).await?;
+
+            let created = transaction.repository::<Filament>().insert(&request.filament).await?;
+
+            let offers = transaction
+                .repository::<Offer>()
+                .find(OfferFilter {
+                    filament_id: Some(source),
+                    ..OfferFilter::default()
+                })
+                .await?;
+
+            for offer in offers {
+                let copy = Offer {
+                    item: OfferItem::Filament(created.id),
+                    ..offer.data
+                }
+                .validate(&())?;
+
+                transaction.repository::<Offer>().insert(&copy).await?;
+            }
+
+            let record = transaction
+                .repository::<Filament>()
+                .expand()
+                .fetch_by_id(created.id)
+                .await?;
+
+            transaction.commit().await?;
+
+            record
+        }
+        None => {
+            database
+                .repository::<Filament>()
+                .expand()
+                .insert(&request.filament)
+                .await?
+        }
+    };
 
     Ok((StatusCode::CREATED, Json(record.into())))
 }
@@ -837,6 +890,39 @@ mod tests {
             json!([]),
             "deleting a filament deletes its offers"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_filament_copy_can_take_the_source_offers(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let source = create_cafe(&app).await;
+        let supplier = create_supplier(&app, "Loft Depot").await;
+        let source_offers = format!("/api/filaments/{}/offers", source["id"]);
+
+        let offer = app
+            .create(
+                &source_offers,
+                &json!({ "supplier_id": supplier, "lot_price": "14.39" }),
+            )
+            .await;
+
+        let copy = app
+            .create(
+                "/api/filaments",
+                &json!({
+                    "brand": "Extrudo", "kind": { "name": "PLA Matte" }, "colour": "Café (copie)",
+                    "shade": "#6f4e37", "copy_offers_from": source["id"],
+                }),
+            )
+            .await;
+
+        let (_, copied) = app.get(&format!("/api/filaments/{}/offers", copy["id"])).await;
+
+        assert_eq!(copy["offer_count"], 1);
+        assert_eq!(copied[0]["supplier_id"], supplier);
+        assert_eq!(copied[0]["lot_price"], "14.39");
+        assert_ne!(copied[0]["id"], offer["id"]);
+        assert_eq!(app.get(&source_offers).await.1, json!([offer]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

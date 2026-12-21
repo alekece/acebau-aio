@@ -1425,6 +1425,14 @@ export interface components {
 			/** @description The whole cost, the sum of the four parts. */
 			total: components['schemas']['Price'];
 		};
+		/** @description The fields of a new filament, with an optional source for its supplier offers. */
+		CreateFilamentRequest: components['schemas']['NewFilament'] & {
+			copy_offers_from?: components['schemas']['FilamentId'] | null;
+		};
+		/** @description The fields of a new material, with an optional source for its supplier offers. */
+		CreateMaterialRequest: components['schemas']['NewMaterial'] & {
+			copy_offers_from?: components['schemas']['MaterialId'] | null;
+		};
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in B.
@@ -2029,8 +2037,7 @@ export interface components {
 		NewProductVersionFile: {
 			/** @description The file, received beforehand. */
 			file_id: components['schemas']['FileId'];
-			/** @description Its type, an entry of the file types, which gain an entry given by a name they lack. */
-			file_type: components['schemas']['ReferentialEntryRef'];
+			file_type?: components['schemas']['ReferentialEntryRef'] | null;
 		};
 		/** @description An option to add to a product version. */
 		NewProductVersionOption: {
@@ -2498,7 +2505,7 @@ export interface components {
 		ProductVersionFilePatch: {
 			/** @description Another library file to link in place of this one, keeping its purpose. */
 			file_id?: components['schemas']['FileId'];
-			/** @description Its type, as [`NewProductVersionFile::file_type`] gives it. */
+			/** @description Its attachment classification, as [`NewProductVersionFile::file_type`] gives it. */
 			file_type?: components['schemas']['ReferentialEntryRef'];
 		};
 		/** @description A library file identified within a product version, with its purpose on that version. */
@@ -3297,7 +3304,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['NewFilament'];
+				'application/json': components['schemas']['CreateFilamentRequest'];
 			};
 		};
 		responses: {
@@ -3308,6 +3315,15 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['FilamentResponse'];
+				};
+			};
+			/** @description No filament has the given offer source identifier (`not_found`) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description Another filament has this brand, kind and colour (`name_taken`) */
@@ -4772,7 +4788,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['NewMaterial'];
+				'application/json': components['schemas']['CreateMaterialRequest'];
 			};
 		};
 		responses: {
@@ -4785,6 +4801,15 @@ export interface operations {
 					'application/json': components['schemas']['MaterialResponse'];
 				};
 			};
+			/** @description No material has the given offer source identifier (`not_found`) */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
 			/** @description Another material has this name */
 			409: {
 				headers: {
@@ -4794,7 +4819,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`) */
+			/** @description The body is malformed, a value breaks a rule, such as an unknown unit or kind, the source uses another unit (`invalid_input`), or the category is no material category (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;

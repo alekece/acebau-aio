@@ -42,9 +42,10 @@ pub struct ProductVersionFile {
 pub struct NewProductVersionFile {
     /// The file, received beforehand.
     pub file_id: FileId,
-    /// Its type, an entry of the file types, which gain an entry given by a name they lack.
-    #[cfg_attr(feature = "utoipa", schema(value_type = ReferentialEntryRefSchema))]
-    pub file_type: ReferentialEntryRef<FileTypes>,
+    /// Its optional attachment classification, an entry of the file types. A new name adds a classification.
+    #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<ReferentialEntryRefSchema>))]
+    pub file_type: Option<ReferentialEntryRef<FileTypes>>,
 }
 
 /// Which files of product versions to find: every one, or only those of a version.
@@ -176,15 +177,15 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
     ) -> Result<Record<ProductVersionFile>, Error> {
         let mut transaction = self.begin().await?;
 
-        let file_type_id = transaction
-            .repository::<ReferentialEntry>()
-            .resolve(&new.file_type)
-            .await?;
+        let file_type_id = match &new.file_type {
+            Some(file_type) => Some(transaction.repository::<ReferentialEntry>().resolve(file_type).await?),
+            None => None,
+        };
 
         let file = ProductVersionFile {
             file_id: new.file_id,
             product_version_id: *product_version_id,
-            file_type_id: Some(file_type_id),
+            file_type_id,
         }
         .validate(&Default::default())?;
 
@@ -295,7 +296,7 @@ mod tests {
                     version.id,
                     NewProductVersionFile {
                         file_id: files[index].id,
-                        file_type: notice.clone(),
+                        file_type: Some(notice.clone()),
                     },
                 ),
                 ProductVersionFile {

@@ -32,6 +32,9 @@ pub enum OfferError {
     /// The offer is of a filament, whose brand is its own and not the offer's.
     #[error("a filament offer has no brand of its own")]
     FilamentOfferHasBrand,
+    /// A material copy must count its supplier lots in the source material’s unit.
+    #[error("the material and its offer source use different units")]
+    DifferentMaterialUnit,
 }
 
 /// The item an offer sells.

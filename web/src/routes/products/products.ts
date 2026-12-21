@@ -83,9 +83,6 @@ export type VariantForm = Record<'price' | 'length' | 'width' | 'height' | 'weig
 /** An option of a version as a variant picks its value: its name and the values it uses, in their order. */
 export type VariantOption = { id: number; name: string; values: Entry[] };
 
-/** A file of a version with its type, none once that type was deleted. */
-export type VersionFile = StoredFile & { typeId: number | null };
-
 /** Every product, ordered by category, collection then name, each with its current version and its variants. */
 export async function listProducts(): Promise<ListedProduct[]> {
 	const [{ records }, figures] = await Promise.all([
@@ -119,14 +116,13 @@ export function readVersion(id: number, version: number) {
 	);
 }
 
-/** The vocabularies a product's fields and files take their names from, each with its entries in order. */
+/** The vocabularies a product's fields take their names from, each with its entries in order. */
 export type Vocabularies = {
 	categories: VocabularyEntry[];
 	collections: VocabularyEntry[];
-	fileTypes: VocabularyEntry[];
 };
 
-/** The product categories, the collections and the file types. */
+/** The product categories and collections. */
 export async function listVocabularies(): Promise<Vocabularies> {
 	const referentials = await ApiError.unwrap(api.GET('/api/referentials'));
 	const entries = (builtin: BuiltinReferential) => {
@@ -140,13 +136,12 @@ export async function listVocabularies(): Promise<Vocabularies> {
 				)
 			: Promise.resolve([]);
 	};
-	const [categories, collections, fileTypes] = await Promise.all([
+	const [categories, collections] = await Promise.all([
 		entries('product_category'),
-		entries('collection'),
-		entries('file_type')
+		entries('collection')
 	]);
 
-	return { categories, collections, fileTypes };
+	return { categories, collections };
 }
 
 /** The name of the entry `id` among `entries`; empty when it is none, such as once deleted. */
@@ -245,7 +240,7 @@ export function deleteProduct(id: number) {
 }
 
 /** The files of the version `version` of the product `id`, by name. */
-export async function listVersionFiles(id: number, version: number): Promise<VersionFile[]> {
+export async function listVersionFiles(id: number, version: number): Promise<StoredFile[]> {
 	const files = await ApiError.unwrap(
 		api.GET('/api/products/{product_id}/versions/{product_version_id}/files', {
 			params: { path: { product_id: id, product_version_id: version } }
@@ -253,12 +248,8 @@ export async function listVersionFiles(id: number, version: number): Promise<Ver
 	);
 	const stored = await Promise.all(files.map((file) => readFile(file.id)));
 
-	return stored
-		.map((file, index) => ({ ...file, typeId: files[index].file_type_id ?? null }))
-		.toSorted((left, right) => left.name.localeCompare(right.name));
+	return stored.toSorted((left, right) => left.name.localeCompare(right.name));
 }
-
-export const DEFAULT_ATTACHMENT_TYPE = 'Fichier';
 
 /** Links another library file in place of `previous` on the product version, keeping its purpose. */
 export function relinkVersionFile(id: number, version: number, previous: number, fileId: number) {
@@ -275,7 +266,7 @@ export function addVersionFile(id: number, version: number, fileId: number) {
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/files', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { file_id: fileId, file_type: { name: DEFAULT_ATTACHMENT_TYPE } }
+			body: { file_id: fileId }
 		})
 	);
 }

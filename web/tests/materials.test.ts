@@ -708,3 +708,51 @@ test('a replacement of another unit is refused with its reason, and the line sta
 		1, 2
 	]);
 });
+
+test('duplicates a material with or without its supplier offers', async ({ page, api }) => {
+	await seedMaterials(api, [socket], [], ['Boutique Nord']);
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: 1 } },
+			body: {
+				supplier_id: 1,
+				lot_price: '14.39',
+				quantity_per_lot: '10',
+				link: 'https://example.com/offer'
+			}
+		})
+	);
+	const original = await materialOffers(api, 1);
+
+	await page.goto(LIST);
+	const source = rows(page).filter({ hasText: socket.name, hasNotText: '(copie)' });
+	await source.getByRole('button', { name: 'Dupliquer' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
+	const checkbox = dialog.getByRole('checkbox', { name: 'Dupliquer les offres' });
+	await expect(checkbox).not.toBeChecked();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page).toHaveURL(/\/components\/materials\/2$/);
+	expect(await materialOffers(api, 2)).toEqual([]);
+
+	await page.getByRole('link', { name: 'Matériaux' }).click();
+	await source.getByRole('button', { name: 'Dupliquer' }).click();
+	await dialog.locator('#material-name').fill('Copie avec offres');
+	await checkbox.click();
+	await dialog.locator('#material-unit').click();
+	await page.getByRole('option', { name: 'Mètres' }).click();
+	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
+	await dialog.locator('#material-unit').click();
+	await page.getByRole('option', { name: 'Pièces' }).click();
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await expect(page).toHaveURL(/\/components\/materials\/3$/);
+	const copied = await materialOffers(api, 3);
+
+	expect(copied).toHaveLength(1);
+	expect(copied[0]).toMatchObject({
+		supplier_id: 1,
+		lot_price: '14.39',
+		link: 'https://example.com/offer'
+	});
+	expect(copied[0].id).not.toBe(original[0].id);
+	expect(await materialOffers(api, 1)).toEqual(original);
+});
