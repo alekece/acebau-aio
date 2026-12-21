@@ -109,13 +109,20 @@ test('adds an environment, edits it on its page and deletes it from the list', a
 	await page.getByRole('button', { name: 'Nouvel environnement' }).click();
 
 	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+
+	await expect(create).toBeDisabled();
 
 	await dialog.locator('#environment-name').fill('Local Lodge');
 	await dialog.locator('#environment-electricity').fill('0.2016');
 	await dialog.locator('#environment-usage').fill('35');
 	await dialog.locator('#environment-labour-rate').fill('20');
+	await expect(create).toBeEnabled();
+	await dialog.locator('#environment-usage').clear();
+	await expect(create).toBeDisabled();
+	await dialog.locator('#environment-usage').fill('35');
 	await dialog.locator('#environment-fixed-costs').fill('450');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await create.click();
 
 	await expect(page).toHaveURL(/\/machines\/environments\/1$/);
 	await expect(page.getByRole('heading', { name: 'Local Lodge' })).toBeVisible();

@@ -84,6 +84,30 @@
 	// What the dialog creates: a new item from its essential fields, or a copy of an existing one.
 	let creating = $state<{ kind: Tab; copy: boolean } | null>(null);
 	let draft = $state<MachineDraft | NewModel | NewEnvironment>(blank('machines'));
+	const ready = $derived.by(() => {
+		if ('nickname' in draft) {
+			const machine = draft;
+
+			return Boolean(
+				machine.nickname.trim() &&
+				models.items.some((model) => model.id === machine.machine_model_id) &&
+				environments.items.some((environment) => environment.id === machine.environment_id) &&
+				machine.nozzle_diameter &&
+				machine.printed_time &&
+				machine.purchase_price
+			);
+		}
+
+		if ('brand' in draft)
+			return Boolean(
+				draft.brand.trim() && draft.name.trim() && draft.power_consumption && draft.average_lifetime
+			);
+
+		return Boolean(
+			draft.name.trim() && draft.electricity_price && draft.usage && draft.labour_rate
+		);
+	});
+
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -275,7 +299,6 @@
 			return;
 		}
 
-		// A model or an environment left unpicked is missing from the body, which the API rejects.
 		const body = item as NewMachine;
 		const created = await ApiError.unwrap(api.POST('/api/machines', { body })).catch(failed);
 
@@ -750,7 +773,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={create}>{m.create()}</ActionButton>
+			<ActionButton action={create} disabled={!ready}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

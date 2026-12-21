@@ -412,8 +412,15 @@ test('creates Lampe Orbit with its model and notice, adds a version keeping them
 	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
 	// The only environment shows without a choice: the API takes it.
 	await expect(dialog.locator('#product-environment')).toHaveText('Atelier');
-	await dialog.locator('#product-labour-time').fill('30');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	const labourTime = dialog.locator('#product-labour-time');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+
+	await labourTime.fill('30');
+	await expect(create).toBeEnabled();
+	await labourTime.clear();
+	await expect(create).toBeDisabled();
+	await labourTime.fill('30');
+	await create.click();
 
 	await expect(page).toHaveURL(/\/products\/1$/);
 	await expect(page.getByRole('heading', { name: 'Lampe Orbit' })).toBeVisible();

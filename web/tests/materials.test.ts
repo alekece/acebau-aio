@@ -206,11 +206,14 @@ test('adds a material, saves its fields when left, duplicates and deletes it', a
 	await page.getByRole('button', { name: 'Nouveau matériau' }).click();
 
 	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+
+	await expect(create).toBeDisabled();
 
 	await dialog.locator('#material-name').fill('Câble textile');
 	await dialog.locator('#material-unit').click();
 	await page.getByRole('option', { name: 'Mètres' }).click();
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await create.click();
 
 	await expect(page).toHaveURL(/\/components\/materials\/1$/);
 	await expect(page.getByRole('heading', { name: 'Câble textile' })).toBeVisible();

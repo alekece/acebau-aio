@@ -307,11 +307,19 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await page.getByRole('button', { name: 'Nouvel attribut' }).click();
 
 	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+	const name = dialog.getByLabel('Nom');
 
-	await dialog.getByLabel('Nom').fill('Couleur');
+	await expect(name).toHaveAttribute('required', '');
+	await expect(create).toBeDisabled();
+	await name.fill('Couleur');
+	await expect(create).toBeEnabled();
+	await name.clear();
+	await expect(create).toBeDisabled();
+	await name.fill('Couleur');
 	await dialog.getByLabel('Type').click();
 	await page.getByRole('option', { name: 'Couleur' }).click();
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await create.click();
 
 	await expect(attributes(page)).toContainText('Couleur');
 	await expect(page.locator('#attribute-kind')).toHaveText('Couleur');
