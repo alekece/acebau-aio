@@ -181,6 +181,7 @@
 	// Why the API refused the last change of a line, shown on its row until the line is changed again.
 	let newLineError = $state<string>();
 	let lineErrors = $state<Record<number, string>>({});
+	let replacingLines = $state<Record<number, number>>({});
 	let deletion = $state<{ title: string; remove: () => Promise<unknown> }>();
 	let deleting = $state(false);
 	let pickingPhoto = $state(false);
@@ -457,12 +458,16 @@
 		return elementOf(line)?.group ?? (line.kind === 'printed_piece' ? 'piece' : 'material');
 	}
 
-	function groupNamed(name: string) {
-		return elements.find((element) => element.name === name)?.group;
+	function elementValue(element: ElementChoice) {
+		return `${element.kind}-${element.id}`;
 	}
 
-	function headingOf(name: string) {
-		const group = groupNamed(name);
+	function elementChoice(value: string) {
+		return elements.find((element) => elementValue(element) === value);
+	}
+
+	function headingOf(value: string) {
+		const group = elementChoice(value)?.group;
 
 		return groups.find((item) => item.group === group)?.title() ?? '';
 	}
@@ -515,37 +520,98 @@
 	}
 
 	/** Lists the versions of the piece once, for its lines to pick from. */
-	async function showPieceVersions(piece: number) {
-		const pieceVersions = shown?.pieceVersions;
-
+	async function showPieceVersions(piece: number, pieceVersions = shown?.pieceVersions) {
 		if (!pieceVersions || pieceVersions[piece]) return;
 
 		pieceVersions[piece] = await listPieceVersions(piece);
 	}
 
-	/** Puts the chosen element on the new line, which takes its kind: a printed piece then asks for its filament. */
-	function chooseElement(name: string) {
-		const element = elements.find((item) => item.name === name);
+	function chooseElement(line: RecipeLineForm, pending: boolean, value: string) {
+		const element = elementChoice(value);
+		const variant = shown;
 
-		if (!element || !newLine) return;
+		if (!element || !variant) return;
 
-		newLineError = undefined;
-		if (element.kind === 'material') {
-			newLine = { ...newLine, kind: element.kind, elementId: element.id, pieceVersionId: null };
+		const version = variant.choices.pieces.find(
+			(piece) => piece.id === element.id
+		)?.current_version;
+		const filament = filamentGroups[0]?.[1]?.[0];
+
+		if (pending) {
+			if (elementOf(line) === element) return;
+
+			newLineError = undefined;
+			newLine = {
+				kind: element.kind,
+				elementId: element.id,
+				pieceVersionId: element.kind === 'printed_piece' ? (version?.id ?? null) : null,
+				filamentId: element.kind === 'printed_piece' ? (filament?.id ?? null) : null,
+				quantity: line.quantity || (element.kind === 'printed_piece' ? '1' : '')
+			};
+			if (element.kind === 'printed_piece') void showPieceVersions(element.id).catch(() => {});
 
 			return;
 		}
 
-		const piece = shown?.choices.pieces.find((item) => item.id === element.id);
+		const savedLine = line as SavedLine;
+		delete lineErrors[savedLine.id];
+		if (element.kind === 'printed_piece' && !filament) {
+			lineErrors[savedLine.id] = m.filament_none();
 
-		newLine = {
-			...newLine,
-			kind: element.kind,
-			elementId: element.id,
-			pieceVersionId: piece?.current_version.id ?? null,
-			quantity: newLine.quantity || '1'
-		};
-		void showPieceVersions(element.id).catch(() => {});
+			return;
+		}
+
+		replacingLines[savedLine.id] = (replacingLines[savedLine.id] ?? 0) + 1;
+		void changeRecipe(async (target, recipe) => {
+			const index = recipe.findIndex((item) => item.id === savedLine.id);
+			const current = recipe[index];
+			if (!current || (current.kind === element.kind && current.elementId === element.id)) return;
+
+			let patch: RecipeLinePatch;
+			if (element.kind === 'printed_piece') {
+				if (!version || !filament) return;
+
+				await showPieceVersions(element.id, variant.pieceVersions);
+				patch = {
+					kind: 'replace',
+					element: {
+						kind: 'printed_piece',
+						printed_piece_id: element.id,
+						printed_piece_version_id: version.id,
+						filament_id: filament.id,
+						count: current.kind === 'printed_piece' ? Number(current.quantity || '1') : 1
+					}
+				};
+			} else {
+				const material = variant.choices.materials.find((item) => item.id === element.id);
+				const previous = variant.choices.materials.find((item) => item.id === current.elementId);
+				const sameUnit = current.kind === 'material' && previous?.unit === material?.unit;
+				patch = {
+					kind: 'replace',
+					element: {
+						kind: 'material',
+						material_id: element.id,
+						quantity: (sameUnit && current.quantity) || '1'
+					}
+				};
+			}
+
+			const updated = await changeRecipeLine(
+				target.id,
+				target.version,
+				target.variant,
+				savedLine.id,
+				patch
+			);
+			recipe[index] = { ...recipeLineForm(updated), id: updated.id };
+			delete lineErrors[savedLine.id];
+		})
+			.catch((error: unknown) => {
+				lineErrors[savedLine.id] = ApiError.message(error);
+			})
+			.finally(() => {
+				if (--replacingLines[savedLine.id] === 0) delete replacingLines[savedLine.id];
+			});
 	}
 
 	// A new line stays apart until it is confirmed; it takes its kind from the element chosen.
@@ -582,9 +648,11 @@
 	/** Saves the fields of `patch` on a saved line; `restore` puts the line back when the API refuses them. */
 	function saveLine(line: SavedLine, patch: RecipeLinePatch, restore?: () => void) {
 		delete lineErrors[line.id];
-		void changeRecipe((target) =>
-			changeRecipeLine(target.id, target.version, target.variant, line.id, patch)
-		).catch((error: unknown) => {
+		void changeRecipe(async (target, recipe) => {
+			if (recipe.includes(line)) {
+				await changeRecipeLine(target.id, target.version, target.variant, line.id, patch);
+			}
+		}).catch((error: unknown) => {
 			restore?.();
 			lineErrors[line.id] = ApiError.message(error);
 		});
@@ -642,7 +710,8 @@
 			remove: () =>
 				changeRecipe(async (target, recipe) => {
 					await deleteRecipeLine(target.id, target.version, target.variant, line.id);
-					if (recipe.includes(line)) recipe.splice(recipe.indexOf(line), 1);
+					const index = recipe.findIndex((item) => item.id === line.id);
+					if (index !== -1) recipe.splice(index, 1);
 				})
 		};
 		deleting = true;
@@ -809,37 +878,37 @@
 	{@const missing = cost && 'missing' in cost && cost.missing}
 	{@const versions = versionsOf(line)}
 	{@const filament = filamentOf(line)}
+	{@const replacing = !pending && !!replacingLines[(line as SavedLine).id]}
 	{@const error = pending ? (newLineError ?? previewError) : lineErrors[(line as SavedLine).id]}
-	<Table.Row class={editableRow} data-pending={pending || undefined}>
+	<Table.Row class={editableRow} data-pending={pending || undefined} aria-busy={replacing}>
 		<Table.Cell class={requiredCell(pending)}>
 			<!-- A printed piece is used in one of its versions, so a new product version can move to a new one. -->
 			<div class="flex items-center gap-2">
 				<div class="min-w-0 flex-1">
-					<!-- A saved line keeps its element: another one takes a new line. -->
-					{#if pending}
-						<CreatableCombobox
-							id={`${id}-element`}
-							label={m.recipe_item()}
-							bind:value={() => element?.name ?? '', chooseElement}
-							options={elements.map((item) => item.name)}
-							group={headingOf}
-							mono={(name: string) => groupNamed(name) === 'piece'}
-							placeholder={m.recipe_choose()}
-						/>
-					{:else}
-						<span id={`${id}-element`} class={line.kind === 'printed_piece' ? 'font-mono' : ''}>
-							{element?.name ?? ''}
-						</span>
-					{/if}
+					<CreatableCombobox
+						id={`${id}-element`}
+						label={m.recipe_item()}
+						bind:value={
+							() => (element ? elementValue(element) : ''),
+							(value: string) => chooseElement(line, pending, value)
+						}
+						options={elements.map(elementValue)}
+						optionLabel={(value: string) => elementChoice(value)?.name ?? ''}
+						group={headingOf}
+						mono={(value: string) => elementChoice(value)?.group === 'piece'}
+						placeholder={m.recipe_choose()}
+					/>
 				</div>
 				{#if line.kind === 'printed_piece' && versions}
-					<VersionSelect
-						id={`${id}-version`}
-						versions={versions.map((version) => version.number)}
-						last={lastVersionOf(line)}
-						current={versions.find((version) => version.id === line.pieceVersionId)?.number ?? 0}
-						onchange={(number: number) => chooseVersion(line, pending, number)}
-					/>
+					<div inert={replacing}>
+						<VersionSelect
+							id={`${id}-version`}
+							versions={versions.map((version) => version.number)}
+							last={lastVersionOf(line)}
+							current={versions.find((version) => version.id === line.pieceVersionId)?.number ?? 0}
+							onchange={(number: number) => chooseVersion(line, pending, number)}
+						/>
+					</div>
 				{/if}
 			</div>
 			{#if error}
@@ -847,7 +916,7 @@
 			{/if}
 		</Table.Cell>
 		{#if line.kind === 'printed_piece'}
-			<Table.Cell class={requiredCell(pending)}>
+			<Table.Cell class={requiredCell(pending)} inert={replacing}>
 				<Select.Root
 					type="single"
 					value={String(line.filamentId ?? '')}
@@ -884,7 +953,8 @@
 		{/if}
 		<Table.Cell
 			class={requiredCell(pending)}
-			onchange={() => pending || saveQuantity(line as SavedLine)}
+			inert={replacing}
+			onchange={() => pending || replacing || saveQuantity(line as SavedLine)}
 		>
 			<!-- The element sets the units: the field starts again when it changes. -->
 			{#key `${line.kind}-${line.elementId}`}

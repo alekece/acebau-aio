@@ -1821,6 +1821,115 @@ test('refuses a second line of the same element, telling why on its row', async 
 	]);
 });
 
+test('replaces a saved recipe element in place and uses the new piece defaults', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café']]);
+	await page.goto('/products/1/versions/2/variants/1');
+	await addRecipeLine(page, 'Câble textile', '150');
+	await addRecipeLine(page, 'Boîte kraft', '1');
+
+	const element = page.locator('#line-1-element');
+	const quantity = page.locator('#line-1-quantity');
+	const pick = async (name: string) => {
+		await element.click();
+		await page.getByRole('option', { name, exact: true }).click();
+	};
+
+	await pick('NUV-SOCLE-M');
+	await expect(element).toHaveText('NUV-SOCLE-M');
+	await expect(page.locator('#line-1-version')).toHaveText('v2');
+	await expect(page.locator('#line-1-filament')).toHaveText('Filix PLA Ardoise');
+	await expect(quantity).toHaveValue('1');
+
+	await page.locator('#line-1-version').click();
+	await page.getByRole('option', { name: 'v1', exact: true }).click();
+	await page.locator('#line-1-filament').click();
+	await page.getByRole('option', { name: 'Sable', exact: true }).click();
+	await quantity.fill('3');
+	await quantity.blur();
+	await expect
+		.poll(() => recipeOf(api, 1))
+		.toContainEqual({
+			kind: 'printed_piece',
+			printed_piece_id: 1,
+			printed_piece_version_id: 1,
+			filament_id: 1,
+			count: 3
+		});
+
+	// The API refuses a duplicate, leaving the previous element and its fields in place.
+	const refused = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'PATCH' && response.url().endsWith('/recipe-lines/1')
+	);
+	await pick('Boîte kraft');
+	expect((await refused).ok()).toBe(false);
+	await expect(
+		page.getByRole('row').filter({ has: element }).getByText('Cette variante a déjà une ligne')
+	).toBeVisible();
+	await expect(element).toHaveText('NUV-SOCLE-M');
+
+	await pick('Câble textile');
+	await expect(element).toHaveText('Câble textile');
+	await expect(page.locator('#line-1-filament')).toHaveCount(0);
+	await expect(quantity).toHaveValue('100');
+	await quantity.fill('250');
+	await quantity.blur();
+	await expect
+		.poll(() => recipeOf(api, 1))
+		.toContainEqual({
+			kind: 'material',
+			material_id: 1,
+			quantity: '2.5'
+		});
+
+	await page.reload();
+	await expect(element).toHaveText('Câble textile');
+	await expect(quantity).toHaveValue('250');
+	await expect(recipeElements(page)).toHaveCount(2);
+});
+
+test('saves the next recipe element selected while a replacement is in flight', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café']]);
+	await page.goto('/products/1/versions/2/variants/1');
+	await addRecipeLine(page, 'Câble textile', '150');
+
+	const element = page.locator('#line-1-element');
+	const quantity = page.locator('#line-1-quantity');
+	const endpoint = '**/recipe-lines/1';
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+	await page.route(
+		endpoint,
+		async (route) => {
+			await held;
+			await route.continue();
+		},
+		{ times: 1 }
+	);
+	const started = page.waitForRequest(
+		(request) => request.method() === 'PATCH' && request.url().endsWith('/recipe-lines/1')
+	);
+	await element.click();
+	await page.getByRole('option', { name: 'NUV-SOCLE-M', exact: true }).click();
+	await started;
+
+	await element.click();
+	await page.getByRole('option', { name: 'Câble textile', exact: true }).click();
+	release();
+
+	await expect
+		.poll(() => recipeOf(api, 1))
+		.toEqual([{ kind: 'material', material_id: 1, quantity: '1' }]);
+	await expect(element).toHaveText('Câble textile');
+	await expect(quantity).toHaveValue('100');
+});
+
 test('a new variant can start from another recipe, and a copy takes its recipe unless unticked', async ({
 	page,
 	api
