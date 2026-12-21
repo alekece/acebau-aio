@@ -1,15 +1,17 @@
 <script lang="ts">
-	import type { Component } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 
 	let {
 		icon: Icon,
 		label,
-		class: className = ''
+		class: className = '',
+		children
 	}: {
 		/** What is missing, as an icon from the same set as the rest of the interface. */
 		icon: Component<{ class?: string; 'aria-hidden'?: 'true' }>;
 		label: string;
 		class?: string;
+		children?: Snippet;
 	} = $props();
 </script>
 
@@ -18,5 +20,6 @@
 	class="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-sm {className}"
 >
 	<Icon class="size-6 text-muted-foreground" aria-hidden="true" />
-	{label}
+	<span>{label}</span>
+	{@render children?.()}
 </div>

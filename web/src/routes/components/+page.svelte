@@ -501,6 +501,8 @@
 			}
 		};
 	}
+
+	let searchInput = $state<ReturnType<typeof SearchInput>>();
 </script>
 
 <svelte:head>
@@ -519,7 +521,7 @@
 				<Tabs.Trigger value="suppliers">{m.components_tab_suppliers()}</Tabs.Trigger>
 			</Tabs.List>
 			<div class="flex items-center gap-2">
-				<SearchInput bind:value={views[tab.current].search} />
+				<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
 				<Button onclick={() => startCreating(tab.current)}>
 					<PlusIcon />{addLabels[tab.current]()}
 				</Button>
@@ -591,7 +593,12 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={6} icon={BoxIcon} label={m.piece_none()} />
+							<EmptyRow
+								columns={6}
+								icon={BoxIcon}
+								label={m.piece_none()}
+								onclear={pieces.items.length ? searchInput?.clear : undefined}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -657,7 +664,12 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={5} icon={PackageIcon} label={m.material_none()} />
+							<EmptyRow
+								columns={5}
+								icon={PackageIcon}
+								label={m.material_none()}
+								onclear={materials.items.length ? searchInput?.clear : undefined}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -718,7 +730,12 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={6} icon={SpoolIcon} label={m.filament_none()} />
+							<EmptyRow
+								columns={6}
+								icon={SpoolIcon}
+								label={m.filament_none()}
+								onclear={filaments.items.length ? searchInput?.clear : undefined}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -761,7 +778,12 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={6} icon={StoreIcon} label={m.supplier_none()} />
+							<EmptyRow
+								columns={6}
+								icon={StoreIcon}
+								label={m.supplier_none()}
+								onclear={suppliers.items.length ? searchInput?.clear : undefined}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
