@@ -178,7 +178,7 @@ describes.
 
 ### Acceptance
 
-- Prices are entered and shown excluding VAT.
+- Prices are entered and shown excluding VAT unless stated otherwise.
 - A quantity can be entered in any unit its field offers and is kept exactly; switching the unit only changes how
   it is shown.
 - Changing a price or a rate updates the hourly cost of every machine it affects.
@@ -328,9 +328,9 @@ its own page under it.
   another one's recipe. A duplicate prefills the source's price, if set, and can save a different price or leave
   it blank. A copy takes the source's recipe and characteristics unless unticked.
   A copied variant links the same photo as its source.
-- **Prix HT** and **Prix TTC** edit the same optional public price on creation, duplication and editing. The API
-  uses the global VAT rate to update the other value. Clearing either field unsets the price. Zero is a price.
-  Other variant edits keep the exact HT price. **Prix revendeur HT** is read-only. An unpriced variant shows
+- **Prix TTC** is the only editable public price on creation, duplication and editing. The API uses the global
+  VAT rate to convert it to HT. **Prix HT** and **Prix revendeur HT** are read-only. Clearing the price leaves it
+  unset. Zero is a price. Other edits keep the stored HT price. An unpriced variant shows
   its manufacturing cost when known. Its reseller price and margins are absent.
 - The variant page shows its public HT price (the reseller price on hover), its manufacturing cost and both margins.
   Its photo shows next to its SKU. Clicking it opens the picker to link a different image.

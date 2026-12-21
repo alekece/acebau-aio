@@ -488,7 +488,7 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             total,
             version.entity.reseller_divider,
             &settings,
-            price.excluding_vat(),
+            price.price.map(|net| Exact::from(*net)),
         ))
     }
 

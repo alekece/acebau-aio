@@ -1,6 +1,6 @@
 //! A public selling price, entered with or without VAT.
 
-use acebau_unit::{Decimal, Exact, Price};
+use acebau_unit::Price;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
@@ -32,30 +32,41 @@ pub struct PriceInput {
 pub struct PublicPrice {
     /// The public price excluding VAT.
     #[cfg_attr(feature = "utoipa", schema(required))]
-    pub(crate) price: Option<Price>,
+    pub(crate) price: Option<NonNegative<Price>>,
     /// The public price including VAT, absent if a rate increase puts it outside decimal range.
     #[cfg_attr(feature = "utoipa", schema(required))]
     pub(crate) price_including_vat: Option<Price>,
-    #[cfg_attr(feature = "serde", serde(skip))]
-    pub(super) amount: Option<NonNegative<Price>>,
-    #[cfg_attr(feature = "serde", serde(skip))]
-    pub(super) included_vat_rate: Option<Percentage>,
 }
 
 impl PriceInput {
     /// Both amounts at the current VAT rate, or none if neither field was given.
-    /// Fails with [`Error::InvalidValue`] if both were given or the result exceeds decimal precision.
+    /// Fails with [`Error::InvalidValue`] if both fields were given, either amount exceeds decimal range, or a
+    /// positive price including VAT is too small to represent excluding VAT.
     pub async fn resolve(self, connection: &mut impl Connection) -> Result<Option<PublicPrice>, Error> {
-        let (amount, includes_vat) = match (self.price, self.price_including_vat) {
+        let amount = match (self.price, self.price_including_vat) {
             (None, None) => return Ok(None),
             (Some(_), Some(_)) => return Err(ProductVariantError::ConflictingPrices.into()),
             (Some(None), None) | (None, Some(None)) => return Ok(Some(PublicPrice::default())),
-            (Some(Some(price)), None) => (price, false),
-            (None, Some(Some(price))) => (price, true),
+            (Some(Some(price)), None) | (None, Some(Some(price))) => price,
         };
 
         let rate = connection.singleton::<Settings>().fetch().await?.vat_rate;
-        let price = PublicPrice::new(Some(amount), includes_vat.then_some(rate), rate)?;
+
+        let net = if self.price_including_vat.is_some() {
+            let price = amount
+                .to_ht(rate.value())
+                .map_err(|_| ProductVariantError::PriceTooLarge)?;
+
+            if price.value().is_zero() && !amount.value().is_zero() {
+                return Err(ProductVariantError::PriceTooLarge.into());
+            }
+
+            NonNegative::new(price).map_err(|_| ProductVariantError::PriceTooLarge)?
+        } else {
+            amount
+        };
+
+        let price = PublicPrice::new(Some(net), rate);
 
         if price.price_including_vat.is_none() {
             return Err(ProductVariantError::PriceTooLarge.into());
@@ -66,37 +77,10 @@ impl PriceInput {
 }
 
 impl PublicPrice {
-    pub(super) fn new(
-        amount: Option<NonNegative<Price>>,
-        included_vat_rate: Option<Percentage>,
-        rate: Percentage,
-    ) -> Result<Self, ProductVariantError> {
-        let mut result = Self {
-            amount,
-            included_vat_rate,
-            ..Self::default()
-        };
-
-        if let Some(net) = result.excluding_vat() {
-            let gross = net.clone().scaled(Decimal::ONE + rate.value());
-
-            result.price = Some(net.carried().map_err(|_| ProductVariantError::PriceTooLarge)?);
-            result.price_including_vat = gross.carried().ok();
+    pub(super) fn new(price: Option<NonNegative<Price>>, rate: Percentage) -> Self {
+        Self {
+            price,
+            price_including_vat: price.and_then(|net| net.to_ttc(rate.value()).ok()),
         }
-
-        Ok(result)
-    }
-
-    /// The exact price excluding VAT, unchanged when VAT changes.
-    #[expect(clippy::expect_used, reason = "a percentage is nonnegative")]
-    pub fn excluding_vat(self) -> Option<Exact<Price>> {
-        let amount = Exact::from(*self.amount?);
-
-        Some(match self.included_vat_rate {
-            None => amount,
-            Some(rate) => amount
-                .checked_divided_by(Decimal::ONE + rate.value())
-                .expect("the divisor is at least one"),
-        })
     }
 }

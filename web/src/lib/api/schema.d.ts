@@ -2624,7 +2624,7 @@ export interface components {
 		};
 		/** @description Both amounts of a variant's public price at the current VAT rate. */
 		PublicPrice: {
-			price: components['schemas']['Price'] | null;
+			price: components['schemas']['NonNegative_Price'] | null;
 			price_including_vat: components['schemas']['Price'] | null;
 		};
 		/**

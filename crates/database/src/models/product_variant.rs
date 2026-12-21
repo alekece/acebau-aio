@@ -371,11 +371,9 @@ impl FromRow<'_, PgRow> for ProductVariant {
             photo_file_id: row.try_get("photo_file_id")?,
             public_price: PublicPrice::new(
                 row.try_get("price")?,
-                row.try_get("included_vat_rate")?,
                 row.try_get::<Option<Percentage>, _>("vat_rate")?
                     .unwrap_or_else(|| Settings::default().vat_rate),
-            )
-            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            ),
             length: row.try_get("length")?,
             width: row.try_get("width")?,
             height: row.try_get("height")?,
@@ -391,19 +389,18 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     async fn store(mut self, variant: &ProductVariant) -> Result<ProductVariantId, Error> {
         let id = sqlx::query_scalar(
             "INSERT INTO product_variants \
-             (product_version_id, sku, photo_file_id, price, length, width, height, weight, archived, included_vat_rate) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+             (product_version_id, sku, photo_file_id, price, length, width, height, weight, archived) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
         )
         .bind(variant.product_version_id)
         .bind(&variant.sku)
         .bind(variant.photo_file_id)
-        .bind(variant.public_price.amount)
+        .bind(variant.public_price.price)
         .bind(variant.length)
         .bind(variant.width)
         .bind(variant.height)
         .bind(variant.weight)
         .bind(variant.archived)
-        .bind(variant.public_price.included_vat_rate)
         .fetch_one(self.executor())
         .await?;
 
@@ -663,19 +660,18 @@ impl<C: Connection> Repository<ProductVariant> for C {
 
         let result = sqlx::query(
             "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, \
-             height = $7, weight = $8, archived = $9, included_vat_rate = $11 WHERE id = $1 AND product_version_id = $10",
+             height = $7, weight = $8, archived = $9 WHERE id = $1 AND product_version_id = $10",
         )
         .bind(id)
         .bind(&row.sku)
         .bind(row.photo_file_id)
-        .bind(row.public_price.amount)
+        .bind(row.public_price.price)
         .bind(row.length)
         .bind(row.width)
         .bind(row.height)
         .bind(row.weight)
         .bind(row.archived)
         .bind(row.product_version_id)
-        .bind(row.public_price.included_vat_rate)
         .execute(transaction.executor())
         .await?;
 
