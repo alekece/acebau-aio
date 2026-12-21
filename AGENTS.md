@@ -22,7 +22,8 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 ## Principles
 
 - Business rules run on the server. Route handlers, the MCP server and the web app are thin adapters over the same
-  operations; the web app displays costs, prices and stock, it never computes them.
+  operations. The web app computes no costs, prices or stock except to display public TTC prices from HT and
+  the global VAT rate using decimal arithmetic.
 - Numbers are exact: money and quantities never use floating point, and are rounded only for display.
 - Never lose data implicitly: no destructive migration, startup step or command without explicit intent.
 - What links to an item never blocks its deletion: its parts are deleted with it, and what needs it is deleted too

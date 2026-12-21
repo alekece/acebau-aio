@@ -666,7 +666,7 @@ mod tests {
                 values: Vec::new(),
                 sku: Sku::new("LAM-NIM").unwrap(),
                 photo_file_id: None,
-                public_price: Default::default(),
+                price: None,
                 length: None,
                 width: None,
                 height: None,
@@ -959,7 +959,7 @@ mod tests {
                     NewProductVariant {
                         values: Vec::new(),
                         photo_file_id: None,
-                        public_price: Default::default(),
+                        price: None,
                         length: None,
                         width: None,
                         height: None,

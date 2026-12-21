@@ -22,7 +22,7 @@ pub struct Span<T> {
 }
 
 /// What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-/// their span, and what their labour costs. A span leaves out the archived variants.
+/// their span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -42,10 +42,7 @@ pub struct ProductVersionFigures {
     /// None without an active priced variant.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub price: Option<Span<Price>>,
-    /// Public prices including VAT, absent without an active priced variant or if any amount exceeds decimal range.
-    #[cfg_attr(feature = "utoipa", schema(required))]
-    pub price_including_vat: Option<Span<Price>>,
-    /// Reseller prices, absent without an active priced variant or if any amount exceeds decimal range.
+    /// None without an active priced variant.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub reseller_price: Option<Span<Price>>,
     /// The span of the manufacturing costs the settings show; none without an active variant that has one.
@@ -109,8 +106,7 @@ impl ProductVersionFigures {
             unpriced_lines: active.iter().map(|figures| figures.unpriced_lines).sum(),
             labour_cost: version.labour_cost().carried().ok(),
             price: Span::new(active.iter().filter_map(|figures| figures.price)),
-            price_including_vat: Self::derived_price_span(&active, |figures| figures.price_including_vat),
-            reseller_price: Self::derived_price_span(&active, |figures| figures.reseller_price),
+            reseller_price: Span::new(active.iter().filter_map(|figures| figures.reseller_price)),
             manufacturing_cost: Span::new(
                 active
                     .iter()
@@ -121,21 +117,6 @@ impl ProductVersionFigures {
             complete: active.iter().all(|figures| figures.complete),
             variants: variants.into_iter().map(|(_, figures)| figures).collect(),
         }
-    }
-
-    /// The span of a derived price, absent if any active priced variant lacks that price.
-    fn derived_price_span(
-        active: &[&ProductVariantFigures],
-        price: impl Fn(&ProductVariantFigures) -> Option<Price>,
-    ) -> Option<Span<Price>> {
-        if active
-            .iter()
-            .any(|figures| figures.price.is_some() && price(figures).is_none())
-        {
-            return None;
-        }
-
-        Span::new(active.iter().filter_map(|figures| price(figures)))
     }
 }
 
@@ -266,7 +247,7 @@ mod tests {
                 NewProductVariant {
                     values: Vec::new(),
                     photo_file_id: None,
-                    public_price: Default::default(),
+                    price: None,
                     length: None,
                     width: None,
                     height: None,

@@ -3,7 +3,7 @@
 
 use std::{collections::HashMap, num::NonZeroUsize};
 
-use acebau_unit::{Length, Mass};
+use acebau_unit::{Length, Mass, Price};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{
@@ -20,9 +20,9 @@ use crate::{
     handle::AsRepository,
     models::{
         FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, ProductVersionOptionsExt, PublicPrice, RecipeLine, ReferentialEntryId, Settings,
+        ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
     },
-    types::{Percentage, Positive, Sku},
+    types::{NonNegative, Positive, Sku},
 };
 
 /// Why a variant of a product version breaks a rule.
@@ -35,10 +35,6 @@ pub enum ProductVariantError {
     /// one.
     #[error("the variant's values make no SKU")]
     NoSku,
-    #[error("supply only one price, with or without VAT")]
-    ConflictingPrices,
-    #[error("the public price exceeds decimal precision")]
-    PriceTooLarge,
 }
 
 /// The identifier of a variant of a product version.
@@ -92,9 +88,10 @@ pub struct ProductVariant {
     #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
     #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub photo_file_id: Option<FileId>,
-    #[cfg_attr(feature = "serde", serde(flatten))]
-    #[patch(attribute(cfg_attr(feature = "serde", serde(skip))))]
-    pub public_price: PublicPrice,
+    /// Its price excluding VAT.
+    #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
+    pub price: Option<NonNegative<Price>>,
     /// Its length once packed.
     #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
     #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
@@ -131,8 +128,9 @@ pub struct NewProductVariant {
     /// Its photo, a file received beforehand.
     #[cfg_attr(feature = "serde", serde(default))]
     pub photo_file_id: Option<FileId>,
-    #[cfg_attr(feature = "serde", serde(skip))]
-    pub public_price: PublicPrice,
+    /// Its price excluding VAT.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub price: Option<NonNegative<Price>>,
     #[cfg_attr(feature = "serde", serde(default))]
     pub length: Option<Positive<Length>>,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -156,8 +154,10 @@ pub struct NewProductVariant {
 pub struct ProductVariantCopy {
     /// Its values, as [`NewProductVariant::values`] gives them.
     pub values: Vec<ProductVariantValue>,
-    #[cfg_attr(feature = "serde", serde(skip))]
-    pub public_price: Option<PublicPrice>,
+    /// Its price excluding VAT. Omit to keep the source's price, or give `null` to leave the copy unpriced.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub price: Option<Option<NonNegative<Price>>>,
     /// Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default.
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_characteristics: bool,
@@ -326,7 +326,7 @@ impl ProductVariant {
         limit: Option<NonZeroUsize>,
     ) -> QueryAs<'q, Postgres, Record<Self>, PgArguments> {
         sqlx::query_as(
-            "SELECT product_variants.*, (SELECT vat_rate FROM settings) AS vat_rate, \
+            "SELECT product_variants.*, \
              coalesce(variant_values.option_ids, '{}') AS option_ids, \
              coalesce(variant_values.value_ids, '{}') AS value_ids \
              FROM product_variants \
@@ -369,13 +369,7 @@ impl FromRow<'_, PgRow> for ProductVariant {
                 .collect(),
             sku: row.try_get("sku")?,
             photo_file_id: row.try_get("photo_file_id")?,
-            public_price: PublicPrice::new(
-                row.try_get("price")?,
-                row.try_get("included_vat_rate")?,
-                row.try_get::<Option<Percentage>, _>("vat_rate")?
-                    .unwrap_or_else(|| Settings::default().vat_rate),
-            )
-            .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+            price: row.try_get("price")?,
             length: row.try_get("length")?,
             width: row.try_get("width")?,
             height: row.try_get("height")?,
@@ -391,19 +385,18 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     async fn store(mut self, variant: &ProductVariant) -> Result<ProductVariantId, Error> {
         let id = sqlx::query_scalar(
             "INSERT INTO product_variants \
-             (product_version_id, sku, photo_file_id, price, length, width, height, weight, archived, included_vat_rate) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING id",
+             (product_version_id, sku, photo_file_id, price, length, width, height, weight, archived) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id",
         )
         .bind(variant.product_version_id)
         .bind(&variant.sku)
         .bind(variant.photo_file_id)
-        .bind(variant.public_price.amount)
+        .bind(variant.price)
         .bind(variant.length)
         .bind(variant.width)
         .bind(variant.height)
         .bind(variant.weight)
         .bind(variant.archived)
-        .bind(variant.public_price.included_vat_rate)
         .fetch_one(self.executor())
         .await?;
 
@@ -491,7 +484,7 @@ impl CopyFrom for ProductVariant {
         let new = NewProductVariant {
             values: copy.values,
             photo_file_id: source.photo_file_id.filter(|_| copy.copy_characteristics),
-            public_price: copy.public_price.unwrap_or(source.public_price),
+            price: copy.price.unwrap_or(source.price),
             length: source.length.filter(|_| copy.copy_characteristics),
             width: source.width.filter(|_| copy.copy_characteristics),
             height: source.height.filter(|_| copy.copy_characteristics),
@@ -561,7 +554,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             values: new.values.clone(),
             sku,
             photo_file_id: new.photo_file_id,
-            public_price: new.public_price,
+            price: new.price,
             length: new.length,
             width: new.width,
             height: new.height,
@@ -663,19 +656,18 @@ impl<C: Connection> Repository<ProductVariant> for C {
 
         let result = sqlx::query(
             "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, \
-             height = $7, weight = $8, archived = $9, included_vat_rate = $11 WHERE id = $1 AND product_version_id = $10",
+             height = $7, weight = $8, archived = $9 WHERE id = $1 AND product_version_id = $10",
         )
         .bind(id)
         .bind(&row.sku)
         .bind(row.photo_file_id)
-        .bind(row.public_price.amount)
+        .bind(row.price)
         .bind(row.length)
         .bind(row.width)
         .bind(row.height)
         .bind(row.weight)
         .bind(row.archived)
         .bind(row.product_version_id)
-        .bind(row.public_price.included_vat_rate)
         .execute(transaction.executor())
         .await?;
 
@@ -815,7 +807,7 @@ mod tests {
         let lines = database.repository::<RecipeLine>().fetch_all().await.unwrap();
         let options = ProductVariantCopy {
             values: Vec::new(),
-            public_price: Default::default(),
+            price: None,
             copy_characteristics: true,
             copy_recipe: true,
             sku: None,
@@ -942,7 +934,7 @@ mod tests {
                     NewProductVariant {
                         values: values.clone(),
                         photo_file_id: None,
-                        public_price: Default::default(),
+                        price: None,
                         length: None,
                         width: None,
                         height: None,
@@ -956,7 +948,7 @@ mod tests {
                     values,
                     sku,
                     photo_file_id: None,
-                    public_price: Default::default(),
+                    price: None,
                     length: None,
                     width: None,
                     height: None,
