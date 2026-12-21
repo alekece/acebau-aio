@@ -430,7 +430,7 @@
 	<SaveStatus {autosave} />
 </header>
 
-<main class="flex flex-col gap-8 p-6">
+<div class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex flex-wrap items-center gap-3">
 			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
@@ -586,4 +586,4 @@
 			{/if}
 		</Section>
 	{/if}
-</main>
+</div>

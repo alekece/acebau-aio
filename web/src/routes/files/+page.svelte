@@ -142,7 +142,7 @@
 	<h1 class="text-sm font-medium">{m.file_library_title()}</h1>
 </header>
 
-<main class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
+<div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
 	<div class="flex flex-wrap items-center gap-2">
 		<Button
 			variant={unused ? 'default' : 'outline'}
@@ -188,7 +188,7 @@
 			{m.file_library_total({ size: formatFileSize(total) })}
 		</p>
 	{/if}
-</main>
+</div>
 
 <DeleteDialog
 	bind:open={deleting}

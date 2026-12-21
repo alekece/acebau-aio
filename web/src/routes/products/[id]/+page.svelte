@@ -864,12 +864,12 @@
 </header>
 
 {#if loadError}
-	<main class="p-6">
+	<div class="p-6">
 		<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
-	</main>
+	</div>
 {:else if shown && shown.current}
 	{@const current = shown.current}
-	<main class="flex flex-col gap-8 p-6">
+	<div class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex items-center gap-2">
 				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
@@ -1144,7 +1144,7 @@
 				<TablePagination view={variantView} />
 			</Section>
 		</form>
-	</main>
+	</div>
 {/if}
 
 <!-- An option takes its values from its attribute, where their SKU codes are set once for every product. -->

@@ -164,7 +164,7 @@
 	<SaveStatus {autosave} />
 </header>
 
-<main class="flex flex-col gap-8 p-6">
+<div class="flex flex-col gap-8 p-6">
 	{#if file}
 		<div class="flex flex-col gap-1">
 			<h1 class="text-xl font-semibold tracking-tight break-all">{title}</h1>
@@ -274,4 +274,4 @@
 			label={loadError ? ApiError.message(loadError) : m.file_library_empty()}
 		/>
 	{/if}
-</main>
+</div>
