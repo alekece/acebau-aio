@@ -6422,7 +6422,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed\npiece, or the quantity of a material. Its piece or material is kept. The body names the kind of the line; a body\nwith no other field changes nothing and answers the line as it is.",
+        "summary": "Changes the fields the body holds and keeps the others: the version, the filament and the count of a printed\npiece, or the quantity of a material. A partial edit names the kind of the line, and omitted fields keep their\nvalues. A replacement supplies a complete element and keeps the line's identifier.",
         "operationId": "update_recipe_line",
         "parameters": [
           {
@@ -6494,7 +6494,7 @@
             }
           },
           "409": {
-            "description": "Another line of the variant has this piece version and filament (`recipe_element_taken`)",
+            "description": "Another line of the variant has this material or this piece version and filament (`recipe_element_taken`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -6504,7 +6504,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, the body is of the other kind than the line (`recipe_line_kind_mismatch`), or the filament does not exist or the version is not one of the piece's (`unknown_reference`)",
+            "description": "The body is malformed or a value breaks a rule, a partial edit is of the other kind than the line (`recipe_line_kind_mismatch`), or the piece, version, filament or material reference is invalid (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -11598,6 +11598,25 @@
         "oneOf": [
           {
             "type": "object",
+            "description": "The complete printed piece or material to use in place of the line's element.",
+            "required": [
+              "element",
+              "kind"
+            ],
+            "properties": {
+              "element": {
+                "$ref": "#/components/schemas/RecipeElement"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "replace"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
             "description": "The version, the filament and the count of a line of a printed piece.",
             "required": [
               "kind"
@@ -11642,7 +11661,7 @@
             }
           }
         ],
-        "description": "The fields of a recipe line to change, of the kind of element the line has; a field left out keeps its value."
+        "description": "A replacement element or a partial edit of a recipe line. A field left out of a partial edit keeps its value."
       },
       "RecipeLineRecord": {
         "allOf": [
@@ -11650,7 +11669,7 @@
             "allOf": [
               {
                 "$ref": "#/components/schemas/RecipeElement",
-                "description": "What it uses; the piece or the material never changes."
+                "description": "The printed piece or material it uses."
               },
               {
                 "type": "object",
