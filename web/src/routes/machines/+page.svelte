@@ -524,7 +524,7 @@
 							<SortableHead
 								view={views.machines}
 								column="lifetimeUsed"
-								label={m.machine_lifetime_used()}
+								label={m.machine_lifetime()}
 								end
 							/>
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>

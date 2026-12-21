@@ -153,6 +153,8 @@ test('compares hourly cost and lifetime used in Parc › Machines', async ({ pag
 	await expect(trail.getByText('Machines', { exact: true })).toBeVisible();
 	await expect(page.getByRole('tab')).toHaveText(['Machines', 'Modèles', 'Environnements']);
 
+	await expect(page.getByRole('columnheader', { name: 'Durée de vie', exact: true })).toBeVisible();
+
 	for (const { name, percentage, tone } of examples) {
 		const row = rows(page).filter({ has: page.getByRole('link', { name, exact: true }) });
 		const cost = row.getByRole('cell', { name: /€\/h$/ });
