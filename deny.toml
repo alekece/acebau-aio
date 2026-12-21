@@ -6,7 +6,10 @@ all-features = true
 
 [advisories]
 # Advisories to ignore, each with the reason, as `{ id = "RUSTSEC-YYYY-NNNN", reason = "..." }`.
-ignore = []
+ignore = [
+    # Remove this exception once updating the MCP dependencies drops chrono from the active dependency graph.
+    { id = "RUSTSEC-2026-0543", reason = "chrono is unmaintained. rmcp and rmcp-actix-web enable it by default, but Acebau never uses the optional timestamp." },
+]
 
 [licenses]
 # Permissive licenses compatible with the workspace's MIT license.
