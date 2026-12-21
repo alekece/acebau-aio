@@ -119,6 +119,68 @@ test('edits name and type on the file page and lists its uses', async ({ page, a
 	await expect(page).toHaveURL(new RegExp(`/components/pieces/${piece.id}$`));
 });
 
+test('can reselect the stored file type after a failed change', async ({ page, api }) => {
+	const id = await upload(api, 'socle.3mf', 'model-bytes');
+
+	await page.goto(`/files/${id}`);
+	const type = page.getByRole('combobox', { name: 'Type' });
+	await expect(type).toHaveText('Modèle 3D');
+	await page.route(`**/api/files/${id}`, (route) =>
+		route.request().method() === 'PATCH'
+			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
+			: route.fallback()
+	);
+
+	await type.click();
+	await page.getByRole('option', { name: 'Fichier', exact: true }).click();
+	await expect(
+		page.getByText("L'API ne peut pas répondre pour l'instant ; réessayez plus tard.")
+	).toBeVisible();
+
+	await type.click();
+	await page.getByRole('option', { name: 'Modèle 3D' }).click();
+	await expect(type).toHaveText('Modèle 3D');
+});
+
+test('saves the original file type when reselected during a pending change', async ({
+	page,
+	api
+}) => {
+	const id = await upload(api, 'socle.3mf', 'model-bytes');
+	const endpoint = `/api/files/${id}`;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+
+	await page.goto(`/files/${id}`);
+	const type = page.getByRole('combobox', { name: 'Type', exact: true });
+	await expect(type).toHaveText('Modèle 3D');
+	await page.route(
+		`**${endpoint}`,
+		async (route) => {
+			await held;
+			await route.continue();
+		},
+		{ times: 1 }
+	);
+	const started = page.waitForRequest(
+		(request) => request.method() === 'PATCH' && request.url().endsWith(endpoint)
+	);
+
+	await type.click();
+	await page.getByRole('option', { name: 'Fichier', exact: true }).click();
+	await started;
+	await type.click();
+	await page.getByRole('option', { name: 'Modèle 3D' }).click();
+	release();
+
+	await expect(page.getByLabel('Enregistré', { exact: true })).toBeVisible();
+	await expect(type).toHaveText('Modèle 3D');
+	const saved = created(
+		await api.GET('/api/files/{file_id}', { params: { path: { file_id: id } } })
+	);
+	expect(saved.file_type).toBe('model');
+});
+
 test('confirms deletion with the file uses and detaches them', async ({ page, api }) => {
 	const model = await upload(api, 'socle.3mf', 'shared-bytes');
 	await upload(api, 'socle-copie.3mf', 'shared-bytes');
@@ -148,6 +210,30 @@ test('confirms deletion with the file uses and detaches them', async ({ page, ap
 		})
 	);
 	expect(updated.current_version.file_id).toBeNull();
+});
+
+test('can reopen file deletion after a failed uses request', async ({ page, api }) => {
+	const id = await upload(api, 'notice.pdf', 'pdf-bytes');
+
+	await page.goto('/files');
+	await page.route(
+		`**/api/files/${id}/uses`,
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	const remove = rows(page).getByRole('button', { name: 'Supprimer' });
+	const confirmation = page.getByRole('alertdialog');
+
+	await remove.click();
+	await expect(
+		page.getByText("L'API ne peut pas répondre pour l'instant ; réessayez plus tard.")
+	).toBeVisible();
+	await expect(confirmation).toBeHidden();
+
+	await remove.click();
+	await expect(confirmation).toContainText('notice.pdf');
+	await expect(confirmation).toContainText('Aucune utilisation');
+	await expect(confirmation.getByRole('button', { name: 'Supprimer' })).toBeEnabled();
 });
 
 test('marks a file with missing content and disables editing on its page', async ({
@@ -346,4 +432,53 @@ test('picker filters by format, search and type, pins imports first, and support
 	await expect(pickerRows).toHaveCount(3);
 	await expect(picker).not.toContainText('gamma.png');
 	await expect(picker).not.toContainText('delta.pdf');
+});
+
+test('shows successful attachments when a later attachment fails', async ({ page, api }) => {
+	await upload(api, 'alpha.png', 'png-bytes');
+	const rejected = await upload(api, 'beta.pdf', 'pdf-bytes');
+	const environment = created(
+		await api.POST('/api/environments', {
+			body: { name: 'Atelier', electricity_price: '0.2', usage: '0.5', labour_rate: '20' }
+		})
+	);
+	const product = created(
+		await api.POST('/api/products', {
+			body: { category: { name: 'Lampe' }, collection: { name: 'Orbit' } }
+		})
+	);
+	const version = created(
+		await api.POST('/api/products/{product_id}/versions', {
+			params: { path: { product_id: product.id } },
+			body: { price: '120', labour_time: '1800', environment_id: environment.id }
+		})
+	);
+
+	await page.goto(`/products/${product.id}`);
+	await page.route(`**/api/products/${product.id}/versions/${version.id}/files`, (route) => {
+		const request = route.request();
+		if (request.method() !== 'POST') return route.fallback();
+		const body = request.postDataJSON() as components['schemas']['NewProductVersionFile'];
+		return body.file_id === rejected
+			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
+			: route.fallback();
+	});
+
+	const files = page
+		.locator('section')
+		.filter({ has: page.getByRole('heading', { name: 'Fichiers' }) });
+	const add = files.getByRole('button', { name: 'Ajouter un fichier' });
+	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	await add.click();
+	await picker.getByRole('row', { name: /alpha\.png/ }).click();
+	await picker.getByRole('row', { name: /beta\.pdf/ }).click();
+	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
+
+	await expect(files).toContainText('alpha.png');
+	await expect(files).not.toContainText('beta.pdf');
+
+	await add.click();
+	await expect(picker.locator('tbody tr')).toHaveCount(1);
+	await expect(picker).toContainText('beta.pdf');
+	await expect(picker).not.toContainText('alpha.png');
 });

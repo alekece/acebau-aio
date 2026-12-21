@@ -808,8 +808,11 @@
 		if (!picked.length || !current) return;
 
 		change(async (id) => {
-			for (const file of picked) await addVersionFile(id, current.id, file.id);
-			await refresh(id);
+			try {
+				for (const file of picked) await addVersionFile(id, current.id, file.id);
+			} finally {
+				await refresh(id);
+			}
 		}).catch(() => {});
 	}
 
