@@ -4,7 +4,7 @@ import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 import { display } from '#lib/display.svelte.js';
-import { exactly } from '#lib/format.js';
+import { euros, exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -78,7 +78,21 @@ export type Attribute = { id: number; name: string; values: Entry[] };
  * A variant's price and its packed dimensions and weight, as its form edits them in €, µm and g; an empty text stands
  * for none.
  */
-export type VariantForm = Record<'price' | 'length' | 'width' | 'height' | 'weight', string>;
+export type VariantForm = Record<'price' | 'length' | 'width' | 'height' | 'weight', string> & {
+	invalidPrice?: boolean;
+};
+
+/** The public price or range including VAT, rounded only for display. */
+export function publicPriceIncludingVat(price: string | VersionFigures['price'] | undefined) {
+	if (!price || display.vat_rate === undefined) return '—';
+	const factor = new Big(display.vat_rate).plus(1);
+	const euro = euros();
+	const amount = (ht: string) => exactly(euro, factor.times(ht));
+	if (typeof price === 'string') return amount(price);
+	const lowest = amount(price.lowest);
+	const highest = amount(price.highest);
+	return lowest === highest ? lowest : `${lowest} – ${highest}`;
+}
 
 /** An option of a version as a variant picks its value: its name and the values it uses, in their order. */
 export type VariantOption = { id: number; name: string; values: Entry[] };

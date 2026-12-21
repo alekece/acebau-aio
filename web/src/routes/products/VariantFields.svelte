@@ -8,7 +8,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { MICROMETRES_PER_MILLIMETRE } from '../machines/machines.js';
 
-	import type { ProductVariantValue, VariantForm, VariantOption } from './products.js';
+	import {
+		publicPriceIncludingVat,
+		type ProductVariantValue,
+		type VariantForm,
+		type VariantOption
+	} from './products.js';
 
 	let {
 		values = $bindable(),
@@ -86,16 +91,31 @@
 {/snippet}
 
 {#if part === 'main'}
-	<div class={['grid items-start gap-4', resellerPrice !== undefined && 'sm:grid-cols-2']}>
-		<Field.Field>
+	<div
+		class={[
+			'grid items-start gap-4',
+			resellerPrice !== undefined ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
+		]}
+	>
+		<Field.Field
+			oninput={(event: Event) => {
+				if (event.target instanceof HTMLInputElement)
+					form.invalidPrice = event.target.validity.badInput;
+			}}
+		>
 			<Field.Label for="variant-price">
-				{m.product_price()}
+				{m.product_public_price()}
 			</Field.Label>
 			<QuantityInput
 				id="variant-price"
 				bind:value={form.price}
 				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
 			/>
+			{#if form.invalidPrice}<Field.Error>{m.product_price_invalid()}</Field.Error>{/if}
+		</Field.Field>
+		<Field.Field>
+			<Field.Label for="variant-price-including-vat">{m.product_price_including_vat()}</Field.Label>
+			<ShownValue id="variant-price-including-vat" value={publicPriceIncludingVat(form.price)} />
 		</Field.Field>
 		{#if resellerPrice !== undefined}
 			<Field.Field>

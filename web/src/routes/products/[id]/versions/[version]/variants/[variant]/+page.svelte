@@ -361,7 +361,8 @@
 	}
 
 	/** Saves the field as it is when it is left. */
-	function saveField(field: keyof VariantForm) {
+	function saveField(field: (typeof FIELDS)[keyof typeof FIELDS]) {
+		if (field === 'price' && form.invalidPrice) return;
 		const value = form[field] ?? '';
 
 		if (!saved || (value === saved[field] && autosave.status !== 'saving')) return;

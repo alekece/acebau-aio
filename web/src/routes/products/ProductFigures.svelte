@@ -4,7 +4,12 @@
 	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { marginTarget, type VersionFigures, type VariantFigures } from './products.js';
+	import {
+		publicPriceIncludingVat,
+		marginTarget,
+		type VersionFigures,
+		type VariantFigures
+	} from './products.js';
 	import FigureValue from './FigureValue.svelte';
 
 	let { figures }: { figures: VersionFigures | VariantFigures } = $props();
@@ -44,6 +49,12 @@
 			value={figures.price}
 			unpriced={'unpriced_variants' in figures ? figures.unpriced_variants : 0}
 		/>
+		{#if 'active_variants' in figures && figures.price}
+			<span class="text-xs text-muted-foreground tabular-nums">
+				{m.product_price_including_vat()}
+				{publicPriceIncludingVat(figures.price)}
+			</span>
+		{/if}
 	</Figure>
 	<Figure label={m.figure_cost()}>
 		<FigureValue

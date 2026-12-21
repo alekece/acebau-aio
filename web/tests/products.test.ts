@@ -303,6 +303,15 @@ test('a blank variant price stays unset and zero is a price', async ({ page, api
 	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
 	const price = page.locator('#variant-price');
 	await expect(price).toHaveValue('');
+	const ttc = page.locator('#variant-price-including-vat');
+	await expect(ttc).toHaveAttribute('aria-readonly', 'true');
+	await expect(ttc).toHaveText('—');
+	await price.fill('16.625');
+	await expect(ttc).toHaveText('19,95 €');
+	await price.fill('16.6583333333');
+	await expect(ttc).toHaveText('19,99 €');
+	await price.clear();
+	await expect(ttc).toHaveText('—');
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-M-CA' })).toBeVisible();
 	await expect(
@@ -321,6 +330,7 @@ test('a blank variant price stays unset and zero is a price', async ({ page, api
 	await expect(reseller).toHaveText('0,00 €');
 	await page.reload();
 	await expect(price).toHaveValue('0');
+	await expect(ttc).toHaveText('0,00 €');
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('0,00 €');
 	await expect(block('Prix HT')).not.toContainText('sans prix');
@@ -330,6 +340,78 @@ test('a blank variant price stays unset and zero is a price', async ({ page, api
 	await expect(block('Prix HT')).not.toContainText('sans prix');
 	await page.goto('/products');
 	await expect(rows(page).first().getByRole('cell').nth(6)).toHaveText('—');
+});
+
+test('TTC follows the global VAT rate without changing the exact HT price', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café', '16.6583333333']]);
+	await page.goto('/products/1/versions/2/variants/1');
+	const ttc = page.getByRole('textbox', { name: 'Prix public TTC' });
+	await expect(ttc).toHaveText('19,99 €');
+	await page.locator('#variant-weight').fill('123');
+	await page.locator('#variant-weight').blur();
+	await expect
+		.poll(async () => (await variantsOf(api, 1, 2))[0])
+		.toMatchObject({ weight: '123', price: '16.6583333333' });
+	const ht = page.getByRole('spinbutton', { name: 'Prix public HT' });
+	await ht.fill('100');
+	await expect(ttc).toHaveText('120,00 €');
+	await ht.fill('90');
+	await expect(ttc).toHaveText('108,00 €');
+	const patch = page.waitForRequest(
+		(request) => request.method() === 'PATCH' && request.url().endsWith('/variants/1')
+	);
+	await ht.press('Tab');
+	expect((await patch).postDataJSON()).toEqual({ price: '90' });
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBe('90');
+	created(await api.PATCH('/api/settings', { body: { vat_rate: '0.1' } }));
+	await page.reload();
+	await expect(ht).toHaveValue('90');
+	await expect(ttc).toHaveText('99,00 €');
+	await ht.clear();
+	await expect(ttc).toHaveText('—');
+	await ht.press('Tab');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBeNull();
+});
+
+test('an unfinished public price blocks saving until it is corrected or cleared', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café', '100']]);
+	await page.goto('/products/1/versions/2/variants/1');
+	const ht = page.getByRole('spinbutton', { name: 'Prix public HT' });
+	await expect(ht).toHaveValue('100');
+	await ht.press('End');
+	await ht.press('e');
+	await ht.press('Tab');
+	await expect(page.getByText('Saisissez un nombre ou videz le champ du prix.')).toBeVisible();
+	await page.locator('#variant-weight').fill('123');
+	await page.locator('#variant-weight').blur();
+	await expect
+		.poll(async () => (await variantsOf(api, 1, 2))[0])
+		.toMatchObject({ weight: '123', price: '100' });
+	await ht.fill('120');
+	await ht.press('Tab');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBe('120');
+	await expect(page.locator('#variant-price-including-vat')).toHaveText('144,00 €');
+
+	await page.goto('/products/1');
+	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
+	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+	await pickValue(page, dialog, 'Taille', 'L');
+	await expect(create).toBeEnabled();
+	const draftPrice = dialog.locator('#variant-price');
+	await draftPrice.fill('100');
+	await draftPrice.press('End');
+	await draftPrice.press('e');
+	await draftPrice.press('Tab');
+	await expect(create).toBeDisabled();
+	await draftPrice.press('Backspace');
+	await expect(create).toBeEnabled();
 });
 
 test('a failed figures refresh does not lose a later edit back to the original pricing setting', async ({
@@ -1410,6 +1492,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
+	await expect(block('Prix HT')).toContainText('Prix public TTC 144,00 € – 189,00 €');
 	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
 	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
 	await expect(incomplete).toContainText('≥ 32,76 €');
@@ -1560,6 +1643,7 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	await pickValue(page, copy, 'Couleur', 'Blé');
 	await expect(copy.locator('#variant-sku')).toHaveText('NUV-LAM-L-BL');
 	await expect(copy.locator('#variant-price')).toHaveValue('189');
+	await expect(copy.locator('#variant-price-including-vat')).toHaveText('226,80 €');
 	await copy.locator('#variant-price').fill('220');
 	await expect(copy.getByLabel('Reprendre sa photo et ses caractéristiques')).toBeChecked();
 	await copy.getByRole('button', { name: 'Créer' }).click();

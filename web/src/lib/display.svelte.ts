@@ -14,7 +14,9 @@ export type Display = Pick<
 	| 'power_unit'
 	| 'duration_unit'
 > &
-	Partial<Pick<Settings, 'direct_target_margin' | 'reseller_target_margin' | 'shown_cost'>>;
+	Partial<
+		Pick<Settings, 'direct_target_margin' | 'reseller_target_margin' | 'shown_cost' | 'vat_rate'>
+	>;
 
 /** How lists, tables and quantity fields show, as the API stores it; the API's defaults until it is read. */
 export const display = $state<Display>({
@@ -37,6 +39,7 @@ function keep(settings: Settings) {
 	display.direct_target_margin = settings.direct_target_margin;
 	display.reseller_target_margin = settings.reseller_target_margin;
 	display.shown_cost = settings.shown_cost;
+	display.vat_rate = settings.vat_rate;
 }
 
 /** Reads the display settings from the API. */
