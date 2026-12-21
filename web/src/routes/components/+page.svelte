@@ -116,7 +116,7 @@
 	);
 	let draftInvalid = $state(false);
 	const ready = $derived.by(() => {
-		if (offerUnitMismatch || draftInvalid) return false;
+		if (offerUnitMismatch || (creating?.kind === 'suppliers' && draftInvalid)) return false;
 
 		if ('reference' in draft) return Boolean(draft.reference.trim());
 		if ('brand' in draft)
