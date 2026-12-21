@@ -131,12 +131,12 @@
 
 		if (!file || file.missing_content) return;
 
-		fileType = nextType;
-		if (nextType === file.file_type) return;
-
 		const currentId = file.id;
+		fileType = nextType;
 
 		void autosave.save(async () => {
+			if (file?.id === currentId && nextType === file.file_type) return;
+
 			const updated = await patchFile(currentId, { file_type: nextType });
 
 			if (file?.id !== currentId) return;

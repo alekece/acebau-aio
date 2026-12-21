@@ -142,6 +142,45 @@ test('can reselect the stored file type after a failed change', async ({ page, a
 	await expect(type).toHaveText('Modèle 3D');
 });
 
+test('saves the original file type when reselected during a pending change', async ({
+	page,
+	api
+}) => {
+	const id = await upload(api, 'socle.3mf', 'model-bytes');
+	const endpoint = `/api/files/${id}`;
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+
+	await page.goto(`/files/${id}`);
+	const type = page.getByRole('combobox', { name: 'Type', exact: true });
+	await expect(type).toHaveText('Modèle 3D');
+	await page.route(
+		`**${endpoint}`,
+		async (route) => {
+			await held;
+			await route.continue();
+		},
+		{ times: 1 }
+	);
+	const started = page.waitForRequest(
+		(request) => request.method() === 'PATCH' && request.url().endsWith(endpoint)
+	);
+
+	await type.click();
+	await page.getByRole('option', { name: 'Fichier', exact: true }).click();
+	await started;
+	await type.click();
+	await page.getByRole('option', { name: 'Modèle 3D' }).click();
+	release();
+
+	await expect(page.getByLabel('Enregistré', { exact: true })).toBeVisible();
+	await expect(type).toHaveText('Modèle 3D');
+	const saved = created(
+		await api.GET('/api/files/{file_id}', { params: { path: { file_id: id } } })
+	);
+	expect(saved.file_type).toBe('model');
+});
+
 test('confirms deletion with the file uses and detaches them', async ({ page, api }) => {
 	const model = await upload(api, 'socle.3mf', 'shared-bytes');
 	await upload(api, 'socle-copie.3mf', 'shared-bytes');
