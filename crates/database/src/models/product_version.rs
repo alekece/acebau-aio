@@ -613,7 +613,7 @@ mod tests {
                 v1.id,
                 NewProductVersionFile {
                     file_id: file_ids[1],
-                    file_type: ReferentialEntryRef::Name(name("Notice")),
+                    file_type: Some(ReferentialEntryRef::Name(name("Notice"))),
                 },
             ))
             .await

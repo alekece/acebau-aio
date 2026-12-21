@@ -404,7 +404,7 @@ test('creates Lampe Orbit with its model and notice, adds a version keeping them
 
 	expect(v2).toMatchObject({ number: 2, price: '157.5' });
 	expect(v2.model_file_id).toBe(v1.model_file_id);
-	expect(await filesOf(api, 1, v2.id)).toEqual([{ name: 'notice.pdf', type: 'Fichier' }]);
+	expect(await filesOf(api, 1, v2.id)).toEqual([{ name: 'notice.pdf', type: null }]);
 
 	await chooseVersion(page, 'v1');
 	await expect.poll(async () => (await currentVersionOf(api, 1))?.number).toBe(1);
@@ -511,6 +511,57 @@ test('a STEP model can be downloaded and replaced, but not previewed', async ({ 
 	expect(await fileText(api, model)).toBe('corrected');
 });
 
+test('attachments display the current type of their library files', async ({ page, api }) => {
+	await seedProducts(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
+	const version = (await currentVersionOf(api, 1))!;
+	const files = [
+		{ name: 'notice.pdf', content: 'notice', label: 'Fichier' },
+		{ name: 'visuel.png', content: 'image', label: 'Image' },
+		{ name: 'assemblage.3mf', content: SAMPLE, label: 'Modèle 3D' }
+	];
+	const ids: number[] = [];
+
+	for (const { name, content } of files) {
+		const id = await upload(api, name, content);
+
+		ids.push(id);
+		created(
+			await api.POST('/api/products/{product_id}/versions/{product_version_id}/files', {
+				params: { path: { product_id: 1, product_version_id: version.id } },
+				body: { file_id: id, file_type: { name: 'Documentation' } }
+			})
+		);
+	}
+
+	await page.goto('/products/1');
+	for (const { name, label } of files) {
+		const row = page.getByRole('row').filter({ hasText: name });
+
+		await expect(row.getByText(label, { exact: true })).toBeVisible();
+		await expect(row.getByText('Documentation')).toHaveCount(0);
+	}
+
+	created(
+		await api.PATCH('/api/files/{file_id}', {
+			params: { path: { file_id: ids[0] } },
+			body: { file_type: 'image' }
+		})
+	);
+	await page.reload();
+	await expect(
+		page.getByRole('row').filter({ hasText: 'notice.pdf' }).getByText('Image', { exact: true })
+	).toBeVisible();
+	expect((await filesOf(api, 1, version.id)).map(({ type }) => type)).toEqual([
+		'Documentation',
+		'Documentation',
+		'Documentation'
+	]);
+
+	await page.goto('/settings');
+	await expect(page.getByText('Collections', { exact: false }).first()).toBeVisible();
+	await expect(page.getByText('Types de fichier', { exact: true })).toHaveCount(0);
+});
+
 test('replaces and removes a file', async ({ page, api }) => {
 	await seedProducts(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
 
@@ -540,7 +591,7 @@ test('replaces and removes a file', async ({ page, api }) => {
 
 	const current = (await currentVersionOf(api, 1))!;
 
-	expect(await filesOf(api, 1, current.id)).toEqual([{ name: 'notice-v2.pdf', type: 'Fichier' }]);
+	expect(await filesOf(api, 1, current.id)).toEqual([{ name: 'notice-v2.pdf', type: null }]);
 });
 
 test('a new version can start from another price, without the files', async ({ page, api }) => {

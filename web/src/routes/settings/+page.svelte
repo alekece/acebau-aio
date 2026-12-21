@@ -108,12 +108,13 @@
 	/** The colour a value of a colour attribute shows until a shade is picked for it. */
 	const DEFAULT_COLOUR = 'rgb(200 200 200)';
 
-	const vocabularyLabels: Record<BuiltinReferential, () => string> = {
+	type VocabularyKind = Exclude<BuiltinReferential, 'file_type'>;
+
+	const vocabularyLabels: Record<VocabularyKind, () => string> = {
 		collection: m.settings_type_collection,
 		product_category: m.settings_type_product_category,
 		material_category: m.settings_type_material_category,
-		filament_kind: m.settings_type_filament_kind,
-		file_type: m.settings_type_file_kind
+		filament_kind: m.settings_type_filament_kind
 	};
 
 	const tab = new UrlTab({
@@ -133,7 +134,10 @@
 	// The built-in referentials make the vocabularies, those the user created the attributes.
 	const referentials = new ApiList(listReferentials);
 	const vocabularies = $derived(
-		referentials.items.filter((referential): referential is Builtin => 'builtin' in referential)
+		referentials.items.filter(
+			(referential): referential is Builtin & { builtin: VocabularyKind } =>
+				'builtin' in referential && referential.builtin !== 'file_type'
+		)
 	);
 	const attributes = $derived(
 		referentials.items.filter(

@@ -66,7 +66,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { fileContent, readFile, type StoredFile } from '../../components/pieces.js';
-	import type { LibraryEntry } from '#lib/files.js';
+	import { fileTypeLabel, type LibraryEntry } from '#lib/files.js';
 	import type { Environment } from '../../machines/machines.js';
 	import { addEntry, addReferential } from '../../settings/referentials.js';
 	import ProductFields from '../ProductFields.svelte';
@@ -80,7 +80,6 @@
 		copyVariant,
 		deleteOption,
 		deleteVariant,
-		DEFAULT_ATTACHMENT_TYPE,
 		entryName,
 		listAttributes,
 		listEnvironments,
@@ -109,7 +108,6 @@
 		type ProductVersion,
 		type ProductVersionOption,
 		type SkuPreview,
-		type VersionFile,
 		type Vocabularies
 	} from '../products.js';
 	import VariantFields from '../VariantFields.svelte';
@@ -139,7 +137,7 @@
 		current: ProductVersion | null;
 		figures: VersionFigures | null;
 		model?: StoredFile;
-		files: VersionFile[];
+		files: StoredFile[];
 		options: ProductVersionOption[];
 		variants: ProductVariant[];
 	};
@@ -151,7 +149,6 @@
 
 	const id = $derived(Number(page.params.id));
 	let shown = $state<ShownProduct>();
-	let vocabularies = $state<Vocabularies>({ categories: [], collections: [], fileTypes: [] });
 	let environments = $state<Environment[]>([]);
 	// The names the fields offer, which a name typed in them joins.
 	let names = $state<{ categories: string[]; collections: string[] }>({
@@ -201,7 +198,7 @@
 	let pickingModel = $state(false);
 	let pickingFiles = $state(false);
 	let pickingReplacement = $state(false);
-	let replacing = $state<VersionFile | null>(null);
+	let replacing = $state<StoredFile | null>(null);
 	let previewing = $state(false);
 	// What the variant dialog creates: a new variant, or a copy of its source.
 	let creating = $state<{ source?: ProductVariant } | null>(null);
@@ -267,7 +264,6 @@
 	}
 
 	function showVocabularies(read: Vocabularies) {
-		vocabularies = read;
 		names = {
 			categories: read.categories.map((entry) => entry.name),
 			collections: read.collections.map((entry) => entry.name)
@@ -726,7 +722,7 @@
 		}).catch(() => {});
 	}
 
-	/** Links `fileId` in place of the attachment being replaced, keeping its type. */
+	/** Links `fileId` in place of the previous attachment. */
 	function replaceVersionFile(fileId: number) {
 		const target = replacing;
 		const current = shown?.current;
@@ -820,7 +816,7 @@
 	}
 
 	/** Asks to remove the file from the current version. */
-	function askFileRemoval(file: VersionFile) {
+	function askFileRemoval(file: StoredFile) {
 		const current = shown?.current;
 
 		if (!current) return;
@@ -1019,7 +1015,6 @@
 						<Table.Root class="min-w-60 table-fixed">
 							<Table.Body>
 								{#each shown.files as file (file.id)}
-									{@const type = entryName(vocabularies.fileTypes, file.typeId)}
 									<Table.Row>
 										<Table.Cell>
 											<span class="flex min-w-0 flex-col gap-1">
@@ -1027,9 +1022,7 @@
 												<span
 													class="flex flex-wrap items-center gap-1 text-xs whitespace-normal text-muted-foreground"
 												>
-													{#if type && type !== DEFAULT_ATTACHMENT_TYPE}
-														<Badge variant="secondary">{type}</Badge>
-													{/if}
+													<Badge variant="secondary">{fileTypeLabel(file.file_type)}</Badge>
 													{m.piece_file_details({
 														size: fileSize(Number(file.size)),
 														date: day.format(new Date(file.added_at))
