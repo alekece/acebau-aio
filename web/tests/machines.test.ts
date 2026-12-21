@@ -297,6 +297,8 @@ test('requires an environment to create a machine even when the other fields are
 	await page.getByRole('button', { name: 'Nouvelle machine' }).click();
 
 	const dialog = page.getByRole('dialog');
+	await dialog.locator('#machine-model').click();
+	await page.getByRole('option', { name: 'Bolt Lab P200' }).click();
 	await expect(dialog.locator('#machine-model')).toHaveText('Bolt Lab P200');
 	await expect(dialog.locator('#machine-environment')).toHaveText('');
 	await dialog.locator('#machine-name').fill('Basil');
