@@ -502,7 +502,11 @@
 
 <div class="flex flex-col gap-4 p-6">
 	{#if autosave.status === 'failed'}
-		<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
+		<p class="text-sm text-destructive">
+			{tab.current === 'products' && autosave.error instanceof ApiError && autosave.error.code
+				? ApiError.message(autosave.error)
+				: m.autosave_failed_hint()}
+		</p>
 	{/if}
 
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
@@ -709,6 +713,16 @@
 							</Field.Field>
 						</div>
 					</Section>
+					<Section title={m.settings_vat()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+							{@render rate(
+								'vat-rate',
+								m.settings_vat_rate(),
+								m.settings_vat_rate_hint(),
+								'vat_rate'
+							)}
+						</div>
+					</Section>
 				{/if}
 			</Tabs.Content>
 
@@ -825,7 +839,12 @@
 	</Tabs.Root>
 </div>
 
-{#snippet rate(id: string, label: string, hint: string, key: 'loss_rate' | 'overhead_rate')}
+{#snippet rate(
+	id: string,
+	label: string,
+	hint: string,
+	key: 'loss_rate' | 'overhead_rate' | 'vat_rate'
+)}
 	<Field.Field data-saved-alone onchange={() => saveSettings({ [key]: settings![key] })}>
 		<Field.Label for={id} {hint}>{label}</Field.Label>
 		<QuantityInput {id} bind:value={settings![key]} units={[{ label: '%', factor: 0.01 }]} />

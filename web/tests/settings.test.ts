@@ -898,6 +898,61 @@ test('keeps the products settings in the API and shows the SKU the pattern makes
 	await expect(page.locator('#loss-rate')).toHaveValue('8');
 });
 
+test('saves the global VAT rate without changing HT prices or margins', async ({ page, api }) => {
+	const environment = created(await api.POST('/api/environments', { body: workshop }));
+	const product = created(
+		await api.POST('/api/products', {
+			body: { category: { name: 'Lampe' }, collection: { name: 'Orbita' }, name: 'Lupa' }
+		})
+	);
+	const version = created(
+		await api.POST('/api/products/{product_id}/versions', {
+			params: { path: { product_id: product.id } },
+			body: { reseller_divider: '2', labour_time: '1800', environment_id: environment.id }
+		})
+	);
+	const path = { product_id: product.id, product_version_id: version.id };
+	const variant = created(
+		await api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
+			params: { path },
+			body: { values: [], price: '100' }
+		})
+	);
+	const figures = async () =>
+		created(
+			await api.GET(
+				'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures',
+				{ params: { path: { ...path, product_variant_id: variant.id } } }
+			)
+		);
+	const before = await figures();
+	expect(before).toMatchObject({ price: '100', reseller_price: '50' });
+
+	await page.goto('/settings?tab=products');
+	const vat = page.getByRole('spinbutton', { name: 'Taux de TVA' });
+	await expect(vat).toHaveValue('20');
+
+	await vat.fill('101');
+	await vat.blur();
+	await expect(
+		page.getByText('Une valeur est manquante ou invalide', { exact: false })
+	).toBeVisible();
+	expect((await readSettings(api)).vat_rate).toBe('0.2');
+
+	await vat.fill('10');
+	await vat.blur();
+	await expect.poll(async () => (await readSettings(api)).vat_rate).toBe('0.1');
+	await page.reload();
+	await expect(vat).toHaveValue('10');
+
+	expect(await figures()).toMatchObject({
+		price: before.price,
+		reseller_price: before.reseller_price,
+		direct_margin: before.direct_margin,
+		reseller_margin: before.reseller_margin
+	});
+});
+
 test('shows no SKU example without a variant in the catalogue', async ({ page }) => {
 	await page.goto('/settings?tab=products');
 
