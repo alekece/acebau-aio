@@ -325,7 +325,7 @@ its own page under it.
   another one's recipe; a copy takes, unless unticked, the recipe, characteristics and any explicit price of its source.
   A copied variant links the same photo as its source.
 - On the variant page, **Prix HT** sets an explicit price for that variant. Clearing it restores inheritance.
-  Beside it, **Prix revendeur HT** shows the variant's reseller price from the API in grey and read-only.
+  **Prix revendeur HT** shows the variant's read-only reseller price from the API.
   A separate action, « Modifier le prix par défaut de la version », changes that version's default.
   A new default applies to every variant that inherits it. Explicit prices stay fixed, even if they equal the default.
 - Its page shows its price (the reseller price on hover), its manufacturing cost (split on hover between printing,
