@@ -299,6 +299,8 @@
 	"attached_none": "No machine yet",
 	"attached_loading": "Reading the machines…",
 	"duplicate_description": "A prefilled copy, to adjust before creating it.",
+	"duplicate_offers": "Duplicate offers",
+	"duplicate_offers_unit": "Keep the source material’s unit to duplicate its offers.",
 	"row_confirm": "Confirm the line",
 	"nav_settings": "Settings",
 	"settings_title": "Settings",

@@ -453,7 +453,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewFilament"
+                "$ref": "#/components/schemas/CreateFilamentRequest"
               }
             }
           },
@@ -466,6 +466,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/FilamentResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No filament has the given offer source identifier (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
@@ -2335,7 +2345,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewMaterial"
+                "$ref": "#/components/schemas/CreateMaterialRequest"
               }
             }
           },
@@ -2352,6 +2362,16 @@
               }
             }
           },
+          "404": {
+            "description": "No material has the given offer source identifier (`not_found`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "409": {
             "description": "Another material has this name",
             "content": {
@@ -2363,7 +2383,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)",
+            "description": "The body is malformed, a value breaks a rule, such as an unknown unit or kind, the source uses another unit (`invalid_input`), or the category is no material category (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -7925,6 +7945,54 @@
             "description": "The whole cost, the sum of the four parts."
           }
         }
+      },
+      "CreateFilamentRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NewFilament"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "copy_offers_from": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FilamentId",
+                    "description": "The filament whose current offers the new filament takes."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The fields of a new filament, with an optional source for its supplier offers."
+      },
+      "CreateMaterialRequest": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NewMaterial"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "copy_offers_from": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/MaterialId",
+                    "description": "The material whose current offers the new material takes."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The fields of a new material, with an optional source for its supplier offers."
       },
       "DataSize": {
         "type": "string",

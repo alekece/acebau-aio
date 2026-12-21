@@ -299,6 +299,8 @@
 	"attached_none": "Aucune machine pour l'instant",
 	"attached_loading": "Lecture des machines…",
 	"duplicate_description": "Une copie pré-remplie, à ajuster avant de la créer.",
+	"duplicate_offers": "Dupliquer les offres",
+	"duplicate_offers_unit": "Conservez l’unité du matériau d’origine pour dupliquer ses offres.",
 	"row_confirm": "Valider la ligne",
 	"nav_settings": "Paramètres",
 	"settings_title": "Paramètres",
