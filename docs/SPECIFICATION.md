@@ -46,8 +46,7 @@ Every screen follows the same rules, so what is learnt on one works on the other
   menu on a small one. Every button showing only an icon shows its label on hover; a chevron folding rows away does
   not need one.
 - **Creating.** A button at the top right of a list or section opens a dialog asking for the essential fields,
-  then the new item's page opens to fill in the rest. Duplicating opens the same dialog filled with a copy, named
-  with « (copie) »; nothing exists until it is confirmed.
+  then the new item's page opens to fill in the rest.
 - **Deleting.** A deletion, from a list or from a table inside a page, asks for confirmation first and is permanent.
   What is part of the item, such as a version's variants or a material's offers, is deleted with it. What needs it, such
   as a machine its environment, is deleted too, and what only uses it, such as a material its category, loses the value.

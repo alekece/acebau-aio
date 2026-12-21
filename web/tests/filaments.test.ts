@@ -256,25 +256,26 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 
 	const copyDialog = page.getByRole('dialog', { name: 'Dupliquer' });
 
-	await expect(copyDialog.locator('#filament-colour')).toHaveText('Sable (copie)');
+	await expect(copyDialog.locator('#filament-colour')).toHaveText('Sable');
 	await expect(copyDialog.locator('#filament-kind')).toHaveText('PLA Bois');
+	await choose(page, '#filament-brand', 'Marque Delta');
 	await copyDialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/filaments\/3$/);
 	expect(await filament(api, 3)).toMatchObject({
-		colour: 'Sable (copie)',
+		colour: 'Sable',
 		note: 'Bobine en carton'
 	});
 
 	await page.getByRole('link', { name: 'Filaments' }).click();
 
-	const copy = rows(page).filter({ hasText: '(copie)' });
+	const copy = rows(page).filter({ hasText: 'Marque Delta' });
 
 	await copy.getByRole('button', { name: 'Supprimer' }).click();
 
 	const confirmation = page.getByRole('alertdialog');
 
-	await expect(confirmation).toContainText('Marque Gamma PLA Bois Sable (copie)');
+	await expect(confirmation).toContainText('Marque Delta PLA Bois Sable');
 	await expect(confirmation).toContainText('La suppression est définitive.');
 	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
 
@@ -379,22 +380,38 @@ test('edits a filament offer in place and asks before removing it', async ({ pag
 	expect(await filament(api, 1)).toMatchObject({ best_price: '12.5', offer_count: 1 });
 });
 
-test('says why a filament request failed from its error code', async ({ page, api }) => {
-	await seedFilaments(api, [cafe]);
+test('keeps the colour and diagonal shade when duplicating a filament', async ({ page, api }) => {
+	const shade = 'linear-gradient(to bottom right, #6f4e37, #ffffff)';
+	await seedFilaments(api, [{ ...cafe, shade }]);
 
 	await page.goto(LIST);
 	await expect(rows(page).first()).toContainText('PLA Matte');
 	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
-	await choose(page, '#filament-colour', 'Café');
 
 	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
 
+	await expect(dialog.locator('#filament-colour')).toHaveText(cafe.colour);
+	await expect(dialog.getByLabel('Aspect de Teinte')).toHaveText('Dégradé diagonal');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
-	await expect(page.getByText('Ce nom est déjà utilisé ; choisissez-en un autre.')).toBeVisible();
-	await expect(dialog).toBeVisible();
+	const conflict = dialog.getByRole('alert');
+	await expect(conflict).toHaveText(
+		'Un filament existe déjà avec cette marque, ce type et cette couleur.'
+	);
 	expect(await filaments(api)).toHaveLength(1);
 
+	await choose(page, '#filament-brand', 'Marque Beta');
+	await expect(conflict).toHaveCount(0);
+	await dialog.getByRole('button', { name: 'Créer' }).click();
+
+	await expect(page.getByRole('heading', { name: 'Marque Beta PLA Matte Café' })).toBeVisible();
+	expect(await filaments(api)).toMatchObject([
+		{ brand: cafe.brand, colour: cafe.colour, shade },
+		{ brand: 'Marque Beta', colour: cafe.colour, shade }
+	]);
+});
+
+test('says when a filament no longer exists', async ({ page }) => {
 	await page.goto('/components/filaments/9');
 	await expect(page.getByText("Cet élément n'existe plus.")).toBeVisible();
 });
@@ -443,18 +460,19 @@ test('duplicates a filament with or without its supplier offers', async ({ page,
 	const original = await filamentOffers(api, 1);
 
 	await page.goto(LIST);
-	const source = rows(page).filter({ hasText: cafe.colour, hasNotText: '(copie)' });
+	const source = rows(page).filter({ hasText: cafe.brand });
 	await source.getByRole('button', { name: 'Dupliquer' }).click();
 	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
 	const checkbox = dialog.getByRole('checkbox', { name: 'Dupliquer les offres' });
 	await expect(checkbox).not.toBeChecked();
+	await choose(page, '#filament-brand', 'Marque Beta');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page).toHaveURL(/\/components\/filaments\/2$/);
 	expect(await filamentOffers(api, 2)).toEqual([]);
 
 	await page.getByRole('link', { name: 'Filaments' }).click();
 	await source.getByRole('button', { name: 'Dupliquer' }).click();
-	await choose(page, '#filament-colour', 'Copy with offers');
+	await choose(page, '#filament-brand', 'Marque Gamma');
 	await checkbox.click();
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 	await expect(page).toHaveURL(/\/components\/filaments\/3$/);

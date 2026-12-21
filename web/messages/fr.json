@@ -108,6 +108,7 @@
 	"filament_brand": "Marque",
 	"filament_type": "Type",
 	"filament_color": "Couleur",
+	"filament_taken": "Un filament existe déjà avec cette marque, ce type et cette couleur.",
 	"filament_price": "Prix au kg",
 	"offers": "Offres",
 	"offer_add": "Nouvelle offre",
