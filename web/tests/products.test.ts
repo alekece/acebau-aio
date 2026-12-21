@@ -2107,3 +2107,31 @@ test('a new variant can start from another recipe, and a copy takes its recipe u
 	await expect(page.getByText("Rien pour l'instant")).toBeVisible();
 	expect(await recipeOf(api, 4)).toEqual([]);
 });
+
+test('keeps products, material offers and variant forms within the viewport', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café']]);
+
+	async function checkWidths() {
+		for (const width of [1440, 1280, 1024]) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect(page.locator('html'), page.url()).toHaveJSProperty('scrollWidth', width);
+		}
+	}
+
+	await page.goto('/products');
+	await expect(page.getByRole('row').filter({ hasText: 'Nuvo' })).toBeVisible();
+	await checkWidths();
+	await expect(page.getByRole('button', { name: 'Nouveau produit' })).toBeInViewport({ ratio: 1 });
+
+	await page.goto('/components/materials/1');
+	await page.getByRole('button', { name: 'Nouvelle offre' }).click();
+	await expect(page.locator('#offer-new-price')).toBeVisible();
+	await checkWidths();
+
+	await page.goto('/products/1/versions/2/variants/1');
+	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Sable');
+	await checkWidths();
+});
