@@ -8,7 +8,7 @@ use num_rational::BigRational;
 use num_traits::Zero;
 
 use crate::{
-    Decimal, Energy, Metric, Power, Ratio, Scalar, Time, TimeUnit, Unit,
+    Decimal, Energy, Metric, Power, Price, Ratio, Scalar, Time, TimeUnit, Unit,
     rational::{InexactError, ToDecimal, ToRational},
 };
 
@@ -49,6 +49,17 @@ impl<Q> Exact<Q> {
         }
 
         Ok(self.value / divisor)
+    }
+}
+
+impl Exact<Price> {
+    /// The smallest whole number of cents covering this amount, or an error if it cannot fit in a decimal.
+    pub fn ceil_to_cent(self) -> Result<Price, InexactError> {
+        let hundred = Decimal::ONE_HUNDRED.to_rational();
+
+        ((self.value * &hundred).ceil() / hundred)
+            .to_decimal()
+            .map(Price::from_euros)
     }
 }
 
@@ -158,6 +169,21 @@ mod tests {
     use crate::{
         Period, PeriodUnit, Price, PricePerEnergy, PricePerPeriod, PricePerTime, PriceUnit, TimePerPeriod, TimeUnit,
     };
+
+    #[test]
+    fn rounding_up_to_a_cent_keeps_fractions_beyond_decimal_precision() {
+        let extra = Exact::from(Price::from_euros(1))
+            .checked_divided_by(dec!(300000000000))
+            .unwrap();
+
+        let amount = Exact::from(Price::from_euros(dec!(1.23)));
+
+        assert_eq!(
+            (amount.clone() + extra.clone()).ceil_to_cent(),
+            Ok(Price::from_euros(dec!(1.24)))
+        );
+        assert_eq!((amount - extra).ceil_to_cent(), Ok(Price::from_euros(dec!(1.23))));
+    }
 
     #[test]
     fn a_quantity_divided_by_a_number_stays_exact() {

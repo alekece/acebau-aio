@@ -11,7 +11,7 @@ use acebau_unit::{Decimal, Exact, InexactError, Length, Mass, Price, PricePerTim
 use serde::Serialize;
 
 use crate::{
-    Connection, Error, Handle, IsolationLevel, Record, View,
+    Connection, Error, Expanded, Handle, IsolationLevel, Record, View,
     handle::AsView,
     models::{
         EnvironmentId, Filament, FilamentId, Machine, MachineFilter, MachineModelId, MachineState, Material,
@@ -20,6 +20,7 @@ use crate::{
         Settings, ShownCost, UnitPrice,
     },
     types::{NonNegative, Rating},
+    views::SuggestedPrice,
 };
 
 /// What a recipe line costs, exactly, or why it has no cost.
@@ -322,6 +323,14 @@ impl CostBasis {
         }
     }
 
+    fn line_cost(&self, element: &RecipeElement, environment_id: Option<EnvironmentId>) -> ExactLineCost {
+        let cost = self.element_cost(element, environment_id)?;
+
+        cost.clone().carried().map_err(|_| MissingCost::TooLarge)?;
+
+        Ok(cost)
+    }
+
     /// What each line of `variant`'s recipe costs, or why it has no cost, in the recipe's order. A line too large for a
     /// decimal has no cost.
     fn line_costs<'a>(
@@ -333,13 +342,9 @@ impl CostBasis {
             .get(&variant.product_version_id)
             .map(|production| production.environment_id);
 
-        self.recipe(variant).iter().map(move |line| {
-            let cost = self
-                .element_cost(&line.element, environment_id)
-                .and_then(|cost| cost.clone().carried().map(|_| cost).map_err(|_| MissingCost::TooLarge));
-
-            (line, cost)
-        })
+        self.recipe(variant)
+            .iter()
+            .map(move |line| (line, self.line_cost(&line.element, environment_id)))
     }
 
     /// How many lines of `variant`'s recipe have no cost.
@@ -441,6 +446,52 @@ impl<C: Connection> View<ProductVariantCost> for C {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
+    /// The suggested public price for a new variant, with the given starting recipe or labour alone.
+    /// Fails with [`Error::NotFound`] for an unknown recipe source. Read the version in the same snapshot.
+    pub async fn preview_suggested_price(
+        mut self,
+        version: &Expanded<ProductVersion>,
+        copy_recipe_from: Option<ProductVariantId>,
+        price: Option<NonNegative<Price>>,
+    ) -> Result<SuggestedPrice, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let settings = transaction.singleton::<Settings>().fetch().await?;
+        let mut total = version.labour_cost();
+
+        if let Some(source) = copy_recipe_from {
+            transaction.repository::<ProductVariant>().ensure_exists(source).await?;
+
+            let lines = transaction
+                .repository::<RecipeLine>()
+                .find(RecipeLineFilter::from_product_variant(source))
+                .await?;
+
+            let elements: Vec<_> = lines.iter().map(|line| line.element).collect();
+
+            let basis = transaction
+                .view::<ProductVariantCost>()
+                .basis_for(&elements, &settings)
+                .await?;
+
+            for element in elements {
+                let Ok(cost) = basis.line_cost(&element, Some(version.entity.environment_id)) else {
+                    return Ok(SuggestedPrice::MissingCost);
+                };
+
+                total = total + cost.shown(settings.shown_cost);
+            }
+        }
+
+        transaction.commit().await?;
+
+        Ok(SuggestedPrice::new(
+            total,
+            version.entity.reseller_divider,
+            &settings,
+            price.map(|price| *price),
+        ))
+    }
+
     /// What `element` would cost in `environment_id`, using the settings, machines and offers from one snapshot.
     pub async fn preview(
         mut self,

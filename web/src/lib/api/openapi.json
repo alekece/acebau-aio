@@ -5465,6 +5465,87 @@
         }
       }
     },
+    "/api/products/{product_id}/versions/{product_version_id}/suggested-price-preview": {
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Suggests a public price excluding VAT for a starting recipe without saving a variant.\nSupply one proposed public price to see its difference from the suggestion.",
+        "operationId": "preview_suggested_price",
+        "parameters": [
+          {
+            "name": "product_id",
+            "in": "path",
+            "description": "The product's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "product_version_id",
+            "in": "path",
+            "description": "The version's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVersionId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartingRecipe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The suggested price or why it is unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SuggestedPrice"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown version for this product or unknown recipe source",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid recipe source identifier or public price",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}/versions/{product_version_id}/variants": {
       "get": {
         "tags": [
@@ -7899,6 +7980,15 @@
   },
   "components": {
     "schemas": {
+      "BindingTarget": {
+        "type": "string",
+        "description": "The margin target requiring the higher public price before rounding.",
+        "enum": [
+          "direct",
+          "reseller",
+          "both"
+        ]
+      },
       "BuiltinReferential": {
         "type": "string",
         "description": "A referential the application defines; there is no other.",
@@ -10915,6 +11005,7 @@
         "description": "What a variant sells for and the margins it leaves, excluding VAT.",
         "required": [
           "product_variant_id",
+          "suggested_price",
           "price",
           "reseller_price",
           "manufacturing_cost",
@@ -10985,6 +11076,9 @@
                 "type": "null"
               }
             ]
+          },
+          "suggested_price": {
+            "$ref": "#/components/schemas/SuggestedPrice"
           },
           "unpriced_lines": {
             "type": "integer",
@@ -12360,6 +12454,115 @@
             ]
           }
         }
+      },
+      "StartingRecipe": {
+        "type": "object",
+        "description": "A starting recipe and an optional public price excluding VAT.",
+        "properties": {
+          "copy_recipe_from": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ProductVariantId",
+                "description": "The variant whose recipe to copy. Omit for an empty recipe."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SuggestedPrice": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "price",
+              "binding_target",
+              "delta",
+              "status"
+            ],
+            "properties": {
+              "binding_target": {
+                "$ref": "#/components/schemas/BindingTarget"
+              },
+              "delta": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Price",
+                    "description": "Current public price excluding VAT less the suggestion. Absent without a price or outside decimal range."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "price": {
+                "$ref": "#/components/schemas/Price"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "available"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "missing_cost"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "unattainable"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "too_large"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "The lowest positive public price excluding VAT meeting both margin targets, or why none is available."
       },
       "Supplier": {
         "type": "object",
