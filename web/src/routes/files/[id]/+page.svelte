@@ -129,11 +129,12 @@
 	function saveType(next: string) {
 		const nextType = next as FileType;
 
-		if (!file || file.missing_content || nextType === file.file_type) return;
-
-		const currentId = file.id;
+		if (!file || file.missing_content) return;
 
 		fileType = nextType;
+		if (nextType === file.file_type) return;
+
+		const currentId = file.id;
 
 		void autosave.save(async () => {
 			const updated = await patchFile(currentId, { file_type: nextType });

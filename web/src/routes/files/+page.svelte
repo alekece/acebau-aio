@@ -106,8 +106,8 @@
 				if (read !== useReads) return;
 
 				toast.error(ApiError.message(error));
+				deleting = false;
 				if (error instanceof ApiError && error.code === 'not_found') {
-					deleting = false;
 					void reload();
 				}
 			}
