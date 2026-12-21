@@ -1,10 +1,10 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Material, MaterialCategories, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial, NewOffer,
-        Offer, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
+        Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
         ReferentialEntryRefSchema,
     },
     types::NonBlank,
@@ -127,7 +127,9 @@ pub async fn create_material(
 
             let source_material = transaction.repository::<Material>().fetch_by_id(source).await?;
 
-            request.material.unit.validate_offer_unit(source_material.unit)?;
+            if source_material.unit != request.material.unit {
+                return Err(Error::from(OfferError::DifferentMaterialUnit).into());
+            }
 
             let created = transaction.repository::<Material>().insert(&request.material).await?;
 

@@ -159,7 +159,7 @@ pub async fn create_filament(
         Some(source) => {
             let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-            transaction.repository::<Filament>().fetch_by_id(source).await?;
+            transaction.repository::<Filament>().ensure_exists(source).await?;
 
             let created = transaction.repository::<Filament>().insert(&request.filament).await?;
 
