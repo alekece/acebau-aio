@@ -51,26 +51,23 @@
 
 	let priceError = $state('');
 
-	async function editPrice(field: 'price' | 'price_including_vat', amount?: string | null) {
-		const other = field === 'price' ? 'price_including_vat' : 'price';
+	async function editPrice(event: Event) {
+		if (!(event.target instanceof HTMLInputElement)) return;
 		priceError = '';
-		form[field] = amount ?? null;
-		form[other] = null;
-		form.editedPrice = { [field]: form[field] };
+		form.price = null;
+		form.invalidPrice = event.target.validity.badInput;
+		form.editedPrice = form.invalidPrice
+			? undefined
+			: { price_including_vat: form.price_including_vat ?? null };
 		const edit = form.editedPrice;
-		if (amount == null) return;
+		if (edit?.price_including_vat == null) return;
 
 		try {
 			const preview = await previewPrice(edit);
-			if (form.editedPrice === edit) form[other] = preview[other];
+			if (form.editedPrice === edit) form.price = preview.price;
 		} catch (error) {
 			if (form.editedPrice === edit) priceError = ApiError.message(error);
 		}
-	}
-
-	function checkPriceInput(event: Event & { currentTarget: HTMLDivElement }) {
-		form.invalidPrice = event.currentTarget.querySelector('input:invalid') !== null;
-		if (form.invalidPrice) form.editedPrice = undefined;
 	}
 
 	function valueOf(option: VariantOption) {
@@ -117,30 +114,26 @@
 
 {#if part === 'main'}
 	<div
-		oninput={checkPriceInput}
+		oninput={editPrice}
 		class={[
 			'grid items-start gap-4',
 			resellerPrice !== undefined ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
 		]}
 	>
 		<Field.Field>
-			<Field.Label for="variant-price">
-				{m.product_price()}
-			</Field.Label>
-			<QuantityInput
-				id="variant-price"
-				bind:value={() => form.price, (value) => void editPrice('price', value)}
-				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-			/>
-		</Field.Field>
-		<Field.Field>
 			<Field.Label for="variant-price-including-vat">{m.product_price_including_vat()}</Field.Label>
 			<QuantityInput
 				id="variant-price-including-vat"
-				bind:value={
-					() => form.price_including_vat, (value) => void editPrice('price_including_vat', value)
-				}
+				bind:value={form.price_including_vat}
+				fractionDigits={2}
 				units={[{ label: m.unit_including_vat(), factor: 1 }]}
+			/>
+		</Field.Field>
+		<Field.Field>
+			<Field.Label for="variant-price">{m.product_price()}</Field.Label>
+			<ShownValue
+				id="variant-price"
+				value={form.price === null ? '—' : exactly(euro, form.price)}
 			/>
 		</Field.Field>
 		{#if resellerPrice !== undefined}

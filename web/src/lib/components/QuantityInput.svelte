@@ -18,6 +18,7 @@
 		id,
 		value = $bindable(),
 		units,
+		fractionDigits,
 		required = false,
 		label,
 		preferred
@@ -28,6 +29,8 @@
 		value?: string | null;
 		/** The units the quantity can be shown in; with a single one, the unit cannot change. */
 		units: readonly Unit[];
+		/** A fixed number of decimal places for display outside editing, without changing the exact value. */
+		fractionDigits?: number;
 		/** Names the field when no visible label does, such as in a table under its column's header. */
 		label?: string;
 		/** The name of the unit the field opens in, when it is among `units`; otherwise it opens in the first one. */
@@ -36,8 +39,6 @@
 
 	/** Decimals for display, rounded once to the digits shown. */
 	const Displayed = Big();
-
-	Displayed.DP = 6;
 
 	let field = $state<HTMLInputElement | null>(null);
 	let selected = $state(
@@ -64,16 +65,16 @@
 	}
 
 	/** Shows the quantity in the selected unit, rounded for display only. */
-	function show(quantity: string) {
-		return new Displayed(quantity).div(unit.factor).toFixed();
+	function show() {
+		if (!field) return;
+		Displayed.DP = fractionDigits ?? 6;
+		text = value ? new Displayed(value).div(unit.factor).toFixed(fractionDigits) : '';
+		field.value = text;
 	}
 
 	// Rewrites the field only when it no longer matches the quantity, so typing, even unfinished, is never reformatted.
 	$effect(() => {
-		if (!field || parse(text) === (value ?? undefined)) return;
-
-		text = value == null || value === '' ? '' : show(value);
-		field.value = text;
+		if (field && parse(text) !== (value ?? undefined)) show();
 	});
 </script>
 
@@ -86,6 +87,9 @@
 		step="any"
 		class="[appearance:textfield] tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 		bind:ref={field}
+		onblur={() => {
+			if (fractionDigits !== undefined && value) show();
+		}}
 		oninput={() => {
 			text = field?.value ?? '';
 			value = parse(text);

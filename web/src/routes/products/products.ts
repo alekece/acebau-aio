@@ -77,8 +77,8 @@ export type Attribute = { id: number; name: string; values: Entry[] };
 /** A variant's public prices, packed dimensions and weight in €, µm and g. */
 export type VariantForm = Record<'length' | 'width' | 'height' | 'weight', string> &
 	components['schemas']['PublicPrice'] & {
-		/** Only the typed amount goes back to the API. */
-		editedPrice?: components['schemas']['PriceInput'];
+		/** Only an explicit TTC edit replaces the exact price. */
+		editedPrice?: Pick<components['schemas']['PriceInput'], 'price_including_vat'>;
 		/** A price field contains text that cannot be read as a number. */
 		invalidPrice?: boolean;
 	};

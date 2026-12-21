@@ -125,7 +125,6 @@
 
 	/** The fields of the form, by the identifier of their input. */
 	const FIELDS = {
-		'variant-price': 'price',
 		'variant-price-including-vat': 'price_including_vat',
 		'variant-length': 'length',
 		'variant-width': 'width',
@@ -369,9 +368,9 @@
 
 	/** Saves the field as it is when it is left. */
 	function saveField(field: (typeof FIELDS)[keyof typeof FIELDS]) {
-		if (field === 'price' || field === 'price_including_vat') {
+		if (field === 'price_including_vat') {
 			const edit = form.editedPrice;
-			if (edit && field in edit) void change(() => edit);
+			if (edit) void change(() => edit);
 			return;
 		}
 		const value = form[field] ?? '';
