@@ -5,6 +5,7 @@
 	let { class: className, children }: { class?: string; children: Snippet } = $props();
 </script>
 
-<div data-slot="dialog-body" class={cn('-m-1 overflow-y-auto p-1', className)}>
+<!-- Leave room for controls whose hit areas extend beyond their visible bounds. -->
+<div data-slot="dialog-body" class={cn('-mx-3 -my-2 overflow-y-auto px-3 py-2', className)}>
 	{@render children()}
 </div>

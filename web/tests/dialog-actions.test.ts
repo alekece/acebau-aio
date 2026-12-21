@@ -1,4 +1,36 @@
+import { created } from './seed.js';
 import { expect, test } from './services.js';
+
+for (const height of [900, 768]) {
+	test(`fits component duplication forms at 1440 × ${height}`, async ({ page, api }) => {
+		await page.setViewportSize({ width: 1440, height });
+		created(await api.POST('/api/printed-pieces', { body: { reference: 'ORBIT-TIGE' } }));
+		created(await api.POST('/api/materials', { body: { name: 'Douille E14', unit: 'piece' } }));
+		created(
+			await api.POST('/api/filaments', {
+				body: {
+					brand: 'Marque Alpha',
+					kind: { name: 'PLA Matte' },
+					colour: 'Café',
+					shade: '#6f4e37'
+				}
+			})
+		);
+
+		for (const tab of ['pieces', 'materials', 'filaments']) {
+			await test.step(tab, async () => {
+				await page.goto(`/components?tab=${tab}`);
+				await page.getByRole('tabpanel').getByRole('button', { name: 'Dupliquer' }).click();
+
+				const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
+				const body = dialog.locator('[data-slot=dialog-body]');
+				expect.soft(await body.evaluate((el) => el.scrollHeight - el.clientHeight)).toBe(0);
+				await expect(dialog.getByRole('button', { name: 'Créer' })).toBeInViewport({ ratio: 1 });
+				await dialog.getByRole('button', { name: 'Annuler' }).click();
+			});
+		}
+	});
+}
 
 test('keeps supplier actions visible while keyboard and pointer scroll the fields', async ({
 	page
