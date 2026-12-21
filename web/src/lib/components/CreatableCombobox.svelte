@@ -7,6 +7,7 @@
 	import * as Command from '#lib/components/ui/command/index.js';
 	import * as Popover from '#lib/components/ui/popover/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { cn } from '#lib/utils.js';
 
 	let {
 		id,
@@ -14,6 +15,7 @@
 		options,
 		placeholder,
 		required = false,
+		wrap = false,
 		optionLabel = (option: string) => option,
 		oncreate,
 		mono = false,
@@ -28,6 +30,8 @@
 		optionLabel?: (option: string) => string;
 		placeholder: string;
 		required?: boolean;
+		/** Lets long names wrap in the field and the list. */
+		wrap?: boolean;
 		/** Adds a choice that does not exist yet, then selects it; without it, only existing choices are offered. */
 		oncreate?: (name: string) => void;
 		/** Writes choices like codes and references, in the monospaced font: all of them, or those it picks. */
@@ -52,6 +56,7 @@
 		)
 	);
 
+	const wrappedLabel = 'min-w-0 wrap-anywhere whitespace-normal';
 	const isMono = (option: string) => (typeof mono === 'function' ? mono(option) : mono);
 	const groups = $derived(
 		group
@@ -86,9 +91,18 @@
 				aria-label={label}
 				aria-expanded={open}
 				aria-required={required}
-				class="w-full justify-between font-normal {value && isMono(value) ? 'font-mono' : ''}"
+				class={cn(
+					'w-full justify-between font-normal',
+					wrap && 'h-auto min-h-9 py-1.5',
+					value && isMono(value) && 'font-mono'
+				)}
 			>
-				<span class="truncate {value ? '' : 'text-muted-foreground'}">
+				<span
+					class={cn(
+						wrap ? [wrappedLabel, 'text-left'] : 'truncate',
+						!value && 'text-muted-foreground'
+					)}
+				>
 					{value ? optionLabel(value) : placeholder}
 				</span>
 				<ChevronsUpDownIcon class="text-muted-foreground" />
@@ -109,7 +123,7 @@
 								onSelect={() => choose(option)}
 							>
 								<CheckIcon class={option === value ? '' : 'invisible'} />
-								{optionLabel(option)}
+								<span class={wrap ? wrappedLabel : undefined}>{optionLabel(option)}</span>
 							</Command.Item>
 						{/each}
 					</Command.Group>
@@ -118,7 +132,9 @@
 					<Command.Group>
 						<Command.Item value={`+ ${search}`} onSelect={create}>
 							<PlusIcon />
-							{m.create_named({ name: search.trim() })}
+							<span class={wrap ? wrappedLabel : undefined}>
+								{m.create_named({ name: search.trim() })}
+							</span>
 						</Command.Item>
 					</Command.Group>
 				{/if}

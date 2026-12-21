@@ -326,7 +326,14 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await expect(attributes(page)).toContainText('Couleur · 2 valeurs');
 	expect((await entriesOf(api, colour.id)).map((entry) => entry.shade)).toEqual([null, null]);
 
-	await attributeValue(page, 0).getByLabel('Couleur de la valeur', { exact: true }).fill('#8b5a2b');
+	const openShade = () =>
+		attributeValue(page, 0).getByRole('button', { name: 'Couleur de la valeur', exact: true });
+	const picker = page.getByRole('dialog', { name: 'Couleur de la valeur' });
+	const addColour = picker.getByRole('button', { name: 'Ajouter une couleur' });
+
+	await openShade().click();
+	await picker.getByLabel('Couleur de la valeur 1', { exact: true }).fill('#8b5a2b');
+	await page.keyboard.press('Escape');
 	await expect.poll(async () => (await entriesOf(api, colour.id))[0].shade).toBe('#8b5a2b');
 
 	await attributeValue(page, 1).getByRole('button', { name: 'Retirer' }).click();
@@ -336,26 +343,21 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await expect
 		.poll(async () => (await entriesOf(api, colour.id)).map((entry) => entry.name))
 		.toEqual(['Café']);
-	await expect(
-		attributeValue(page, 0).getByLabel('Couleur de la valeur', { exact: true })
-	).toHaveValue('#8b5a2b');
+	await openShade().click();
+	await expect(picker.getByLabel('Couleur de la valeur 1', { exact: true })).toHaveValue('#8b5a2b');
+	for (let index = 0; index < 3; index++) await addColour.click();
+	await picker.getByLabel('Couleur de la valeur 4', { exact: true }).fill('#442266');
+	await expect
+		.poll(async () => (await entriesOf(api, colour.id))[0].shade)
+		.toBe('linear-gradient(to right, #8b5a2b, #8b5a2b, #8b5a2b, #442266)');
 
-	const shadedValue = attributeValue(page, 0);
-	await shadedValue.getByLabel('Aspect de Couleur de la valeur').click();
-	await page.getByRole('option', { name: 'Dégradé diagonal' }).click();
-	await expect
-		.poll(async () => (await entriesOf(api, colour.id))[0].shade)
-		.toBe('linear-gradient(to bottom right, #8b5a2b, #8b5a2b)');
-	await shadedValue.getByLabel('Nombre de couleurs de Couleur de la valeur').click();
-	await page.getByRole('option', { name: '4', exact: true }).click();
-	await shadedValue.getByLabel('Couleur de la valeur 4', { exact: true }).fill('#442266');
-	await expect
-		.poll(async () => (await entriesOf(api, colour.id))[0].shade)
-		.toBe('linear-gradient(to bottom right, #8b5a2b, #8b5a2b, #8b5a2b, #442266)');
 	await page.reload();
-	await expect(
-		attributeValue(page, 0).getByLabel('Couleur de la valeur 4', { exact: true })
-	).toHaveValue('#442266');
+	await page.setViewportSize({ width: 390, height: 844 });
+	await openShade().click();
+	await expect(picker.getByLabel('Couleur de la valeur 4', { exact: true })).toHaveValue('#442266');
+	await expect(addColour).toBeInViewport();
+	await page.keyboard.press('Escape');
+	await page.setViewportSize({ width: 1280, height: 720 });
 
 	await attributeValue(page, 0).getByRole('button', { name: 'Effacer la couleur' }).click();
 	await expect.poll(async () => (await entriesOf(api, colour.id))[0].shade).toBeNull();
@@ -367,9 +369,10 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await page.locator('#attribute-value-new-name').fill('Nacre');
 	const pending = page.getByRole('row').filter({ has: page.locator('#attribute-value-new-name') });
 
-	await pending.getByLabel('Aspect de Couleur de la valeur').click();
-	await page.getByRole('option', { name: 'Dégradé horizontal' }).click();
-	await pending.getByLabel('Couleur de la valeur 2', { exact: true }).fill('#f5f1e7');
+	await pending.getByRole('button', { name: 'Couleur de la valeur', exact: true }).click();
+	await addColour.click();
+	await picker.getByLabel('Couleur de la valeur 2', { exact: true }).fill('#f5f1e7');
+	await page.keyboard.press('Escape');
 	await pending.getByRole('button', { name: 'Valider la ligne' }).click();
 	await expect
 		.poll(
