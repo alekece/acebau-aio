@@ -15,8 +15,8 @@ use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    UniqueViolationKind, Validated,
+    ChildOf, Connection, CopyFrom, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
+    SqlCompat, UniqueViolationKind, Validated,
     handle::AsRepository,
     models::{
         FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
@@ -476,53 +476,25 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
 
         Ok(())
     }
+}
 
-    /// Adds to the version of the variant `id` a copy of it, as `copy` describes, with the SKU it gives. Fails with
-    /// [`Error::NotFound`] when it does not exist, and otherwise as [`Repository::insert`] does.
-    pub async fn copy(
-        mut self,
-        id: ProductVariantId,
-        copy: ProductVariantCopy,
-    ) -> Result<Record<ProductVariant>, Error> {
-        let mut transaction = self.begin().await?;
+impl CopyFrom for ProductVariant {
+    type Options = ProductVariantCopy;
 
-        let source = transaction.repository::<ProductVariant>().fetch_by_id(id).await?.data;
-        let product_version_id = source.product_version_id;
-
-        let new = if copy.copy_characteristics {
-            NewProductVariant {
-                values: copy.values,
-                photo_file_id: source.photo_file_id,
-                price: source.price.filter(|_| copy.copy_price),
-                length: source.length,
-                width: source.width,
-                height: source.height,
-                weight: source.weight,
-                copy_recipe_from: copy.copy_recipe.then_some(id),
-                sku: copy.sku,
-            }
-        } else {
-            NewProductVariant {
-                values: copy.values,
-                photo_file_id: None,
-                price: source.price.filter(|_| copy.copy_price),
-                length: None,
-                width: None,
-                height: None,
-                weight: None,
-                copy_recipe_from: copy.copy_recipe.then_some(id),
-                sku: copy.sku,
-            }
+    fn copy_from(Record { id, data: source }: Record<Self>, copy: Self::Options) -> Self::New {
+        let new = NewProductVariant {
+            values: copy.values,
+            photo_file_id: source.photo_file_id.filter(|_| copy.copy_characteristics),
+            price: source.price.filter(|_| copy.copy_price),
+            length: source.length.filter(|_| copy.copy_characteristics),
+            width: source.width.filter(|_| copy.copy_characteristics),
+            height: source.height.filter(|_| copy.copy_characteristics),
+            weight: source.weight.filter(|_| copy.copy_characteristics),
+            copy_recipe_from: copy.copy_recipe.then_some(id),
+            sku: copy.sku,
         };
 
-        let variant = transaction
-            .repository::<ProductVariant>()
-            .insert(&(product_version_id, new))
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(variant)
+        (source.product_version_id, new)
     }
 }
 
@@ -826,6 +798,41 @@ mod tests {
                 .unwrap()),
             vec![ble, cafe]
         );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn refused_copies_leave_the_variants_and_their_recipes_intact(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let variants = database.repository::<ProductVariant>().fetch_all().await.unwrap();
+        let lines = database.repository::<RecipeLine>().fetch_all().await.unwrap();
+        let options = ProductVariantCopy {
+            values: Vec::new(),
+            copy_price: true,
+            copy_characteristics: true,
+            copy_recipe: true,
+            sku: None,
+        };
+
+        assert!(matches!(
+            database
+                .repository::<ProductVariant>()
+                .copy(ProductVariantId(-1), options.clone())
+                .await,
+            Err(Error::NotFound)
+        ));
+        assert!(matches!(
+            database
+                .repository::<ProductVariant>()
+                .copy(ProductVariantId(catalogue.product_variant), options)
+                .await,
+            Err(Error::InvalidValue(_))
+        ));
+        assert_eq!(
+            database.repository::<ProductVariant>().fetch_all().await.unwrap(),
+            variants
+        );
+        assert_eq!(database.repository::<RecipeLine>().fetch_all().await.unwrap(), lines);
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

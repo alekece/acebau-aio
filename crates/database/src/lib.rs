@@ -32,7 +32,7 @@ use sqlx::migrate::Migrator;
 pub use crate::{
     child::{Child, ChildOf},
     database::{Connection, Database, DatabaseOptions, Executor, Transaction},
-    entity::{Apply, Entity, Identity, TryPatch, Validated},
+    entity::{Apply, CopyFrom, Entity, Identity, TryPatch, Validated},
     error::{Error, UniqueViolationKind},
     expand::{Expandable, Expanded},
     handle::Handle,
