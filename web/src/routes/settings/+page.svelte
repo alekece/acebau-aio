@@ -500,7 +500,7 @@
 	<SaveStatus {autosave} />
 </TabbedHeader>
 
-<main class="flex flex-col gap-4 p-6">
+<div class="flex flex-col gap-4 p-6">
 	{#if autosave.status === 'failed'}
 		<p class="text-sm text-destructive">{m.autosave_failed_hint()}</p>
 	{/if}
@@ -823,7 +823,7 @@
 			</Tabs.Content>
 		</form>
 	</Tabs.Root>
-</main>
+</div>
 
 {#snippet rate(id: string, label: string, hint: string, key: 'loss_rate' | 'overhead_rate')}
 	<Field.Field data-saved-alone onchange={() => saveSettings({ [key]: settings![key] })}>

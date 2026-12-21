@@ -1153,7 +1153,7 @@
 	<SaveStatus autosave={shownAutosave} />
 </header>
 
-<main class="flex flex-col gap-8 p-6">
+<div class="flex flex-col gap-8 p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex items-center gap-2">
 			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
@@ -1326,7 +1326,7 @@
 			</Section>
 		{/if}
 	</form>
-</main>
+</div>
 
 {#snippet offerTable(withLot: boolean)}
 	<Section title={m.offers()}>

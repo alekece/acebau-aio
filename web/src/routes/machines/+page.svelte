@@ -450,7 +450,7 @@
 
 <TabbedHeader title={m.machines_title()} href={resolve('/machines')} {tab} />
 
-<main class="flex flex-col gap-4 p-6">
+<div class="flex flex-col gap-4 p-6">
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
 		<div class="flex flex-wrap items-center justify-between gap-4">
 			<Tabs.List>
@@ -698,7 +698,7 @@
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>
-</main>
+</div>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
 	<Dialog.Content class="sm:max-w-md">

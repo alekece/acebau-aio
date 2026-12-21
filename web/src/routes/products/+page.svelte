@@ -216,7 +216,7 @@
 	<h1 class="text-sm font-medium">{m.products_title()}</h1>
 </header>
 
-<main class="flex flex-col gap-4 p-6">
+<div class="flex flex-col gap-4 p-6">
 	<div class="flex flex-wrap items-center justify-end gap-2">
 		<SearchInput bind:value={view.search} />
 		<Button onclick={() => startDialog(blank(), false)}><PlusIcon />{m.product_add()}</Button>
@@ -332,7 +332,7 @@
 		</Table.Root>
 		<TablePagination {view} />
 	</div>
-</main>
+</div>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
 	<Dialog.Content class="sm:max-w-2xl">

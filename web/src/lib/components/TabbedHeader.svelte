@@ -23,6 +23,7 @@
 
 <!-- A page with tabs shows the open one in its trail, as a page further down would. -->
 <header class="flex h-12 items-center gap-2 border-b px-4">
+	<h1 class="sr-only">{title} — {tab.label}</h1>
 	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
 	<Breadcrumb.Root>
 		<Breadcrumb.List>

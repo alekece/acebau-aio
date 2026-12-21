@@ -795,12 +795,12 @@
 </header>
 
 {#if loadError}
-	<main class="p-6">
+	<div class="p-6">
 		<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
-	</main>
+	</div>
 {:else if shown}
 	{@const variant = shown.variant}
-	<main class="flex flex-col gap-8 p-6">
+	<div class="flex flex-col gap-8 p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex flex-wrap items-center gap-3">
 				<!-- The photo is changed where it shows: a click opens the file picker. -->
@@ -923,7 +923,7 @@
 				<TablePagination view={recipeView} />
 			</Section>
 		</form>
-	</main>
+	</div>
 {/if}
 
 {#snippet recipeRow(line: RecipeLineForm, id: string, pending: boolean)}
