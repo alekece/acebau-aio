@@ -362,7 +362,6 @@ test('duplicates only the selected profiles and 3MF file of the current piece ve
 	api
 }) => {
 	const reference = 'ORBIT-SOCLE-M';
-	const withoutModel = 'ORBIT-TIGE';
 	const description = 'Base lestée de la lampe Orbit.';
 	await seedProfiled(api, [
 		{
@@ -372,8 +371,7 @@ test('duplicates only the selected profiles and 3MF file of the current piece ve
 				{ name: 'socle-v1.3mf', content: SAMPLE },
 				{ name: 'socle-v2.3mf', content: SAMPLE }
 			]
-		},
-		{ reference: withoutModel }
+		}
 	]);
 
 	const source = await current(api);
@@ -409,10 +407,10 @@ test('duplicates only the selected profiles and 3MF file of the current piece ve
 	const fileOption = dialog.getByRole('checkbox', { name: 'Reprendre le fichier 3MF' });
 
 	for (const [copyProfiles, copyFile] of [
-		[true, true],
+		[false, false],
 		[true, false],
 		[false, true],
-		[false, false]
+		[true, true]
 	]) {
 		await page.goto(LIST);
 		await rows(page)
@@ -445,21 +443,31 @@ test('duplicates only the selected profiles and 3MF file of the current piece ve
 		expect(await profiles(api, copy.id, copy.current_version.id)).toMatchObject(
 			copyProfiles ? [profile] : []
 		);
-		if (!copyFile) await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
+		if (copyFile) {
+			await expect(page.getByText('socle-v2.3mf')).toBeVisible();
+		} else {
+			await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
+		}
 	}
+});
+
+test('duplicates a piece without offering to copy a missing 3MF file', async ({ page, api }) => {
+	const reference = 'ORBIT-TIGE';
+	await addPieces(api, [{ reference }]);
+	const dialog = page.getByRole('dialog');
 
 	await page.goto(LIST);
 	await rows(page)
-		.filter({ has: page.getByRole('link', { name: withoutModel, exact: true }) })
+		.filter({ has: page.getByRole('link', { name: reference, exact: true }) })
 		.getByRole('button', { name: 'Dupliquer' })
 		.click();
-	await expect(profilesOption).toBeVisible();
-	await expect(fileOption).toBeHidden();
+	await expect(dialog.getByRole('checkbox', { name: 'Copier les profils' })).toBeVisible();
+	await expect(dialog.getByRole('checkbox', { name: 'Reprendre le fichier 3MF' })).toBeHidden();
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/pieces\/\d+$/);
 	const copy = (await pieces(api)).find(
-		(candidate) => candidate.reference === `${withoutModel} (copie)`
+		(candidate) => candidate.reference === `${reference} (copie)`
 	)!;
 	expect(copy.current_version.file_id).toBeNull();
 	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
