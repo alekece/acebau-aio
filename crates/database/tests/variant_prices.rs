@@ -1,6 +1,6 @@
 use acebau_database::MIGRATOR;
 use rust_decimal::Decimal;
-use sqlx::{Error, FromRow, PgPool, QueryBuilder, query_as, raw_sql};
+use sqlx::{Error, FromRow, PgPool, QueryBuilder, query_as, query_scalar, raw_sql};
 
 #[derive(Debug, PartialEq, FromRow)]
 struct Figures {
@@ -55,6 +55,7 @@ async fn variant_prices_survive_the_upgrade(pool: PgPool) {
     .unwrap();
 
     let before = figures(&pool, "COALESCE(variant.price, version.price)").await.unwrap();
+
     let defaults: Vec<(i64, Decimal)> = query_as("SELECT id, price FROM product_versions ORDER BY id")
         .fetch_all(&pool)
         .await
@@ -66,13 +67,15 @@ async fn variant_prices_survive_the_upgrade(pool: PgPool) {
         .unwrap();
 
     assert_eq!(figures(&pool, "variant.price").await.unwrap(), before);
+
     let retained: Vec<(i64, Decimal)> = query_as("SELECT id, legacy_price FROM product_versions ORDER BY id")
         .fetch_all(&pool)
         .await
         .unwrap();
 
     assert_eq!(retained, defaults);
-    let new_default: Option<Decimal> = sqlx::query_scalar(
+
+    let new_default: Option<Decimal> = query_scalar(
         "INSERT INTO product_versions (product_id, number, reseller_divider, labour_time, environment_id)
          VALUES (1, 4, 2, 0, 1) RETURNING legacy_price",
     )
