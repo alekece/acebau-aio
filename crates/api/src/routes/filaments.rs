@@ -68,6 +68,15 @@ pub struct FilamentPatchRequest {
     pub note: Option<Option<NonBlank>>,
 }
 
+/// The fields of a new filament, with an optional source for its supplier offers.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateFilamentRequest {
+    #[serde(flatten)]
+    filament: NewFilament,
+    /// The filament whose current offers the new filament takes.
+    copy_offers_from: Option<FilamentId>,
+}
+
 impl From<Record<Expanded<Filament>>> for FilamentResponse {
     fn from(filament: Record<Expanded<Filament>>) -> Self {
         let Expanded { entity, metadata } = filament.data;
@@ -126,15 +135,6 @@ pub async fn list_filaments(
     let page = database.repository::<Filament>().expand().fetch_page(query).await?;
 
     Ok(Json(page.map(Into::into)))
-}
-
-/// The fields of a new filament, with an optional source for its supplier offers.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-pub struct CreateFilamentRequest {
-    #[serde(flatten)]
-    filament: NewFilament,
-    /// The filament whose current offers the new filament takes.
-    copy_offers_from: Option<FilamentId>,
 }
 
 /// Creates a filament.
@@ -864,6 +864,7 @@ mod tests {
         let source = create_cafe(&app).await;
         let supplier = create_supplier(&app, "Loft Depot").await;
         let source_offers = format!("/api/filaments/{}/offers", source["id"]);
+
         let offer = app
             .create(
                 &source_offers,

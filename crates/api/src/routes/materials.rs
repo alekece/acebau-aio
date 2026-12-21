@@ -59,6 +59,15 @@ pub struct MaterialPatchRequest {
     pub note: Option<Option<NonBlank>>,
 }
 
+/// The fields of a new material, with an optional source for its supplier offers.
+#[derive(Debug, Deserialize, utoipa::ToSchema)]
+pub struct CreateMaterialRequest {
+    #[serde(flatten)]
+    material: NewMaterial,
+    /// The material whose current offers the new material takes.
+    copy_offers_from: Option<MaterialId>,
+}
+
 impl From<Record<Expanded<Material>>> for MaterialResponse {
     fn from(material: Record<Expanded<Material>>) -> Self {
         let Expanded { entity, metadata } = material.data;
@@ -91,15 +100,6 @@ pub async fn list_materials(
     let page = database.repository::<Material>().expand().fetch_page(query).await?;
 
     Ok(Json(page.map(Into::into)))
-}
-
-/// The fields of a new material, with an optional source for its supplier offers.
-#[derive(Debug, Deserialize, utoipa::ToSchema)]
-pub struct CreateMaterialRequest {
-    #[serde(flatten)]
-    material: NewMaterial,
-    /// The material whose current offers the new material takes.
-    copy_offers_from: Option<MaterialId>,
 }
 
 /// Creates a material. Its category is a material category given by its identifier, or by its name, which the
@@ -734,6 +734,7 @@ mod tests {
         let source = create(&app, json!({ "name": "Câble", "unit": "metre" })).await;
         let supplier = app.create("/api/suppliers", &json!({ "name": "Loft Depot" })).await;
         let source_offers = format!("/api/materials/{}/offers", source["id"]);
+
         let offer = app
             .create(
                 &source_offers,
@@ -784,6 +785,7 @@ mod tests {
             json!({ "name": "Copie", "unit": "metre", "copy_offers_from": source["id"] }),
         )
         .await;
+
         let (_, copied) = app.get(&format!("/api/materials/{}/offers", copy["id"])).await;
 
         assert_eq!(copy["offer_count"], 1);
