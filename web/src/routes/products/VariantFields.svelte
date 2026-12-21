@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { Button } from '#lib/components/ui/button/index.js';
 	import ShownValue from '#lib/components/ShownValue.svelte';
 	import { euros, exactly } from '#lib/format.js';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
@@ -20,6 +21,8 @@
 		form = $bindable(),
 		options,
 		resellerPrice,
+		suggestedPrice,
+		onpriceapply,
 		onchange,
 		part
 	}: {
@@ -29,6 +32,10 @@
 		form: VariantForm;
 		/** The reseller price calculated by the API, or null when unavailable. */
 		resellerPrice?: string | null;
+		/** The exact HT price that can deliberately replace the public price. */
+		suggestedPrice?: string;
+		/** Saves a deliberate price change for an existing variant. */
+		onpriceapply?: () => void;
 		/** The options of the version the variant takes a value of. */
 		options: VariantOption[];
 		/** Called when a value is picked; typed fields report their changes through the form. */
@@ -47,6 +54,12 @@
 		{ field: 'width', label: m.variant_width },
 		{ field: 'height', label: m.variant_height }
 	] as const;
+
+	function applySuggestedPrice(price: string) {
+		form.price = price;
+		form.invalidPrice = false;
+		onpriceapply?.();
+	}
 
 	function valueOf(option: VariantOption) {
 		return values.find((value) => value.option_id === option.id)?.value_id;
@@ -127,6 +140,16 @@
 			</Field.Field>
 		{/if}
 	</div>
+	{#if suggestedPrice !== undefined}
+		<Button
+			type="button"
+			variant="outline"
+			class="self-start"
+			onclick={() => applySuggestedPrice(suggestedPrice)}
+		>
+			{m.product_use_suggested_price()}
+		</Button>
+	{/if}
 	{#if options.length}{@render choices()}{/if}
 {:else}
 	<div class="grid items-start gap-4 sm:grid-cols-2">

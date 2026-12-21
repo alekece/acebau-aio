@@ -25,6 +25,7 @@ export type RecipeLine = components['schemas']['RecipeLineRecord'];
 export type RecipeLinePatch = components['schemas']['RecipeLinePatch'];
 export type VersionFigures = components['schemas']['ProductVersionFigures'];
 export type VariantFigures = components['schemas']['ProductVariantFigures'];
+export type SuggestedPrice = components['schemas']['SuggestedPrice'];
 
 export const variantStates = {
 	active: { label: m.variant_active, variant: 'success' },
@@ -92,6 +93,20 @@ export function publicPriceIncludingVat(price: string | VersionFigures['price'] 
 	const lowest = amount(price.lowest);
 	const highest = amount(price.highest);
 	return lowest === highest ? lowest : `${lowest} – ${highest}`;
+}
+
+/** The suggestion for a new variant's starting recipe and optional proposed price. */
+export function previewSuggestedPrice(
+	id: number,
+	version: number,
+	body: components['schemas']['StartingRecipe']
+) {
+	return ApiError.unwrap(
+		api.POST('/api/products/{product_id}/versions/{product_version_id}/suggested-price-preview', {
+			params: { path: { product_id: id, product_version_id: version } },
+			body
+		})
+	);
 }
 
 /** An option of a version as a variant picks its value: its name and the values it uses, in their order. */
