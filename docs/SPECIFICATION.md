@@ -330,9 +330,8 @@ its own page under it.
   **Prix revendeur HT** shows the variant's read-only reseller price from the API.
   A separate action, « Modifier le prix par défaut de la version », changes that version's default.
   A new default applies to every variant that inherits it. Explicit prices stay fixed, even if they equal the default.
-- Its page shows its price (the reseller price on hover), its manufacturing cost (split on hover between printing,
-  materials, packaging and labour) and both margins. Its photo shows next to its SKU. Clicking it opens the picker
-  to link a different image.
+- Its page shows its price (the reseller price on hover), its manufacturing cost and both margins.
+  Its photo shows next to its SKU. Clicking it opens the picker to link a different image.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
@@ -346,10 +345,9 @@ its own page under it.
 - An incomplete cost shows « ≥ » and its margins « ≤ », including in a range. One muted warning triangle says
   « Coût incomplet » beside the SKU on the variant page and in the product's variants table, or beside the product
   name in the Products list.
-- Hints sit beside labels: the price gives the reseller price, the manufacturing cost gives its split on the variant
-  page only, and each margin label gives its target whether the margin meets it or not. A negative margin uses the
-  error colour; a nonnegative margin below target uses the warning colour. The values themselves have no icons or
-  tooltips.
+- Hints sit beside labels: the price gives the reseller price and each margin label gives its target
+  whether the margin meets it or not. A negative margin uses the error colour; a nonnegative margin below target uses the warning colour.
+  The values themselves have no icons or tooltips.
 - A variant created from a version's options gets the SKU of the pattern; changing its options never changes its
   SKU by itself.
 

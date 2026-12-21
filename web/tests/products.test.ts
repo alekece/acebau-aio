@@ -1279,37 +1279,44 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 			}
 		})
 	);
-	created(
-		await api.POST('/api/machines', {
-			body: {
-				nickname: 'Basil',
-				machine_model_id: machineModel.id,
-				environment_id: 1,
-				purchase_price: '0',
-				additional_parts: '0',
-				nozzle_diameter: '400',
-				purchase_date: null,
-				printed_time: '0',
-				state: 'available'
-			}
-		})
-	);
-	created(
-		await api.POST(
-			'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
-			{
-				params: { path: { printed_piece_id: 1, printed_piece_version_id: 2 } },
+	for (const [nickname, nozzle] of [
+		['Basil', '400'],
+		['Cedar', '600']
+	]) {
+		created(
+			await api.POST('/api/machines', {
 				body: {
+					nickname,
 					machine_model_id: machineModel.id,
-					nozzle_diameter: '400',
-					printing_time: '3600',
-					filament_mass: '100',
-					pieces_per_plate: 1,
-					quality: 5
+					environment_id: 1,
+					purchase_price: '0',
+					additional_parts: '0',
+					nozzle_diameter: nozzle,
+					purchase_date: null,
+					printed_time: '0',
+					state: 'available'
 				}
-			}
-		)
-	);
+			})
+		);
+	}
+	for (const profile of [
+		{ nozzle_diameter: '400', printing_time: '3600', filament_mass: '100', quality: 5 },
+		{ nozzle_diameter: '600', printing_time: '1800', filament_mass: '50', quality: 3 }
+	]) {
+		created(
+			await api.POST(
+				'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+				{
+					params: { path: { printed_piece_id: 1, printed_piece_version_id: 2 } },
+					body: {
+						machine_model_id: machineModel.id,
+						pieces_per_plate: 1,
+						...profile
+					}
+				}
+			)
+		);
+	}
 	created(
 		await api.POST('/api/filaments/{filament_id}/offers', {
 			params: { path: { filament_id: 1 } },
@@ -1368,6 +1375,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 		)
 	);
 
+	await page.emulateMedia({ colorScheme: 'light' });
 	await page.goto('/products/1/versions/2/variants/1');
 	const block = (label: string) => page.getByText(label, { exact: true }).first().locator('../..');
 	const labelHint = (label: string) =>
@@ -1381,10 +1389,35 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	}
 	const cost = block('Coût de fabrication');
 	await expect(cost).toContainText('≥ 32,76 €');
-	await expect(cost.getByRole('button')).toHaveCount(1);
-	await labelHint('Coût de fabrication').hover();
-	await expect(tooltip).toContainText('Impression');
-	await expect(tooltip).toContainText('2,36 €');
+	const breakdown = page.getByRole('region', { name: 'Répartition du coût' });
+	await expect(breakdown.getByRole('term')).toHaveText([
+		'Impression',
+		'Matériaux',
+		"Coût de main d'œuvre",
+		'Emballage'
+	]);
+	const getSplit = async () =>
+		created(
+			await api.GET(
+				'/api/products/{product_id}/versions/{product_version_id}/variants/{product_variant_id}/figures',
+				recipePath
+			)
+		).manufacturing_cost!;
+	const exactEuro = new Intl.NumberFormat('fr', {
+		style: 'currency',
+		currency: 'EUR',
+		maximumFractionDigits: 28
+	});
+	async function expectAmounts(split: components['schemas']['CostSplit']) {
+		await expect(breakdown.getByRole('definition')).toHaveText(
+			[split.printing, split.materials, split.labour, split.packaging].map((amount) =>
+				exactEuro.format(amount as Intl.StringNumericLiteral)
+			)
+		);
+	}
+	const bestQuality = await getSplit();
+	await expectAmounts(bestQuality);
+	await expect(breakdown).toContainText('Certaines lignes de la recette n’ont pas de coût.');
 	await incompleteHint(
 		page
 			.getByRole('heading', { name: 'NUV-LAM-M-CA' })
@@ -1461,6 +1494,39 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	await expect(tooltip).toHaveText('Objectif : 45 %');
 	await page.setViewportSize({ width: 800, height: 800 });
 	await expect(page.getByRole('columnheader', { name: 'Marge directe' })).toHaveCount(0);
+
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await page.goto('/settings?tab=products');
+	await page.locator('#shown-cost').click();
+	await page.getByRole('option', { name: 'Meilleur prix' }).click();
+	await expect.poll(async () => (await getSplit()).printing).not.toBe(bestQuality.printing);
+
+	await page.goto('/products/1/versions/2/variants/1');
+	await expect(page.locator('html')).toHaveClass(/dark/);
+	const bestPrice = await getSplit();
+	await expectAmounts(bestPrice);
+	await expect(breakdown).toContainText('Certaines lignes de la recette n’ont pas de coût.');
+
+	await page.emulateMedia({ forcedColors: 'active' });
+	await expectAmounts(bestPrice);
+
+	created(
+		await api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { labour_time: '0' }
+		})
+	);
+	await page.emulateMedia({ forcedColors: 'none' });
+	await page.goto('/products/1/versions/2/variants/2');
+	await expect(cost).toHaveText('Coût de fabrication 0,00 €');
+	await expect(breakdown.getByRole('definition')).toHaveText(Array(4).fill('0,00 €'));
+	await expect(
+		breakdown.getByText('Certaines lignes de la recette n’ont pas de coût.')
+	).toHaveCount(0);
+
+	await addRecipeLine(page, 'Câble textile', '1');
+	await expect(cost).toHaveText('Coût de fabrication ≥ 0,00 €');
+	await expect(breakdown).toContainText('Certaines lignes de la recette n’ont pas de coût.');
 });
 
 test('a negative margin uses the error colour, but zero below target only warns', async ({

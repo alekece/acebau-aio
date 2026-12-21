@@ -255,6 +255,8 @@
 	"recipe_quantity": "Quantité",
 	"recipe_cost": "Coût",
 	"figure_cost": "Coût de fabrication",
+	"figure_cost_breakdown": "Répartition du coût",
+	"figure_cost_missing_recipe_lines": "Certaines lignes de la recette n’ont pas de coût.",
 	"figure_printing": "Impression",
 	"figure_incomplete": "Coût incomplet",
 	"figure_target": "Objectif : {target}",
