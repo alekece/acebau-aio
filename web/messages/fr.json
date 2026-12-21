@@ -35,7 +35,6 @@
 	"state_broken": "En panne",
 	"machine_lifetime": "Durée de vie",
 	"machine_hourly_cost": "Coût horaire",
-	"machine_lifetime_used": "Durée de vie utilisée",
 	"machine_lifetime_remaining_hint": "{printed} imprimées sur {rated} de durée de vie moyenne · {remaining} restantes",
 	"machine_lifetime_overrun_hint": "{printed} imprimées sur {rated} de durée de vie moyenne · Dépassement de {overrun}",
 	"machine_setup_parts": "Pièces complémentaires",

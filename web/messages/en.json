@@ -35,7 +35,6 @@
 	"state_broken": "Broken",
 	"machine_lifetime": "Lifetime",
 	"machine_hourly_cost": "Hourly cost",
-	"machine_lifetime_used": "Lifetime used",
 	"machine_lifetime_remaining_hint": "{printed} printed of {rated} average lifetime · {remaining} remaining",
 	"machine_lifetime_overrun_hint": "{printed} printed of {rated} average lifetime · {overrun} over",
 	"machine_setup_parts": "Additional parts",
