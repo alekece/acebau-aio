@@ -814,6 +814,10 @@
 							bind:form
 							options={shown.options}
 							resellerPrice={shown.pricing?.figures.reseller_price ?? null}
+							suggestedPrice={shown.pricing?.figures.suggested_price.status === 'available'
+								? shown.pricing.figures.suggested_price.price
+								: undefined}
+							onpriceapply={() => saveField('price')}
 							part="main"
 							onchange={saveValues}
 						/>

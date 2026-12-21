@@ -85,6 +85,7 @@
 		listVocabularies,
 		optional,
 		photoOf,
+		previewSuggestedPrice,
 		previewVariantSku,
 		productForm,
 		priceKey,
@@ -106,9 +107,11 @@
 		type ProductVersion,
 		type ProductVersionOption,
 		type SkuPreview,
+		type SuggestedPrice,
 		type Vocabularies
 	} from '../products.js';
 	import VariantFields from '../VariantFields.svelte';
+	import SuggestedPriceFigure from '../SuggestedPriceFigure.svelte';
 
 	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
 
@@ -207,6 +210,44 @@
 	let copyRecipe = $state(true);
 	// The variant whose recipe a new variant starts from, by identifier; empty for an empty recipe.
 	let recipeSource = $state('');
+
+	const startingRecipe = $derived(
+		creating?.source ? (copyRecipe ? creating.source.id : null) : Number(recipeSource) || null
+	);
+	let suggestion = $state<SuggestedPrice>();
+	let suggestionError = $state('');
+	$effect(() => {
+		const version = shown?.current?.id;
+		const id = shown?.id;
+		const source = startingRecipe;
+		if (!creating || id === undefined || version === undefined) return;
+
+		// A different starting recipe invalidates the displayed suggestion before its preview returns.
+		suggestion = undefined;
+		suggestionError = '';
+		$effect(() => {
+			let cancelled = false;
+			const price = draftVariant.price ?? '';
+			previewSuggestedPrice(id, version, {
+				price: draftVariant.invalidPrice || price.startsWith('-') ? null : optional(price),
+				copy_recipe_from: source
+			}).then(
+				(result) => {
+					if (cancelled) return;
+					suggestion = result;
+					suggestionError = '';
+				},
+				(error: unknown) => {
+					if (cancelled) return;
+					suggestion = undefined;
+					suggestionError = ApiError.message(error);
+				}
+			);
+			return () => {
+				cancelled = true;
+			};
+		});
+	});
 
 	const valuesTaken = $derived(skuPreview?.status === 'values_taken');
 	// Adding a variant gives it the SKU its values make, so it needs values making one no other variant takes.
@@ -761,7 +802,6 @@
 		const values = $state.snapshot(draftValues);
 		const price = draftVariant.price || null;
 		const copied = { characteristics: copyCharacteristics, recipe: copyRecipe };
-		const startingRecipe = recipeSource === '' ? null : Number(recipeSource);
 
 		if (!shown || !current || draftVariant.invalidPrice) return;
 
@@ -1215,6 +1255,7 @@
 					bind:form={draftVariant}
 					bind:values={draftValues}
 					options={variantChoices}
+					suggestedPrice={suggestion?.status === 'available' ? suggestion.price : undefined}
 					onchange={previewSku}
 				/>
 				<Field.Field>
@@ -1260,6 +1301,11 @@
 							</Select.Content>
 						</Select.Root>
 					</Field.Field>
+				{/if}
+				{#if suggestion}
+					<SuggestedPriceFigure {suggestion} />
+				{:else if suggestionError}
+					<Field.Error>{suggestionError}</Field.Error>
 				{/if}
 			</Field.Group>
 		</Dialog.Body>

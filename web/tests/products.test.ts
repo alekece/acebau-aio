@@ -1887,6 +1887,102 @@ async function addRecipeLine(page: Page, element: string, quantity: string, fila
 	await expect(page.locator('#line-new-element')).toHaveCount(0);
 }
 
+test('applies a suggested HT price explicitly in the variant editor and starting recipes', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café', null]]);
+	created(
+		await api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
+			params: { path: { product_id: 1, product_version_id: 2 } },
+			body: { reseller_divider: '1.1' }
+		})
+	);
+
+	await page.goto('/products/1/versions/2/variants/1');
+	await addRecipeLine(page, 'Boîte kraft', '1');
+	const label = 'Prix suggéré HT';
+	const use = 'Utiliser le prix conseillé';
+	const suggestion = (scope: Locator) => scope.getByText(label, { exact: true }).locator('../..');
+	const figure = suggestion(page.locator('main'));
+	await expect(figure).toContainText('Certains coûts de la recette sont manquants.');
+	await expect(page.getByRole('button', { name: use })).toHaveCount(0);
+	expect((await variantsOf(api, 1, 2))[0].price).toBeNull();
+
+	const supplier = created(await api.POST('/api/suppliers', { body: { name: 'Filéo' } }));
+	created(
+		await api.POST('/api/materials/{material_id}/offers', {
+			params: { path: { material_id: 2 } },
+			body: { supplier_id: supplier.id, lot_price: '119.99', quantity_per_lot: '10' }
+		})
+	);
+	await page.reload();
+	await expect(figure).toHaveText(/^Prix suggéré HT\s*73,33\s€ HT\s*$/);
+	const hint = figure.getByRole('button', { name: "Plus d'informations" });
+	await hint.hover();
+	const tooltip = page.locator('[data-slot="tooltip-content"]:visible:not([data-state="closed"])');
+	await expect(tooltip).toHaveText('La marge directe cible détermine ce prix.');
+	await page.mouse.move(0, 0);
+	await hint.focus();
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Shift+Tab');
+	await expect(hint).toBeFocused();
+	await expect(tooltip).toHaveText('La marge directe cible détermine ce prix.');
+	const price = page.locator('#variant-price');
+	const priceIncludingVat = page.locator('#variant-price-including-vat');
+	await page.getByRole('button', { name: use }).click();
+	await expect(price).toHaveValue('73.33');
+	await expect(priceIncludingVat).toHaveText('88,00 €');
+	await expect(figure).toContainText('0,00 €');
+	expect((await variantsOf(api, 1, 2))[0].price).toBe('73.33');
+
+	await price.fill('65.83');
+	await price.blur();
+	await expect(figure).toHaveText(/^Prix suggéré HT\s*73,33\s€ HT\s*−7,50\s€\s*$/);
+
+	const quantity = page.locator('[id^="line-"][id$="-quantity"]');
+	await quantity.fill('2');
+	await quantity.blur();
+	await expect(figure).toHaveText(/^Prix suggéré HT\s*113,33\s€ HT\s*−47,50\s€\s*$/);
+	expect((await variantsOf(api, 1, 2))[0].price).toBe('65.83');
+	await page.getByRole('button', { name: use }).click();
+	await expect(price).toHaveValue('113.33');
+	await expect(priceIncludingVat).toHaveText('136,00 €');
+	await expect(figure).toContainText('0,00 €');
+	expect((await variantsOf(api, 1, 2))[0].price).toBe('113.33');
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
+	const draft = page.getByRole('dialog', { name: 'Nouvelle variante' });
+	await pickValue(page, draft, 'Taille', 'L');
+	await pickValue(page, draft, 'Recette de départ', 'NUV-LAM-M-CA');
+	await expect(suggestion(draft)).toHaveText(/^Prix suggéré HT\s*113,33\s€ HT\s*$/);
+	await expect(draft.locator('#variant-price')).toHaveValue('');
+	await draft.getByRole('button', { name: use }).click();
+	await expect(draft.locator('#variant-price')).toHaveValue('113.33');
+	await draft.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
+	expect((await variantsOf(api, 1, 2)).find(({ sku }) => sku === 'NUV-LAM-L-CA')?.price).toBe(
+		'113.33'
+	);
+
+	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
+	await variantRow(page, 'NUV-LAM-M-CA').getByRole('button', { name: 'Dupliquer' }).click();
+	const copy = page.getByRole('dialog', { name: 'Dupliquer' });
+	await expect(suggestion(copy)).toContainText('113,33 € HT');
+	await copy.getByLabel('Copier la recette').click();
+	await expect(suggestion(copy)).toContainText('33,34 € HT');
+	await expect(copy.locator('#variant-price')).toHaveValue('113.33');
+	await pickValue(page, copy, 'Couleur', 'Blé');
+	await copy.getByRole('button', { name: use }).click();
+	await expect(copy.locator('#variant-price')).toHaveValue('33.34');
+	await copy.getByRole('button', { name: 'Créer' }).click();
+	await expect(page.getByRole('heading', { name: 'NUV-LAM-M-BL' })).toBeVisible();
+	expect((await variantsOf(api, 1, 2)).find(({ sku }) => sku === 'NUV-LAM-M-BL')?.price).toBe(
+		'33.34'
+	);
+});
+
 test('previews the cost of a complete recipe line without saving it', async ({ page, api }) => {
 	await seedLamp(api, [['M', 'Café']]);
 	const supplier = created(await api.POST('/api/suppliers', { body: { name: 'Filéo' } }));

@@ -11,6 +11,7 @@
 		type VariantFigures
 	} from './products.js';
 	import FigureValue from './FigureValue.svelte';
+	import SuggestedPriceFigure from './SuggestedPriceFigure.svelte';
 
 	let { figures }: { figures: VersionFigures | VariantFigures } = $props();
 	const euro = euros();
@@ -32,12 +33,7 @@
 	const split = $derived(cost && 'total' in cost ? cost : null);
 </script>
 
-<div
-	class={[
-		'grid gap-3 sm:grid-cols-2',
-		'active_variants' in figures ? 'xl:grid-cols-5' : 'xl:grid-cols-4'
-	]}
->
+<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
 	{#if 'active_variants' in figures}
 		<Figure label={m.product_variants()} value={String(figures.active_variants)} />
 	{/if}
@@ -56,6 +52,9 @@
 			</span>
 		{/if}
 	</Figure>
+	{#if 'suggested_price' in figures}
+		<SuggestedPriceFigure suggestion={figures.suggested_price} />
+	{/if}
 	<Figure label={m.figure_cost()}>
 		<FigureValue
 			value={cost && 'total' in cost ? cost.total : cost}
