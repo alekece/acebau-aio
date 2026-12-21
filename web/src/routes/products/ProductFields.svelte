@@ -75,7 +75,11 @@
 {/snippet}
 
 {#if part !== 'identity'}
-	<div class="grid items-start gap-4 sm:grid-cols-3">
+	<div
+		class="grid items-start gap-4 {part === 'making'
+			? '@sm/field-group:grid-cols-2 @3xl/field-group:grid-cols-4'
+			: 'sm:grid-cols-3'}"
+	>
 		{#if part !== 'making'}
 			<Field.Field>
 				<Field.Label for="product-price" required>{m.product_price()}</Field.Label>
@@ -98,10 +102,7 @@
 				units={[{ label: '÷', factor: 1 }]}
 			/>
 		</Field.Field>
-	</div>
-	<!-- Where and how long a variant takes to make. -->
-	<div class="grid items-start gap-4 sm:grid-cols-3">
-		<Field.Field>
+		<Field.Field class={part === 'making' ? '' : 'sm:col-start-1'}>
 			<Field.Label for="product-labour-time" required hint={m.product_labour_time_hint()}>
 				{m.product_labour_time()}
 			</Field.Label>

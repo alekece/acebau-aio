@@ -1227,7 +1227,10 @@ test('changes a variant state from the table and next to its SKU', async ({ page
 	await stateInRow.click();
 	await page.getByRole('menuitemradio', { name: 'Archivé' }).click();
 	await expect(stateInRow).toHaveText('Archivé');
-	await expect(page.getByRole('row').last()).toContainText(sku);
+	const variants = page.locator('section').filter({
+		has: page.getByRole('heading', { name: 'Variantes', exact: true })
+	});
+	await expect(variants.getByRole('row').last()).toContainText(sku);
 
 	await page.goto('/products');
 	const product = rows(page).first();
@@ -2200,4 +2203,57 @@ test('keeps products, material offers and variant forms within the viewport', as
 	await page.goto('/products/1/versions/2/variants/1');
 	await addRecipeLine(page, 'NUV-SOCLE-M', '1', 'Sable');
 	await checkWidths();
+});
+
+test('keeps variants close to the summary and the options editor compact at every width', async ({
+	page,
+	api
+}) => {
+	await seedWithAttributes(api, [{ category: 'Lampe', collection: 'Orbit', prices: ['120'] }]);
+	await page.goto('/products/1');
+
+	const variants = page.getByRole('heading', { name: 'Variantes', exact: true });
+	const making = page.locator('#product-divider');
+	const options = page.locator('section').filter({
+		has: page.getByRole('heading', { name: 'Options', exact: true })
+	});
+	const add = options.getByRole('button', { name: 'Nouvelle option' });
+	const fields = page.locator(
+		'#product-divider, #product-labour-time, #product-environment, #product-labour-cost'
+	);
+
+	await expect(variants).toBeVisible();
+	await expect(options.getByRole('table')).toHaveCount(0);
+
+	async function checkWidths() {
+		for (const width of [1440, 1280, 1024, 390]) {
+			await page.setViewportSize({ width, height: 900 });
+			await expect(page.locator('html')).toHaveJSProperty('scrollWidth', width);
+			expect((await variants.boundingBox())!.y).toBeLessThan((await making.boundingBox())!.y);
+			await add.scrollIntoViewIfNeeded();
+			await expect(add).toBeInViewport({ ratio: 1 });
+			await expect(fields).toHaveCount(4);
+
+			const rows = await fields.evaluateAll((inputs) =>
+				inputs.map((input) => input.closest('[data-slot="field"]')!.getBoundingClientRect().top)
+			);
+			expect(new Set(rows).size).toBe(width >= 1280 ? 1 : width === 1024 ? 2 : 4);
+		}
+	}
+
+	await checkWidths();
+	await add.focus();
+	await add.press('Enter');
+	await expect(options.getByRole('table')).toBeVisible();
+	await choose(page, '#option-new-source', 'Couleur');
+	await pickValues(page, '#option-new-values', ['Café']);
+	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	await expect(page.locator('#option-0-name')).toHaveValue('Couleur');
+
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await expect(page.locator('html')).toHaveClass(/dark/);
+	await checkWidths();
+	await page.locator('#option-0-name').fill('Couleur du socle');
+	await page.locator('#option-0-name').press('Tab');
+	await expect.poll(async () => (await optionsOf(api, 1, 1))[0].name).toBe('Couleur du socle');
 });
