@@ -288,6 +288,22 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await expect(page.locator('#machine-environment')).toHaveText('Atelier maison');
 });
 
+test('requires an environment to create a machine even when the other fields are filled', async ({
+	page,
+	api
+}) => {
+	created(await api.POST('/api/machine-models', { body: model }));
+	await page.goto(LIST);
+	await page.getByRole('button', { name: 'Nouvelle machine' }).click();
+
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.locator('#machine-model')).toHaveText('Bolt Lab P200');
+	await expect(dialog.locator('#machine-environment')).toHaveText('');
+	await dialog.locator('#machine-name').fill('Basil');
+	await dialog.locator('#machine-price').fill('549');
+	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
+});
+
 test('shows the lifetime used with the tone the API rates it', async ({ page, api }) => {
 	await seedMachines(api, [
 		machine('Vieille', { printed_time: '67014000' }),

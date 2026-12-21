@@ -88,13 +88,17 @@
 		if ('nickname' in draft) {
 			const machine = draft;
 
-			return Boolean(
-				machine.nickname.trim() &&
+			if (
+				!machine.nickname.trim() ||
+				!machine.nozzle_diameter ||
+				!machine.printed_time ||
+				!machine.purchase_price
+			)
+				return false;
+
+			return (
 				models.items.some((model) => model.id === machine.machine_model_id) &&
-				environments.items.some((environment) => environment.id === machine.environment_id) &&
-				machine.nozzle_diameter &&
-				machine.printed_time &&
-				machine.purchase_price
+				environments.items.some((environment) => environment.id === machine.environment_id)
 			);
 		}
 
