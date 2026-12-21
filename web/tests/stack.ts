@@ -76,7 +76,10 @@ function processesOf(stack: Stack): Processes | undefined {
 /** When the process `pid` started, if it runs. */
 function startOf(pid: number): string | undefined {
 	try {
-		return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], { encoding: 'utf8' }).trim();
+		return execFileSync('ps', ['-o', 'lstart=', '-p', String(pid)], {
+			encoding: 'utf8',
+			env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }
+		}).trim();
 	} catch {
 		return undefined;
 	}
