@@ -4,7 +4,7 @@ import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 import { display } from '#lib/display.svelte.js';
-import { exactly } from '#lib/format.js';
+import { euros, exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
 
@@ -74,18 +74,24 @@ export type ProductForm = {
 /** An attribute, such as Couleur, with its values in their order. */
 export type Attribute = { id: number; name: string; values: Entry[] };
 
-/** A variant's public prices, packed dimensions and weight in €, µm and g. */
-export type VariantForm = Record<'length' | 'width' | 'height' | 'weight', string> &
-	components['schemas']['PublicPrice'] & {
-		/** Only an explicit TTC edit replaces the exact price. */
-		editedPrice?: Pick<components['schemas']['PriceInput'], 'price_including_vat'>;
-		/** A price field contains text that cannot be read as a number. */
-		invalidPrice?: boolean;
-	};
+/**
+ * A variant's price and its packed dimensions and weight, as its form edits them in €, µm and g; an empty text stands
+ * for none.
+ */
+export type VariantForm = Record<'price' | 'length' | 'width' | 'height' | 'weight', string> & {
+	invalidPrice?: boolean;
+};
 
-/** Both public prices at the current VAT rate, without saving the edit. */
-export function previewPrice(body: components['schemas']['PriceInput']) {
-	return ApiError.unwrap(api.POST('/api/products/price-preview', { body }));
+/** The public price or range including VAT, rounded only for display. */
+export function publicPriceIncludingVat(price: string | VersionFigures['price'] | undefined) {
+	if (!price || display.vat_rate === undefined) return '—';
+	const factor = new Big(display.vat_rate).plus(1);
+	const euro = euros();
+	const amount = (ht: string) => exactly(euro, factor.times(ht));
+	if (typeof price === 'string') return amount(price);
+	const lowest = amount(price.lowest);
+	const highest = amount(price.highest);
+	return lowest === highest ? lowest : `${lowest} – ${highest}`;
 }
 
 /** An option of a version as a variant picks its value: its name and the values it uses, in their order. */
@@ -388,8 +394,7 @@ export function variantOptions(
 /** The form of the variant. */
 export function variantForm(variant?: ProductVariant): VariantForm {
 	return {
-		price: variant?.price ?? null,
-		price_including_vat: variant?.price_including_vat ?? null,
+		price: variant?.price ?? '',
 		length: variant?.length ?? '',
 		width: variant?.width ?? '',
 		height: variant?.height ?? '',
@@ -457,13 +462,13 @@ export function addVariant(
 	id: number,
 	version: number,
 	values: ProductVariantValue[],
-	price: components['schemas']['PriceInput'],
+	price: string | null,
 	recipeSource: number | null = null
 ) {
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { values, ...price, copy_recipe_from: recipeSource }
+			body: { values, price, copy_recipe_from: recipeSource }
 		})
 	);
 }
@@ -477,7 +482,7 @@ export function copyVariant(
 	version: number,
 	variant: number,
 	values: ProductVariantValue[],
-	price: components['schemas']['PriceInput'],
+	price: string | null,
 	copied: { characteristics: boolean; recipe: boolean }
 ) {
 	return ApiError.unwrap(
@@ -488,7 +493,7 @@ export function copyVariant(
 				body: {
 					values,
 					copy_characteristics: copied.characteristics,
-					...price,
+					price,
 					copy_recipe: copied.recipe
 				}
 			}

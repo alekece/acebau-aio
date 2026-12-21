@@ -4,7 +4,12 @@
 	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { marginTarget, type VersionFigures, type VariantFigures } from './products.js';
+	import {
+		publicPriceIncludingVat,
+		marginTarget,
+		type VersionFigures,
+		type VariantFigures
+	} from './products.js';
 	import FigureValue from './FigureValue.svelte';
 
 	let { figures }: { figures: VersionFigures | VariantFigures } = $props();
@@ -30,7 +35,7 @@
 <div
 	class={[
 		'grid gap-3 sm:grid-cols-2',
-		'active_variants' in figures ? 'lg:grid-cols-3 2xl:grid-cols-6' : 'xl:grid-cols-4'
+		'active_variants' in figures ? 'xl:grid-cols-5' : 'xl:grid-cols-4'
 	]}
 >
 	{#if 'active_variants' in figures}
@@ -44,12 +49,13 @@
 			value={figures.price}
 			unpriced={'unpriced_variants' in figures ? figures.unpriced_variants : 0}
 		/>
+		{#if 'active_variants' in figures && figures.price}
+			<span class="text-xs text-muted-foreground tabular-nums">
+				{m.product_price_including_vat()}
+				{publicPriceIncludingVat(figures.price)}
+			</span>
+		{/if}
 	</Figure>
-	{#if 'active_variants' in figures}
-		<Figure label={m.product_price_including_vat()}>
-			<FigureValue value={figures.price_including_vat} />
-		</Figure>
-	{/if}
 	<Figure label={m.figure_cost()}>
 		<FigureValue
 			value={cost && 'total' in cost ? cost.total : cost}
