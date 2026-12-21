@@ -90,3 +90,13 @@ for (const [locale, { tabbed, lists }] of Object.entries(screens)) {
 		}
 	});
 }
+
+test('keeps one main landmark when a product or variant cannot be loaded', async ({ page }) => {
+	const main = page.getByRole('main');
+
+	for (const path of ['/products/1', '/products/1/versions/1/variants/1']) {
+		await page.goto(path);
+		await expect(main.getByText("Cet élément n'existe plus.", { exact: true })).toBeVisible();
+		await expect(main).toHaveCount(1);
+	}
+});
