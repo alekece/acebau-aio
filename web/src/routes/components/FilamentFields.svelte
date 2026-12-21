@@ -63,20 +63,20 @@
 {/snippet}
 
 {#snippet colour()}
-	<Field.Field>
+	<Field.Field class="min-w-0 sm:col-span-2">
 		<Field.Label for="filament-colour" required>{m.filament_color()}</Field.Label>
 		<div class="flex gap-2">
 			<div class="min-w-0 flex-1">
 				<CreatableCombobox
 					required
 					id="filament-colour"
+					wrap
 					bind:value={() => filament.colour, chooseColour}
 					options={colourNames}
 					placeholder={m.recipe_choose()}
 					oncreate={(name: string) => choices.colours.push({ name, shade: filament.shade })}
 				/>
 			</div>
-			<!-- The shade saves once picked, not at each colour crossed on the way. -->
 			<ColorInput
 				id="filament-shade"
 				label={m.filament_swatch()}
@@ -88,13 +88,12 @@
 {/snippet}
 
 {#snippet note()}
-	<Field.Field>
+	<Field.Field class="sm:col-span-2">
 		<Field.Label for="filament-note">{m.note()}</Field.Label>
 		<Input id="filament-note" bind:value={filament.note} />
 	</Field.Field>
 {/snippet}
 
-<!-- Short fields share lines, two to a line. -->
 <div class="grid items-start gap-4 sm:grid-cols-2">
 	{@render brand()}
 	{@render kind()}

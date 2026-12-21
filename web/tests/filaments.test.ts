@@ -170,35 +170,52 @@ test('lists filaments with their shade and best price, sorting, search and pages
 	await expect(page).toHaveURL(/\/components\/filaments\/1$/);
 	await expect(page.getByRole('heading', { name: 'Marque Alpha PLA Matte Café' })).toBeVisible();
 	await expect(page.locator('#filament-kind')).toHaveText('PLA Matte');
-	await expect(page.locator('#filament-shade')).toHaveValue('#6f4e37');
+	await page.getByRole('button', { name: 'Teinte', exact: true }).click();
+	await expect(page.getByLabel('Teinte 1', { exact: true })).toHaveValue('#6f4e37');
 });
 
 test('saves and shows a horizontal filament gradient', async ({ page, api }) => {
 	await seedFilaments(api, [cafe]);
 	await page.goto('/components/filaments/1');
 
-	await page.getByLabel('Aspect de Teinte').click();
-	await page.getByRole('option', { name: 'Dégradé horizontal' }).click();
-	await page.getByLabel('Nombre de couleurs de Teinte').click();
-	await page.getByRole('option', { name: '3', exact: true }).click();
-	await page.getByLabel('Teinte 2', { exact: true }).fill('#ffffff');
-	await page.getByLabel('Teinte 3', { exact: true }).fill('#000000');
+	await page.setViewportSize({ width: 1440, height: 900 });
+	const trigger = page.getByRole('button', { name: 'Teinte', exact: true });
+	await trigger.press('Enter');
+	const picker = page.getByRole('dialog', { name: 'Teinte' });
+	const add = picker.getByRole('button', { name: 'Ajouter une couleur' });
+
+	await add.click();
+	await picker.getByLabel('Teinte 2', { exact: true }).fill('#ffffff');
+	await add.click();
+	await picker.getByLabel('Teinte 3', { exact: true }).fill('#000000');
+	await add.click();
+	await picker.getByLabel('Teinte 4', { exact: true }).fill('#446688');
+	await expect(add).toBeDisabled();
 
 	await expect
 		.poll(async () => (await filament(api, 1)).shade)
-		.toBe('linear-gradient(to right, #6f4e37, #ffffff, #000000)');
+		.toBe('linear-gradient(to right, #6f4e37, #ffffff, #000000, #446688)');
+	await page.keyboard.press('Escape');
+	await expect(picker).toBeHidden();
+	await expect(trigger).toBeFocused();
 
 	await page.goto(LIST);
 	await expect(rows(page).first().locator('.rounded-full')).toHaveCSS(
 		'background-image',
-		'linear-gradient(to right, rgb(111, 78, 55), rgb(255, 255, 255), rgb(0, 0, 0))'
+		'linear-gradient(to right, rgb(111, 78, 55), rgb(255, 255, 255), rgb(0, 0, 0), rgb(68, 102, 136))'
 	);
 	await rows(page).first().getByRole('cell').nth(1).click();
-	await expect(page.getByLabel('Teinte 3', { exact: true })).toHaveValue('#000000');
+	await trigger.click();
+	await expect(picker.getByLabel('Teinte 4', { exact: true })).toHaveValue('#446688');
 
-	await page.getByLabel('Aspect de Teinte').click();
-	await page.getByRole('option', { name: 'Unie' }).click();
+	await picker.getByRole('button', { name: 'Retirer la couleur 2' }).click();
+	await expect
+		.poll(async () => (await filament(api, 1)).shade)
+		.toBe('linear-gradient(to right, #6f4e37, #000000, #446688)');
+	await picker.getByRole('button', { name: 'Retirer la couleur 3' }).click();
+	await picker.getByRole('button', { name: 'Retirer la couleur 2' }).click();
 	await expect.poll(async () => (await filament(api, 1)).shade).toBe('#6f4e37');
+	await expect(picker.getByLabel('Teinte 1', { exact: true })).toHaveValue('#6f4e37');
 });
 
 test('adds a filament taking the shade of a known colour, saves its fields, duplicates and deletes it', async ({
@@ -216,7 +233,9 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 	await choose(page, '#filament-brand', 'Marque Gamma');
 	await choose(page, '#filament-kind', 'PLA');
 	await choose(page, '#filament-colour', 'Café');
-	await expect(dialog.locator('#filament-shade')).toHaveValue('#6f4e37');
+	await dialog.getByRole('button', { name: 'Teinte', exact: true }).click();
+	await expect(page.getByLabel('Teinte 1', { exact: true })).toHaveValue('#6f4e37');
+	await page.keyboard.press('Escape');
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/filaments\/2$/);
@@ -381,17 +400,36 @@ test('edits a filament offer in place and asks before removing it', async ({ pag
 });
 
 test('keeps the colour and diagonal shade when duplicating a filament', async ({ page, api }) => {
-	const shade = 'linear-gradient(to bottom right, #6f4e37, #ffffff)';
-	await seedFilaments(api, [{ ...cafe, shade }]);
+	const shade = 'linear-gradient(to bottom right, #6f4e37, #ffffff, #442266, #132457)';
+	const colour = 'Café des montagnes aux reflets violets';
+	await seedFilaments(api, [{ ...cafe, colour, shade }]);
+	await page.setViewportSize({ width: 390, height: 844 });
 
 	await page.goto(LIST);
 	await expect(rows(page).first()).toContainText('PLA Matte');
-	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+	await rows(page).first().getByRole('button', { name: 'Actions' }).click();
+	await page.getByRole('menuitem', { name: 'Dupliquer' }).click();
 
 	const dialog = page.getByRole('dialog', { name: 'Dupliquer' });
 
-	await expect(dialog.locator('#filament-colour')).toHaveText(cafe.colour);
-	await expect(dialog.getByLabel('Aspect de Teinte')).toHaveText('Dégradé diagonal');
+	const name = dialog.locator('#filament-colour');
+	await expect(name).toHaveText(colour);
+	await expect
+		.poll(() => name.locator('span').evaluate((text) => text.scrollWidth <= text.clientWidth))
+		.toBe(true);
+	const trigger = dialog.getByRole('button', { name: 'Teinte', exact: true });
+	await expect(trigger.locator('span')).toHaveCSS(
+		'background-image',
+		'linear-gradient(to right bottom, rgb(111, 78, 55), rgb(255, 255, 255), rgb(68, 34, 102), rgb(19, 36, 87))'
+	);
+	await trigger.click();
+	const picker = page.getByRole('dialog', { name: 'Teinte' });
+	for (const [index, stop] of ['#6f4e37', '#ffffff', '#442266', '#132457'].entries()) {
+		await expect(picker.getByLabel(`Teinte ${index + 1}`, { exact: true })).toHaveValue(stop);
+	}
+	await page.keyboard.press('Escape');
+	await expect(dialog).toBeVisible();
+	await expect(trigger).toBeFocused();
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
 	const conflict = dialog.getByRole('alert');
@@ -404,10 +442,12 @@ test('keeps the colour and diagonal shade when duplicating a filament', async ({
 	await expect(conflict).toHaveCount(0);
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
-	await expect(page.getByRole('heading', { name: 'Marque Beta PLA Matte Café' })).toBeVisible();
+	await expect(
+		page.getByRole('heading', { name: `Marque Beta PLA Matte ${colour}` })
+	).toBeVisible();
 	expect(await filaments(api)).toMatchObject([
-		{ brand: cafe.brand, colour: cafe.colour, shade },
-		{ brand: 'Marque Beta', colour: cafe.colour, shade }
+		{ brand: cafe.brand, colour, shade },
+		{ brand: 'Marque Beta', colour, shade }
 	]);
 });
 
@@ -446,7 +486,9 @@ test('waits for filament kinds and choices when those requests arrive late', asy
 	await choose(page, '#filament-brand', 'Marque Gamma');
 	await choose(page, '#filament-kind', 'PLA');
 	await choose(page, '#filament-colour', 'Café');
-	await expect(dialog.locator('#filament-shade')).toHaveValue('#6f4e37');
+	await dialog.getByRole('button', { name: 'Teinte', exact: true }).click();
+	await expect(page.getByLabel('Teinte 1', { exact: true })).toHaveValue('#6f4e37');
+	await page.keyboard.press('Escape');
 });
 
 test('duplicates a filament with or without its supplier offers', async ({ page, api }) => {

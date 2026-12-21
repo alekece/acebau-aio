@@ -439,10 +439,7 @@
 	"file_library_select": "Select {name}",
 	"file_library_view": "View {name}",
 	"file_library_imported": "{name} imported.",
-	"shade_solid": "Solid",
-	"shade_horizontal": "Horizontal gradient",
-	"shade_diagonal": "Diagonal gradient",
-	"shade_mode": "{label} appearance",
-	"shade_stop_count": "{label} colour count",
+	"shade_add_stop": "Add colour",
+	"shade_remove_stop": "Remove colour {index}",
 	"shade_stop": "{label} {index}"
 }
