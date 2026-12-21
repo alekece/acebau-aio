@@ -206,11 +206,14 @@ test('adds a material, saves its fields when left, duplicates and deletes it', a
 	await page.getByRole('button', { name: 'Nouveau matériau' }).click();
 
 	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+
+	await expect(create).toBeDisabled();
 
 	await dialog.locator('#material-name').fill('Câble textile');
 	await dialog.locator('#material-unit').click();
 	await page.getByRole('option', { name: 'Mètres' }).click();
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await create.click();
 
 	await expect(page).toHaveURL(/\/components\/materials\/1$/);
 	await expect(page.getByRole('heading', { name: 'Câble textile' })).toBeVisible();
@@ -285,6 +288,32 @@ test('a duplicated material keeps its category', async ({ page, api }) => {
 	await expect(page).toHaveURL(/\/components\/materials\/2$/);
 	expect(saved[0]).toMatchObject({ name: 'Douille E14 (copie)', category: { id: category.id } });
 	expect((await material(api, 2)).category_id).toBe(category.id);
+});
+
+test('duplicates a material after cancelling a supplier with an invalid email', async ({
+	page,
+	api
+}) => {
+	await seedMaterials(api, [socket]);
+	await page.goto('/components?tab=suppliers');
+	await page.getByRole('button', { name: 'Nouveau fournisseur' }).click();
+
+	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+	await dialog.locator('#supplier-name').fill('Loft Depot');
+	await expect(create).toBeEnabled();
+	await dialog.locator('#supplier-email').fill('contact.loftdepot.fr');
+	await dialog.locator('#supplier-email').press('Tab');
+	await expect(create).toBeDisabled();
+	await dialog.getByRole('button', { name: 'Annuler' }).click();
+
+	await page.getByRole('tab', { name: 'Matériaux' }).click();
+	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+	await expect(create).toBeEnabled();
+	await create.click();
+
+	await expect(page).toHaveURL(/\/components\/materials\/2$/);
+	expect((await material(api, 2)).name).toBe('Douille E14 (copie)');
 });
 
 test('picks a category or creates one, lists it and warns while there is none', async ({

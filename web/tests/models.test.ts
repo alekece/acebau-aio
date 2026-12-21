@@ -199,6 +199,9 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await page.getByRole('button', { name: 'Nouveau modèle' }).click();
 
 	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+
+	await expect(create).toBeDisabled();
 
 	await dialog.locator('#model-brand').fill('Bolt Lab');
 	await dialog.locator('#model-name').fill('H500');
@@ -206,8 +209,12 @@ test('adds a model in kilowatts, edits it on its page and deletes it from the li
 	await page.getByRole('menuitemradio', { name: 'kW' }).click();
 	await dialog.locator('#model-power').fill('0.2');
 	await dialog.locator('#model-lifetime').fill('21900');
+	await expect(create).toBeEnabled();
+	await dialog.locator('#model-lifetime').clear();
+	await expect(create).toBeDisabled();
+	await dialog.locator('#model-lifetime').fill('21900');
 	await dialog.locator('#model-maintenance').fill('165');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await create.click();
 
 	await expect(page).toHaveURL(/\/machines\/models\/1$/);
 	await expect(page.getByRole('heading', { name: 'Bolt Lab H500' })).toBeVisible();

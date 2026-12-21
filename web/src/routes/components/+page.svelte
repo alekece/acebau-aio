@@ -118,6 +118,16 @@
 			(draft as MaterialForm).unit !== creating.offerSource.unit
 	);
 	let draftInvalid = $state(false);
+	const ready = $derived.by(() => {
+		if (offerUnitMismatch || (creating?.kind === 'suppliers' && draftInvalid)) return false;
+
+		if ('reference' in draft) return Boolean(draft.reference.trim());
+		if ('brand' in draft)
+			return Boolean(draft.brand.trim() && draft.kind.trim() && draft.colour.trim());
+
+		return Boolean(draft.name.trim());
+	});
+
 	// The category a material copy keeps, until the dialog edits it.
 	let draftCategory = $state<number | null>(null);
 	// What a filament's fields pick from, once loaded.
@@ -876,12 +886,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton
-				action={create}
-				disabled={offerUnitMismatch || (creating?.kind === 'suppliers' && draftInvalid)}
-			>
-				{m.create()}
-			</ActionButton>
+			<ActionButton action={create} disabled={!ready}>{m.create()}</ActionButton>
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

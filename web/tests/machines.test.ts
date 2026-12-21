@@ -238,7 +238,9 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await page.getByRole('button', { name: 'Nouvelle machine' }).click();
 
 	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
 
+	await expect(create).toBeDisabled();
 	await dialog.locator('#machine-name').fill('Basil');
 	await dialog.locator('#machine-model').click();
 	await page.getByRole('option', { name: 'Bolt Lab P200' }).click();
@@ -246,8 +248,16 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await page.getByRole('option', { name: 'Atelier maison' }).click();
 	await dialog.locator('#machine-nozzle').fill('0.6');
 	await dialog.locator('#machine-printed-hours').fill('1.5');
-	await dialog.locator('#machine-price').fill('549');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	const price = dialog.locator('#machine-price');
+	await expect(price).toHaveAttribute('required', '');
+	await price.fill('549');
+	await expect(create).toBeEnabled();
+	await price.clear();
+	await expect(create).toBeDisabled();
+	await price.press('Enter');
+	expect(saved).toEqual([]);
+	await price.fill('549');
+	await create.press('Enter');
 
 	await expect(page).toHaveURL(/\/machines\/machines\/1$/);
 	expect(saved[0]).toMatchObject({
@@ -276,6 +286,24 @@ test('adds a machine, then shows its figures and saves its fields on its page', 
 	await expect(page.locator('#machine-nozzle')).toHaveValue('0.6');
 	await expect(page.locator('#machine-printed-hours')).toHaveValue('1.5');
 	await expect(page.locator('#machine-environment')).toHaveText('Atelier maison');
+});
+
+test('requires an environment to create a machine even when the other fields are filled', async ({
+	page,
+	api
+}) => {
+	created(await api.POST('/api/machine-models', { body: model }));
+	await page.goto(LIST);
+	await page.getByRole('button', { name: 'Nouvelle machine' }).click();
+
+	const dialog = page.getByRole('dialog');
+	await dialog.locator('#machine-model').click();
+	await page.getByRole('option', { name: 'Bolt Lab P200' }).click();
+	await expect(dialog.locator('#machine-model')).toHaveText('Bolt Lab P200');
+	await expect(dialog.locator('#machine-environment')).toHaveText('');
+	await dialog.locator('#machine-name').fill('Basil');
+	await dialog.locator('#machine-price').fill('549');
+	await expect(dialog.getByRole('button', { name: 'Créer' })).toBeDisabled();
 });
 
 test('shows the lifetime used with the tone the API rates it', async ({ page, api }) => {

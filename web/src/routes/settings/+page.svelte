@@ -1149,6 +1149,7 @@
 					<Field.Label for="attribute-new-name" required>{m.option_name()}</Field.Label>
 					<Input
 						id="attribute-new-name"
+						required
 						aria-invalid={newAttributeError !== undefined || undefined}
 						bind:value={attribute.name}
 					/>

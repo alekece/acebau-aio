@@ -129,11 +129,19 @@ test('adds a supplier, refuses an invalid email on its page and deletes it', asy
 	await page.getByRole('button', { name: 'Nouveau fournisseur' }).click();
 
 	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+	const name = dialog.locator('#supplier-name');
 
-	await dialog.locator('#supplier-name').fill('Loft Depot');
+	await expect(name).toHaveAttribute('required', '');
+	await expect(create).toBeDisabled();
+	await name.fill('Loft Depot');
+	await expect(create).toBeEnabled();
+	await name.fill('   ');
+	await expect(create).toBeDisabled();
+	await name.fill('Loft Depot');
 	await dialog.locator('#supplier-phone').pressSequentially('0297000000');
 	await expect(dialog.locator('#supplier-phone')).toHaveValue('02 97 00 00 00');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await create.click();
 
 	await expect(page).toHaveURL(/\/components\/suppliers\/1$/);
 	await expect(page.getByRole('heading', { name: 'Loft Depot' })).toBeVisible();

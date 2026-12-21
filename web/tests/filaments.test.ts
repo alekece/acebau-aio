@@ -229,14 +229,18 @@ test('adds a filament taking the shade of a known colour, saves its fields, dupl
 	await page.getByRole('button', { name: 'Nouveau filament' }).click();
 
 	const dialog = page.getByRole('dialog', { name: 'Nouveau filament' });
+	const create = dialog.getByRole('button', { name: 'Créer' });
+
+	await expect(create).toBeDisabled();
 
 	await choose(page, '#filament-brand', 'Marque Gamma');
 	await choose(page, '#filament-kind', 'PLA');
+	await expect(create).toBeDisabled();
 	await choose(page, '#filament-colour', 'Café');
 	await dialog.getByRole('button', { name: 'Teinte', exact: true }).click();
 	await expect(page.getByLabel('Teinte 1', { exact: true })).toHaveValue('#6f4e37');
 	await page.keyboard.press('Escape');
-	await dialog.getByRole('button', { name: 'Créer' }).click();
+	await create.click();
 
 	await expect(page).toHaveURL(/\/components\/filaments\/2$/);
 	await expect(page.getByRole('heading', { name: 'Marque Gamma PLA Café' })).toBeVisible();
