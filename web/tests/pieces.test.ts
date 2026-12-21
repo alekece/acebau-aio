@@ -357,35 +357,119 @@ test('refuses a duplicate reference on creation, then creates the piece with ano
 	expect(await current(api, createdId)).toMatchObject({ number: 1, file_id: null });
 });
 
-test('duplicates a piece with its description and without its file', async ({ page, api }) => {
-	await addPieces(api, [
+test('duplicates only the selected profiles and 3MF file of the current piece version', async ({
+	page,
+	api
+}) => {
+	const reference = 'ORBIT-SOCLE-M';
+	const description = 'Base lestée de la lampe Orbit.';
+	await seedProfiled(api, [
 		{
-			reference: 'ORBIT-SOCLE-M',
-			description: 'Base lestée de la lampe Orbit.',
-			files: [{ name: 'socle-v1.3mf', content: 'v1' }]
+			reference,
+			description: 'Ancienne description.',
+			files: [
+				{ name: 'socle-v1.3mf', content: SAMPLE },
+				{ name: 'socle-v2.3mf', content: SAMPLE }
+			]
 		}
 	]);
 
-	await page.goto(LIST);
-	await rows(page).first().getByRole('button', { name: 'Dupliquer' }).click();
+	const source = await current(api);
+	const path = { printed_piece_id: 1, printed_piece_version_id: source.id };
+	created(
+		await api.PATCH('/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}', {
+			params: { path },
+			body: { description }
+		})
+	);
+	const profile = {
+		machine_model_id: 1,
+		nozzle_diameter: '400',
+		pieces_per_plate: 2,
+		printing_time: '5040',
+		filament_mass: '70',
+		quality: 5
+	};
+	for (const version of await pieceVersions(api, 1)) {
+		created(
+			await api.POST(
+				'/api/printed-pieces/{printed_piece_id}/versions/{printed_piece_version_id}/profiles',
+				{
+					params: { path: { ...path, printed_piece_version_id: version.id } },
+					body: { ...profile, machine_model_id: version.id === source.id ? 1 : 2 }
+				}
+			)
+		);
+	}
 
 	const dialog = page.getByRole('dialog');
+	const profilesOption = dialog.getByRole('checkbox', { name: 'Copier les profils' });
+	const fileOption = dialog.getByRole('checkbox', { name: 'Reprendre le fichier 3MF' });
 
-	await expect(dialog.locator('#piece-reference')).toHaveValue('ORBIT-SOCLE-M (copie)');
-	await expect(dialog.locator('#piece-description')).toHaveValue('Base lestée de la lampe Orbit.');
+	for (const [copyProfiles, copyFile] of [
+		[false, false],
+		[true, false],
+		[false, true],
+		[true, true]
+	]) {
+		await page.goto(LIST);
+		await rows(page)
+			.filter({ has: page.getByRole('link', { name: reference, exact: true }) })
+			.getByRole('button', { name: 'Dupliquer' })
+			.click();
+
+		await expect(dialog.locator('#piece-reference')).toHaveValue(`${reference} (copie)`);
+		await expect(dialog.locator('#piece-description')).toHaveValue(description);
+		await expect(profilesOption).not.toBeChecked();
+		await expect(fileOption).not.toBeChecked();
+
+		const copyReference = `${reference}-${Number(copyProfiles)}${Number(copyFile)}`;
+		await dialog.locator('#piece-reference').fill(copyReference);
+		if (copyProfiles) await profilesOption.click();
+		if (copyFile) await fileOption.click();
+		await dialog.getByRole('button', { name: 'Créer' }).click();
+
+		await expect(page).toHaveURL(/\/components\/pieces\/\d+$/);
+		const copy = (await pieces(api)).find((candidate) => candidate.reference === copyReference)!;
+		expect(await pieceVersions(api, copy.id)).toEqual([
+			{
+				id: copy.current_version.id,
+				printed_piece_id: copy.id,
+				number: 1,
+				description,
+				file_id: copyFile ? source.file_id : null
+			}
+		]);
+		expect(await profiles(api, copy.id, copy.current_version.id)).toMatchObject(
+			copyProfiles ? [profile] : []
+		);
+		if (copyFile) {
+			await expect(page.getByText('socle-v2.3mf')).toBeVisible();
+		} else {
+			await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
+		}
+	}
+});
+
+test('duplicates a piece without offering to copy a missing 3MF file', async ({ page, api }) => {
+	const reference = 'ORBIT-TIGE';
+	await addPieces(api, [{ reference }]);
+	const dialog = page.getByRole('dialog');
+
+	await page.goto(LIST);
+	await rows(page)
+		.filter({ has: page.getByRole('link', { name: reference, exact: true }) })
+		.getByRole('button', { name: 'Dupliquer' })
+		.click();
+	await expect(dialog.getByRole('checkbox', { name: 'Copier les profils' })).toBeVisible();
+	await expect(dialog.getByRole('checkbox', { name: 'Reprendre le fichier 3MF' })).toBeHidden();
 	await dialog.getByRole('button', { name: 'Créer' }).click();
 
-	await expect(page).toHaveURL(/\/components\/pieces\/2$/);
-	expect((await piece(api, 2)).reference).toBe('ORBIT-SOCLE-M (copie)');
-	expect(await pieceVersions(api, 2)).toEqual([
-		{
-			id: 2,
-			printed_piece_id: 2,
-			number: 1,
-			description: 'Base lestée de la lampe Orbit.',
-			file_id: null
-		}
-	]);
+	await expect(page).toHaveURL(/\/components\/pieces\/\d+$/);
+	const copy = (await pieces(api)).find(
+		(candidate) => candidate.reference === `${reference} (copie)`
+	)!;
+	expect(copy.current_version.file_id).toBeNull();
 	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
 });
 

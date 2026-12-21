@@ -170,6 +170,7 @@
 	"piece_version_add_description": "The new version becomes the current version.",
 	"piece_version_copy_details": "Copy the description and 3MF file",
 	"piece_version_copy_profiles": "Copy the profiles",
+	"piece_duplicate_file": "Reuse the 3MF file",
 	"piece_version_delete": "Delete the version",
 	"piece_version_file_drop": "Drop this version's 3MF file here or click to choose it",
 	"piece_no_profile_short": "No print profile",
