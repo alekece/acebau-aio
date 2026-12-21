@@ -973,7 +973,11 @@
 
 		const filamentField = target.id.replace('filament-', '') as FilamentField;
 
-		if (kind === 'filaments' && FILAMENT_FIELDS.includes(filamentField)) {
+		if (
+			kind === 'filaments' &&
+			filamentField !== 'shade' &&
+			FILAMENT_FIELDS.includes(filamentField)
+		) {
 			return saveFilamentFields(filamentField);
 		}
 

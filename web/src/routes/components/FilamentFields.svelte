@@ -5,7 +5,6 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	import { rgbToShade, shadeToRgb } from '../settings/referentials.js';
 	import type { FilamentChoices, FilamentField, FilamentForm } from './filaments.js';
 
 	let {
@@ -81,7 +80,8 @@
 			<ColorInput
 				id="filament-shade"
 				label={m.filament_swatch()}
-				bind:value={() => shadeToRgb(filament.shade), (rgb) => (filament.shade = rgbToShade(rgb))}
+				bind:value={filament.shade}
+				onchange={() => onchange('shade')}
 			/>
 		</div>
 	</Field.Field>

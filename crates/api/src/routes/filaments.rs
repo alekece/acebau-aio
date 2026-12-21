@@ -146,7 +146,7 @@ pub async fn list_filaments(
     responses(
         (status = CREATED, description = "The created filament", body = FilamentResponse),
         (status = NOT_FOUND, description = "No filament has the given offer source identifier (`not_found`)", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as an invalid shade, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another filament has this brand, kind and colour (`name_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -271,7 +271,7 @@ pub async fn get_filament(
     responses(
         (status = OK, description = "The filament as saved", body = FilamentResponse),
         (status = NOT_FOUND, description = "No filament has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed or a value breaks a rule, such as an invalid shade, or the kind is no filament kind (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another filament has this brand, kind and colour (`name_taken`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

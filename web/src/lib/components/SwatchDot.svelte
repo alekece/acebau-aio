@@ -13,6 +13,6 @@
 
 <span
 	class={cn('inline-block size-3 shrink-0 rounded-full border border-border', className)}
-	style:background-color={color}
+	style:background={color}
 	aria-hidden="true"
 ></span>

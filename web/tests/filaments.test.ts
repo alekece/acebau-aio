@@ -173,6 +173,34 @@ test('lists filaments with their shade and best price, sorting, search and pages
 	await expect(page.locator('#filament-shade')).toHaveValue('#6f4e37');
 });
 
+test('saves and shows a horizontal filament gradient', async ({ page, api }) => {
+	await seedFilaments(api, [cafe]);
+	await page.goto('/components/filaments/1');
+
+	await page.getByLabel('Aspect de Teinte').click();
+	await page.getByRole('option', { name: 'Dégradé horizontal' }).click();
+	await page.getByLabel('Nombre de couleurs de Teinte').click();
+	await page.getByRole('option', { name: '3', exact: true }).click();
+	await page.getByLabel('Teinte 2', { exact: true }).fill('#ffffff');
+	await page.getByLabel('Teinte 3', { exact: true }).fill('#000000');
+
+	await expect
+		.poll(async () => (await filament(api, 1)).shade)
+		.toBe('linear-gradient(to right, #6f4e37, #ffffff, #000000)');
+
+	await page.goto(LIST);
+	await expect(rows(page).first().locator('.rounded-full')).toHaveCSS(
+		'background-image',
+		'linear-gradient(to right, rgb(111, 78, 55), rgb(255, 255, 255), rgb(0, 0, 0))'
+	);
+	await rows(page).first().getByRole('cell').nth(1).click();
+	await expect(page.getByLabel('Teinte 3', { exact: true })).toHaveValue('#000000');
+
+	await page.getByLabel('Aspect de Teinte').click();
+	await page.getByRole('option', { name: 'Unie' }).click();
+	await expect.poll(async () => (await filament(api, 1)).shade).toBe('#6f4e37');
+});
+
 test('adds a filament taking the shade of a known colour, saves its fields, duplicates and deletes it', async ({
 	page,
 	api
