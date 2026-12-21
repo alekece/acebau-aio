@@ -132,8 +132,8 @@ Each screen's design refines these rules.
 - The **labour** is one all-in time required on the product version, from starting the machines to packing, at the
   labour rate of the environment the version is made in.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
-- The price excluding VAT is set on the product's version and may be overridden by a variant. The reseller price is
-  that price divided by a divider, 2.2 by default and set per version.
+- A variant without an explicit price inherits its version's default price excluding VAT. The reseller price is
+  the variant's effective price divided by a divider, 2.2 by default and set per version.
 - A variant's **margin** is its price less its manufacturing cost, the one the settings show, over its price: at its
   price for direct sales, at its reseller price for resellers.
 - Each sales channel has its own target margin: direct sales above the website, the website above resellers.
@@ -264,13 +264,14 @@ its own page under it.
   of its own to tell apart products of the same category and collection, such as Mono: « Lampe Orbit Mono ».
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
   unique together: a category and a collection hold one product without a name.
-- A product has **versions**. A version holds what may change from one to the next: the price excluding VAT, the
-  reseller divider, the labour time of its variants and the environment they are made in, the description, the
+- A product has **versions**. A version holds what may change from one to the next: the default price excluding
+  VAT, the reseller divider, the labour time of its variants and the environment they are made in, the description, the
   files, the assembled 3D model, the options and the variants. The product shows its current version, whose
   variants are listed and costed; choosing another version makes it current at once. **New version** adds the
-  version numbered after the last number the product gave and makes it current. Its dialog asks for the price,
-  filled with the current one, and keeps the labour time and environment; « Reprendre la description et les
-  fichiers » and « Reprendre les options et variantes », both checked, start it from those of the current version.
+  version numbered after the last number the product gave and makes it current. Its dialog asks for the default
+  price, filled with the current version's default, and keeps the labour time and environment. « Reprendre la
+  description et les fichiers » and « Reprendre les options et variantes », both checked, start it from those of
+  the current version.
   A copy links the same model and attachment files. A product's first version is made in the only environment
   when there is just one.
 - A product always has a version: deleting its last one deletes the product, and deleting the current version asks
@@ -278,13 +279,12 @@ its own page under it.
   sales never block a deletion: a sale keeps its own copy of the name, SKU and price.
 - Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
   the version picker.
-- Creating asks for the category, collection, name, price, divider (2.2 by default), labour time and description,
-  and for the environment when there is more than one; the only one shows without a choice. A copy starts from the
-  labour time and environment of its source's current version.
-- Its page shows the current version's price, divider, reseller price, labour time, environment and labour cost in
-  one card, **Prix et fabrication**: the environment shows without a choice when there is only one, and the labour
-  cost is the labour time at the environment's labour rate.
-  The reseller price is the version's own price from the API, refreshed after a save.
+- Creating asks for the category, collection, name, first version's default price, divider (2.2 by default),
+  labour time and description, and for the environment when there is more than one. The only one shows without a
+  choice. A copy starts from the labour time and environment of its source's current version.
+- Its page shows the current version's reseller divider, labour time, environment and labour cost in
+  **Prix et fabrication**. The environment shows without a choice when there is only one, and the labour cost is
+  the labour time at the environment's labour rate.
 - Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
   price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
   the version with its assembled 3D model, the fields, the options, the variants and the attachments. Each
@@ -306,8 +306,8 @@ its own page under it.
 
 ### Variants
 
-- A variant is one combination of the version's options, with a **SKU**, a photo, its price when it differs from
-  the version's, its own length, width, height and weight, all optional, and its recipe.
+- A variant is one combination of the version's options, with a **SKU**, an optional photo, an optional explicit
+  price, its own length, width, height and weight, all optional, and its recipe.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
   changed in the settings. Each part is replaced by a code and empty parts are left out with their separator;
   `{options}` puts the code of each option value, in the order of the options, with a dash between them:
@@ -322,8 +322,12 @@ its own page under it.
 - A variant can be archived instead of deleted: it keeps its SKU, characteristics and recipe, and can be restored.
   The product page lists the archived variants last, greyed out, and each still opens its page.
 - Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
-  another one's recipe; a copy takes, unless unticked, the recipe, characteristics and price of its source.
+  another one's recipe; a copy takes, unless unticked, the recipe, characteristics and any explicit price of its source.
   A copied variant links the same photo as its source.
+- On the variant page, **Prix HT** sets an explicit price for that variant. Clearing it restores inheritance.
+  Beside it, **Prix revendeur HT** shows the variant's reseller price from the API in grey and read-only.
+  A separate action, « Modifier le prix par défaut de la version », changes that version's default.
+  A new default applies to every variant that inherits it. Explicit prices stay fixed, even if they equal the default.
 - Its page shows its price (the reseller price on hover), its manufacturing cost (split on hover between printing,
   materials, packaging and labour) and both margins. Its photo shows next to its SKU. Clicking it opens the picker
   to link a different image.
