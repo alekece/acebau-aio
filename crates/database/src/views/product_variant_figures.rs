@@ -31,10 +31,12 @@ pub struct Margin {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVariantFigures {
     pub product_variant_id: ProductVariantId,
-    /// Its price, its version's when it has none of its own.
-    pub price: Price,
+    /// Its selling price excluding VAT.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub price: Option<Price>,
     /// Its price over its version's reseller divider.
-    pub reseller_price: Price,
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub reseller_price: Option<Price>,
     /// The manufacturing cost the settings show, split by what it pays for: its recipe lines that have a cost and its
     /// labour; none when too large to be calculated.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
@@ -44,10 +46,10 @@ pub struct ProductVariantFigures {
     pub complete: bool,
     /// How many recipe lines have no cost.
     pub unpriced_lines: usize,
-    /// The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0.
+    /// The margin of a direct sale at its price; none without a manufacturing cost or a positive price.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub direct_margin: Option<Margin>,
-    /// The margin of a sale to a reseller at its reseller price; none without a manufacturing cost or at a price of 0.
+    /// The margin of a sale to a reseller at its reseller price; none without a manufacturing cost or a positive price.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub reseller_margin: Option<Margin>,
 }
@@ -91,20 +93,19 @@ impl ProductVariantFigures {
         unpriced_lines: usize,
         settings: &Settings,
     ) -> Self {
-        let price = *variant.price.unwrap_or(version.price);
-
-        let reseller_price = version.reseller_price(price);
+        let price = variant.price.map(|price| *price);
+        let reseller_price = price.map(|price| version.reseller_price(price));
         let complete = unpriced_lines == 0;
 
         let total = cost.as_ref().map(|cost| cost.total.clone());
-        let margin = |price: Exact<Price>, target| Margin::new(price, total.clone()?, complete, target);
+        let margin = |price: Option<Exact<Price>>, target| Margin::new(price?, total.clone()?, complete, target);
 
         Self {
             product_variant_id: variant.id,
             price,
-            direct_margin: margin(Exact::from(price), settings.direct_target_margin),
+            direct_margin: margin(price.map(Exact::from), settings.direct_target_margin),
             reseller_margin: margin(reseller_price.clone(), settings.reseller_target_margin),
-            reseller_price: reseller_price.carried().expect("a reseller price is at most its price"),
+            reseller_price: reseller_price.map(|price| price.carried().expect("a reseller price is at most its price")),
             manufacturing_cost: cost.and_then(|cost| cost.carried().ok()),
             complete,
             unpriced_lines,

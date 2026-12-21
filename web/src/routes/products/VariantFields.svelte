@@ -20,16 +20,16 @@
 	}: {
 		/** The value the variant takes for each option. */
 		values: ProductVariantValue[];
-		/** The price and characteristics, shown only when given. */
-		form?: VariantForm;
-		/** The reseller price calculated by the API, or null when it could not be refreshed. */
+		/** The price and characteristics. */
+		form: VariantForm;
+		/** The reseller price calculated by the API, or null when unavailable. */
 		resellerPrice?: string | null;
 		/** The options of the version the variant takes a value of. */
 		options: VariantOption[];
 		/** Called when a value is picked; typed fields report their changes through the form. */
 		onchange: () => void;
 		/** Shows only the price and options, or only the size and weight. */
-		part?: 'main' | 'characteristics';
+		part: 'main' | 'characteristics';
 	} = $props();
 
 	const euro = euros();
@@ -85,58 +85,53 @@
 	</div>
 {/snippet}
 
-{#if form}
-	{#if part !== 'characteristics'}
-		<div class="grid items-start gap-4 sm:grid-cols-2">
+{#if part === 'main'}
+	<div class={['grid items-start gap-4', resellerPrice !== undefined && 'sm:grid-cols-2']}>
+		<Field.Field>
+			<Field.Label for="variant-price">
+				{m.product_price()}
+			</Field.Label>
+			<QuantityInput
+				id="variant-price"
+				bind:value={form.price}
+				units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+			/>
+		</Field.Field>
+		{#if resellerPrice !== undefined}
 			<Field.Field>
-				<Field.Label for="variant-price" hint={m.variant_price_hint()}>
-					{m.product_price()}
-				</Field.Label>
-				<QuantityInput
-					id="variant-price"
-					bind:value={form.price}
-					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
+				<Field.Label for="variant-reseller-price">{m.product_reseller_price()}</Field.Label>
+				<ShownValue
+					id="variant-reseller-price"
+					value={resellerPrice === null ? '—' : exactly(euro, resellerPrice)}
 				/>
 			</Field.Field>
-			{#if resellerPrice !== undefined}
-				<Field.Field>
-					<Field.Label for="variant-reseller-price">{m.product_reseller_price()}</Field.Label>
-					<ShownValue
-						id="variant-reseller-price"
-						value={resellerPrice === null ? '—' : exactly(euro, resellerPrice)}
-					/>
-				</Field.Field>
-			{/if}
-		</div>
-		{#if options.length}{@render choices()}{/if}
-	{/if}
-	{#if part !== 'main'}
-		<div class="grid items-start gap-4 sm:grid-cols-2">
-			{#each sizes as size (size.field)}
-				<Field.Field>
-					<Field.Label for={`variant-${size.field}`}>{size.label()}</Field.Label>
-					<QuantityInput
-						id={`variant-${size.field}`}
-						bind:value={form[size.field]}
-						units={lengths}
-						preferred={display.length_unit}
-					/>
-				</Field.Field>
-			{/each}
+		{/if}
+	</div>
+	{#if options.length}{@render choices()}{/if}
+{:else}
+	<div class="grid items-start gap-4 sm:grid-cols-2">
+		{#each sizes as size (size.field)}
 			<Field.Field>
-				<Field.Label for="variant-weight">{m.variant_weight()}</Field.Label>
+				<Field.Label for={`variant-${size.field}`}>{size.label()}</Field.Label>
 				<QuantityInput
-					id="variant-weight"
-					bind:value={form.weight}
-					preferred={display.mass_unit}
-					units={[
-						{ name: 'g', label: 'g', factor: 1 },
-						{ name: 'kg', label: 'kg', factor: 1000 }
-					]}
+					id={`variant-${size.field}`}
+					bind:value={form[size.field]}
+					units={lengths}
+					preferred={display.length_unit}
 				/>
 			</Field.Field>
-		</div>
-	{/if}
-{:else if options.length}
-	{@render choices()}
+		{/each}
+		<Field.Field>
+			<Field.Label for="variant-weight">{m.variant_weight()}</Field.Label>
+			<QuantityInput
+				id="variant-weight"
+				bind:value={form.weight}
+				preferred={display.mass_unit}
+				units={[
+					{ name: 'g', label: 'g', factor: 1 },
+					{ name: 'kg', label: 'kg', factor: 1000 }
+				]}
+			/>
+		</Field.Field>
+	</div>
 {/if}

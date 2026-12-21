@@ -416,7 +416,6 @@ test('deleting a value or an attribute lists the variants and options deleted wi
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
 			body: {
-				price: '120',
 				reseller_divider: '2.2',
 				labour_time: '1800',
 				environment_id: env.id
@@ -521,7 +520,6 @@ test('refuses a value replacement making two variants alike, and a collection de
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
 			body: {
-				price: '120',
 				reseller_divider: '2.2',
 				labour_time: '1800',
 				environment_id: env.id
@@ -779,7 +777,6 @@ test('uses the nested page size for the machines and recipe tables', async ({ pa
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
 			body: {
-				price: '80',
 				reseller_divider: '2.2',
 				labour_time: '1800',
 				environment_id: environment.id
@@ -837,7 +834,6 @@ test('keeps the products settings in the API and shows the SKU the pattern makes
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
 			body: {
-				price: '80',
 				reseller_divider: '2.2',
 				labour_time: '1800',
 				environment_id: env.id

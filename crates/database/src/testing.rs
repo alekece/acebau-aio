@@ -590,7 +590,6 @@ pub(crate) async fn store_environment(database: &mut Database, label: &str) -> E
 /// A product's first version at 50 €, with an hour of labour, made in the environment `environment_id`.
 pub(crate) fn first_version(environment_id: EnvironmentId) -> NewProductVersion {
     NewProductVersion {
-        price: Some(NonNegative::new(Price::from_euros(50)).unwrap()),
         labour_time: Some(NonNegative::new(Time::from_hours(1)).unwrap()),
         environment_id: Some(environment_id),
         ..NewProductVersion::default()

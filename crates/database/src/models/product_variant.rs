@@ -63,11 +63,9 @@ pub struct ProductVariantValue {
 #[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 #[patch(attribute(
-    doc = "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the"
+    doc = "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo or clears"
 ))]
-#[patch(attribute(
-    doc = "variant its version's price or clears a packed dimension. Its SKU is kept unless the server regenerates it."
-))]
+#[patch(attribute(doc = "the price or a packed dimension. Its SKU is kept unless the server regenerates it."))]
 pub struct ProductVariant {
     /// The version it is a variant of; it never changes.
     #[patch(skip)]
@@ -90,7 +88,7 @@ pub struct ProductVariant {
     #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
     #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub photo_file_id: Option<FileId>,
-    /// Its price excluding VAT, when it differs from its version's.
+    /// Its price excluding VAT.
     #[patch(attribute(cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))))]
     #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = true))))]
     pub price: Option<NonNegative<Price>>,
@@ -130,7 +128,7 @@ pub struct NewProductVariant {
     /// Its photo, a file received beforehand.
     #[cfg_attr(feature = "serde", serde(default))]
     pub photo_file_id: Option<FileId>,
-    /// Its price excluding VAT, when it differs from its version's.
+    /// Its price excluding VAT.
     #[cfg_attr(feature = "serde", serde(default))]
     pub price: Option<NonNegative<Price>>,
     #[cfg_attr(feature = "serde", serde(default))]
@@ -156,9 +154,10 @@ pub struct NewProductVariant {
 pub struct ProductVariantCopy {
     /// Its values, as [`NewProductVariant::values`] gives them.
     pub values: Vec<ProductVariantValue>,
-    /// Whether it takes its source's price; `true` by default.
-    #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
-    pub copy_price: bool,
+    /// Its price excluding VAT. Omit to keep the source's price, or give `null` to leave the copy unpriced.
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub price: Option<Option<NonNegative<Price>>>,
     /// Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default.
     #[cfg_attr(feature = "serde", serde(default = "crate::serde::boolean_true"))]
     pub copy_characteristics: bool,
@@ -485,7 +484,7 @@ impl CopyFrom for ProductVariant {
         let new = NewProductVariant {
             values: copy.values,
             photo_file_id: source.photo_file_id.filter(|_| copy.copy_characteristics),
-            price: source.price.filter(|_| copy.copy_price),
+            price: copy.price.unwrap_or(source.price),
             length: source.length.filter(|_| copy.copy_characteristics),
             width: source.width.filter(|_| copy.copy_characteristics),
             height: source.height.filter(|_| copy.copy_characteristics),
@@ -808,7 +807,7 @@ mod tests {
         let lines = database.repository::<RecipeLine>().fetch_all().await.unwrap();
         let options = ProductVariantCopy {
             values: Vec::new(),
-            copy_price: true,
+            price: None,
             copy_characteristics: true,
             copy_recipe: true,
             sku: None,

@@ -64,7 +64,7 @@ for (const [locale, { tabbed, lists }] of Object.entries(screens)) {
 		const version = created(
 			await api.POST('/api/products/{product_id}/versions', {
 				params: { path: { product_id: product.id } },
-				body: { environment_id: environment.id, price: '0', labour_time: '0' }
+				body: { environment_id: environment.id, labour_time: '0' }
 			})
 		);
 		const variant = created(

@@ -61,10 +61,7 @@ async fn variant_prices_survive_the_upgrade(pool: PgPool) {
         .await
         .unwrap();
 
-    raw_sql(include_str!("../sql/0022_variant_prices.sql"))
-        .execute(&pool)
-        .await
-        .unwrap();
+    MIGRATOR.run_to(22, &pool).await.unwrap();
 
     assert_eq!(figures(&pool, "variant.price").await.unwrap(), before);
 

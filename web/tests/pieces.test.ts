@@ -577,7 +577,6 @@ test('refuses to delete a version whose recipe lines the replacement already has
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
 			body: {
-				price: '120',
 				reseller_divider: '2.2',
 				labour_time: '1800',
 				environment_id: environment.id

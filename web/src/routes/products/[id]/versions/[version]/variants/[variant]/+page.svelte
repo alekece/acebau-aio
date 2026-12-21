@@ -13,7 +13,6 @@
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
-	import ActionButton from '#lib/components/ActionButton.svelte';
 	import AddRow from '#lib/components/AddRow.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -26,7 +25,6 @@
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
@@ -76,7 +74,6 @@
 		productName,
 		previewVariantSku,
 		readVariant,
-		readVersion,
 		recipeLineForm,
 		recipeLineReady,
 		regenerateSku,
@@ -121,7 +118,6 @@
 		productName: string;
 		options: VariantOption[];
 		variant: ProductVariant;
-		versionDefaultPrice: string;
 		recipe: SavedLine[];
 		choices: RecipeChoices;
 		pieceVersions: Record<number, PrintedPieceVersion[]>;
@@ -153,11 +149,9 @@
 	let shown = $state<ShownVariant>();
 	let loadError = $state<unknown>();
 	let loads = 0;
-	let form = $state<VariantForm>({ price: '', length: '', width: '', height: '', weight: '' });
+	let form = $state(variantForm());
 	// The fields as last saved, so a save sends only what changed since.
 	let saved: VariantForm | undefined;
-	let editingDefaultPrice = $state(false);
-	let defaultPrice = $state<string>();
 	// The SKU the variant's values make now, which regenerating gives it when it is free.
 	let skuPreview = $state<SkuPreview>();
 
@@ -235,29 +229,19 @@
 	}
 
 	async function readShown({ id, version, variant }: typeof address): Promise<ShownVariant> {
-		const [
-			product,
-			vocabularies,
-			attributes,
-			options,
-			record,
-			versionRecord,
-			lines,
-			choices,
-			pricing
-		] = await Promise.all([
-			ApiError.unwrap(
-				api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
-			),
-			listVocabularies(),
-			listAttributes(),
-			listOptions(id, version),
-			readVariant(id, version, variant),
-			readVersion(id, version),
-			listRecipeLines(id, version, variant),
-			readRecipeChoices(),
-			readPricing({ id, version, variant })
-		]);
+		const [product, vocabularies, attributes, options, record, lines, choices, pricing] =
+			await Promise.all([
+				ApiError.unwrap(
+					api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
+				),
+				listVocabularies(),
+				listAttributes(),
+				listOptions(id, version),
+				readVariant(id, version, variant),
+				listRecipeLines(id, version, variant),
+				readRecipeChoices(),
+				readPricing({ id, version, variant })
+			]);
 		const usedPieces = new Set(
 			lines.flatMap((line) => (line.kind === 'printed_piece' ? [line.printed_piece_id] : []))
 		);
@@ -275,7 +259,6 @@
 			}),
 			options: variantOptions(options, attributes),
 			variant: record,
-			versionDefaultPrice: versionRecord.price,
 			pricing,
 			recipe: lines.map((line) => ({ ...recipeLineForm(line), id: line.id })),
 			choices,
@@ -307,7 +290,6 @@
 		const load = ++loads;
 
 		shown = undefined;
-		editingDefaultPrice = false;
 		skuPreview = undefined;
 		loadError = undefined;
 		newLine = null;
@@ -376,36 +358,6 @@
 				await refreshPricing(target);
 			}, resource(target))
 			.then(() => outcome);
-	}
-
-	function editDefaultPrice() {
-		defaultPrice = shown?.versionDefaultPrice;
-		editingDefaultPrice = true;
-	}
-
-	async function saveDefaultPrice() {
-		const target = address;
-		const price = defaultPrice;
-
-		if (!price) return;
-
-		try {
-			const updated = await ApiError.unwrap(
-				api.PATCH('/api/products/{product_id}/versions/{product_version_id}', {
-					params: { path: { product_id: target.id, product_version_id: target.version } },
-					body: { price }
-				})
-			);
-
-			if (shown && resource(target) === resource(address)) {
-				shown.versionDefaultPrice = updated.price;
-				editingDefaultPrice = false;
-			}
-			await refreshPricing(target);
-		} catch (error) {
-			toast.error(ApiError.message(error));
-			throw error;
-		}
 	}
 
 	/** Saves the field as it is when it is left. */
@@ -855,11 +807,6 @@
 			<!-- Cards share the line on a large screen and stack on a small one. -->
 			<div class="grid gap-8 xl:grid-cols-2">
 				<Section title={m.section_information()} padded>
-					{#snippet actions()}
-						<Button variant="outline" onclick={editDefaultPrice}>
-							{m.variant_edit_version_default_price()}
-						</Button>
-					{/snippet}
 					<Field.Group>
 						<VariantFields
 							bind:values={shown.variant.values}
@@ -1054,31 +1001,3 @@
 	description={m.recipe_remove_description()}
 	action={() => deletion?.remove() ?? Promise.resolve()}
 />
-
-<Dialog.Root bind:open={editingDefaultPrice}>
-	<Dialog.Content class="sm:max-w-md">
-		<Dialog.Header>
-			<Dialog.Title>{m.variant_edit_version_default_price()}</Dialog.Title>
-			<Dialog.Description>{m.variant_edit_version_default_price_description()}</Dialog.Description>
-		</Dialog.Header>
-		<Dialog.Body>
-			<Field.Field>
-				<Field.Label for="version-default-price" required>{m.product_price()}</Field.Label>
-				<QuantityInput
-					id="version-default-price"
-					required
-					bind:value={defaultPrice}
-					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-				/>
-			</Field.Field>
-		</Dialog.Body>
-		<Dialog.Footer>
-			<Dialog.Close>
-				{#snippet child({ props })}
-					<Button variant="outline" {...props}>{m.cancel()}</Button>
-				{/snippet}
-			</Dialog.Close>
-			<ActionButton action={saveDefaultPrice} disabled={!defaultPrice}>{m.save()}</ActionButton>
-		</Dialog.Footer>
-	</Dialog.Content>
-</Dialog.Root>

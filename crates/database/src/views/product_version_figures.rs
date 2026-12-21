@@ -28,8 +28,8 @@ pub struct Span<T> {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVersionFigures {
     pub product_version_id: ProductVersionId,
-    /// The reseller price before any variant price override.
-    pub version_reseller_price: Price,
+    /// How many active variants have no selling price.
+    pub unpriced_variants: usize,
     /// How many recipe lines of active variants have no cost.
     pub unpriced_lines: usize,
     /// How many active variants contribute to the figures.
@@ -39,10 +39,10 @@ pub struct ProductVersionFigures {
     pub labour_cost: Option<Price>,
     /// The figures of each variant, the active ones then the archived ones, each by SKU.
     pub variants: Vec<ProductVariantFigures>,
-    /// None without an active variant.
+    /// None without an active priced variant.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub price: Option<Span<Price>>,
-    /// None without an active variant.
+    /// None without an active priced variant.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub reseller_price: Option<Span<Price>>,
     /// The span of the manufacturing costs the settings show; none without an active variant that has one.
@@ -89,7 +89,6 @@ impl<T: Copy + Ord> Span<T> {
 
 impl ProductVersionFigures {
     /// The figures of the version `version`, whose variants are `variants`, each with its figures.
-    #[expect(clippy::expect_used, reason = "a reseller price is at most its price")]
     fn new(
         version: &Record<Expanded<ProductVersion>>,
         variants: Vec<(&Record<ProductVariant>, ProductVariantFigures)>,
@@ -102,16 +101,12 @@ impl ProductVersionFigures {
 
         Self {
             product_version_id: version.id,
-            version_reseller_price: version
-                .entity
-                .reseller_price(*version.entity.price)
-                .carried()
-                .expect("a reseller price is at most its price"),
+            unpriced_variants: active.iter().filter(|figures| figures.price.is_none()).count(),
             active_variants: active.len(),
             unpriced_lines: active.iter().map(|figures| figures.unpriced_lines).sum(),
             labour_cost: version.labour_cost().carried().ok(),
-            price: Span::new(active.iter().map(|figures| figures.price)),
-            reseller_price: Span::new(active.iter().map(|figures| figures.reseller_price)),
+            price: Span::new(active.iter().filter_map(|figures| figures.price)),
+            reseller_price: Span::new(active.iter().filter_map(|figures| figures.reseller_price)),
             manufacturing_cost: Span::new(
                 active
                     .iter()

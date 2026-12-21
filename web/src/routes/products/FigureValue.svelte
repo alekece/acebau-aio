@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { m } from '#lib/paraglide/messages.js';
 	import Big from 'big.js';
 	import type { components } from '#lib/api/schema.js';
 	import { euros, exactly } from '#lib/format.js';
@@ -9,10 +10,12 @@
 	let {
 		value,
 		incomplete = false,
+		unpriced = 0,
 		lowestOnly = false
 	}: {
 		value?: Value | Span | null;
 		incomplete?: boolean;
+		unpriced?: number;
 		lowestOnly?: boolean;
 	} = $props();
 	const euro = euros();
@@ -52,3 +55,7 @@
 		{/if}
 	{:else}—{/if}
 </span>
+
+{#if unpriced}
+	<span class="block text-xs text-muted-foreground">{m.product_unpriced({ count: unpriced })}</span>
+{/if}

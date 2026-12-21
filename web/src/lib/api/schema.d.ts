@@ -1025,8 +1025,8 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
-		 *     price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
+		 * Changes the fields the body holds and keeps the others; `null` removes the photo or clears the price
+		 *     or a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
 		 *     archives or restores it. The variant keeps its SKU. An empty JSON object changes nothing and answers the variant
 		 *     as it is.
 		 */
@@ -1044,7 +1044,7 @@ export interface paths {
 		put?: never;
 		/**
 		 * Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
-		 *     new variant does. The copy takes its source's price unless `copy_price` is `false`, and links the same photo
+		 *     new variant does. The copy takes its source's price unless `price` is given, and links the same photo
 		 *     and keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
 		 *     its recipe lines unless `copy_recipe` is `false`.
 		 */
@@ -2030,8 +2030,6 @@ export interface components {
 			environment_id?: components['schemas']['EnvironmentId'];
 			/** @description Its labour time, required for the product's first version. */
 			labour_time?: components['schemas']['NonNegative_Time'];
-			/** @description Its price excluding VAT, required for the product's first version. */
-			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
 		/** @description A file to add to a product version. */
@@ -2390,10 +2388,9 @@ export interface components {
 		ProductVariantCopy: {
 			/** @description Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default. */
 			copy_characteristics?: boolean;
-			/** @description Whether it takes its source's price; `true` by default. */
-			copy_price?: boolean;
 			/** @description Whether it takes copies of its source's recipe lines; `true` by default. */
 			copy_recipe?: boolean;
+			price?: components['schemas']['NonNegative_Price'] | null;
 			/** @description Its values, as [`NewProductVariant::values`] gives them. */
 			values: components['schemas']['ProductVariantValue'][];
 		};
@@ -2416,12 +2413,10 @@ export interface components {
 			complete: boolean;
 			direct_margin: components['schemas']['Margin'] | null;
 			manufacturing_cost: components['schemas']['CostSplit'] | null;
-			/** @description Its price, its version's when it has none of its own. */
-			price: components['schemas']['Price'];
+			price: components['schemas']['Price'] | null;
 			product_variant_id: components['schemas']['ProductVariantId'];
 			reseller_margin: components['schemas']['Margin'] | null;
-			/** @description Its price over its version's reseller divider. */
-			reseller_price: components['schemas']['Price'];
+			reseller_price: components['schemas']['Price'] | null;
 			/** @description How many recipe lines have no cost. */
 			unpriced_lines: number;
 		};
@@ -2431,8 +2426,8 @@ export interface components {
 		 */
 		ProductVariantId: number;
 		/**
-		 * @description The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the
-		 *     variant its version's price or clears a packed dimension. Its SKU is kept unless the server regenerates it.
+		 * @description The fields of a variant to change; a field left out keeps its value, and `null` removes the photo or clears
+		 *     the price or a packed dimension. Its SKU is kept unless the server regenerates it.
 		 */
 		ProductVariantPatch: {
 			/** @description `true` archives the variant, `false` restores it. */
@@ -2497,10 +2492,10 @@ export interface components {
 			reseller_price: components['schemas']['Span_Price'] | null;
 			/** @description How many recipe lines of active variants have no cost. */
 			unpriced_lines: number;
+			/** @description How many active variants have no selling price. */
+			unpriced_variants: number;
 			/** @description The figures of each variant, the active ones then the archived ones, each by SKU. */
 			variants: components['schemas']['ProductVariantFigures'][];
-			/** @description The reseller price before any variant price override. */
-			version_reseller_price: components['schemas']['Price'];
 		};
 		/** @description The fields of a product version's file to change; a field left out keeps its value. */
 		ProductVersionFilePatch: {
@@ -2555,7 +2550,6 @@ export interface components {
 			environment_id?: components['schemas']['EnvironmentId'];
 			labour_time?: components['schemas']['NonNegative_Time'];
 			model_file_id?: components['schemas']['FileId'] | null;
-			price?: components['schemas']['NonNegative_Price'];
 			reseller_divider?: components['schemas']['ResellerDivider'];
 		};
 		ProductVersionRecord: {
@@ -2573,8 +2567,6 @@ export interface components {
 			 *     gave; it never changes and is never given again once the version is deleted.
 			 */
 			number: components['schemas']['Positive_i32'];
-			/** @description Its price excluding VAT. */
-			price: components['schemas']['NonNegative_Price'];
 			/** @description The product it is a version of; it never changes. */
 			product_id: components['schemas']['ProductId'];
 			reseller_divider: components['schemas']['ResellerDivider'];

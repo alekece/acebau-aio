@@ -80,17 +80,6 @@
 			? '@sm/field-group:grid-cols-2 @3xl/field-group:grid-cols-4'
 			: 'sm:grid-cols-3'}"
 	>
-		{#if part !== 'making'}
-			<Field.Field>
-				<Field.Label for="product-price" required>{m.product_price()}</Field.Label>
-				<QuantityInput
-					id="product-price"
-					required
-					bind:value={form.price}
-					units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-				/>
-			</Field.Field>
-		{/if}
 		<Field.Field>
 			<Field.Label for="product-divider" required hint={m.product_divider_hint()}>
 				{m.product_divider()}
@@ -102,7 +91,7 @@
 				units={[{ label: '÷', factor: 1 }]}
 			/>
 		</Field.Field>
-		<Field.Field class={part === 'making' ? '' : 'sm:col-start-1'}>
+		<Field.Field>
 			<Field.Label for="product-labour-time" required hint={m.product_labour_time_hint()}>
 				{m.product_labour_time()}
 			</Field.Label>

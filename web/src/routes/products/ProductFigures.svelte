@@ -38,9 +38,12 @@
 	{/if}
 	<Figure
 		label={m.product_price()}
-		detail={[{ label: m.product_reseller_price(), value: resellerText }]}
+		detail={reseller ? [{ label: m.product_reseller_price(), value: resellerText }] : []}
 	>
-		<FigureValue value={figures.price} />
+		<FigureValue
+			value={figures.price}
+			unpriced={'unpriced_variants' in figures ? figures.unpriced_variants : 0}
+		/>
 	</Figure>
 	<Figure label={m.figure_cost()}>
 		<FigureValue

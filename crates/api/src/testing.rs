@@ -136,7 +136,7 @@ impl TestApp {
         let product = json!({ "category": { "name": "Lamp" }, "collection": { "name": "Orbit" }, "name": name });
         let product = self.create("/api/products", &product).await;
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
-        let version = json!({ "price": "120", "labour_time": "1800", "environment_id": environment["id"] });
+        let version = json!({ "labour_time": "1800", "environment_id": environment["id"] });
         let version = self.create(&versions_uri, &version).await;
         let variants_uri = format!("{versions_uri}/{}/variants", version["id"]);
         let variant = self.create(&variants_uri, &json!({ "values": [] })).await;
