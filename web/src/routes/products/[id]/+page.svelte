@@ -819,7 +819,7 @@
 		void change(async (id) => {
 			await changeVariant(id, variant.product_version_id, variant.id, { archived });
 			await refresh(id);
-		});
+		}).catch(() => {});
 	}
 
 	/** Asks to delete the variant for good. */

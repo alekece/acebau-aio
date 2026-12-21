@@ -1265,6 +1265,36 @@ function variantRow(page: Page, sku: string) {
 	return page.getByRole('row').filter({ has: page.getByRole('link', { name: sku, exact: true }) });
 }
 
+test('a failed variant archive shows the autosave error without an unhandled rejection', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['L', 'Blé', '120']]);
+	await page.addInitScript(() => {
+		window.addEventListener('unhandledrejection', () => {
+			document.documentElement.dataset.unhandledRejection = 'true';
+		});
+	});
+	await page.route('**/api/products/1/versions/2/variants/*', (route) =>
+		route.request().method() === 'PATCH'
+			? route.fulfill({ status: 503, json: { code: 'unavailable' } })
+			: route.fallback()
+	);
+
+	await page.goto('/products/1');
+	await variantRow(page, 'NUV-LAM-L-BL').getByRole('button', { name: "Changer l'état" }).click();
+	await page.getByRole('menuitemradio', { name: 'Archivé' }).click();
+	await expect(page.getByRole('status').getByLabel("Échec de l'enregistrement")).toBeVisible();
+	await expect(
+		page.getByText("L'API ne peut pas répondre pour l'instant ; réessayez plus tard.")
+	).toBeVisible();
+	const state = variantRow(page, 'NUV-LAM-L-BL').getByRole('button', { name: "Changer l'état" });
+	await expect(state).toHaveText('Actif');
+	await state.click();
+	await expect(page.getByRole('menuitemradio', { name: 'Actif' })).toBeVisible();
+	await expect(page.locator('html')).not.toHaveAttribute('data-unhandled-rejection', 'true');
+});
+
 test('changes a variant state from the table and next to its SKU', async ({ page, api }) => {
 	await seedLamp(api, [
 		['L', 'Blé', '120'],
