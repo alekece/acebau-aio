@@ -40,7 +40,8 @@ pub struct PublicPrice {
 
 impl PriceInput {
     /// Both amounts at the current VAT rate, or none if neither field was given.
-    /// Fails with [`Error::InvalidValue`] if both were given or the result exceeds decimal precision.
+    /// Fails with [`Error::InvalidValue`] if both fields were given, either amount exceeds decimal range, or a
+    /// positive price including VAT is too small to represent excluding VAT.
     pub async fn resolve(self, connection: &mut impl Connection) -> Result<Option<PublicPrice>, Error> {
         let amount = match (self.price, self.price_including_vat) {
             (None, None) => return Ok(None),
@@ -55,6 +56,10 @@ impl PriceInput {
             let price = amount
                 .to_ht(rate.value())
                 .map_err(|_| ProductVariantError::PriceTooLarge)?;
+
+            if price.value().is_zero() && !amount.value().is_zero() {
+                return Err(ProductVariantError::PriceTooLarge.into());
+            }
 
             NonNegative::new(price).map_err(|_| ProductVariantError::PriceTooLarge)?
         } else {

@@ -4282,6 +4282,18 @@ mod tests {
         change_rate("0.2").await;
         assert_eq!(app.get(&variant).await.1["price_including_vat"], "19.99");
 
+        let tiny_ttc = json!({ "price_including_vat": "0.00000000001" });
+
+        assert_eq!(
+            app.json("POST", preview, &tiny_ttc).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            app.json("PATCH", &variant, &tiny_ttc).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get(&variant).await.1["price"], proposed["price"]);
+
         let clear = json!({ "price_including_vat": null });
         let cleared = app.json("PATCH", &variant, &clear).await.1;
 
