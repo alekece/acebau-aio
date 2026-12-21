@@ -778,3 +778,24 @@ test('duplicates a material with or without its supplier offers', async ({ page,
 	expect(copied[0].id).not.toBe(original[0].id);
 	expect(await materialOffers(api, 1)).toEqual(original);
 });
+
+test('keeps material actions within the viewport on mobile', async ({ page, api }) => {
+	await seedMaterials(
+		api,
+		Array.from({ length: 16 }, (_, i) => ({
+			...socket,
+			name: 'Douille pour abat-jour de grand diamètre ' + i
+		}))
+	);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(LIST);
+	const actions = page.getByRole('button', { name: 'Actions', exact: true }).first();
+	await expect(actions).toBeVisible();
+	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
+	await expect(page.getByRole('button', { name: 'Nouveau matériau' })).toBeInViewport({ ratio: 1 });
+	await actions.click();
+	await expect(page.getByRole('menu')).toBeVisible();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Page suivante' }).click();
+	expect(await page.evaluate(() => window.scrollX)).toBe(0);
+});

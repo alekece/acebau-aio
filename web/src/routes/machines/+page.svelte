@@ -454,13 +454,13 @@
 
 <main class="flex flex-col gap-4 p-6">
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
-		<div class="flex items-center justify-between gap-4">
+		<div class="flex flex-wrap items-center justify-between gap-4">
 			<Tabs.List>
 				<Tabs.Trigger value="machines">{m.machines_tab_machines()}</Tabs.Trigger>
 				<Tabs.Trigger value="models">{m.machines_tab_models()}</Tabs.Trigger>
 				<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
 			</Tabs.List>
-			<div class="flex items-center gap-2">
+			<div class="flex flex-wrap items-center gap-2">
 				<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
 				<Button onclick={() => startCreating(tab.current)}>
 					<PlusIcon />{addLabels[tab.current]()}

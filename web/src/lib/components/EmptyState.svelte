@@ -20,6 +20,10 @@
 	class="flex flex-col items-center justify-center gap-2 px-4 py-10 text-center text-sm {className}"
 >
 	<Icon class="size-6 text-muted-foreground" aria-hidden="true" />
-	<span>{label}</span>
-	{@render children?.()}
+	{#if children}
+		<span>{label}</span>
+		{@render children()}
+	{:else}
+		{label}
+	{/if}
 </div>
