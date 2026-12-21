@@ -27,5 +27,5 @@ url = "2.5.9"
 
 [dev-dependencies]
 rmcp = { version = "3.16.0", features = ["client", "transport-streamable-http-client-reqwest"] }
-jsonschema = "0.63.2"
+jsonschema = "0.66.1"
 tokio = { version = "1.54.1", features = ["io-util", "process", "time"] }
