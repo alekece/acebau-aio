@@ -17,7 +17,7 @@ use acebau_database::{
     types::{NonBlank, SkuBuilder, SkuPattern},
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
-        ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter,
+        ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter, SuggestedPrice,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -65,6 +65,12 @@ pub struct WithPrice<T> {
     fields: T,
     #[serde(flatten)]
     input: PriceInput,
+}
+
+/// The variant whose recipe to copy. Omit for an empty recipe.
+#[derive(Deserialize, ToSchema)]
+pub struct StartingRecipe {
+    copy_recipe_from: Option<ProductVariantId>,
 }
 
 /// The values of a variant whose SKU to preview, the pattern to make it from, and the variant to leave out of the
@@ -137,6 +143,45 @@ pub async fn preview_product_price(
     let price = input.resolve(&mut database).await?;
 
     Ok(Json(price.unwrap_or_default()))
+}
+
+/// Suggests a public price excluding VAT for a starting recipe without saving a variant.
+/// Supply one proposed public price to see its difference from the suggestion.
+#[utoipa::path(
+    post, path = "/api/products/{product_id}/versions/{product_version_id}/suggested-price-preview", tag = "products",
+    params(("product_id" = ProductId, Path, description = "The product's identifier"), ("product_version_id" = ProductVersionId, Path, description = "The version's identifier")),
+    request_body = WithPrice<StartingRecipe>,
+    responses(
+        (status = OK, description = "The suggested price or why it is unavailable", body = SuggestedPrice),
+        (status = NOT_FOUND, description = "Unknown version for this product or unknown recipe source", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid recipe source identifier or public price", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    )
+)]
+pub async fn preview_suggested_price(
+    State(mut database): State<Database>,
+    Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
+    Json(WithPrice { fields, input }): Json<WithPrice<StartingRecipe>>,
+) -> Result<Json<SuggestedPrice>, ErrorResponse> {
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+    let version = transaction
+        .repository::<ProductVersion>()
+        .child(product_id)
+        .expand()
+        .fetch_by_id(version_id)
+        .await?;
+
+    let price = input.resolve(&mut transaction).await?.unwrap_or_default();
+
+    let suggestion = transaction
+        .view::<ProductVariantCost>()
+        .preview_suggested_price(&version, fields.copy_recipe_from, price)
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(suggestion))
 }
 
 /// Prices a proposed recipe element in the version's environment without saving it.
@@ -4168,6 +4213,10 @@ mod tests {
             json!({ "lowest": "10", "highest": "10" })
         );
         assert_eq!(cleared["manufacturing_cost"]["total"], "10");
+        assert_eq!(
+            cleared["suggested_price"],
+            json!({"status":"available","price":"40","binding_target":"reseller","delta":null})
+        );
 
         for field in [
             "price",
@@ -5737,6 +5786,10 @@ mod tests {
         );
     }
 
+    fn reseller_suggestion(price: &str, delta: &str) -> Value {
+        json!({"status": "available", "price": price, "binding_target": "reseller", "delta": delta})
+    }
+
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn variant_figures_and_version_spans_follow_the_cost_and_loss_settings(pool: PgPool) {
         let app = TestApp::new(pool);
@@ -5832,10 +5885,11 @@ mod tests {
         let variant_figures_uri = format!("{variant_uri}/figures");
         let margin = |rate: &str| json!({ "rate": rate, "under_target": false });
 
-        let figures = |printing: &str, total: &str, direct: &str, reseller: &str| {
+        let figures = |printing: &str, total: &str, direct: &str, reseller: &str, suggestion: Value| {
             json!({
                 "product_variant_id": variant["id"],
                 "price": "120",
+                "suggested_price": suggestion,
                 "price_including_vat": "144",
                 "reseller_price": "54.5454545455",
                 "unpriced_lines": 0,
@@ -5854,8 +5908,8 @@ mod tests {
 
         let span = |value: Value| json!({ "lowest": value, "highest": value });
 
-        let assert_figures = async |printing: &str, total: &str, direct: &str, reseller: &str| {
-            let expected = figures(printing, total, direct, reseller);
+        let assert_figures = async |printing: &str, total: &str, direct: &str, reseller: &str, suggestion: Value| {
+            let expected = figures(printing, total, direct, reseller, suggestion);
 
             assert_eq!(app.get(&variant_figures_uri).await, (StatusCode::OK, expected.clone()));
 
@@ -5884,25 +5938,46 @@ mod tests {
 
         // Two hours of the cheaper profile's machine plus 100 g, or three hours of the best profile's plus 80 g.
         assert_cost("4.7", "9.48").await;
-        assert_figures("9.48", "19.48", "0.8376666667", "0.6428666667").await;
+        assert_figures(
+            "9.48",
+            "19.48",
+            "0.8376666667",
+            "0.6428666667",
+            reseller_suggestion("77.92", "42.08"),
+        )
+        .await;
 
         app.json("PATCH", "/api/settings", &json!({ "shown_cost": "best_price" }))
             .await;
 
-        assert_figures("4.7", "14.7", "0.8775", "0.7305").await;
+        assert_figures("4.7", "14.7", "0.8775", "0.7305", reseller_suggestion("58.8", "61.2")).await;
 
         let (status, settings) = app
             .json("PATCH", "/api/settings", &json!({ "shown_cost": "best_quality" }))
             .await;
 
         assert_eq!(status, StatusCode::OK, "{settings}");
-        assert_figures("9.48", "19.48", "0.8376666667", "0.6428666667").await;
+        assert_figures(
+            "9.48",
+            "19.48",
+            "0.8376666667",
+            "0.6428666667",
+            reseller_suggestion("77.92", "42.08"),
+        )
+        .await;
 
         let (status, settings) = app.json("PATCH", "/api/settings", &json!({ "loss_rate": "0.1" })).await;
 
         assert_eq!(status, StatusCode::OK, "{settings}");
         assert_cost("4.8", "9.56").await;
-        assert_figures("9.56", "19.56", "0.837", "0.6414").await;
+        assert_figures(
+            "9.56",
+            "19.56",
+            "0.837",
+            "0.6414",
+            reseller_suggestion("78.24", "41.76"),
+        )
+        .await;
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -6052,8 +6127,37 @@ mod tests {
         let margin = |rate: &str, under_target: Value| json!({ "rate": rate, "under_target": under_target });
         let span = |lowest: Value, highest: Value| json!({ "lowest": lowest, "highest": highest });
 
+        let preview = format!("{version_uri}/suggested-price-preview");
+        let mut recipe = json!({"copy_recipe_from": moka["id"]});
+
+        assert_eq!(
+            app.json("POST", &preview, &json!({"copy_recipe_from": linen["id"]}))
+                .await,
+            (StatusCode::OK, json!({"status":"missing_cost"}))
+        );
+        assert_eq!(
+            app.json("POST", &preview, &json!({"copy_recipe_from": 0})).await.0,
+            StatusCode::NOT_FOUND
+        );
+
+        assert_eq!(
+            app.json("POST", &preview, &recipe).await,
+            (
+                StatusCode::OK,
+                json!({"status":"available","price":"134.59","binding_target":"reseller","delta":null})
+            )
+        );
+
+        recipe["price"] = json!("127.09");
+        assert_eq!(
+            app.json("POST", &preview, &recipe).await,
+            (StatusCode::OK, reseller_suggestion("134.59", "-7.5"))
+        );
+        assert_eq!(app.get(&moka_uri).await.1["price"], "120");
+
         // 120 / 2.2; 1.935 + 0.3 + 10; (120 − 12.235) / 120 and (54.54… − 12.235) / 54.54…, under the 80 % target.
         let moka_figures = json!({
+            "suggested_price": reseller_suggestion("134.59", "-14.59"),
             "unpriced_lines": 0,
             "product_variant_id": moka["id"],
             "price": "120",
@@ -6072,6 +6176,7 @@ mod tests {
         });
 
         let wheat_figures = json!({
+            "suggested_price": reseller_suggestion("141.68", "8.32"),
             "unpriced_lines": 0,
             "product_variant_id": wheat["id"],
             "price": "150",
@@ -6090,6 +6195,7 @@ mod tests {
         });
 
         let linen_figures = json!({
+            "suggested_price": {"status": "missing_cost"},
             "unpriced_lines": 1,
             "product_variant_id": linen["id"],
             "price": "90",
@@ -6292,8 +6398,10 @@ mod tests {
                                printing: &str,
                                materials: &str,
                                direct: &str,
-                               reseller: &str| {
+                               reseller: &str,
+                               suggestion: Value| {
             json!({
+                "suggested_price": suggestion,
                 "product_variant_id": moka["id"],
                 "price": price,
                 "price_including_vat": price_including_vat,
@@ -6322,6 +6430,7 @@ mod tests {
             "1.935",
             "0.8197083333",
             "0.6033583333",
+            reseller_suggestion("237.99", "-117.99"),
         );
 
         let moka_cost = app.get(&moka_cost_uri).await.1;
@@ -6358,6 +6467,7 @@ mod tests {
                     "1.2",
                     "0.8258333333",
                     "0.6168333333",
+                    reseller_suggestion("229.9", "-109.9"),
                 ),
             )
         );
@@ -6397,6 +6507,7 @@ mod tests {
                     "1.935",
                     "0.8372083333",
                     "0.6418583333",
+                    reseller_suggestion("214.89", "-94.89"),
                 ),
             )
         );
@@ -6425,6 +6536,7 @@ mod tests {
                     "1.935",
                     "0.86478125",
                     "0.70251875",
+                    reseller_suggestion("237.99", "-77.99"),
                 ),
             )
         );

@@ -977,6 +977,26 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/products/{product_id}/versions/{product_version_id}/suggested-price-preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Suggests a public price excluding VAT for a starting recipe without saving a variant.
+		 *     Supply one proposed public price to see its difference from the suggestion.
+		 */
+		post: operations['preview_suggested_price'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/products/{product_id}/versions/{product_version_id}/variants': {
 		parameters: {
 			query?: never;
@@ -1422,6 +1442,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/**
+		 * @description The margin target requiring the higher public price before rounding.
+		 * @enum {string}
+		 */
+		BindingTarget: 'direct' | 'reseller' | 'both';
 		/**
 		 * @description A referential the application defines; there is no other.
 		 * @enum {string}
@@ -2441,6 +2466,7 @@ export interface components {
 			product_variant_id: components['schemas']['ProductVariantId'];
 			reseller_margin: components['schemas']['Margin'] | null;
 			reseller_price: components['schemas']['Price'] | null;
+			suggested_price: components['schemas']['SuggestedPrice'];
 			/** @description How many recipe lines have no cost. */
 			unpriced_lines: number;
 		};
@@ -2927,6 +2953,31 @@ export interface components {
 			 */
 			lowest: string;
 		};
+		/** @description The variant whose recipe to copy. Omit for an empty recipe. */
+		StartingRecipe: {
+			copy_recipe_from?: components['schemas']['ProductVariantId'] | null;
+		};
+		/** @description The lowest positive public price excluding VAT meeting both margin targets, or why none is available. */
+		SuggestedPrice:
+			| {
+					binding_target: components['schemas']['BindingTarget'];
+					delta: components['schemas']['Price'] | null;
+					price: components['schemas']['Price'];
+					/** @enum {string} */
+					status: 'available';
+			  }
+			| {
+					/** @enum {string} */
+					status: 'missing_cost';
+			  }
+			| {
+					/** @enum {string} */
+					status: 'unattainable';
+			  }
+			| {
+					/** @enum {string} */
+					status: 'too_large';
+			  };
 		/** @description A shop or brand materials and filaments are bought from, such as Loft Depot. */
 		Supplier: {
 			email?: components['schemas']['Email'] | null;
@@ -3008,6 +3059,10 @@ export interface components {
 			values?: components['schemas']['ProductVariantValue'][];
 			weight?: components['schemas']['Positive_Mass'] | null;
 			width?: components['schemas']['Positive_Length'] | null;
+		} & components['schemas']['PriceInput'];
+		/** @description A variant request with at most one public price, including or excluding VAT. */
+		WithPrice_StartingRecipe: {
+			copy_recipe_from?: components['schemas']['ProductVariantId'] | null;
 		} & components['schemas']['PriceInput'];
 	};
 	responses: never;
@@ -7172,6 +7227,62 @@ export interface operations {
 				};
 			};
 			/** @description The recipe element is malformed or its quantity is not positive */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_suggested_price: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The product's identifier */
+				product_id: components['schemas']['ProductId'];
+				/** @description The version's identifier */
+				product_version_id: components['schemas']['ProductVersionId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['WithPrice_StartingRecipe'];
+			};
+		};
+		responses: {
+			/** @description The suggested price or why it is unavailable */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SuggestedPrice'];
+				};
+			};
+			/** @description Unknown version for this product or unknown recipe source */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid recipe source identifier or public price */
 			422: {
 				headers: {
 					[name: string]: unknown;

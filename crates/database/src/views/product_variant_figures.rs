@@ -1,13 +1,15 @@
 //! What product variants sell for and the margins they leave, from their price and the manufacturing cost the
 //! settings show.
 
-use acebau_unit::{Exact, Price, Scalar};
+use std::cmp::Ordering;
+
+use acebau_unit::{Decimal, Exact, Price, Scalar};
 #[cfg(feature = "serde")]
 use serde::Serialize;
 
 use crate::{
     Connection, Error, IsolationLevel, Record, View,
-    models::{ProductVariant, ProductVariantId, ProductVersion, ProductVersionId, Settings},
+    models::{ProductVariant, ProductVariantId, ProductVersion, ProductVersionId, ResellerDivider, Settings},
     types::Percentage,
     views::{CostSplit, ProductVariantCost, ProductVariantCostFilter},
 };
@@ -25,12 +27,96 @@ pub struct Margin {
     pub under_target: Option<bool>,
 }
 
+/// The margin target requiring the higher public price before rounding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum BindingTarget {
+    Direct,
+    Reseller,
+    Both,
+}
+
+/// The lowest positive public price excluding VAT meeting both margin targets, or why none is available.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(Serialize),
+    serde(tag = "status", rename_all = "snake_case")
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum SuggestedPrice {
+    Available {
+        price: Price,
+        binding_target: BindingTarget,
+        /// Current public price excluding VAT less the suggestion. Absent without a price or outside decimal range.
+        #[cfg_attr(feature = "utoipa", schema(required))]
+        delta: Option<Price>,
+    },
+    MissingCost,
+    Unattainable,
+    TooLarge,
+}
+
+impl SuggestedPrice {
+    pub(crate) fn new(
+        cost: Exact<Price>,
+        divider: ResellerDivider,
+        settings: &Settings,
+        current: Option<Exact<Price>>,
+    ) -> Self {
+        let threshold = |cost: Exact<Price>, target: Percentage| cost.checked_divided_by(Decimal::ONE - target.value());
+
+        let (price, binding_target) = if cost == Exact::from(Price::default()) {
+            // A zero price has no margin. At one cent both margins are 100%.
+            (Price::from_euros(Decimal::new(1, 2)), BindingTarget::Both)
+        } else {
+            let Ok(direct) = threshold(cost.clone(), settings.direct_target_margin) else {
+                return Self::Unattainable;
+            };
+
+            let Ok(reseller) = threshold(cost.scaled(*divider), settings.reseller_target_margin) else {
+                return Self::Unattainable;
+            };
+
+            let binding = match direct.cmp(&reseller) {
+                Ordering::Less => BindingTarget::Reseller,
+                Ordering::Equal => BindingTarget::Both,
+                Ordering::Greater => BindingTarget::Direct,
+            };
+
+            let Ok(price) = direct.max(reseller).ceil_to_cent() else {
+                return Self::TooLarge;
+            };
+
+            (price, binding)
+        };
+
+        if Exact::from(price)
+            .scaled(Decimal::ONE + settings.vat_rate.value())
+            .carried()
+            .is_err()
+        {
+            return Self::TooLarge;
+        }
+
+        let delta = current.and_then(|amount| (amount - Exact::from(price)).carried().ok());
+
+        Self::Available {
+            price,
+            binding_target,
+            delta,
+        }
+    }
+}
+
 /// What a variant sells for and the margins it leaves, excluding VAT.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ProductVariantFigures {
     pub product_variant_id: ProductVariantId,
+    pub suggested_price: SuggestedPrice,
     /// Its selling price excluding VAT.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub price: Option<Price>,
@@ -101,6 +187,13 @@ impl ProductVariantFigures {
 
         Self {
             product_variant_id: variant.id,
+            suggested_price: match &total {
+                Some(cost) if complete => {
+                    SuggestedPrice::new(cost.clone(), version.reseller_divider, settings, price.clone())
+                }
+                Some(_) => SuggestedPrice::MissingCost,
+                None => SuggestedPrice::TooLarge,
+            },
             price: variant.public_price.price,
             price_including_vat: variant.public_price.price_including_vat,
             direct_margin: margin(price, settings.direct_target_margin),
@@ -186,6 +279,80 @@ mod tests {
     use rust_decimal::dec;
 
     use super::*;
+
+    #[test]
+    fn suggested_price_is_the_first_cent_meeting_both_targets() {
+        let percentage = |value| Percentage::new(Scalar::from_number(value)).unwrap();
+        let divider = ResellerDivider::new(dec!(2)).unwrap();
+
+        for (direct, reseller, binding, expected) in [
+            (dec!(0.7), dec!(0.2), BindingTarget::Direct, dec!(3.34)),
+            (dec!(0.1), dec!(0.4), BindingTarget::Reseller, dec!(3.34)),
+            (dec!(0.75), dec!(0.5), BindingTarget::Both, dec!(4)),
+            (dec!(0.75001), dec!(0.50001), BindingTarget::Direct, dec!(4.01)),
+        ] {
+            let settings = Settings {
+                direct_target_margin: percentage(direct),
+                reseller_target_margin: percentage(reseller),
+                ..Settings::default()
+            };
+
+            let cost = Exact::from(Price::from_euros(1));
+
+            assert_eq!(
+                SuggestedPrice::new(cost.clone(), divider, &settings, None),
+                SuggestedPrice::Available {
+                    price: Price::from_euros(expected),
+                    binding_target: binding,
+                    delta: None,
+                }
+            );
+
+            let meets_targets = |amount| {
+                let price = Exact::from(Price::from_euros(amount));
+                let reseller_price = price.clone().checked_divided_by(*divider).unwrap();
+
+                Margin::new(price, cost.clone(), true, settings.direct_target_margin)
+                    .unwrap()
+                    .under_target
+                    == Some(false)
+                    && Margin::new(reseller_price, cost.clone(), true, settings.reseller_target_margin)
+                        .unwrap()
+                        .under_target
+                        == Some(false)
+            };
+
+            assert!(meets_targets(expected));
+            assert!(!meets_targets(expected - dec!(0.01)));
+        }
+    }
+
+    #[test]
+    fn a_full_margin_is_only_possible_without_costs() {
+        let settings = Settings {
+            direct_target_margin: Percentage::new(Scalar::from_number(1)).unwrap(),
+            ..Settings::default()
+        };
+
+        let suggest = |cost| {
+            SuggestedPrice::new(
+                Exact::from(Price::from_euros(cost)),
+                ResellerDivider::DEFAULT,
+                &settings,
+                None,
+            )
+        };
+
+        assert_eq!(suggest(1), SuggestedPrice::Unattainable);
+        assert_eq!(
+            suggest(0),
+            SuggestedPrice::Available {
+                price: Price::from_euros(dec!(0.01)),
+                binding_target: BindingTarget::Both,
+                delta: None
+            }
+        );
+    }
 
     fn margin(price: Decimal, cost: Decimal, complete: bool, target: Decimal) -> Option<Margin> {
         Margin::new(

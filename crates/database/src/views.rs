@@ -25,7 +25,9 @@ pub use crate::views::{
         CostSplit, ManufacturingCost, MissingCost, ProductVariantCost, ProductVariantCostFilter, RecipeCostPreview,
         RecipeLineCost,
     },
-    product_variant_figures::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
+    product_variant_figures::{
+        BindingTarget, Margin, ProductVariantFigures, ProductVariantFiguresFilter, SuggestedPrice,
+    },
     product_version_figures::{ProductVersionFigures, ProductVersionFiguresFilter, Span},
     sku_spec::{OtherVariants, SkuSpec, SkuSpecFilter},
     supplier_offer::{SupplierOffer, SupplierOfferFilter},
