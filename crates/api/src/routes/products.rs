@@ -4329,6 +4329,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{figures}");
         assert_eq!(figures["price"]["highest"], price);
         assert_eq!(figures["price_including_vat"], Value::Null);
+        assert_eq!(figures["reseller_price"], Value::Null);
         assert_eq!(
             app.json("PATCH", &variant, &json!({ "price": price })).await.0,
             StatusCode::UNPROCESSABLE_ENTITY

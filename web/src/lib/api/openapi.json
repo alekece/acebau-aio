@@ -11261,7 +11261,7 @@
       },
       "ProductVersionFigures": {
         "type": "object",
-        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.",
+        "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span, and what their labour costs. A span leaves out the archived variants.",
         "required": [
           "product_version_id",
           "unpriced_variants",
@@ -11360,7 +11360,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Span_Price",
-                "description": "None without an active priced variant."
+                "description": "Reseller prices, absent without an active priced variant or if any amount exceeds decimal range."
               },
               {
                 "type": "null"

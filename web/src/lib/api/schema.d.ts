@@ -2495,7 +2495,7 @@ export interface components {
 		};
 		/**
 		 * @description What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and
-		 *     their span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.
+		 *     their span, and what their labour costs. A span leaves out the archived variants.
 		 */
 		ProductVersionFigures: {
 			/** @description How many active variants contribute to the figures. */
