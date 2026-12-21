@@ -79,6 +79,8 @@ export type VariantForm = Record<'length' | 'width' | 'height' | 'weight', strin
 	components['schemas']['PublicPrice'] & {
 		/** Only the typed amount goes back to the API. */
 		editedPrice?: components['schemas']['PriceInput'];
+		/** A price field contains text that cannot be read as a number. */
+		invalidPrice?: boolean;
 	};
 
 /** Both public prices at the current VAT rate, without saving the edit. */

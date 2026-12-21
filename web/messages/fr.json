@@ -214,6 +214,7 @@
 	"product_show_variants": "Afficher les variantes de {name}",
 	"product_price": "Prix HT",
 	"product_price_including_vat": "Prix TTC",
+	"product_price_invalid": "Saisissez un nombre ou videz le champ du prix.",
 	"product_reseller_price": "Prix revendeur HT",
 	"product_divider": "Diviseur revendeur",
 	"product_divider_hint": "Le prix revendeur est le prix HT divisé par ce nombre.",

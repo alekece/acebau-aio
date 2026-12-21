@@ -210,7 +210,10 @@
 
 	const valuesTaken = $derived(skuPreview?.status === 'values_taken');
 	// Adding a variant gives it the SKU its values make, so it needs values making one no other variant takes.
-	const creatable = $derived(skuPreview?.status === 'free' || skuPreview?.status === 'numbered');
+	const creatable = $derived(
+		!draftVariant.invalidPrice &&
+			(skuPreview?.status === 'free' || skuPreview?.status === 'numbered')
+	);
 	let addingVersion = $state(false);
 	let copyDetails = $state(true);
 	let copyVariants = $state(true);
@@ -760,7 +763,7 @@
 		const copied = { characteristics: copyCharacteristics, recipe: copyRecipe };
 		const startingRecipe = recipeSource === '' ? null : Number(recipeSource);
 
-		if (!shown || !current) return;
+		if (!shown || !current || draftVariant.invalidPrice) return;
 
 		const created = await (
 			source

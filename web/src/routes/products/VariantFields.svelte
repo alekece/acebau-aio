@@ -68,6 +68,11 @@
 		}
 	}
 
+	function checkPriceInput(event: Event & { currentTarget: HTMLDivElement }) {
+		form.invalidPrice = event.currentTarget.querySelector('input:invalid') !== null;
+		if (form.invalidPrice) form.editedPrice = undefined;
+	}
+
 	function valueOf(option: VariantOption) {
 		return values.find((value) => value.option_id === option.id)?.value_id;
 	}
@@ -112,6 +117,7 @@
 
 {#if part === 'main'}
 	<div
+		oninput={checkPriceInput}
 		class={[
 			'grid items-start gap-4',
 			resellerPrice !== undefined ? 'sm:grid-cols-3' : 'sm:grid-cols-2'
@@ -147,7 +153,11 @@
 			</Field.Field>
 		{/if}
 	</div>
-	{#if form.editedPrice && priceError}<Field.Error>{priceError}</Field.Error>{/if}
+	{#if form.invalidPrice}
+		<Field.Error>{m.product_price_invalid()}</Field.Error>
+	{:else if form.editedPrice && priceError}
+		<Field.Error>{priceError}</Field.Error>
+	{/if}
 	{#if options.length}{@render choices()}{/if}
 {:else}
 	<div class="grid items-start gap-4 sm:grid-cols-2">

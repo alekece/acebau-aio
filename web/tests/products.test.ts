@@ -384,6 +384,45 @@ test('the last public price edit wins, even when previews finish out of order', 
 	await expect(ttc).toHaveValue('');
 });
 
+test('an unfinished public price blocks saving until it is corrected or cleared', async ({
+	page,
+	api
+}) => {
+	await seedLamp(api, [['M', 'Café', '100']]);
+	await page.goto('/products/1/versions/2/variants/1');
+	const ht = page.locator('#variant-price');
+	const ttc = page.locator('#variant-price-including-vat');
+	await expect(ttc).toHaveValue('120');
+	await ttc.press('End');
+	await ttc.press('e');
+	await ttc.press('Tab');
+	await expect(page.getByText('Saisissez un nombre ou videz le champ du prix.')).toBeVisible();
+	await page.locator('#variant-weight').fill('123');
+	await page.locator('#variant-weight').blur();
+	await expect
+		.poll(async () => (await variantsOf(api, 1, 2))[0])
+		.toMatchObject({ weight: '123', price: '100', price_including_vat: '120' });
+	await ttc.fill('144');
+	await ttc.press('Tab');
+	await expect.poll(async () => (await variantsOf(api, 1, 2))[0].price).toBe('120');
+	await expect(ht).toHaveValue('120');
+
+	await page.goto('/products/1');
+	await page.getByRole('button', { name: 'Nouvelle variante' }).click();
+	const dialog = page.getByRole('dialog');
+	const create = dialog.getByRole('button', { name: 'Créer' });
+	await pickValue(page, dialog, 'Taille', 'L');
+	await expect(create).toBeEnabled();
+	const draftPrice = dialog.locator('#variant-price');
+	await draftPrice.fill('100');
+	await draftPrice.press('End');
+	await draftPrice.press('e');
+	await draftPrice.press('Tab');
+	await expect(create).toBeDisabled();
+	await draftPrice.press('Backspace');
+	await expect(create).toBeEnabled();
+});
+
 test('a failed figures refresh does not lose a later edit back to the original pricing setting', async ({
 	page,
 	api
