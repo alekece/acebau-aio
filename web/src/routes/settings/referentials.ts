@@ -107,16 +107,5 @@ export function deleteEntry(id: number, entryId: number, replacementId?: number)
 	return ApiError.unwrap(request);
 }
 
-/** A shade, `#rrggbb`, as the colour input shows it: `rgb(r g b)`. */
-export function shadeToRgb(shade: string) {
-	const [red, green, blue] = [1, 3, 5].map((at) => parseInt(shade.slice(at, at + 2), 16));
-
-	return `rgb(${red} ${green} ${blue})`;
-}
-
-/** A colour as the colour input gives it, `rgb(r g b)`, as the shade the API stores: `#rrggbb`. */
-export function rgbToShade(rgb: string) {
-	const channels = rgb.match(/\d+/g)?.slice(0, 3).map(Number) ?? [0, 0, 0];
-
-	return `#${channels.map((channel) => channel.toString(16).padStart(2, '0')).join('')}`;
-}
+/** The initial shade shown until a colour is picked. */
+export const DEFAULT_SHADE = `#${(200).toString(16).repeat(3)}`;

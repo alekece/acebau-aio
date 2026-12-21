@@ -8,12 +8,12 @@ use crate::TryFromSql;
 
 /// Why text is not a shade.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
-#[error("the shade is not a colour written #rrggbb")]
+#[error("the shade is not a hexadecimal colour or a supported gradient")]
 pub struct ShadeError;
 
-/// The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims
-/// its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must
-/// already be in lowercase.
+/// A solid colour written `#rrggbb`, or a gradient written `linear-gradient(to right, #rrggbb, #rrggbb)`.
+/// A gradient has two to four colours and runs `to right` or `to bottom right`. Input is trimmed and hexadecimal
+/// digits are lowercased before storage.
 #[derive(Debug, Display, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "String"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -35,14 +35,27 @@ impl TryFromSql for Shade {
     type Error = ShadeError;
 
     fn try_from_sql(text: String) -> Result<Self, ShadeError> {
-        let is_shade = text.strip_prefix('#').is_some_and(|digits| {
-            digits.len() == 6
-                && digits
-                    .bytes()
-                    .all(|digit| digit.is_ascii_digit() || (b'a'..=b'f').contains(&digit))
-        });
+        let solid = |colour: &str| {
+            colour.strip_prefix('#').is_some_and(|digits| {
+                digits.len() == 6
+                    && digits
+                        .bytes()
+                        .all(|digit| digit.is_ascii_digit() || (b'a'..=b'f').contains(&digit))
+            })
+        };
 
-        if !is_shade {
+        let is_gradient = text
+            .strip_prefix("linear-gradient(")
+            .and_then(|gradient| gradient.strip_suffix(')'))
+            .and_then(|gradient| gradient.split_once(", "))
+            .is_some_and(|(direction, colours)| {
+                let colours = colours.split(", ");
+                matches!(direction, "to right" | "to bottom right")
+                    && (2..=4).contains(&colours.clone().count())
+                    && colours.into_iter().all(solid)
+            });
+
+        if !solid(&text) && !is_gradient {
             return Err(ShadeError);
         }
 
@@ -99,6 +112,26 @@ mod tests {
         assert_eq!(Shade::new("#000000").unwrap().as_str(), "#000000");
 
         for invalid in ["6f4e37", "#6f4e3", "#6f4e377", "#6f4e3g", "#fff", "# 6f4e37", ""] {
+            assert_eq!(Shade::new(invalid), Err(ShadeError), "{invalid}");
+        }
+    }
+
+    #[test]
+    fn gradients_keep_two_to_four_colours_with_a_supported_direction() {
+        for valid in [
+            "linear-gradient(to right, #112233, #445566)",
+            "linear-gradient(to bottom right, #112233, #445566, #778899, #aabbcc)",
+        ] {
+            assert_eq!(Shade::new(&valid.to_ascii_uppercase()).unwrap().as_str(), valid);
+        }
+
+        for invalid in [
+            "linear-gradient(to right, #112233)",
+            "linear-gradient(to right, #112233, #445566, #778899, #aabbcc, #000000)",
+            "linear-gradient(to left, #112233, #445566)",
+            "linear-gradient(to right, #112233, red)",
+            "linear-gradient(to right, #112233 20%, #445566)",
+        ] {
             assert_eq!(Shade::new(invalid), Err(ShadeError), "{invalid}");
         }
     }

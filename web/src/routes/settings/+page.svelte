@@ -40,6 +40,7 @@
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 
 	import {
+		DEFAULT_SHADE,
 		addEntry,
 		addReferential,
 		changeEntry,
@@ -50,8 +51,6 @@
 		listReferentials,
 		referentialDeletionImpact,
 		renameReferential,
-		rgbToShade,
-		shadeToRgb,
 		type Builtin,
 		type BuiltinReferential,
 		type Entry,
@@ -105,8 +104,6 @@
 		code: m.option_kind_text,
 		colour: m.option_kind_color
 	};
-	/** The colour a value of a colour attribute shows until a shade is picked for it. */
-	const DEFAULT_COLOUR = 'rgb(200 200 200)';
 
 	const vocabularyLabels: Record<BuiltinReferential, () => string> = {
 		collection: m.settings_type_collection,
@@ -162,7 +159,7 @@
 	/** The name typed for an attribute, by attribute, until it is saved; a refusal shows its reason beside it. */
 	let attributeEdits = $state<Record<number, string>>({});
 	let attributeErrors = $state<Record<number, string>>({});
-	/** The fields changed in an attribute's values, by value, until they are saved, the shade as `#rrggbb` or `null` once
+	/** The fields changed in an attribute's values, by value, until they are saved, the shade or `null` once
 	 * cleared. */
 	let attributeValueEdits = $state<
 		Record<number, { name?: string; code?: string; shade?: string | null }>
@@ -469,7 +466,7 @@
 			await addEntry(attribute.id, {
 				name: newValue.name,
 				code: code === '' ? null : code,
-				shade: attribute.shape === 'colour' && newValue.colour ? rgbToShade(newValue.colour) : null
+				shade: attribute.shape === 'colour' ? newValue.colour : null
 			});
 		} catch (error) {
 			newValueError = ApiError.message(error);
@@ -995,19 +992,16 @@
 						{#if attribute.shape === 'colour'}
 							<Table.Cell>
 								<!-- The shade saves once picked, not at each colour crossed on the way. -->
-								<div
-									class="flex flex-col gap-1"
-									onchange={() => saveAttributeValue(attribute, value, 'shade')}
-								>
+								<div class="flex flex-col gap-1">
 									<div class="flex items-center gap-1">
 										<ColorInput
 											id={`${id}-shade`}
 											label={m.option_value_color()}
 											bind:value={
-												() => (shade ? shadeToRgb(shade) : DEFAULT_COLOUR),
-												(rgb) =>
-													(attributeValueEdits[value.id] = { ...edits, shade: rgbToShade(rgb) })
+												() => shade ?? DEFAULT_SHADE,
+												(shade) => (attributeValueEdits[value.id] = { ...edits, shade })
 											}
+											onchange={() => saveAttributeValue(attribute, value, 'shade')}
 										/>
 										{#if shade}
 											<IconButton
@@ -1070,7 +1064,9 @@
 								<ColorInput
 									id="attribute-value-new-shade"
 									label={m.option_value_color()}
-									bind:value={() => value.colour ?? DEFAULT_COLOUR, (rgb) => (value.colour = rgb)}
+									bind:value={
+										() => value.colour ?? DEFAULT_SHADE, (shade) => (value.colour = shade)
+									}
 								/>
 							</Table.Cell>
 						{/if}

@@ -481,7 +481,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)",
+            "description": "The body is malformed or a value breaks a rule, such as an invalid shade, or the kind is no filament kind (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -753,7 +753,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`)",
+            "description": "The body is malformed or a value breaks a rule, such as an invalid shade, or the kind is no filament kind (`unknown_reference`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12047,7 +12047,7 @@
       },
       "Shade": {
         "type": "string",
-        "description": "The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims\nits surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must\nalready be in lowercase."
+        "description": "A solid colour written `#rrggbb`, or a gradient written `linear-gradient(to right, #rrggbb, #rrggbb)`.\nA gradient has two to four colours and runs `to right` or `to bottom right`. Input is trimmed and hexadecimal\ndigits are lowercased before storage."
       },
       "ShownCost": {
         "type": "string",

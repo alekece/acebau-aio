@@ -4,7 +4,7 @@ import type { components } from '#lib/api/schema.js';
 import { pricePerText } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 
-import { listBuiltinEntries, rgbToShade, type Entry } from '../settings/referentials.js';
+import { DEFAULT_SHADE, listBuiltinEntries, type Entry } from '../settings/referentials.js';
 
 export type Filament = components['schemas']['FilamentResponse'];
 export type NewFilament = components['schemas']['NewFilament'];
@@ -29,9 +29,6 @@ export type FilamentField = (typeof FILAMENT_FIELDS)[number];
 
 /** The brands, kinds and colours filaments already use, for their fields to pick from. */
 export type FilamentChoices = { brands: string[]; kinds: string[]; colours: FilamentColour[] };
-
-/** The shade a new filament starts with, until one is picked. */
-const DEFAULT_SHADE = rgbToShade('rgb(200 200 200)');
 
 /** Every filament, ordered by brand, kind and colour. */
 export function listFilaments() {

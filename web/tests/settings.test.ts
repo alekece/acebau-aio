@@ -326,7 +326,7 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await expect(attributes(page)).toContainText('Couleur · 2 valeurs');
 	expect((await entriesOf(api, colour.id)).map((entry) => entry.shade)).toEqual([null, null]);
 
-	await attributeValue(page, 0).getByLabel('Couleur de la valeur').fill('#8b5a2b');
+	await attributeValue(page, 0).getByLabel('Couleur de la valeur', { exact: true }).fill('#8b5a2b');
 	await expect.poll(async () => (await entriesOf(api, colour.id))[0].shade).toBe('#8b5a2b');
 
 	await attributeValue(page, 1).getByRole('button', { name: 'Retirer' }).click();
@@ -336,7 +336,26 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await expect
 		.poll(async () => (await entriesOf(api, colour.id)).map((entry) => entry.name))
 		.toEqual(['Café']);
-	await expect(attributeValue(page, 0).getByLabel('Couleur de la valeur')).toHaveValue('#8b5a2b');
+	await expect(
+		attributeValue(page, 0).getByLabel('Couleur de la valeur', { exact: true })
+	).toHaveValue('#8b5a2b');
+
+	const shadedValue = attributeValue(page, 0);
+	await shadedValue.getByLabel('Aspect de Couleur de la valeur').click();
+	await page.getByRole('option', { name: 'Dégradé diagonal' }).click();
+	await expect
+		.poll(async () => (await entriesOf(api, colour.id))[0].shade)
+		.toBe('linear-gradient(to bottom right, #8b5a2b, #8b5a2b)');
+	await shadedValue.getByLabel('Nombre de couleurs de Couleur de la valeur').click();
+	await page.getByRole('option', { name: '4', exact: true }).click();
+	await shadedValue.getByLabel('Couleur de la valeur 4', { exact: true }).fill('#442266');
+	await expect
+		.poll(async () => (await entriesOf(api, colour.id))[0].shade)
+		.toBe('linear-gradient(to bottom right, #8b5a2b, #8b5a2b, #8b5a2b, #442266)');
+	await page.reload();
+	await expect(
+		attributeValue(page, 0).getByLabel('Couleur de la valeur 4', { exact: true })
+	).toHaveValue('#442266');
 
 	await attributeValue(page, 0).getByRole('button', { name: 'Effacer la couleur' }).click();
 	await expect.poll(async () => (await entriesOf(api, colour.id))[0].shade).toBeNull();

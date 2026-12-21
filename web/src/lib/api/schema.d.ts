@@ -2805,9 +2805,9 @@ export interface components {
 			table_rows_per_page?: components['schemas']['Positive_i32'];
 		};
 		/**
-		 * @description The colour a colour name shows, written `#rrggbb` in lowercase hexadecimal. Building or deserializing one trims
-		 *     its surrounding whitespace and accepts uppercase digits, kept in lowercase; one read from the database must
-		 *     already be in lowercase.
+		 * @description A solid colour written `#rrggbb`, or a gradient written `linear-gradient(to right, #rrggbb, #rrggbb)`.
+		 *     A gradient has two to four colours and runs `to right` or `to bottom right`. Input is trimmed and hexadecimal
+		 *     digits are lowercased before storage.
 		 */
 		Shade: string;
 		/**
@@ -3319,7 +3319,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
+			/** @description The body is malformed or a value breaks a rule, such as an invalid shade, or the kind is no filament kind (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -3541,7 +3541,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed or a value breaks a rule, such as a shade not written #rrggbb, or the kind is no filament kind (`unknown_reference`) */
+			/** @description The body is malformed or a value breaks a rule, such as an invalid shade, or the kind is no filament kind (`unknown_reference`) */
 			422: {
 				headers: {
 					[name: string]: unknown;
