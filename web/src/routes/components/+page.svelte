@@ -106,9 +106,12 @@
 		kind: Kind;
 		copy: boolean;
 		offerSource?: { id: number; unit?: MaterialForm['unit'] };
+		pieceSource?: PrintedPiece['current_version'];
 	} | null>(null);
 	let draft = $state<FilamentForm | MaterialForm | SupplierForm | PieceForm>(filamentForm());
 	let copyOffers = $state(false);
+	let copyProfiles = $state(false);
+	let copyFile = $state(false);
 	const offerUnitMismatch = $derived(
 		copyOffers &&
 			creating?.offerSource?.unit !== undefined &&
@@ -345,12 +348,14 @@
 		};
 	}
 
-	/** Prefills the dialog with the piece's reference and current description; the copy starts without a file. */
+	/** Prefills the copy with the piece's reference and current description. */
 	function startDuplicatingPiece(piece: PrintedPiece) {
 		const form = pieceForm(piece.reference, piece.current_version);
 
 		draft = { ...form, reference: m.copy_of({ name: form.reference }) };
-		creating = { kind: 'pieces', copy: true };
+		copyProfiles = false;
+		copyFile = false;
+		creating = { kind: 'pieces', copy: true, pieceSource: piece.current_version };
 	}
 
 	/** Prefills the dialog with the filament's fields. */
@@ -386,9 +391,14 @@
 			return;
 		}
 
-		if (kind === 'pieces') {
+		if (dialog?.kind === 'pieces') {
 			const form = item as PieceForm;
-			const body = { reference: form.reference, description: pieceDescription(form) };
+			const body = {
+				reference: form.reference,
+				description: pieceDescription(form),
+				copy_print_profiles_from: copyProfiles ? dialog.pieceSource?.id : undefined,
+				file_id: copyFile ? dialog.pieceSource?.file_id : undefined
+			};
 			const created = await ApiError.unwrap(api.POST('/api/printed-pieces', { body })).catch(
 				failed
 			);
@@ -826,6 +836,20 @@
 			<Field.Group>
 				{#if creating?.kind === 'pieces'}
 					<PieceFields bind:piece={draft as PieceForm} />
+					{#if creating.pieceSource}
+						<Field.Field orientation="horizontal">
+							<Checkbox id="duplicate-piece-profiles" bind:checked={copyProfiles} />
+							<Field.Label for="duplicate-piece-profiles">
+								{m.piece_version_copy_profiles()}
+							</Field.Label>
+						</Field.Field>
+						{#if creating.pieceSource.file_id}
+							<Field.Field orientation="horizontal">
+								<Checkbox id="duplicate-piece-file" bind:checked={copyFile} />
+								<Field.Label for="duplicate-piece-file">{m.piece_duplicate_file()}</Field.Label>
+							</Field.Field>
+						{/if}
+					{/if}
 				{:else if creating?.kind === 'materials'}
 					<MaterialFields bind:material={draft as MaterialForm} onchange={() => {}} />
 				{:else if creating?.kind === 'filaments'}

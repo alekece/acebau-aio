@@ -170,6 +170,7 @@
 	"piece_version_add_description": "La nouvelle version devient la version courante.",
 	"piece_version_copy_details": "Reprendre la description et le fichier 3MF",
 	"piece_version_copy_profiles": "Copier les profils",
+	"piece_duplicate_file": "Reprendre le fichier 3MF",
 	"piece_version_delete": "Supprimer la version",
 	"piece_version_file_drop": "Déposez le fichier 3MF de cette version ici ou cliquez pour le choisir",
 	"piece_no_profile_short": "Aucun profil d'impression",
