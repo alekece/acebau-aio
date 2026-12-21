@@ -122,6 +122,14 @@
 	let filamentKinds = $state<Entry[]>([]);
 	let filamentLoads = 0;
 	let filamentDialog = 0;
+	let filamentConflict = $state<FilamentForm>();
+	const hasFilamentConflict = $derived(
+		creating?.kind === 'filaments' &&
+			'brand' in draft &&
+			filamentConflict?.brand === draft.brand &&
+			filamentConflict.kind === draft.kind &&
+			filamentConflict.colour === draft.colour
+	);
 	let confirmation = $state<Deletion>();
 	let confirming = $state(false);
 	// The piece whose first profile the dialog adds, with the profile's fields and the models it can be for.
@@ -231,6 +239,7 @@
 			if (opening !== filamentDialog) return;
 
 			filamentChoices = choices;
+			filamentConflict = undefined;
 			draft = form;
 			draftInvalid = false;
 			draftCategory = null;
@@ -344,16 +353,15 @@
 		creating = { kind: 'pieces', copy: true };
 	}
 
-	/** Prefills the dialog with the filament's fields, its colour marked as a copy. */
+	/** Prefills the dialog with the filament's fields. */
 	function startDuplicatingFilament(filament: Filament) {
-		const form = filamentForm(filament, kindName(filament));
-
-		void openFilamentDialog({ ...form, colour: m.copy_of({ name: form.colour }) }, filament.id);
+		void openFilamentDialog(filamentForm(filament, kindName(filament)), filament.id);
 	}
 
 	/** Creates the item, then opens it to fill in the rest. */
 	async function create() {
-		const kind = creating?.kind;
+		const dialog = creating;
+		const kind = dialog?.kind;
 		const item = $state.snapshot(draft);
 		const copy_offers_from = copyOffers ? creating?.offerSource?.id : undefined;
 
@@ -392,8 +400,18 @@
 		}
 
 		if (kind === 'filaments') {
-			const body = { ...filamentBody(item as FilamentForm), copy_offers_from };
-			const created = await ApiError.unwrap(api.POST('/api/filaments', { body })).catch(failed);
+			const form = item as FilamentForm;
+			const body = { ...filamentBody(form), copy_offers_from };
+			filamentConflict = undefined;
+			const created = await ApiError.unwrap(api.POST('/api/filaments', { body })).catch(
+				(error: unknown) => {
+					if (error instanceof ApiError && error.code === 'name_taken') {
+						if (creating === dialog) filamentConflict = form;
+						throw error;
+					}
+					failed(error);
+				}
+			);
 
 			creating = null;
 			openRecord('filaments', created);
@@ -802,6 +820,7 @@
 			<Dialog.Description>
 				{creating?.copy ? m.duplicate_description() : m.create_essentials()}
 			</Dialog.Description>
+			{#if hasFilamentConflict}<Field.Error>{m.filament_taken()}</Field.Error>{/if}
 		</Dialog.Header>
 		<Field.Group>
 			{#if creating?.kind === 'pieces'}
