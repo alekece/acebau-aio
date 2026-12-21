@@ -1,7 +1,7 @@
 import Big from 'big.js';
 
 import { api } from '#lib/api/client.js';
-import { exactly } from '#lib/format.js';
+import { euros, exactly } from '#lib/format.js';
 import { ApiError } from '#lib/api/errors.js';
 import type { components } from '#lib/api/schema.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -27,6 +27,20 @@ export const lifetimeTones = {
 	ageing: 'warning',
 	worn_out: 'destructive'
 } as const satisfies Record<Machine['lifetime'], string>;
+
+/** What an hour of printing costs, or a dash when the cost is unavailable. */
+export function hourlyCostText(machine: Pick<Machine, 'hourly_cost'>) {
+	return machine.hourly_cost === null
+		? '—'
+		: `${exactly(euros(), machine.hourly_cost)}${m.per_hour()}`;
+}
+
+/** The share of rated lifetime used, including percentages above 100. */
+export function lifetimeUsedText(machine: Pick<Machine, 'lifetime_used'>) {
+	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
+
+	return machine.lifetime_used === null ? '—' : exactly(percent, machine.lifetime_used);
+}
 
 /** How many micrometres, the unit the API counts nozzle diameters in, make a millimetre. */
 export const MICROMETRES_PER_MILLIMETRE = 1000;

@@ -39,7 +39,10 @@
 
 	import EnvironmentFields from './EnvironmentFields.svelte';
 	import MachineFields from './MachineFields.svelte';
+	import MachineLifetimeUsed from './MachineLifetimeUsed.svelte';
 	import {
+		hourlyCostText,
+		lifetimeUsedText,
 		machineResource,
 		modelName,
 		nozzleMillimetres,
@@ -93,7 +96,7 @@
 	// Saves each change of a machine after its saves still in flight, from any page.
 	const machineSaves = new Autosave(() => Promise.resolve());
 
-	const modelNames = $derived(new Map(models.items.map((model) => [model.id, modelName(model)])));
+	const modelsById = $derived(new Map(models.items.map((model) => [model.id, model])));
 	const environmentNames = $derived(
 		new Map(environments.items.map((environment) => [environment.id, environment.name]))
 	);
@@ -101,13 +104,21 @@
 	const views = {
 		machines: new TableView(() => machines.items, {
 			name: (machine) => machine.nickname,
-			model: (machine) => modelNames.get(machine.machine_model_id) ?? '',
+			model: (machine) => machineModelName(machine),
 			nozzle: {
 				key: (machine) => new Big(machine.nozzle_diameter),
 				text: (machine) => [nozzleText(machine), nozzleMillimetres(machine).toString()]
 			},
 			environment: (machine) => environmentNames.get(machine.environment_id) ?? '',
-			state: (machine) => states[machine.state].label()
+			state: (machine) => states[machine.state].label(),
+			hourlyCost: {
+				key: (machine) => new Big(machine.hourly_cost ?? -1),
+				text: hourlyCostText
+			},
+			lifetimeUsed: {
+				key: (machine) => new Big(machine.lifetime_used ?? -1),
+				text: lifetimeUsedText
+			}
 		}),
 		models: new TableView(() => models.items, {
 			brand: (model) => model.brand,
@@ -392,6 +403,12 @@
 		);
 	}
 
+	function machineModelName(machine: Machine) {
+		const model = modelsById.get(machine.machine_model_id);
+
+		return model ? modelName(model) : '';
+	}
+
 	/** An environment's fixed costs per month, the period they are shown for. */
 	function monthlyFixedCosts(environment: Environment) {
 		return new Big(environment.fixed_costs ?? 0).div(12);
@@ -469,6 +486,18 @@
 								column="environment"
 								label={m.machine_environment()}
 							/>
+							<SortableHead
+								view={views.machines}
+								column="hourlyCost"
+								label={m.machine_hourly_cost()}
+								end
+							/>
+							<SortableHead
+								view={views.machines}
+								column="lifetimeUsed"
+								label={m.machine_lifetime_used()}
+								end
+							/>
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -481,7 +510,7 @@
 								<Table.Cell>
 									<RowLink href={pageOf('machines', machine)}>{machine.nickname}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{modelNames.get(machine.machine_model_id)}</Table.Cell>
+								<Table.Cell>{machineModelName(machine)}</Table.Cell>
 								<Table.Cell>
 									<StateSelect
 										state={machine.state}
@@ -493,6 +522,10 @@
 									{nozzleText(machine)}
 								</Table.Cell>
 								<Table.Cell>{environmentNames.get(machine.environment_id)}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">{hourlyCostText(machine)}</Table.Cell>
+								<Table.Cell class="text-right tabular-nums">
+									<MachineLifetimeUsed {machine} model={modelsById.get(machine.machine_model_id)} />
+								</Table.Cell>
 								<Table.Cell>
 									<RowMenu
 										onduplicate={() => startDuplicating('machines', machine)}
@@ -506,7 +539,7 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={6} icon={PrinterIcon} label={m.attached_none()} />
+							<EmptyRow columns={8} icon={PrinterIcon} label={m.attached_none()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>

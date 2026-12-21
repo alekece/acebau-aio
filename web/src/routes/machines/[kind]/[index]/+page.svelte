@@ -10,7 +10,6 @@
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
-	import { euros, exactly } from '#lib/format.js';
 	import { Autosave, fresh, savesEnded, settled } from '#lib/autosave.svelte.js';
 	import Figure from '#lib/components/Figure.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -26,7 +25,6 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
@@ -34,7 +32,9 @@
 	import MachineFields from '../../MachineFields.svelte';
 	import {
 		MACHINE_FIELDS,
+		hourlyCostText,
 		lifetimeTones,
+		lifetimeUsedText,
 		machineResource,
 		modelName,
 		nozzleMillimetres,
@@ -68,9 +68,6 @@
 		'fixed_costs',
 		'labour_rate'
 	];
-
-	const euro = euros();
-	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });
 
 	const tabs: Record<Kind, () => string> = {
 		machines: m.machines_tab_machines,
@@ -416,14 +413,14 @@
 			<Breadcrumb.Item>
 				<Breadcrumb.Link href={resolve('/machines')}>{m.machines_title()}</Breadcrumb.Link>
 			</Breadcrumb.Item>
-			{#if kind !== 'machines'}
-				<Breadcrumb.Separator />
-				<Breadcrumb.Item>
-					<Breadcrumb.Link href={`${resolve('/machines')}?tab=${kind}`}>
-						{tabs[kind]()}
-					</Breadcrumb.Link>
-				</Breadcrumb.Item>
-			{/if}
+			<Breadcrumb.Separator />
+			<Breadcrumb.Item>
+				<Breadcrumb.Link
+					href={kind === 'machines' ? resolve('/machines') : `${resolve('/machines')}?tab=${kind}`}
+				>
+					{tabs[kind]()}
+				</Breadcrumb.Link>
+			</Breadcrumb.Item>
 			<Breadcrumb.Separator />
 			<Breadcrumb.Item>
 				<Breadcrumb.Page>{title}</Breadcrumb.Page>
@@ -457,12 +454,7 @@
 	{#if machine}
 		<section class="grid gap-3 sm:grid-cols-2">
 			<!-- Figures are rounded for display only; the API calculates them exactly. -->
-			<Figure
-				label={m.machine_cost()}
-				value={machine.hourly_cost === null
-					? ''
-					: `${exactly(euro, machine.hourly_cost)}${m.per_hour()}`}
-			/>
+			<Figure label={m.machine_cost()} value={hourlyCostText(machine)} />
 			<Figure label={m.machine_lifetime()}>
 				<div class="flex items-center gap-3">
 					<Progress
@@ -471,7 +463,7 @@
 						aria-label={m.machine_lifetime()}
 					/>
 					<span class="font-medium tabular-nums">
-						{machine.lifetime_used === null ? '—' : exactly(percent, machine.lifetime_used)}
+						{lifetimeUsedText(machine)}
 					</span>
 				</div>
 			</Figure>

@@ -134,6 +134,63 @@ async function changeState(page: Page, scope: ReturnType<Page['locator']>, state
 	await page.getByRole('menuitemradio', { name: state }).click();
 }
 
+test('compares hourly cost and lifetime used in Parc › Machines', async ({ page, api }) => {
+	const examples = [
+		{ name: 'Basil', hours: 17_301, percentage: '79', tone: '' },
+		{ name: 'Kestrel', hours: 17_520, percentage: '80', tone: 'text-warning' },
+		{ name: 'Rowan', hours: 24_090, percentage: '110', tone: 'text-destructive' }
+	];
+	await seedMachines(
+		api,
+		examples.map(({ name, hours }, index) =>
+			machine(name, {
+				printed_time: String(hours * 3600),
+				purchase_price: String(500 + 250 * index)
+			})
+		)
+	);
+
+	await page.goto(LIST);
+	const trail = page.getByRole('navigation', { name: "Fil d'Ariane" });
+	await expect(trail.getByRole('link', { name: 'Parc' })).toBeVisible();
+	await expect(trail.getByText('Machines', { exact: true })).toBeVisible();
+	await expect(page.getByRole('tab')).toHaveText(['Machines', 'Modèles', 'Environnements']);
+
+	for (const { name, percentage, tone } of examples) {
+		const row = rows(page).filter({ has: page.getByRole('link', { name, exact: true }) });
+		const cost = row.getByRole('cell', { name: /€\/h$/ });
+		const value = row.getByRole('button', { name: new RegExp(`^${percentage}\\s%$`) });
+
+		await expect(cost).toBeVisible();
+		await expect(value).toBeVisible();
+		await expect(row.getByRole('progressbar')).toHaveCount(0);
+		await expect(value.locator('svg')).toHaveCount(0);
+		await expect(value).toHaveClass(tone ? new RegExp(tone) : /^(?!.*text-(warning|destructive))/);
+
+		if (percentage === '80') {
+			await value.hover();
+			await expect(page.getByRole('tooltip')).toHaveText(
+				/17\s520 h imprimées sur 21\s900 h de durée de vie moyenne · 4\s380 h restantes/
+			);
+		}
+
+		const costText = await cost.innerText();
+		await row.getByRole('link', { name, exact: true }).click();
+		await expect(page.getByRole('heading', { name, exact: true })).toBeVisible();
+		await expect(page.getByText(costText, { exact: true })).toBeVisible();
+		await expect(page.getByText(new RegExp(`^${percentage}\\s%$`))).toBeVisible();
+		await page.goBack();
+	}
+
+	const rowan = rows(page).filter({ hasText: 'Rowan' });
+	const overrun = rowan.getByRole('button', { name: /^110\s%$/ });
+	await rowan.getByRole('button', { name: "Changer l'état" }).press('Tab');
+	await expect(overrun).toBeFocused();
+	await expect(page.getByRole('tooltip')).toHaveText(
+		/24\s090 h imprimées sur 21\s900 h de durée de vie moyenne · Dépassement de 2\s190 h/
+	);
+});
+
 test('lists machines with their model and environment, sorting, search and pages of 15 rows', async ({
 	page,
 	api
@@ -698,7 +755,7 @@ test('the list opened while a state saves shows the saved state', async ({ page,
 
 	await changeState(page, content(page), 'En panne');
 	await save.held;
-	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('link', { name: 'Parc', exact: true }).first().click();
 	await expect(page).toHaveURL(/\/machines$/);
 	save.release();
 
@@ -828,7 +885,7 @@ test('a save in flight never delays the lists it does not change', async ({ page
 	await page.locator('#machine-name').fill('Bambino');
 	await page.locator('#machine-name').press('Tab');
 	await save.held;
-	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('link', { name: 'Parc', exact: true }).first().click();
 	await page.getByRole('tab', { name: 'Environnements' }).click();
 
 	await expect(rows(page).filter({ hasText: 'Local Lodge' })).toBeVisible();
@@ -897,7 +954,7 @@ test('a held machine save never blocks another machine, its counts or the machin
 
 	await page.goto('/machines/machines/2');
 	await expect(page.getByRole('heading', { name: 'Kestrel' })).toBeVisible();
-	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('link', { name: 'Parc', exact: true }).first().click();
 	await rows(page).filter({ hasText: 'Basil' }).getByRole('link').click();
 	await expect(page.getByRole('heading', { name: 'Basil' })).toBeVisible();
 
@@ -915,7 +972,7 @@ test('a held machine save never blocks another machine, its counts or the machin
 	await expect(page.locator('#machine-name')).toHaveValue('Kestrel');
 	await expect(page.getByText(/0,09\s€\/h/)).toBeVisible();
 
-	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('link', { name: 'Parc', exact: true }).first().click();
 	await page.getByRole('tab', { name: 'Environnements' }).click();
 
 	const count = (name: string) => rows(page).filter({ hasText: name }).getByRole('cell').nth(5);
@@ -928,7 +985,7 @@ test('a held machine save never blocks another machine, its counts or the machin
 	await expect(page.getByRole('main').getByRole('link', { name: 'Kestrel' })).toBeVisible();
 
 	save.release();
-	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('link', { name: 'Parc', exact: true }).first().click();
 	await expect(rows(page).first()).toContainText('Bambino');
 });
 
@@ -941,7 +998,7 @@ test('moving a machine updates the counts and the costs of the machines it leave
 	await page.goto('/machines/machines/2');
 	await expect(page.getByRole('heading', { name: 'Kestrel' })).toBeVisible();
 	await expect(page.getByText(/0,97\s€\/h/)).toBeVisible();
-	await page.getByRole('link', { name: 'Machines' }).first().click();
+	await page.getByRole('link', { name: 'Parc', exact: true }).first().click();
 	await rows(page).filter({ hasText: 'Basil' }).getByRole('link').click();
 	await expect(page.getByRole('heading', { name: 'Basil' })).toBeVisible();
 
