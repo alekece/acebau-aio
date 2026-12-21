@@ -1,5 +1,5 @@
 {
-  "merged_until": "2026-12-20T10:11:43Z",
+  "merged_until": "2026-12-21T15:31:35Z",
   "nits": [
     {
       "id": "414-6423373887-0",
@@ -14,14 +14,8 @@
     },
     {
       "id": "414-6423373887-1",
-      "state": "pending",
-      "review_url": "https://github.com/alekece/acebau-aio/pull/414#pullrequestreview-6423373887",
-      "path": "web/src/routes/products/[id]/+page.svelte",
-      "line": 780,
-      "reason": "change() re-rejects with the inner promise error after autosave.save() records it, so void change(...) leaves an unhandled promise rejection if archiving or refreshing fails.",
-      "suggestion": "Chain .catch(() => {}) on the change(...) call in setVariantState, matching the other fire-and-forget callers in this file.",
-      "commit": "64edba728820a2ea8c87e96683a14414b78df819",
-      "cause": "Fire-and-forget autosave call without a catch leaves an unhandled rejection"
+      "state": "proposed",
+      "ref": "Archiving a variant that fails leaves an unhandled promise rejection"
     },
     {
       "id": "413-6423230285-0",
@@ -37,8 +31,9 @@
     },
     {
       "id": "403-6423179475-0",
-      "state": "proposed",
-      "ref": "refactor: stand multi-line lets apart with blank lines"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/pull/461",
+      "settled": "2026-12-21"
     },
     {
       "id": "402-6416145347-0",
@@ -54,14 +49,9 @@
     },
     {
       "id": "401-6415815533-0",
-      "state": "pending",
-      "review_url": "https://github.com/alekece/acebau-aio/pull/401#pullrequestreview-6415815533",
-      "path": "web/src/routes/products/[id]/+page.svelte",
-      "line": 222,
-      "reason": "The comment above `newPrice` says it is only for a new version that does not take the previous price, which is no longer true.",
-      "suggestion": "Update the comment to say it holds the price of the new version.",
-      "commit": "2ee298af0e88ff4ab8dc64d3e78e60606852d40c",
-      "cause": "Stale comment on newPrice in the product page"
+      "state": "fixed",
+      "ref": "1f7291d",
+      "settled": "2026-12-21"
     },
     {
       "id": "372-6410134024-0",
@@ -95,14 +85,8 @@
     },
     {
       "id": "358-6408796451-0",
-      "state": "pending",
-      "review_url": "https://github.com/alekece/acebau-aio/pull/358#pullrequestreview-6408796451",
-      "path": "web/tests/stack.ts",
-      "line": 74,
-      "reason": "`ps -o lstart=` formats the start time with the caller's locale and time zone: on this machine, `LANG=fr_FR.UTF-8` prints `ven. 18 déc. 11:28:31 2026` and `TZ=UTC` prints `10:28:31` for the same process. So when a stack is started from one shell and stopped from another with a different `LANG` or `TZ`, `isAlive` reports its running processes as stopped. `stop` then leaves them running on their ports and deletes the database from under the API, and the next `start` fails because the port is taken.",
-      "suggestion": "Run `ps` with a fixed environment, such as `env: { ...process.env, LC_ALL: 'C', TZ: 'UTC' }`, so the recorded start time and the one it is compared to always use the same format.",
-      "commit": "a91e8e1439f91d854299508f2b26b04e0a8a428a",
-      "cause": "ps start time depends on caller locale and time zone"
+      "state": "proposed",
+      "ref": "The test stack reads process start times in the caller locale and time zone"
     },
     {
       "id": "356-6408768744-0",
@@ -124,8 +108,9 @@
     },
     {
       "id": "457-6425385825-0",
-      "state": "proposed",
-      "ref": "The repository instructions still say the MCP server will come"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/issues/462",
+      "settled": "2026-12-21"
     },
     {
       "id": "439-6424084778-0",
@@ -146,8 +131,9 @@
     },
     {
       "id": "435-6424022353-1",
-      "state": "proposed",
-      "ref": "A failed request leaves the file screens stuck or out of date"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/issues/463",
+      "settled": "2026-12-21"
     },
     {
       "id": "435-6424022353-2",
@@ -173,13 +159,15 @@
     },
     {
       "id": "430-6423882314-0",
-      "state": "proposed",
-      "ref": "A failed request leaves the file screens stuck or out of date"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/issues/463",
+      "settled": "2026-12-21"
     },
     {
       "id": "430-6423882314-1",
-      "state": "proposed",
-      "ref": "A failed request leaves the file screens stuck or out of date"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/issues/463",
+      "settled": "2026-12-21"
     },
     {
       "id": "430-6423882314-2",
