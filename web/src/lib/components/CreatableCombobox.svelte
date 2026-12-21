@@ -14,6 +14,7 @@
 		options,
 		placeholder,
 		required = false,
+		optionLabel = (option: string) => option,
 		oncreate,
 		mono = false,
 		group,
@@ -23,6 +24,8 @@
 		value?: string;
 		/** The existing choices. */
 		options: readonly string[];
+		/** Displays a label when a choice uses a separate value. */
+		optionLabel?: (option: string) => string;
 		placeholder: string;
 		required?: boolean;
 		/** Adds a choice that does not exist yet, then selects it; without it, only existing choices are offered. */
@@ -40,11 +43,13 @@
 
 	const matching = $derived(
 		options.filter((option) =>
-			option.toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
+			optionLabel(option).toLocaleLowerCase().includes(search.trim().toLocaleLowerCase())
 		)
 	);
 	const exists = $derived(
-		options.some((option) => option.toLocaleLowerCase() === search.trim().toLocaleLowerCase())
+		options.some(
+			(option) => optionLabel(option).toLocaleLowerCase() === search.trim().toLocaleLowerCase()
+		)
 	);
 
 	const isMono = (option: string) => (typeof mono === 'function' ? mono(option) : mono);
@@ -83,7 +88,9 @@
 				aria-required={required}
 				class="w-full justify-between font-normal {value && isMono(value) ? 'font-mono' : ''}"
 			>
-				<span class="truncate {value ? '' : 'text-muted-foreground'}">{value || placeholder}</span>
+				<span class="truncate {value ? '' : 'text-muted-foreground'}">
+					{value ? optionLabel(value) : placeholder}
+				</span>
 				<ChevronsUpDownIcon class="text-muted-foreground" />
 			</Button>
 		{/snippet}
@@ -102,7 +109,7 @@
 								onSelect={() => choose(option)}
 							>
 								<CheckIcon class={option === value ? '' : 'invisible'} />
-								{option}
+								{optionLabel(option)}
 							</Command.Item>
 						{/each}
 					</Command.Group>
