@@ -131,11 +131,13 @@ Each screen's design refines these rules.
 - The **labour** is one all-in time required on the product version, from starting the machines to packing, at the
   labour rate of the environment the version is made in.
 - The **shipping cost** is the carrier's price and the sales channel's fees.
-- A variant without an explicit price inherits its version's default price excluding VAT. The reseller price is
-  the variant's effective price divided by a divider, 2.2 by default and set per version.
-- A variant's **margin** is its price less its manufacturing cost, the one the settings show, over its price: at its
-  price for direct sales, at its reseller price for resellers.
-- Each sales channel has its own target margin: direct sales above the website, the website above resellers.
+- Only a variant holds a selling price, stored excluding VAT (HT). The reseller price is the public HT price
+  divided by the version's reseller divider, 2.2 by default.
+- A variant's **margin** is its HT price less the manufacturing cost selected in settings, divided by that price.
+  Direct sales use the public HT price and reseller sales use the reseller HT price. A zero price has no margin.
+- The **suggested price** is the higher public HT price needed to meet the direct and reseller margin targets,
+  rounded up to the nearest cent. It uses the complete manufacturing cost selected in settings and the version's
+  reseller divider. If a cost is missing or a target cannot be met, the suggestion is unavailable and gives the reason.
 - The loss rate and the overhead rate are global settings.
 
 ## Fleet screen
@@ -266,14 +268,13 @@ its own page under it.
   of its own to tell apart products of the same category and collection, such as Mono: « Lampe Orbit Mono ».
   Categories and collections form vocabularies that grow by typing a new term. Category, collection and name are
   unique together: a category and a collection hold one product without a name.
-- A product has **versions**. A version holds what may change from one to the next: the default price excluding
-  VAT, the reseller divider, the labour time of its variants and the environment they are made in, the description, the
-  files, the assembled 3D model, the options and the variants. The product shows its current version, whose
-  variants are listed and costed; choosing another version makes it current at once. **New version** adds the
-  version numbered after the last number the product gave and makes it current. Its dialog asks for the default
-  price, filled with the current version's default, and keeps the labour time and environment. « Reprendre la
-  description et les fichiers » and « Reprendre les options et variantes », both checked, start it from those of
-  the current version.
+- A product has **versions**. A version holds the reseller divider, the labour time of its variants and the
+  environment they are made in, the description, the files, the assembled 3D model, the options and the variants.
+  The product shows its current version, whose variants are listed and costed. Choosing another version makes
+  it current at once. **New version** adds the version numbered after the last number the product gave and
+  makes it current. It keeps the labour time and environment. « Reprendre la description et les fichiers »
+  and « Reprendre les options et variantes », both checked, start it from those of the current version.
+  Copied variants keep their own exact HT price or remain unpriced.
   A copy links the same model and attachment files. A product's first version is made in the only environment
   when there is just one.
 - A product always has a version: deleting its last one deletes the product, and deleting the current version asks
@@ -281,16 +282,16 @@ its own page under it.
   sales never block a deletion: a sale keeps its own copy of the name, SKU and price.
 - Version numbers follow the printed pieces' rule: never given again nor shifted, and the deleted ones greyed out in
   the version picker.
-- Creating asks for the category, collection, name, first version's default price, divider (2.2 by default),
+- Creating asks for the category, collection, name, reseller divider (2.2 by default),
   labour time and description, and for the environment when there is more than one. The only one shows without a
   choice. A copy starts from the labour time and environment of its source's current version.
 - Its page shows the current version's reseller divider, labour time, environment and labour cost in
   **Prix et fabrication**. The environment shows without a choice when there is only one, and the labour cost is
   the labour time at the environment's labour rate.
-- Its page shows five figures, each from the lowest to the highest of its variants: the number of variants, the
-  price (the reseller price on hover), the manufacturing cost and both margins. Archived variants are left out. Then
-  the version with its assembled 3D model, the fields, the options, the variants and the attachments. Each
-  attachment links a library file.
+- Product and version summaries count active variants and show ranges for their public HT price, reseller HT
+  price (on hover), manufacturing cost and both margins. Each range uses only the active variants with that
+  figure. The summary indicates when active variants are unpriced. Without active priced variants, it shows
+  no prices or margins. The version's attachments each link a library file.
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.
@@ -308,7 +309,7 @@ its own page under it.
 
 ### Variants
 
-- A variant is one combination of the version's options, with a **SKU**, an optional photo, an optional explicit
+- A variant is one combination of the version's options, with a **SKU**, an optional photo, an optional public HT
   price, its own length, width, height and weight, all optional, and its recipe.
 - The SKU follows one pattern for the whole application, `{collection}-{category}-{name}-{options}` by default and
   changed in the settings. Each part is replaced by a code and empty parts are left out with their separator;
@@ -321,17 +322,23 @@ its own page under it.
   variants cannot share their options, so neither their SKU.
 - A SKU is set when the variant is created and kept: the shop, labels and stock use it. When the options change, a
   button regenerates it, shown only when the new SKU is free.
-- A variant can be archived instead of deleted: it keeps its SKU, characteristics and recipe, and can be restored.
+- A variant can be archived instead of deleted. It keeps its SKU, price, characteristics and recipe and can be restored.
   The product page lists the archived variants last, greyed out, and each still opens its page.
 - Creating or duplicating a variant asks for its options and shows the SKU they make. A new variant can start from
-  another one's recipe; a copy takes, unless unticked, the recipe, characteristics and any explicit price of its source.
+  another one's recipe. A duplicate prefills the source's price, if set, and can save a different price or leave
+  it blank. A copy takes the source's recipe and characteristics unless unticked.
   A copied variant links the same photo as its source.
-- On the variant page, **Prix HT** sets an explicit price for that variant. Clearing it restores inheritance.
-  **Prix revendeur HT** shows the variant's read-only reseller price from the API.
-  A separate action, « Modifier le prix par défaut de la version », changes that version's default.
-  A new default applies to every variant that inherits it. Explicit prices stay fixed, even if they equal the default.
-- Its page shows its price (the reseller price on hover), its manufacturing cost and both margins.
+- **Prix HT** and **Prix TTC** edit the same optional public price on creation, duplication and editing. The API
+  uses the global VAT rate to update the other value. Clearing either field unsets the price. Zero is a price.
+  Other variant edits keep the exact HT price. **Prix revendeur HT** is read-only. An unpriced variant shows
+  its manufacturing cost when known. Its reseller price and margins are absent.
+- The variant page shows its public HT price (the reseller price on hover), its manufacturing cost and both margins.
   Its photo shows next to its SKU. Clicking it opens the picker to link a different image.
+- **Prix suggéré HT** gives the suggestion and explains on hover or keyboard focus which margin target sets it.
+  When priced, the variant shows its current HT price minus the suggestion as a signed amount in small text below
+  the suggestion. **Prix TTC** is shown in the public price editor. On creation or editing, including creation
+  with a starting recipe, « Utiliser le prix conseillé » fills or replaces the public price when a suggestion is
+  available. The suggestion updates independently of the selling price.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
@@ -342,6 +349,9 @@ its own page under it.
 ### Acceptance
 
 - Every cost, price and margin comes from the API; the web app only shows them.
+- When version defaults are retired, every existing variant keeps its exact effective HT price, including
+  archived variants, and its reseller price and margins stay the same. Old defaults stay recoverable, including
+  for versions without variants.
 - An incomplete cost shows « ≥ » and its margins « ≤ », including in a range. One muted warning triangle says
   « Coût incomplet » beside the SKU on the variant page and in the product's variants table, or beside the product
   name in the Products list.
@@ -441,6 +451,8 @@ Products, Machines and Display.
   catalogue shows beside it.
 - **Costs:** the cost shown, at best price or best quality, and the loss and overhead rates, in percent added.
 - **Target margins:** the direct and reseller margins, in percent, under which a margin shows as a warning.
+- **VAT:** one global rate for public selling prices, initially 20 %. Changing it updates TTC and keeps HT,
+  reseller prices and margins fixed.
 
 ### Machines
 
