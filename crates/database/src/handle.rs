@@ -5,8 +5,8 @@ use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 use derive_more::{Deref, DerefMut};
 
 use crate::{
-    Child, ChildOf, Connection, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Page, PageQuery,
-    ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
+    Child, ChildOf, Connection, CopyFrom, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Page,
+    PageQuery, ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -119,6 +119,25 @@ impl<C: ReadOnlyRepository<T>, T: Identity> Handle<'_, C, T, AsRepository> {
         for<'t> Transaction<'t>: ReadOnlyRepository<T>,
     {
         self.connection.fetch_page(query)
+    }
+}
+
+impl<C: Connection, E: CopyFrom> Handle<'_, C, E, AsRepository>
+where
+    for<'t> Transaction<'t>: Repository<E>,
+{
+    /// Adds a copy of `source` with the given options. Fails with [`Error::NotFound`] when the source
+    /// does not exist, and otherwise as [`Repository::insert`] does.
+    pub async fn copy(self, source: E::Id, options: E::Options) -> Result<Record<E>, Error> {
+        let mut transaction = self.connection.begin().await?;
+        let source = transaction.repository::<E>().fetch_by_id(source).await?;
+        let new = E::copy_from(source, options);
+
+        let copy = transaction.repository::<E>().insert(&new).await?;
+
+        transaction.commit().await?;
+
+        Ok(copy)
     }
 }
 

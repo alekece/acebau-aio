@@ -5,7 +5,7 @@ use sqlx::{
 };
 use struct_patch::Patch;
 
-use crate::Error;
+use crate::{Error, Record};
 
 /// A value the database identifies.
 pub trait Identity: for<'r> FromRow<'r, PgRow> + Send + Sync + Unpin {
@@ -41,6 +41,15 @@ pub trait Entity: Identity + TryPatch<Self::Patch> {
     {
         Ok(Validated::new(self))
     }
+}
+
+/// An entity that can be created from an existing record.
+pub trait CopyFrom: Entity + Sized {
+    /// What to keep or change in the copy.
+    type Options: Send;
+
+    /// The input for inserting a copy of `source`, subject to the same checks as any new record.
+    fn copy_from(source: Record<Self>, options: Self::Options) -> Self::New;
 }
 
 /// Applies a patch that may not fit the value, such as a field the value's kind cannot hold.
