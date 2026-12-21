@@ -288,8 +288,8 @@ its own page under it.
 - Its page shows the current version's reseller divider, labour time, environment and labour cost in
   **Prix et fabrication**. The environment shows without a choice when there is only one, and the labour cost is
   the labour time at the environment's labour rate.
-- Product and version summaries count active variants and show ranges for their public HT price, reseller HT
-  price (on hover), manufacturing cost and both margins. Each range uses only the active variants with that
+- Product and version summaries count active variants and show ranges for their public prices HT and TTC, reseller
+  HT price (on hover), manufacturing cost and both margins. Each range uses only the active variants with that
   figure. The summary indicates when active variants are unpriced. Without active priced variants, it shows
   no prices or margins. The version's attachments each link a library file.
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
