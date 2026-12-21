@@ -315,14 +315,17 @@ test('adds a filament with two offers, one from a supplier typed anew, and lists
 	await expect(page.locator('#offer-0-price')).toHaveValue('14.39');
 	await expect(page.locator('#offer-1-price')).toHaveValue('16.99');
 	const link = page.locator('#offer-0-link');
-	const openLink = page
-		.locator('[data-slot="input-group"]')
-		.filter({ has: link })
-		.getByRole('link', { name: 'Ouvrir le lien' });
+	const field = page.locator('[data-slot="input-group"]').filter({ has: link });
+	const openLink = field.getByRole('link', { name: 'Ouvrir le lien' });
+	const disabledLink = field.getByRole('button', { name: 'Ouvrir le lien' });
 
 	await expect(openLink).toHaveAttribute('href', 'https://nord.example/cafe');
-	await link.fill('javascript:void(0)');
-	await expect(openLink).toHaveCount(0);
+	for (const invalid of ['', 'example', 'javascript:void(0)']) {
+		await link.fill(invalid);
+		await expect(disabledLink).toBeVisible();
+		await expect(disabledLink).toBeDisabled();
+		await expect(openLink).toHaveCount(0);
+	}
 
 	const editedUrl = 'https://nord.example/edited-offer';
 	await page.context().route(editedUrl, (route) => route.fulfill({ body: 'Supplier offer' }));

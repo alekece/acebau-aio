@@ -422,6 +422,28 @@ test('adds a material with two offers, one from a supplier typed anew', async ({
 		).toHaveAttribute('href', link);
 	}
 
+	const offer = offerRows(page).filter({ hasText: 'Lumière & Co' });
+	const address = offer.getByRole('textbox', { name: 'Lien' });
+	const disabledLink = offer.getByRole('button', { name: 'Ouvrir le lien' });
+
+	for (const value of ['', 'lumiere.example']) {
+		await address.fill(value);
+		await expect(disabledLink).toBeVisible();
+		await expect(disabledLink).toBeDisabled();
+	}
+
+	const url = 'https://lumiere.example/cable';
+	await page.context().route(url, (route) => route.fulfill({ body: 'Material offer' }));
+	await address.fill(url);
+	await address.press('Tab');
+	await expect(offer.getByRole('link', { name: 'Ouvrir le lien' })).toBeFocused();
+
+	const popupPromise = page.waitForEvent('popup');
+	await page.keyboard.press('Enter');
+	const popup = await popupPromise;
+	await expect(popup).toHaveURL(url);
+	await popup.close();
+
 	await page.getByRole('link', { name: 'Matériaux' }).click();
 	await expect(rows(page).first()).toContainText('1,25 €/m');
 	await expect(rows(page).first().getByRole('cell').nth(3)).toHaveText('2');
