@@ -1544,16 +1544,18 @@
 			<Dialog.Title>{m.piece_version_add()}</Dialog.Title>
 			<Dialog.Description>{m.piece_version_add_description()}</Dialog.Description>
 		</Dialog.Header>
-		<Field.Group>
-			<Field.Field orientation="horizontal">
-				<Checkbox id="version-copy-details" bind:checked={copyDetails} />
-				<Field.Label for="version-copy-details">{m.piece_version_copy_details()}</Field.Label>
-			</Field.Field>
-			<Field.Field orientation="horizontal">
-				<Checkbox id="version-copy-profiles" bind:checked={copyProfiles} />
-				<Field.Label for="version-copy-profiles">{m.piece_version_copy_profiles()}</Field.Label>
-			</Field.Field>
-		</Field.Group>
+		<Dialog.Body>
+			<Field.Group>
+				<Field.Field orientation="horizontal">
+					<Checkbox id="version-copy-details" bind:checked={copyDetails} />
+					<Field.Label for="version-copy-details">{m.piece_version_copy_details()}</Field.Label>
+				</Field.Field>
+				<Field.Field orientation="horizontal">
+					<Checkbox id="version-copy-profiles" bind:checked={copyProfiles} />
+					<Field.Label for="version-copy-profiles">{m.piece_version_copy_profiles()}</Field.Label>
+				</Field.Field>
+			</Field.Group>
+		</Dialog.Body>
 		<Dialog.Footer>
 			<Dialog.Close>
 				{#snippet child({ props })}

@@ -1144,7 +1144,7 @@
 		</Dialog.Header>
 		{#if newAttribute}
 			{@const attribute = newAttribute}
-			<div class="grid gap-4 sm:grid-cols-2">
+			<Dialog.Body class="grid content-start gap-4 sm:grid-cols-2">
 				<Field.Field>
 					<Field.Label for="attribute-new-name" required>{m.option_name()}</Field.Label>
 					<Input
@@ -1169,7 +1169,7 @@
 				{#if newAttributeError}
 					<p class="text-sm text-destructive sm:col-span-2">{newAttributeError}</p>
 				{/if}
-			</div>
+			</Dialog.Body>
 			<Dialog.Footer>
 				<Dialog.Close>
 					{#snippet child({ props })}
