@@ -1,7 +1,6 @@
 <script lang="ts">
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import LayersIcon from '@lucide/svelte/icons/layers';
-	import ListTreeIcon from '@lucide/svelte/icons/list-tree';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
@@ -27,7 +26,6 @@
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
-	import AddRow from '#lib/components/AddRow.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -896,166 +894,6 @@
 			onchange={fieldLeft}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<!-- All but the name, collection and category belongs to the chosen version, the current one. -->
-			<!-- Cards share the line on a large screen and stack on a small one. -->
-			<div class="grid gap-8 xl:grid-cols-3">
-				<Section title={m.section_price_and_making()} padded class="xl:col-span-2">
-					<Field.Group>
-						<ProductFields
-							bind:form
-							categories={names.categories}
-							collections={names.collections}
-							{environments}
-							labourCost={shown.figures?.labour_cost}
-							onchange={save}
-							part="making"
-						/>
-					</Field.Group>
-				</Section>
-				<Section title={m.section_model()} class="xl:row-span-2">
-					{#snippet actions()}
-						<Button variant="outline" onclick={() => (pickingModel = true)}>
-							{#if shown?.model}<FileUpIcon />{m.replace()}{:else}<PlusIcon
-								/>{m.product_file_add()}{/if}
-						</Button>
-					{/snippet}
-					{#if shown.model}
-						<ModelCard
-							thumbnail={shown.variants[0] && photoOf(shown.variants[0])}
-							file={shown.model.name}
-							size={fileSize(Number(shown.model.size))}
-							added={day.format(new Date(shown.model.added_at))}
-							download={fileContent(shown.model.id)}
-							onpreview={() => (previewing = true)}
-						/>
-					{:else}
-						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
-					{/if}
-					<LibraryPicker
-						bind:open={pickingModel}
-						field="assembled_model"
-						description={title}
-						onpick={([file]: LibraryEntry[]) => setModel(file.id)}
-					/>
-				</Section>
-				<Section title={m.section_information()} padded class="xl:col-span-2">
-					<Field.Group class="flex-1">
-						<ProductFields
-							bind:form
-							categories={names.categories}
-							collections={names.collections}
-							{environments}
-							onchange={save}
-							fill
-							part="identity"
-						/>
-					</Field.Group>
-				</Section>
-				<Section title={m.product_options()} class="min-w-0 xl:col-span-2">
-					<Table.Root>
-						<Table.Header>
-							<Table.Row>
-								<Table.Head class="w-40 min-w-32">
-									{m.option_source()}
-								</Table.Head>
-								<Table.Head class="w-40 min-w-32">
-									<Field.Label for="option-0-name" hint={m.option_name_hint()}>
-										{m.option_name()}
-									</Field.Label>
-								</Table.Head>
-								<Table.Head class="min-w-44">{m.option_values()}</Table.Head>
-								<Table.Head class="w-24 min-w-24">
-									<span class="sr-only">{m.row_actions()}</span>
-								</Table.Head>
-							</Table.Row>
-						</Table.Header>
-						<Table.Body>
-							{#each options as option, row (option)}
-								{@render optionRow(option, `option-${row}`, false)}
-							{:else}
-								{#if !newOption}
-									<EmptyRow columns={4} icon={ListTreeIcon} label={m.product_no_option()} />
-								{/if}
-							{/each}
-							{#if newOption}
-								{@render optionRow(newOption, 'option-new', true)}
-							{:else}
-								<AddRow
-									columns={4}
-									label={m.option_add()}
-									onclick={() => (newOption = { name: '', source: '', values: [] })}
-								/>
-							{/if}
-						</Table.Body>
-					</Table.Root>
-				</Section>
-				<Section title={m.product_files()} class="min-w-0">
-					{#snippet actions()}
-						<Button variant="outline" onclick={() => (pickingFiles = true)}>
-							<PlusIcon />{m.product_file_add()}
-						</Button>
-					{/snippet}
-					<LibraryPicker
-						bind:open={pickingFiles}
-						field="attachment"
-						multiple
-						exclude={shown.files.map((file) => file.id)}
-						description={title}
-						onpick={addFiles}
-					/>
-					<LibraryPicker
-						bind:open={pickingReplacement}
-						field="attachment"
-						exclude={shown.files.map((file) => file.id)}
-						description={replacing?.name}
-						onpick={([file]: LibraryEntry[]) => replaceVersionFile(file.id)}
-					/>
-					{#if shown.files.length}
-						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
-						<Table.Root class="min-w-60 table-fixed">
-							<Table.Body>
-								{#each shown.files as file (file.id)}
-									<Table.Row>
-										<Table.Cell>
-											<span class="flex min-w-0 flex-col gap-1">
-												<span class="truncate font-medium">{file.name}</span>
-												<span
-													class="flex flex-wrap items-center gap-1 text-xs whitespace-normal text-muted-foreground"
-												>
-													<Badge variant="secondary">{fileTypeLabel(file.file_type)}</Badge>
-													{m.piece_file_details({
-														size: fileSize(Number(file.size)),
-														date: day.format(new Date(file.added_at))
-													})}
-												</span>
-											</span>
-										</Table.Cell>
-										<Table.Cell class="w-36">
-											<RowEditActions pending={false} onremove={() => askFileRemoval(file)}>
-												<IconButton label={m.download()} href={fileContent(file.id)} download="">
-													<DownloadIcon />
-												</IconButton>
-												<IconButton
-													label={m.replace()}
-													onclick={() => {
-														replacing = file;
-														pickingReplacement = true;
-													}}
-												>
-													<FileUpIcon />
-												</IconButton>
-											</RowEditActions>
-										</Table.Cell>
-									</Table.Row>
-								{/each}
-							</Table.Body>
-						</Table.Root>
-					{:else}
-						<EmptyState class="flex-1" icon={FileTextIcon} label={m.product_no_file()} />
-					{/if}
-				</Section>
-			</div>
-
 			<Section collapsible title={m.product_variants()}>
 				{#snippet actions()}
 					<SearchInput bind:value={variantView.search} />
@@ -1143,6 +981,176 @@
 				</Table.Root>
 				<TablePagination view={variantView} />
 			</Section>
+
+			<!-- All but the name, collection and category belongs to the chosen version, the current one. -->
+			<Section title={m.section_price_and_making()} padded>
+				<Field.Group>
+					<ProductFields
+						bind:form
+						categories={names.categories}
+						collections={names.collections}
+						{environments}
+						labourCost={shown.figures?.labour_cost}
+						onchange={save}
+						part="making"
+					/>
+				</Field.Group>
+			</Section>
+			<!-- Cards share the line on a large screen and stack on a small one. -->
+			<div class="grid gap-8 xl:grid-cols-3">
+				<Section title={m.section_information()} padded class="min-w-0 xl:col-span-2">
+					<Field.Group class="flex-1">
+						<ProductFields
+							bind:form
+							categories={names.categories}
+							collections={names.collections}
+							{environments}
+							onchange={save}
+							fill
+							part="identity"
+						/>
+					</Field.Group>
+				</Section>
+				<Section title={m.section_model()} class="min-w-0">
+					{#snippet actions()}
+						<Button variant="outline" onclick={() => (pickingModel = true)}>
+							{#if shown?.model}<FileUpIcon />{m.replace()}{:else}<PlusIcon
+								/>{m.product_file_add()}{/if}
+						</Button>
+					{/snippet}
+					{#if shown.model}
+						<ModelCard
+							thumbnail={shown.variants[0] && photoOf(shown.variants[0])}
+							file={shown.model.name}
+							size={fileSize(Number(shown.model.size))}
+							added={day.format(new Date(shown.model.added_at))}
+							download={fileContent(shown.model.id)}
+							onpreview={() => (previewing = true)}
+						/>
+					{:else}
+						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
+					{/if}
+					<LibraryPicker
+						bind:open={pickingModel}
+						field="assembled_model"
+						description={title}
+						onpick={([file]: LibraryEntry[]) => setModel(file.id)}
+					/>
+				</Section>
+				<Section
+					title={m.product_options()}
+					framed={Boolean(options.length || newOption)}
+					class="min-w-0 xl:col-span-2"
+				>
+					{#snippet actions()}
+						<Button
+							variant="outline"
+							disabled={newOption !== null}
+							onclick={() => (newOption = { name: '', source: '', values: [] })}
+						>
+							<PlusIcon />{m.option_add()}
+						</Button>
+					{/snippet}
+					{#if options.length || newOption}
+						<Table.Root>
+							<Table.Header>
+								<Table.Row>
+									<Table.Head class="w-40 min-w-32">
+										{m.option_source()}
+									</Table.Head>
+									<Table.Head class="w-40 min-w-32">
+										<Field.Label
+											for={options.length ? 'option-0-name' : 'option-new-name'}
+											hint={m.option_name_hint()}
+										>
+											{m.option_name()}
+										</Field.Label>
+									</Table.Head>
+									<Table.Head class="min-w-44">{m.option_values()}</Table.Head>
+									<Table.Head class="w-24 min-w-24">
+										<span class="sr-only">{m.row_actions()}</span>
+									</Table.Head>
+								</Table.Row>
+							</Table.Header>
+							<Table.Body>
+								{#each options as option, row (option)}
+									{@render optionRow(option, `option-${row}`, false)}
+								{/each}
+								{#if newOption}
+									{@render optionRow(newOption, 'option-new', true)}
+								{/if}
+							</Table.Body>
+						</Table.Root>
+					{:else}
+						<p class="text-sm text-muted-foreground">{m.product_no_option()}</p>
+					{/if}
+				</Section>
+				<Section title={m.product_files()} class="min-w-0">
+					{#snippet actions()}
+						<Button variant="outline" onclick={() => (pickingFiles = true)}>
+							<PlusIcon />{m.product_file_add()}
+						</Button>
+					{/snippet}
+					<LibraryPicker
+						bind:open={pickingFiles}
+						field="attachment"
+						multiple
+						exclude={shown.files.map((file) => file.id)}
+						description={title}
+						onpick={addFiles}
+					/>
+					<LibraryPicker
+						bind:open={pickingReplacement}
+						field="attachment"
+						exclude={shown.files.map((file) => file.id)}
+						description={replacing?.name}
+						onpick={([file]: LibraryEntry[]) => replaceVersionFile(file.id)}
+					/>
+					{#if shown.files.length}
+						<!-- Compact, so it fits a third of the page: the name, then its type, size and date. -->
+						<Table.Root class="min-w-60 table-fixed">
+							<Table.Body>
+								{#each shown.files as file (file.id)}
+									<Table.Row>
+										<Table.Cell>
+											<span class="flex min-w-0 flex-col gap-1">
+												<span class="truncate font-medium">{file.name}</span>
+												<span
+													class="flex flex-wrap items-center gap-1 text-xs whitespace-normal text-muted-foreground"
+												>
+													<Badge variant="secondary">{fileTypeLabel(file.file_type)}</Badge>
+													{m.piece_file_details({
+														size: fileSize(Number(file.size)),
+														date: day.format(new Date(file.added_at))
+													})}
+												</span>
+											</span>
+										</Table.Cell>
+										<Table.Cell class="w-36">
+											<RowEditActions pending={false} onremove={() => askFileRemoval(file)}>
+												<IconButton label={m.download()} href={fileContent(file.id)} download="">
+													<DownloadIcon />
+												</IconButton>
+												<IconButton
+													label={m.replace()}
+													onclick={() => {
+														replacing = file;
+														pickingReplacement = true;
+													}}
+												>
+													<FileUpIcon />
+												</IconButton>
+											</RowEditActions>
+										</Table.Cell>
+									</Table.Row>
+								{/each}
+							</Table.Body>
+						</Table.Root>
+					{:else}
+						<EmptyState class="flex-1" icon={FileTextIcon} label={m.product_no_file()} />
+					{/if}
+				</Section>
+			</div>
 		</form>
 	</div>
 {/if}
