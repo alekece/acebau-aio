@@ -11,7 +11,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
     ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
-    models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    models::{ItemOffers, MaterialCategories, OfferError, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
 };
 
@@ -100,6 +100,18 @@ impl Entity for Material {
     type Context = ();
     type New = NewMaterial;
     type Patch = MaterialPatch;
+}
+
+impl MaterialUnit {
+    /// Checks that an offer counts its lots in this material's unit.
+    /// Fails with [`OfferError::DifferentMaterialUnit`] when the units differ.
+    pub fn validate_offer_unit(self, offer_unit: Self) -> Result<(), Error> {
+        if self != offer_unit {
+            return Err(OfferError::DifferentMaterialUnit.into());
+        }
+
+        Ok(())
+    }
 }
 
 impl Material {
