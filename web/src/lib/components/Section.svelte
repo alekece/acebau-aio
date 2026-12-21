@@ -41,7 +41,9 @@
 			{#if collapsible}<ExpandButton bind:open label={m.section_toggle({ title })} />{/if}
 			<h2 class="text-sm font-medium">{title}</h2>
 		</div>
-		{#if actions && open}<div class="flex items-center gap-2">{@render actions()}</div>{/if}
+		{#if actions && open}
+			<div class="flex flex-wrap items-center gap-2">{@render actions()}</div>
+		{/if}
 	</div>
 	{#if open}
 		<div class="flex flex-1 flex-col {framed ? 'rounded-lg border' : ''} {padded ? 'p-4' : ''}">

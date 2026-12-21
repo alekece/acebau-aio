@@ -217,7 +217,7 @@
 </header>
 
 <main class="flex flex-col gap-4 p-6">
-	<div class="flex items-center justify-end gap-2">
+	<div class="flex flex-wrap items-center justify-end gap-2">
 		<SearchInput bind:value={view.search} />
 		<Button onclick={() => startDialog(blank(), false)}><PlusIcon />{m.product_add()}</Button>
 	</div>

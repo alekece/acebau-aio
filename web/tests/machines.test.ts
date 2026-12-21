@@ -1000,3 +1000,17 @@ test('a deletion reads its list again when the window regains focus, keeping a m
 	await expect(rows(page).first()).toContainText('Basil');
 	expect((await allMachines(api)).map((item) => item.nickname)).toEqual(['Basil']);
 });
+
+test('keeps machine actions within the viewport on mobile', async ({ page, api }) => {
+	await seedMachines(api, [machine('Imprimante de la grande salle de prototypage')]);
+	await page.setViewportSize({ width: 390, height: 844 });
+	await page.goto(LIST);
+	const actions = page.getByRole('button', { name: 'Actions', exact: true }).first();
+	await expect(actions).toBeVisible();
+	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
+	await expect(page.getByRole('button', { name: 'Nouvelle machine' })).toBeInViewport({ ratio: 1 });
+	await actions.click();
+	await expect(page.getByRole('menu')).toBeVisible();
+	await page.keyboard.press('Escape');
+	expect(await page.evaluate(() => window.scrollX)).toBe(0);
+});
