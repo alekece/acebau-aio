@@ -241,8 +241,8 @@ impl Versioned for ProductVersion {
 impl ProductVersion {
     /// What a reseller pays for a sale at `price` with this version's divider.
     #[expect(clippy::expect_used, reason = "a reseller divider is at least one")]
-    pub fn reseller_price(&self, price: Exact<Price>) -> Exact<Price> {
-        price
+    pub fn reseller_price(&self, price: Price) -> Exact<Price> {
+        Exact::from(price)
             .checked_divided_by(*self.reseller_divider)
             .expect("a reseller divider is at least one")
     }
@@ -603,7 +603,7 @@ mod tests {
                 NewProductVariant {
                     values: Vec::new(),
                     photo_file_id: Some(file_ids[2]),
-                    public_price: Default::default(),
+                    price: None,
                     length: None,
                     width: None,
                     height: None,

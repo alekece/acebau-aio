@@ -178,7 +178,7 @@ describes.
 
 ### Acceptance
 
-- Prices are entered and shown excluding VAT.
+- Prices are entered and shown excluding VAT unless stated otherwise.
 - A quantity can be entered in any unit its field offers and is kept exactly; switching the unit only changes how
   it is shown.
 - Changing a price or a rate updates the hourly cost of every machine it affects.
@@ -291,7 +291,8 @@ its own page under it.
 - Product and version summaries count active variants and show ranges for their public prices HT and TTC, reseller
   HT price (on hover), manufacturing cost and both margins. Each range uses only the active variants with that
   figure. The summary indicates when active variants are unpriced. Without active priced variants, it shows
-  no prices or margins. The version's attachments each link a library file.
+  no prices or margins. The web app derives the public TTC range from the endpoints of the HT range for display
+  only. The version's attachments each link a library file.
 - The list shows the name, version, collection, category, number of variants and price; on a wide screen, both
   margins too.
   When the variants differ, a figure shows the lowest with « ≥ ». A product unfolds to show its variants.
@@ -328,17 +329,17 @@ its own page under it.
   another one's recipe. A duplicate prefills the source's price, if set, and can save a different price or leave
   it blank. A copy takes the source's recipe and characteristics unless unticked.
   A copied variant links the same photo as its source.
-- **Prix HT** and **Prix TTC** edit the same optional public price on creation, duplication and editing. The API
-  uses the global VAT rate to update the other value. Clearing either field unsets the price. Zero is a price.
-  Other variant edits keep the exact HT price. **Prix revendeur HT** is read-only. An unpriced variant shows
-  its manufacturing cost when known. Its reseller price and margins are absent.
+- **Prix public HT** is the only editable price on creation, duplication and editing. **Prix public TTC** is
+  read-only alongside it, with two decimal places and no selector. Clearing the HT price leaves it unset.
+  Zero is a price. Other edits keep the stored HT price. **Prix revendeur HT** is read-only. An unpriced variant
+  shows its manufacturing cost when known. Its reseller price and margins are absent.
 - The variant page shows its public HT price (the reseller price on hover), its manufacturing cost and both margins.
   Its photo shows next to its SKU. Clicking it opens the picker to link a different image.
 - **Prix suggéré HT** gives the suggestion and explains on hover or keyboard focus which margin target sets it.
   When priced, the variant shows its current HT price minus the suggestion as a signed amount in small text below
-  the suggestion. **Prix TTC** is shown in the public price editor. On creation or editing, including creation
-  with a starting recipe, « Utiliser le prix conseillé » fills or replaces the public price when a suggestion is
-  available. The suggestion updates independently of the selling price.
+  the suggestion. On creation or editing, including creation with a starting recipe, « Utiliser le prix conseillé »
+  fills or replaces the public HT price when a suggestion is available.
+  The suggestion updates independently of the selling price.
 - The **recipe** is a table edited in place. A line picks an element in one list, grouped into printed pieces,
   materials and packaging (the materials of the packaging kind); a printed piece then asks for its
   filament and is used in one of its versions, its current one by default, so a new product version can move to a
@@ -348,7 +349,8 @@ its own page under it.
 
 ### Acceptance
 
-- Every cost, price and margin comes from the API; the web app only shows them.
+- The API supplies costs, HT prices and margins. Only for display, the web app multiplies the public HT price
+  by one plus the global VAT rate using decimal arithmetic and rounds the TTC result to two decimal places.
 - When version defaults are retired, every existing variant keeps its exact effective HT price, including
   archived variants, and its reseller price and margins stay the same. Old defaults stay recoverable, including
   for versions without variants.

@@ -22,7 +22,6 @@ mod product_variant;
 mod product_version;
 mod product_version_file;
 mod product_version_option;
-mod public_price;
 mod recipe_line;
 mod referential;
 mod referential_entry;
@@ -69,7 +68,6 @@ pub use crate::models::{
         NewProductVersionOption, ProductVersionOption, ProductVersionOptionError, ProductVersionOptionFilter,
         ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptionsExt,
     },
-    public_price::{PriceInput, PublicPrice},
     recipe_line::{
         NewRecipeLine, RecipeElement, RecipeLine, RecipeLineError, RecipeLineFilter, RecipeLineId, RecipeLinePatch,
     },
