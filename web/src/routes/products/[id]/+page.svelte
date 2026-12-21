@@ -14,7 +14,6 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { api } from '#lib/api/client.js';
 	import { fileSize } from '#lib/format.js';
-	import Big from 'big.js';
 	import FigureValue from '../FigureValue.svelte';
 	import ProductFigures from '../ProductFigures.svelte';
 	import MarginCells from '../MarginCells.svelte';
@@ -34,7 +33,6 @@
 	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
-	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
@@ -89,12 +87,14 @@
 		photoOf,
 		previewVariantSku,
 		productForm,
+		priceKey,
 		productName,
 		readVersionFigures,
 		marginTarget,
 		removeVersionFile,
 		relinkVersionFile,
 		valueNames,
+		variantForm,
 		variantOptions,
 		variantPage,
 		variantStates,
@@ -156,7 +156,6 @@
 		category: '',
 		collection: '',
 		name: '',
-		price: '',
 		divider: '',
 		labour_time: '',
 		environment_id: null,
@@ -183,7 +182,7 @@
 			sku: (variant) => variant.sku,
 			options: (variant) => optionsOf(variant),
 			state: (variant) => variantStates[variant.archived ? 'archived' : 'active'].label(),
-			price: (variant) => new Big(figuresOf(variant)?.price ?? '0')
+			price: (variant) => priceKey(figuresOf(variant)?.price)
 		},
 		'table',
 		(variant) => Number(variant.archived)
@@ -199,6 +198,7 @@
 	let previewing = $state(false);
 	// What the variant dialog creates: a new variant, or a copy of its source.
 	let creating = $state<{ source?: ProductVariant } | null>(null);
+	let draftVariant = $state(variantForm());
 	let draftValues = $state<ProductVariantValue[]>([]);
 	// The SKU the draft's values make, unknown until the API tells it.
 	let skuPreview = $state<SkuPreview>();
@@ -214,8 +214,6 @@
 	let addingVersion = $state(false);
 	let copyDetails = $state(true);
 	let copyVariants = $state(true);
-	// The price of a new version that does not take the previous one's.
-	let newPrice = $state('');
 	let deletion = $state<{
 		title: string;
 		description: string;
@@ -305,7 +303,7 @@
 
 	/**
 	 * Shows the product `id` again with its current version. The fields and options keep what is being edited, unless
-	 * another version became current: then its price, divider, description and options show.
+	 * another version became current: then its divider, description and options show.
 	 */
 	async function refresh(id: number) {
 		const read = await readProduct(id);
@@ -315,13 +313,13 @@
 		const switched = shown.current?.id !== read.current?.id;
 
 		if (switched) {
-			const { price, divider, labour_time, environment_id, description } = productForm(
+			const { divider, labour_time, environment_id, description } = productForm(
 				read.record,
 				'',
 				'',
 				read.current
 			);
-			const fields = { price, divider, labour_time, environment_id, description };
+			const fields = { divider, labour_time, environment_id, description };
 
 			Object.assign(form, fields);
 			Object.assign(saved, fields);
@@ -363,7 +361,7 @@
 		id: number,
 		version: number | undefined,
 		current: ProductForm,
-		field: Exclude<keyof ProductForm, 'price'>
+		field: keyof ProductForm
 	) {
 		if (!saved || current[field] === saved[field]) return;
 
@@ -412,7 +410,7 @@
 	}
 
 	/** Queues a save of the field as it is when it is left, so later edits never join it. */
-	function save(field: Exclude<keyof ProductForm, 'price'>) {
+	function save(field: keyof ProductForm) {
 		const current = $state.snapshot(form);
 		const version = shown?.current?.id;
 
@@ -444,26 +442,19 @@
 		}).catch(() => {});
 	}
 
-	function startVersion() {
-		newPrice = shown?.current?.price ?? '';
-		addingVersion = true;
-	}
-
 	/**
-	 * Adds the product's next version at the price entered, which becomes current, starting from the description and
+	 * Adds the product's next version, which becomes current, starting from the description and
 	 * files of the current one when asked, and from its options and variants.
 	 */
 	async function addVersion() {
 		const details = copyDetails;
 		const variants = copyVariants;
-		const price = newPrice;
 
 		await change(async (id) => {
 			await ApiError.unwrap(
 				api.POST('/api/products/{product_id}/versions', {
 					params: { path: { product_id: id } },
 					body: {
-						price,
 						...(details ? { copy_files: true } : { description: null }),
 						copy_options: variants,
 						copy_variants: variants
@@ -734,6 +725,7 @@
 
 	/** Opens the dialog with the first value of each option, or the values of the variant to copy. */
 	function startVariant(source?: ProductVariant) {
+		draftVariant = variantForm(source);
 		draftValues = source
 			? $state.snapshot(source.values)
 			: variantChoices.map((option) => ({ option_id: option.id, value_id: option.values[0].id }));
@@ -764,6 +756,7 @@
 		const current = shown?.current;
 		const source = creating?.source;
 		const values = $state.snapshot(draftValues);
+		const price = draftVariant.price || null;
 		const copied = { characteristics: copyCharacteristics, recipe: copyRecipe };
 		const startingRecipe = recipeSource === '' ? null : Number(recipeSource);
 
@@ -771,8 +764,8 @@
 
 		const created = await (
 			source
-				? copyVariant(shown.id, current.id, source.id, values, copied)
-				: addVariant(shown.id, current.id, values, startingRecipe)
+				? copyVariant(shown.id, current.id, source.id, values, price, copied)
+				: addVariant(shown.id, current.id, values, price, startingRecipe)
 		).catch(failed);
 
 		creating = null;
@@ -876,7 +869,7 @@
 					last={shown.record.last_version_number ?? current.number}
 					current={current.number}
 					onchange={chooseVersion}
-					onadd={startVersion}
+					onadd={() => (addingVersion = true)}
 					ondelete={askVersionDeletion}
 				/>
 			</div>
@@ -1214,7 +1207,13 @@
 		</Dialog.Header>
 		<Dialog.Body>
 			<Field.Group>
-				<VariantFields bind:values={draftValues} options={variantChoices} onchange={previewSku} />
+				<VariantFields
+					part="main"
+					bind:form={draftVariant}
+					bind:values={draftValues}
+					options={variantChoices}
+					onchange={previewSku}
+				/>
 				<Field.Field>
 					<Field.Label for="variant-sku" hint={m.variant_sku_hint()}>{m.variant_sku()}</Field.Label>
 					<ShownValue
@@ -1280,15 +1279,6 @@
 		</Dialog.Header>
 		<Dialog.Body>
 			<Field.Group>
-				<Field.Field>
-					<Field.Label for="version-price" required>{m.product_price()}</Field.Label>
-					<QuantityInput
-						id="version-price"
-						required
-						bind:value={newPrice}
-						units={[{ label: m.unit_excluding_vat(), factor: 1 }]}
-					/>
-				</Field.Field>
 				<Field.Field orientation="horizontal">
 					<Checkbox id="version-copy-details" bind:checked={copyDetails} />
 					<Field.Label for="version-copy-details">{m.product_version_copy_details()}</Field.Label>
@@ -1305,7 +1295,7 @@
 					<Button variant="outline" {...props}>{m.cancel()}</Button>
 				{/snippet}
 			</Dialog.Close>
-			<ActionButton action={addVersion} disabled={!newPrice}>
+			<ActionButton action={addVersion}>
 				{m.create()}
 			</ActionButton>
 		</Dialog.Footer>

@@ -44,7 +44,7 @@ function machine(nickname: string, fields: Partial<NewMachine> = {}): NewMachine
 async function seedMachines(
 	api: Client,
 	list: NewMachine[] = [],
-	products: { category: string; collection: string; name?: string; prices: string[] }[] = []
+	products: { category: string; collection: string; name?: string }[] = []
 ) {
 	created(await api.POST('/api/environments', { body: environment }));
 	created(
@@ -70,19 +70,16 @@ async function seedMachines(
 			})
 		);
 
-		for (const price of item.prices) {
-			created(
-				await api.POST('/api/products/{product_id}/versions', {
-					params: { path: { product_id: product.id } },
-					body: {
-						price,
-						reseller_divider: '2.2',
-						labour_time: '1800',
-						environment_id: 1
-					}
-				})
-			);
-		}
+		created(
+			await api.POST('/api/products/{product_id}/versions', {
+				params: { path: { product_id: product.id } },
+				body: {
+					reseller_divider: '2.2',
+					labour_time: '1800',
+					environment_id: 1
+				}
+			})
+		);
 	}
 }
 
@@ -403,7 +400,7 @@ test('deleting an environment without a replacement deletes its machines and pro
 	await seedMachines(
 		api,
 		[machine('Basil'), machine('Kestrel'), machine('Ailleurs', { environment_id: 2 })],
-		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120'] }]
+		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono' }]
 	);
 
 	await page.goto('/machines?tab=environments');
@@ -458,7 +455,7 @@ test('deleting an environment with a replacement moves its machines and product 
 	await seedMachines(
 		api,
 		[machine('Basil')],
-		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono', prices: ['120'] }]
+		[{ category: 'Lampe', collection: 'Orbit', name: 'Mono' }]
 	);
 
 	const replacementName = 'Atelier de montage des grandes pièces et des séries de production';

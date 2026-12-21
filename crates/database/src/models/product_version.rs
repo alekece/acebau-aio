@@ -28,9 +28,6 @@ use crate::{
 /// Why a product version breaks a rule.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum ProductVersionError {
-    /// A product's first version comes without a price to start from.
-    #[error("a product's first version needs a price")]
-    MissingPrice,
     /// A product's first version comes without a labour time to start from.
     #[error("a product's first version needs a labour time")]
     MissingLabourTime,
@@ -63,7 +60,7 @@ pub struct ProductVersionId(pub i64);
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = acebau_unit::Scalar))]
 pub struct ResellerDivider(Decimal);
 
-/// A version of a product, with the price it sells at.
+/// A version of a product.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -83,13 +80,6 @@ pub struct ProductVersion {
     /// gave; it never changes and is never given again once the version is deleted.
     #[patch(skip)]
     pub number: Positive<i32>,
-    /// Its price excluding VAT.
-    #[patch(attribute(cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )))]
-    #[patch(attribute(cfg_attr(feature = "utoipa", schema(nullable = false))))]
-    pub price: NonNegative<Price>,
     #[patch(attribute(cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -128,13 +118,6 @@ pub struct ProductVersion {
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct NewProductVersion {
-    /// Its price excluding VAT, required for the product's first version.
-    #[cfg_attr(
-        feature = "serde",
-        serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
-    )]
-    #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub price: Option<NonNegative<Price>>,
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "::serde_with::rust::unwrap_or_skip::deserialize")
@@ -366,7 +349,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
     /// Adds a version to the product, numbered after the last number it gave and starting from its current version,
     /// and makes it current.
     /// Fails with [`Error::NotFound`] when the product does not exist, with [`Error::InvalidValue`] when its first
-    /// version comes without a price, without a labour time, or without an environment while there is not exactly one,
+    /// version comes without a labour time, or without an environment while there is not exactly one,
     /// and with [`Error::ForeignKeyViolation`] when the environment does not exist.
     async fn insert(
         &mut self,
@@ -392,10 +375,6 @@ impl<C: Connection> Repository<ProductVersion> for C {
         let version = ProductVersion {
             product_id: *product_id,
             number,
-            price: new
-                .price
-                .or(source.as_ref().map(|version| version.price))
-                .ok_or(ProductVersionError::MissingPrice)?,
             reseller_divider: new
                 .reseller_divider
                 .or(source.as_ref().map(|version| version.reseller_divider))
@@ -426,12 +405,11 @@ impl<C: Connection> Repository<ProductVersion> for C {
         let version = version.validate(&Default::default())?.into_inner();
 
         let id = sqlx::query_scalar(
-            "INSERT INTO product_versions (product_id, number, price, reseller_divider, labour_time, environment_id, \
-             description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING id",
+            "INSERT INTO product_versions (product_id, number, reseller_divider, labour_time, environment_id, \
+             description, model_file_id) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING id",
         )
         .bind(version.product_id)
         .bind(version.number)
-        .bind(version.price)
         .bind(version.reseller_divider)
         .bind(version.labour_time)
         .bind(version.environment_id)
@@ -486,11 +464,10 @@ impl<C: Connection> Repository<ProductVersion> for C {
         row: Validated<ProductVersion>,
     ) -> Result<Record<ProductVersion>, Error> {
         sqlx::query_as(
-            "UPDATE product_versions SET price = $2, reseller_divider = $3, labour_time = $4, environment_id = $5, \
-             description = $6, model_file_id = $7 WHERE id = $1 AND product_id = $8 AND number = $9 RETURNING *",
+            "UPDATE product_versions SET reseller_divider = $2, labour_time = $3, environment_id = $4, \
+             description = $5, model_file_id = $6 WHERE id = $1 AND product_id = $7 AND number = $8 RETURNING *",
         )
         .bind(id)
-        .bind(row.price)
         .bind(row.reseller_divider)
         .bind(row.labour_time)
         .bind(row.environment_id)
@@ -800,21 +777,12 @@ mod tests {
         let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
         let workshop = store_environment(&mut database, "Workshop").await;
 
-        let versions = [(1, 50), (2, 60), (3, 70)].map(|(number, price)| {
-            let price = NonNegative::new(Price::from_euros(price)).unwrap();
-
+        let versions = [1, 2, 3].map(|number| {
             (
-                (
-                    desk.id,
-                    NewProductVersion {
-                        price: Some(price),
-                        ..first_version(workshop)
-                    },
-                ),
+                (desk.id, first_version(workshop)),
                 ProductVersion {
                     product_id: desk.id,
                     number: Positive::new(number).unwrap(),
-                    price,
                     reseller_divider: ResellerDivider::DEFAULT,
                     labour_time: NonNegative::new(Time::from_hours(1)).unwrap(),
                     environment_id: workshop,

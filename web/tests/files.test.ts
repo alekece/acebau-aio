@@ -371,7 +371,7 @@ test('picker filters by format, search and type, pins imports first, and support
 	created(
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
-			body: { price: '120', labour_time: '1800', environment_id: env.id }
+			body: { labour_time: '1800', environment_id: env.id }
 		})
 	);
 
@@ -450,7 +450,7 @@ test('shows successful attachments when a later attachment fails', async ({ page
 	const version = created(
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
-			body: { price: '120', labour_time: '1800', environment_id: environment.id }
+			body: { labour_time: '1800', environment_id: environment.id }
 		})
 	);
 

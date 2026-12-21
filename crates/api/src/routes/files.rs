@@ -608,7 +608,7 @@ mod tests {
             .json(
                 "POST",
                 &versions_uri,
-                &json!({ "price": "120", "labour_time": "1800", "environment_id": environment["id"] }),
+                &json!({ "labour_time": "1800", "environment_id": environment["id"] }),
             )
             .await;
 

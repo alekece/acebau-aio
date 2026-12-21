@@ -1,3 +1,4 @@
+import Big from 'big.js';
 import { resolve } from '$app/paths';
 import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
@@ -56,7 +57,7 @@ export type ListedProduct = ProductRecord & {
 export type VocabularyEntry = { id: number; name: string };
 
 /**
- * A product's fields as its form edits them: what names it, then its version's price, divider, labour time in seconds,
+ * A product's fields as its form edits them: what names it, then its version's divider, labour time in seconds,
  * environment and description. An empty name or description stands for none, and no environment lets the API take
  * the only one for a new product.
  */
@@ -64,7 +65,6 @@ export type ProductForm = {
 	category: string;
 	collection: string;
 	name: string;
-	price: string;
 	divider: string;
 	labour_time: string;
 	environment_id: number | null;
@@ -76,7 +76,7 @@ export type Attribute = { id: number; name: string; values: Entry[] };
 
 /**
  * A variant's price and its packed dimensions and weight, as its form edits them in €, µm and g; an empty text stands
- * for none, the price then being its version's.
+ * for none.
  */
 export type VariantForm = Record<'price' | 'length' | 'width' | 'height' | 'weight', string>;
 
@@ -158,6 +158,11 @@ export function productName({
 	return [category, collection, name.trim()].filter(Boolean).join(' ');
 }
 
+/** A price for sorting and searching, keeping missing prices distinct from zero. */
+export function priceKey(price: string | null | undefined) {
+	return price == null ? '' : new Big(price);
+}
+
 /** The form of a product whose category and collection are named `category` and `collection`, and of its version. */
 export function productForm(
 	product: ProductRecord,
@@ -169,7 +174,6 @@ export function productForm(
 		category,
 		collection,
 		name: product.name ?? '',
-		price: version?.price ?? '',
 		divider: version?.reseller_divider ?? '2.2',
 		labour_time: version?.labour_time ?? '',
 		environment_id: version?.environment_id ?? null,
@@ -216,7 +220,6 @@ export async function createProduct(form: ProductForm) {
 			api.POST('/api/products/{product_id}/versions', {
 				params: { path: { product_id: product.id } },
 				body: {
-					price: form.price,
 					reseller_divider: form.divider,
 					labour_time: form.labour_time,
 					...(form.environment_id === null ? {} : { environment_id: form.environment_id }),
@@ -375,13 +378,13 @@ export function variantOptions(
 }
 
 /** The form of the variant. */
-export function variantForm(variant: ProductVariant): VariantForm {
+export function variantForm(variant?: ProductVariant): VariantForm {
 	return {
-		price: variant.price ?? '',
-		length: variant.length ?? '',
-		width: variant.width ?? '',
-		height: variant.height ?? '',
-		weight: variant.weight ?? ''
+		price: variant?.price ?? '',
+		length: variant?.length ?? '',
+		width: variant?.width ?? '',
+		height: variant?.height ?? '',
+		weight: variant?.weight ?? ''
 	};
 }
 
@@ -445,25 +448,27 @@ export function addVariant(
 	id: number,
 	version: number,
 	values: ProductVariantValue[],
+	price: string | null,
 	recipeSource: number | null = null
 ) {
 	return ApiError.unwrap(
 		api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
 			params: { path: { product_id: id, product_version_id: version } },
-			body: { values, copy_recipe_from: recipeSource }
+			body: { values, price, copy_recipe_from: recipeSource }
 		})
 	);
 }
 
 /**
  * Adds to the version `version` of the product `id` a copy of its variant `variant` with these values, taking its
- * photo, characteristics and price when `copied.characteristics` is set, and its recipe when `copied.recipe` is.
+ * photo and characteristics when `copied.characteristics` is set, and its recipe when `copied.recipe` is.
  */
 export function copyVariant(
 	id: number,
 	version: number,
 	variant: number,
 	values: ProductVariantValue[],
+	price: string | null,
 	copied: { characteristics: boolean; recipe: boolean }
 ) {
 	return ApiError.unwrap(
@@ -474,7 +479,7 @@ export function copyVariant(
 				body: {
 					values,
 					copy_characteristics: copied.characteristics,
-					copy_price: copied.characteristics,
+					price,
 					copy_recipe: copied.recipe
 				}
 			}

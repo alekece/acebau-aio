@@ -1140,7 +1140,7 @@ pub async fn preview_product_variant_sku(
 }
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
-/// new variant does. The copy takes its source's price unless `copy_price` is `false`, and links the same photo
+/// new variant does. The copy takes its source's price unless `price` is given, and links the same photo
 /// and keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
 /// its recipe lines unless `copy_recipe` is `false`.
 #[utoipa::path(
@@ -1267,8 +1267,8 @@ pub async fn get_product_variant(
     Ok(Json(record))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's
-/// price or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
+/// Changes the fields the body holds and keeps the others; `null` removes the photo or clears the price
+/// or a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`
 /// archives or restores it. The variant keeps its SKU. An empty JSON object changes nothing and answers the variant
 /// as it is.
 #[utoipa::path(
@@ -2065,19 +2065,10 @@ mod tests {
             "a product starts without a version"
         );
 
-        let (status, error) = app.json("POST", &versions_uri, &json!({})).await;
-
-        assert_eq!(
-            status,
-            StatusCode::UNPROCESSABLE_ENTITY,
-            "a first version needs a price"
-        );
-        assert_eq!(error["code"], "invalid_input");
-
-        let first = json!({ "price": "157.50", "labour_time": "600", "description": "Abat-jour en lin" });
+        let first = json!({ "labour_time": "600", "description": "Abat-jour en lin" });
 
         for (body, reason) in [
-            (json!({ "price": "157.50" }), "a first version needs a labour time"),
+            (json!({}), "a first version needs a labour time"),
             (first.clone(), "a first version needs an environment"),
         ] {
             let (status, error) = app.json("POST", &versions_uri, &body).await;
@@ -2098,8 +2089,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{v1}");
         assert_eq!(
-            (&v1["number"], &v1["price"], &v1["reseller_divider"], &v1["labour_time"]),
-            (&json!(1), &json!("157.50"), &json!("2.2"), &json!("600"))
+            (&v1["number"], &v1["reseller_divider"], &v1["labour_time"]),
+            (&json!(1), &json!("2.2"), &json!("600"))
         );
         assert_eq!(
             v1["environment_id"], workshop["id"],
@@ -2117,8 +2108,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{v2}");
         assert_eq!(
-            (&v2["number"], &v2["price"], &v2["description"], &v2["labour_time"]),
-            (&json!(2), &json!("157.50"), &json!("Abat-jour en lin"), &json!("600")),
+            (&v2["number"], &v2["description"], &v2["labour_time"]),
+            (&json!(2), &json!("Abat-jour en lin"), &json!("600")),
             "a new version starts from the current one"
         );
 
@@ -2140,19 +2131,14 @@ mod tests {
             .json(
                 "POST",
                 &versions_uri,
-                &json!({ "price": "180", "labour_time": "900", "description": null }),
+                &json!({ "labour_time": "900", "description": null }),
             )
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v3}");
         assert_eq!(
-            (
-                &v3["price"],
-                &v3["reseller_divider"],
-                &v3["description"],
-                &v3["labour_time"]
-            ),
-            (&json!("180"), &json!("2.5"), &Value::Null, &json!("900"))
+            (&v3["reseller_divider"], &v3["description"], &v3["labour_time"]),
+            (&json!("2.5"), &Value::Null, &json!("900"))
         );
 
         let (status, chosen) = app
@@ -2178,10 +2164,11 @@ mod tests {
         assert_eq!(numbers, [json!(1), json!(2), json!(3)]);
 
         let v1_uri = format!("{versions_uri}/{}", v1["id"]);
-        let (status, changed) = app.json("PATCH", &v1_uri, &json!({ "price": "160" })).await;
+        let (status, changed) = app.json("PATCH", &v1_uri, &json!({ "reseller_divider": "2.4" })).await;
 
         assert_eq!(status, StatusCode::OK, "{changed}");
-        assert_eq!(changed["price"], "160");
+        assert_eq!(changed["reseller_divider"], "2.4");
+        assert!(changed.get("price").is_none());
         assert_eq!(changed["labour_time"], "600");
         assert_eq!(
             changed["description"], "Abat-jour en lin",
@@ -2202,8 +2189,8 @@ mod tests {
 
         assert_eq!(status, StatusCode::CREATED, "{v4}");
         assert_eq!(
-            (&v4["number"], &v4["price"], &v4["reseller_divider"], &v4["labour_time"]),
-            (&json!(4), &json!("160"), &json!("2.2"), &json!("600")),
+            (&v4["number"], &v4["reseller_divider"], &v4["labour_time"]),
+            (&json!(4), &json!("2.4"), &json!("600")),
             "after going back to v1, a new version starts from v1, not from the highest one"
         );
 
@@ -2311,9 +2298,9 @@ mod tests {
         content
     }
 
-    /// The body of a product's first version at `price`, with half an hour of labour, made in the first environment,
+    /// The body of a product's first version with half an hour of labour, made in the first environment,
     /// a workshop at 20 € an hour of labour created when there is none.
-    async fn first_version(app: &TestApp, price: &str) -> Value {
+    async fn first_version(app: &TestApp) -> Value {
         let (_, environments) = app.get("/api/environments").await;
 
         let environment_id = match environments["records"].as_array().unwrap().first() {
@@ -2329,7 +2316,7 @@ mod tests {
             }
         };
 
-        json!({ "price": price, "labour_time": "1800", "environment_id": environment_id })
+        json!({ "labour_time": "1800", "environment_id": environment_id })
     }
 
     /// « Lampe Orbit » with its first version, holding a 3MF model and a notice: the product's URI, the version's and
@@ -2344,11 +2331,7 @@ mod tests {
         let product_uri = format!("/api/products/{}", product["id"]);
 
         let (status, v1) = app
-            .json(
-                "POST",
-                &format!("{product_uri}/versions"),
-                &first_version(app, "120").await,
-            )
+            .json("POST", &format!("{product_uri}/versions"), &first_version(app).await)
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{v1}");
@@ -2726,7 +2709,7 @@ mod tests {
             .json(
                 "POST",
                 &versions_uri,
-                &json!({ "price": "120", "labour_time": "1800", "environment_id": workshop_north["id"] }),
+                &json!({ "labour_time": "1800", "environment_id": workshop_north["id"] }),
             )
             .await;
 
@@ -2853,7 +2836,7 @@ mod tests {
     async fn with_version(app: &TestApp, product: Value) -> (String, String) {
         let product = create(app, product).await;
         let versions_uri = format!("/api/products/{}/versions", product["id"]);
-        let (status, version) = app.json("POST", &versions_uri, &first_version(app, "120").await).await;
+        let (status, version) = app.json("POST", &versions_uri, &first_version(app).await).await;
 
         assert_eq!(status, StatusCode::CREATED, "{version}");
 
@@ -3586,7 +3569,7 @@ mod tests {
         assert_eq!(
             (&cleared["price"], &cleared["length"], &cleared["weight"]),
             (&Value::Null, &Value::Null, &json!("1200")),
-            "null gives the version's price back and clears a dimension; other fields stay"
+            "null clears the price and a dimension; other fields stay"
         );
 
         let (status, _) = app
@@ -3993,7 +3976,7 @@ mod tests {
                 &format!("{l_ble_uri}/copies"),
                 &json!({
                     "values": [value(size, &sizes[0]), value(colour, cafe)],
-                    "copy_price": false,
+                    "price": null,
                     "copy_characteristics": false,
                 }),
             )
@@ -4041,12 +4024,12 @@ mod tests {
         let (_, v2_variants) = app.get(&format!("{v2}/variants")).await;
         let (_, v3_variants) = app.get(&format!("{v3}/variants")).await;
 
-        let skus = |variants: &Value| -> Vec<Value> {
+        let skus_and_prices = |variants: &Value| -> Vec<_> {
             variants
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|variant| variant["sku"].clone())
+                .map(|variant| (variant["sku"].clone(), variant["price"].clone()))
                 .collect()
         };
 
@@ -4056,16 +4039,15 @@ mod tests {
             "copying variants copies the options"
         );
         assert_eq!(
-            skus(&v3_variants),
-            skus(&v2_variants),
-            "the copied variants keep their SKUs"
+            skus_and_prices(&v3_variants),
+            skus_and_prices(&v2_variants),
+            "the copied variants keep their SKUs and prices"
         );
         assert_eq!(
             v3_variants[0]["values"],
             json!([value(&v3_options[0], &sizes[0]), value(&v3_options[1], ble)]),
             "the copied variants take the copied options' values"
         );
-        assert_eq!(v3_variants[0]["price"], l_ble["price"]);
         assert_eq!(
             v3_variants[0]["photo_file_id"], photo,
             "a copied variant links its source's photo"
@@ -4086,6 +4068,80 @@ mod tests {
             "changing a copied variant leaves its source unchanged"
         );
         assert_eq!(content(&app, &photo).await, b"PNG");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn only_active_priced_variants_contribute_to_price_and_margin_ranges(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, size, sizes) = attribute(&app, "Size", "code", &["S", "M", "L"]).await;
+        let ids: Vec<_> = sizes.iter().map(|size| &size["id"]).collect();
+
+        let (_, version) = with_version(
+            &app,
+            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Orbit" } }),
+        )
+        .await;
+
+        let option = add_option(&app, &version, json!({ "referential_id": size, "value_ids": ids })).await;
+        let values = |index: usize| [value(&option, &sizes[index])];
+        let figures = format!("{version}/figures");
+        let (_, small) = add_variant(&app, &version, json!({ "values": values(0) })).await;
+        let (_, medium) = add_variant(&app, &version, json!({ "values": values(1), "price": "22.123456789" })).await;
+
+        let large = app
+            .create(
+                &format!("{medium}/copies"),
+                &json!({ "values": values(2), "price": "44" }),
+            )
+            .await;
+
+        assert_eq!(large["price"], "44");
+        assert_eq!(app.get(&medium).await.1["price"], "22.123456789");
+
+        let summary = app.get(&figures).await.1;
+
+        assert_eq!(summary["unpriced_variants"], 1);
+        assert_eq!(summary["price"], json!({ "lowest": "22.123456789", "highest": "44" }));
+
+        let large = format!("{version}/variants/{}", large["id"]);
+
+        for (uri, change) in [
+            (&large, json!({ "archived": true })),
+            (&medium, json!({ "price": null })),
+        ] {
+            assert_eq!(app.json("PATCH", uri, &change).await.0, StatusCode::OK);
+        }
+
+        let summary = app.get(&figures).await.1;
+        let cleared = app.get(&format!("{medium}/figures")).await.1;
+
+        assert_eq!(summary["unpriced_variants"], 2);
+        assert_eq!(
+            summary["manufacturing_cost"],
+            json!({ "lowest": "10", "highest": "10" })
+        );
+        assert_eq!(cleared["manufacturing_cost"]["total"], "10");
+
+        for field in ["price", "reseller_price", "direct_margin", "reseller_margin"] {
+            assert_eq!(summary[field], Value::Null);
+            assert_eq!(cleared[field], Value::Null);
+        }
+
+        assert_eq!(
+            app.json("PATCH", &small, &json!({ "price": "0" })).await.0,
+            StatusCode::OK
+        );
+
+        let summary = app.get(&figures).await.1;
+
+        assert_eq!(summary["unpriced_variants"], 1);
+
+        for field in ["price", "reseller_price"] {
+            assert_eq!(summary[field], json!({ "lowest": "0", "highest": "0" }));
+        }
+
+        assert_eq!(summary["direct_margin"], Value::Null);
+        assert_eq!(summary["reseller_margin"], Value::Null);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -4224,11 +4280,7 @@ mod tests {
         let product_uri = format!("/api/products/{}", product["id"]);
 
         let (_, version) = app
-            .json(
-                "POST",
-                &format!("{product_uri}/versions"),
-                &first_version(&app, "120").await,
-            )
+            .json("POST", &format!("{product_uri}/versions"), &first_version(&app).await)
             .await;
 
         let version_uri = format!("{product_uri}/versions/{}", version["id"]);
@@ -4252,9 +4304,8 @@ mod tests {
         assert_eq!(std::fs::read_dir(app.storage_dir()).unwrap().count(), 1);
     }
 
-    /// Creates a product of the collection Velia named `name`, with versions at the prices `prices`: its URI and its
-    /// versions.
-    async fn velia_with_versions(app: &TestApp, name: &str, prices: &[&str]) -> (String, Vec<Value>) {
+    /// Creates a product of the collection Velia named `name`, with `count` versions and returns its URI and versions.
+    async fn velia_with_versions(app: &TestApp, name: &str, count: usize) -> (String, Vec<Value>) {
         let product = create(
             app,
             json!({ "category": { "name": "Lamp" }, "collection": { "name": "Velia" }, "name": name }),
@@ -4264,13 +4315,9 @@ mod tests {
         let product_uri = format!("/api/products/{}", product["id"]);
         let mut versions = Vec::new();
 
-        for price in prices {
+        for _ in 0..count {
             let (status, version) = app
-                .json(
-                    "POST",
-                    &format!("{product_uri}/versions"),
-                    &first_version(app, price).await,
-                )
+                .json("POST", &format!("{product_uri}/versions"), &first_version(app).await)
                 .await;
 
             assert_eq!(status, StatusCode::CREATED, "{version}");
@@ -4283,9 +4330,9 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_the_current_version_makes_its_replacement_current_and_never_gives_numbers_again(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (product_uri, versions) = velia_with_versions(&app, "Arden", &["100", "110", "120"]).await;
+        let (product_uri, versions) = velia_with_versions(&app, "Arden", 3).await;
         let [v1, v2, v3] = [&versions[0], &versions[1], &versions[2]];
-        let (other_uri, other_versions) = velia_with_versions(&app, "Brisa", &["90"]).await;
+        let (other_uri, other_versions) = velia_with_versions(&app, "Brisa", 1).await;
         let v3_uri = format!("{product_uri}/versions/{}", v3["id"]);
 
         for (uri, code) in [
@@ -4329,11 +4376,7 @@ mod tests {
         let (status, v4) = app.json("POST", &format!("{product_uri}/versions"), &json!({})).await;
 
         assert_eq!(status, StatusCode::CREATED, "{v4}");
-        assert_eq!(
-            (&v4["number"], &v4["price"]),
-            (&json!(4), &json!("100")),
-            "a deleted number is never given again"
-        );
+        assert_eq!(v4["number"], 4, "a deleted number is never given again");
 
         let (status, _) = app.delete(&format!("{product_uri}/versions/{}", v2["id"])).await;
 
@@ -4371,7 +4414,7 @@ mod tests {
         let (variant_uri, [product, v1, variant]) = app.create_variant("Desk").await;
         let product_uri = format!("/api/products/{}", product["id"]);
         let v1_uri = format!("{product_uri}/versions/{}", v1["id"]);
-        let (other_uri, _) = velia_with_versions(&app, "Brisa", &["90"]).await;
+        let (other_uri, _) = velia_with_versions(&app, "Brisa", 1).await;
 
         let variant_item = json!({
             "kind": "product_variant",
@@ -4456,7 +4499,7 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn deleting_the_only_version_deletes_the_product_and_its_variants_but_keeps_the_files(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (product_uri, versions) = velia_with_versions(&app, "Arden", &["100"]).await;
+        let (product_uri, versions) = velia_with_versions(&app, "Arden", 1).await;
         let version_uri = format!("{product_uri}/versions/{}", versions[0]["id"]);
         let model = app.upload_file("Velia Arden.3mf", MODEL).await;
         let notice = app.upload_file("Velia Arden.pdf", b"%PDF notice").await;
@@ -4498,9 +4541,9 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn versions_added_at_once_take_their_own_numbers(pool: PgPool) {
         let app = TestApp::new(pool);
-        let (product_uri, _) = velia_with_versions(&app, "Arden", &[]).await;
+        let (product_uri, _) = velia_with_versions(&app, "Arden", 0).await;
         let versions_uri = format!("{product_uri}/versions");
-        let body = first_version(&app, "100").await;
+        let body = first_version(&app).await;
 
         let ((first_status, first), (second_status, second)) = tokio::join!(
             app.json("POST", &versions_uri, &body),
@@ -5106,7 +5149,7 @@ mod tests {
         let mut variant_uris = Vec::new();
 
         for _ in 0..2 {
-            let (status, version) = app.json("POST", &versions_uri, &first_version(&app, "120").await).await;
+            let (status, version) = app.json("POST", &versions_uri, &first_version(&app).await).await;
 
             assert_eq!(status, StatusCode::CREATED, "{version}");
 
@@ -5572,7 +5615,7 @@ mod tests {
         )
         .await;
 
-        let (variant, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [] })).await;
+        let (variant, variant_uri) = add_variant(&app, &version_uri, json!({ "values": [], "price": "120" })).await;
 
         let line = add_line(
             &app,
@@ -5715,7 +5758,7 @@ mod tests {
             empty,
             json!({
                 "product_version_id": version_id,
-                "version_reseller_price": "54.5454545455",
+                "unpriced_variants": 0,
                 "active_variants": 0,
                 "unpriced_lines": 0,
                 "labour_cost": "10",
@@ -5749,9 +5792,13 @@ mod tests {
             "a preview adds no line or variant"
         );
 
-        // At the version's price of 120 €: 1.5 m of cable, a box and 30 min of labour at 20 €/h.
-        let (moka, moka_uri) =
-            add_variant(&app, &version_uri, json!({ "values": [value(&option, &colours[0])] })).await;
+        // At 120 €: 1.5 m of cable, a box and 30 min of labour at 20 €/h.
+        let (moka, moka_uri) = add_variant(
+            &app,
+            &version_uri,
+            json!({ "values": [value(&option, &colours[0])], "price": "120" }),
+        )
+        .await;
 
         let cable_line = add_line(&app, &moka_uri, material(&elements.cable, "1.5")).await;
 
@@ -6155,8 +6202,7 @@ mod tests {
         assert_eq!(moka_cost["manufacturing_cost"], cost("21.635"));
         assert_eq!(app.get(&moka_figures_uri).await, (StatusCode::OK, baseline_figures));
 
-        // Changing the version's price updates moka (no own price) and leaves wheat (own price 150 €) alone.
-        let (status, body) = app.json("PATCH", &version_uri, &json!({ "price": "160" })).await;
+        let (status, body) = app.json("PATCH", &moka_uri, &json!({ "price": "160" })).await;
 
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
@@ -6177,7 +6223,7 @@ mod tests {
         assert_eq!(
             app.get(&format!("{wheat_uri}/figures")).await,
             (StatusCode::OK, wheat_figures),
-            "a variant with its own price is unaffected by a change to the version's price"
+            "changing one variant's price leaves another's figures intact"
         );
         assert_eq!(
             app.get(&format!("{version_uri}/variants/0/figures")).await.0,

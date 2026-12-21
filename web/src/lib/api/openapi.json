@@ -5861,7 +5861,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` removes the photo, gives the variant its version's\nprice or clears a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`\narchives or restores it. The variant keeps its SKU. An empty JSON object changes nothing and answers the variant\nas it is.",
+        "summary": "Changes the fields the body holds and keeps the others; `null` removes the photo or clears the price\nor a packed dimension. `values` gives all the variant's values, as when adding it, and `archived`\narchives or restores it. The variant keeps its SKU. An empty JSON object changes nothing and answers the variant\nas it is.",
         "operationId": "update_product_variant",
         "parameters": [
           {
@@ -5961,7 +5961,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `copy_price` is `false`, and links the same photo\nand keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of\nits recipe lines unless `copy_recipe` is `false`.",
+        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `price` is given, and links the same photo\nand keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of\nits recipe lines unless `copy_recipe` is `false`.",
         "operationId": "copy_product_variant",
         "parameters": [
           {
@@ -9829,7 +9829,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NonNegative_Price",
-                "description": "Its price excluding VAT, when it differs from its version's."
+                "description": "Its price excluding VAT."
               },
               {
                 "type": "null"
@@ -9899,10 +9899,6 @@
           "labour_time": {
             "$ref": "#/components/schemas/NonNegative_Time",
             "description": "Its labour time, required for the product's first version."
-          },
-          "price": {
-            "$ref": "#/components/schemas/NonNegative_Price",
-            "description": "Its price excluding VAT, required for the product's first version."
           },
           "reseller_divider": {
             "$ref": "#/components/schemas/ResellerDivider"
@@ -10841,13 +10837,20 @@
             "type": "boolean",
             "description": "Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default."
           },
-          "copy_price": {
-            "type": "boolean",
-            "description": "Whether it takes its source's price; `true` by default."
-          },
           "copy_recipe": {
             "type": "boolean",
             "description": "Whether it takes copies of its source's recipe lines; `true` by default."
+          },
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "Its price excluding VAT. Omit to keep the source's price, or give `null` to leave the copy unpriced."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "values": {
             "type": "array",
@@ -10929,7 +10932,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Margin",
-                "description": "The margin of a direct sale at its price; none without a manufacturing cost or at a price of 0."
+                "description": "The margin of a direct sale at its price; none without a manufacturing cost or a positive price."
               },
               {
                 "type": "null"
@@ -10948,8 +10951,15 @@
             ]
           },
           "price": {
-            "$ref": "#/components/schemas/Price",
-            "description": "Its price, its version's when it has none of its own."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "Its selling price excluding VAT."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "product_variant_id": {
             "$ref": "#/components/schemas/ProductVariantId"
@@ -10958,7 +10968,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Margin",
-                "description": "The margin of a sale to a reseller at its reseller price; none without a manufacturing cost or at a price of 0."
+                "description": "The margin of a sale to a reseller at its reseller price; none without a manufacturing cost or a positive price."
               },
               {
                 "type": "null"
@@ -10966,8 +10976,15 @@
             ]
           },
           "reseller_price": {
-            "$ref": "#/components/schemas/Price",
-            "description": "Its price over its version's reseller divider."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "Its price over its version's reseller divider."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "unpriced_lines": {
             "type": "integer",
@@ -10983,7 +11000,7 @@
       },
       "ProductVariantPatch": {
         "type": "object",
-        "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo, gives the\nvariant its version's price or clears a packed dimension. Its SKU is kept unless the server regenerates it.",
+        "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo or clears\nthe price or a packed dimension. Its SKU is kept unless the server regenerates it.",
         "properties": {
           "archived": {
             "type": "boolean",
@@ -11111,7 +11128,7 @@
                 "oneOf": [
                   {
                     "$ref": "#/components/schemas/NonNegative_Price",
-                    "description": "Its price excluding VAT, when it differs from its version's."
+                    "description": "Its price excluding VAT."
                   },
                   {
                     "type": "null"
@@ -11192,7 +11209,7 @@
         "description": "What the variants of a product version sell for and the margins they leave, excluding VAT, each variant's and\ntheir span, and what their labour costs. A span leaves out the archived variants and the variants without the figure.",
         "required": [
           "product_version_id",
-          "version_reseller_price",
+          "unpriced_variants",
           "unpriced_lines",
           "active_variants",
           "labour_cost",
@@ -11251,7 +11268,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Span_Price",
-                "description": "None without an active variant."
+                "description": "None without an active priced variant."
               },
               {
                 "type": "null"
@@ -11276,7 +11293,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/Span_Price",
-                "description": "None without an active variant."
+                "description": "None without an active priced variant."
               },
               {
                 "type": "null"
@@ -11288,16 +11305,17 @@
             "description": "How many recipe lines of active variants have no cost.",
             "minimum": 0
           },
+          "unpriced_variants": {
+            "type": "integer",
+            "description": "How many active variants have no selling price.",
+            "minimum": 0
+          },
           "variants": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/ProductVariantFigures"
             },
             "description": "The figures of each variant, the active ones then the archived ones, each by SKU."
-          },
-          "version_reseller_price": {
-            "$ref": "#/components/schemas/Price",
-            "description": "The reseller price before any variant price override."
           }
         }
       },
@@ -11459,9 +11477,6 @@
               }
             ]
           },
-          "price": {
-            "$ref": "#/components/schemas/NonNegative_Price"
-          },
           "reseller_divider": {
             "$ref": "#/components/schemas/ResellerDivider"
           }
@@ -11471,11 +11486,10 @@
         "allOf": [
           {
             "type": "object",
-            "description": "A version of a product, with the price it sells at.",
+            "description": "A version of a product.",
             "required": [
               "product_id",
               "number",
-              "price",
               "reseller_divider",
               "labour_time",
               "environment_id"
@@ -11513,10 +11527,6 @@
               "number": {
                 "$ref": "#/components/schemas/Positive_i32",
                 "description": "Its number among the product's versions: 1 for the first, then one more than the last number the product\ngave; it never changes and is never given again once the version is deleted."
-              },
-              "price": {
-                "$ref": "#/components/schemas/NonNegative_Price",
-                "description": "Its price excluding VAT."
               },
               "product_id": {
                 "$ref": "#/components/schemas/ProductId",

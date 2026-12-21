@@ -11,7 +11,6 @@
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
-	import Big from 'big.js';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -49,6 +48,7 @@
 		listVocabularies,
 		photoOf,
 		productForm,
+		priceKey,
 		productName,
 		valueNames,
 		variantPage,
@@ -82,8 +82,7 @@
 		collection: (product) => collectionOf(product),
 		category: (product) => categoryOf(product),
 		variants: (product) => product.figures?.active_variants ?? 0,
-		price: (product) =>
-			new Big(product.figures?.price?.lowest ?? product.current_version?.price ?? '0')
+		price: (product) => priceKey(product.figures?.price?.lowest)
 	});
 
 	// Products whose variants show under them.
@@ -101,9 +100,7 @@
 	let confirming = $state(false);
 
 	const ready = $derived(
-		Boolean(
-			draft.category && draft.collection && draft.price && draft.divider && draft.labour_time
-		) &&
+		Boolean(draft.category && draft.collection && draft.divider && draft.labour_time) &&
 			(environments.length <= 1 || environments.some((item) => item.id === draft.environment_id))
 	);
 
@@ -112,7 +109,6 @@
 			category: vocabularies.categories[0]?.name ?? '',
 			collection: vocabularies.collections[0]?.name ?? '',
 			name: '',
-			price: '',
 			divider: '2.2',
 			description: '',
 			labour_time: '',
@@ -284,8 +280,9 @@
 						</Table.Cell>
 						<Table.Cell class="text-right tabular-nums">
 							<FigureValue
-								value={product.figures?.price ?? product.current_version?.price}
+								value={product.figures?.price}
 								lowestOnly
+								unpriced={product.figures?.unpriced_variants}
 							/>
 						</Table.Cell>
 						<MarginCells figures={product.figures} list />

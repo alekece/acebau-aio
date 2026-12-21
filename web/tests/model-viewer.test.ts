@@ -78,7 +78,6 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 		await api.POST('/api/products/{product_id}/versions', {
 			params: { path: { product_id: product.id } },
 			body: {
-				price: '120',
 				reseller_divider: '2.2',
 				labour_time: '1800',
 				environment_id: environment.id
