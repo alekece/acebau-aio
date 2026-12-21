@@ -156,7 +156,41 @@ pub async fn create_filament(
     Json(request): Json<CreateFilamentRequest>,
 ) -> Result<(StatusCode, Json<FilamentResponse>), ErrorResponse> {
     let record = match request.copy_offers_from {
-        Some(source) => Filament::create_with_offers(&mut database, &request.filament, source).await?,
+        Some(source) => {
+            let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+            transaction.repository::<Filament>().fetch_by_id(source).await?;
+
+            let created = transaction.repository::<Filament>().insert(&request.filament).await?;
+
+            let offers = transaction
+                .repository::<Offer>()
+                .find(OfferFilter {
+                    filament_id: Some(source),
+                    ..OfferFilter::default()
+                })
+                .await?;
+
+            for offer in offers {
+                let copy = Offer {
+                    item: OfferItem::Filament(created.id),
+                    ..offer.data
+                }
+                .validate(&())?;
+
+                transaction.repository::<Offer>().insert(&copy).await?;
+            }
+
+            let record = transaction
+                .repository::<Filament>()
+                .expand()
+                .fetch_by_id(created.id)
+                .await?;
+
+            transaction.commit().await?;
+
+            record
+        }
         None => {
             database
                 .repository::<Filament>()

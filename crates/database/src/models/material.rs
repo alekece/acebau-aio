@@ -11,10 +11,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
     ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
-    models::{
-        ItemOffers, MaterialCategories, OfferError, OfferItem, ReferentialEntry, ReferentialEntryId,
-        ReferentialEntryRef,
-    },
+    models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
 };
 
@@ -106,38 +103,6 @@ impl Entity for Material {
 }
 
 impl Material {
-    /// Creates a material with the current offers of `source`.
-    /// Fails with [`Error::NotFound`] when the source does not exist, or [`Error::InvalidValue`] when the units differ.
-    /// Creation also fails on the same errors as an ordinary material insert.
-    pub async fn create_with_offers(
-        database: &mut impl Connection,
-        new: &NewMaterial,
-        source: MaterialId,
-    ) -> Result<Record<Expanded<Self>>, Error> {
-        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        let source_material = transaction.repository::<Material>().fetch_by_id(source).await?;
-
-        if source_material.unit != new.unit {
-            return Err(OfferError::DifferentMaterialUnit.into());
-        }
-
-        let created = transaction.repository::<Self>().insert(new).await?;
-
-        OfferItem::Material(source)
-            .copy_offers_to(&mut transaction, OfferItem::Material(created.id))
-            .await?;
-
-        let record = transaction
-            .repository::<Expanded<Self>>()
-            .fetch_by_id(created.id)
-            .await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
-    }
-
     /// The identifier of the material category `category` refers to, added to the material categories when given by a
     /// name they lack.
     async fn category_id(

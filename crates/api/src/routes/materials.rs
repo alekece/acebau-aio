@@ -1,10 +1,10 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Material, MaterialCategories, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial, NewOffer,
-        Offer, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
+        Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
         ReferentialEntryRefSchema,
     },
     types::NonBlank,
@@ -122,7 +122,45 @@ pub async fn create_material(
     Json(request): Json<CreateMaterialRequest>,
 ) -> Result<(StatusCode, Json<MaterialResponse>), ErrorResponse> {
     let record = match request.copy_offers_from {
-        Some(source) => Material::create_with_offers(&mut database, &request.material, source).await?,
+        Some(source) => {
+            let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+
+            let source_material = transaction.repository::<Material>().fetch_by_id(source).await?;
+
+            if source_material.unit != request.material.unit {
+                return Err(Error::from(OfferError::DifferentMaterialUnit).into());
+            }
+
+            let created = transaction.repository::<Material>().insert(&request.material).await?;
+
+            let offers = transaction
+                .repository::<Offer>()
+                .find(OfferFilter {
+                    material_id: Some(source),
+                    ..OfferFilter::default()
+                })
+                .await?;
+
+            for offer in offers {
+                let copy = Offer {
+                    item: OfferItem::Material(created.id),
+                    ..offer.data
+                }
+                .validate(&())?;
+
+                transaction.repository::<Offer>().insert(&copy).await?;
+            }
+
+            let record = transaction
+                .repository::<Material>()
+                .expand()
+                .fetch_by_id(created.id)
+                .await?;
+
+            transaction.commit().await?;
+
+            record
+        }
         None => {
             database
                 .repository::<Material>()
