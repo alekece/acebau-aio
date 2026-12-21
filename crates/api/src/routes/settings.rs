@@ -64,6 +64,7 @@ mod tests {
                 "shown_cost": "best_quality",
                 "loss_rate": "0.05",
                 "overhead_rate": "0.3",
+                "vat_rate": "0.2",
                 "direct_target_margin": "0.7",
                 "reseller_target_margin": "0.45",
                 "lifetime_warning": "0.8",
@@ -120,6 +121,7 @@ mod tests {
         let ends = json!({
             "loss_rate": "0",
             "overhead_rate": "0",
+            "vat_rate": "1",
             "direct_target_margin": "1",
             "reseller_target_margin": "0",
             "lifetime_warning": "1",
@@ -128,6 +130,8 @@ mod tests {
         let (status, settings) = app.json("PATCH", "/api/settings", &ends).await;
 
         assert_eq!(status, StatusCode::OK, "{settings}");
+
+        assert_eq!(app.get("/api/settings").await.1, settings);
 
         for (name, value) in ends.as_object().unwrap() {
             assert_eq!(&settings[name], value, "{name}");
@@ -142,6 +146,8 @@ mod tests {
         for patch in [
             json!({ "overhead_rate": "-0.1" }),
             json!({ "loss_rate": 0.1 }),
+            json!({ "vat_rate": "1.01" }),
+            json!({ "vat_rate": "-0.01" }),
             json!({ "direct_target_margin": "1.01" }),
             json!({ "reseller_target_margin": "-0.01" }),
             json!({ "lifetime_warning": "0" }),

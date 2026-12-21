@@ -2788,6 +2788,8 @@ export interface components {
 			sku_pattern: components['schemas']['SkuPattern'];
 			/** @description How many rows a page of a table inside a page shows, above 0; 10 by default. */
 			table_rows_per_page: components['schemas']['Positive_i32'];
+			/** @description VAT on public prices, from 0 to 1. Initially 0.2 for 20 %. */
+			vat_rate: components['schemas']['Percentage'];
 		};
 		SettingsPatch: {
 			direct_target_margin?: components['schemas']['Percentage'];
@@ -2803,6 +2805,7 @@ export interface components {
 			shown_cost?: components['schemas']['ShownCost'];
 			sku_pattern?: components['schemas']['SkuPattern'];
 			table_rows_per_page?: components['schemas']['Positive_i32'];
+			vat_rate?: components['schemas']['Percentage'];
 		};
 		/**
 		 * @description A solid colour written `#rrggbb`, or a gradient written `linear-gradient(to right, #rrggbb, #rrggbb)`.

@@ -12030,6 +12030,7 @@
           "shown_cost",
           "loss_rate",
           "overhead_rate",
+          "vat_rate",
           "direct_target_margin",
           "reseller_target_margin",
           "lifetime_warning",
@@ -12092,6 +12093,10 @@
           "table_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32",
             "description": "How many rows a page of a table inside a page shows, above 0; 10 by default."
+          },
+          "vat_rate": {
+            "$ref": "#/components/schemas/Percentage",
+            "description": "VAT on public prices, from 0 to 1. Initially 0.2 for 20 %."
           }
         }
       },
@@ -12136,6 +12141,9 @@
           },
           "table_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32"
+          },
+          "vat_rate": {
+            "$ref": "#/components/schemas/Percentage"
           }
         },
         "additionalProperties": false
