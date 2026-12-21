@@ -557,6 +557,7 @@ pub(crate) fn piece(reference: &str) -> NewPrintedPiece {
         reference: name(reference),
         description: None,
         file_id: None,
+        copy_print_profiles_from: None,
     }
 }
 

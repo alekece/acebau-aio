@@ -101,8 +101,8 @@ pub async fn list_printed_pieces(
     Ok(Json(page.map(Into::into)))
 }
 
-/// Creates a printed piece with its version 1, which is current, holding the description and the file received
-/// beforehand when given.
+/// Creates a printed piece with its version 1, which is current, with an optional description, file and copies
+/// of another version’s print profiles.
 #[utoipa::path(
     post,
     path = "/api/printed-pieces",
@@ -110,7 +110,7 @@ pub async fn list_printed_pieces(
     request_body = NewPrintedPiece,
     responses(
         (status = CREATED, description = "The created printed piece", body = PrintedPieceResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the file does not exist (`unknown_reference`)", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, or the file or source version does not exist (`unknown_reference`)", body = ErrorResponse),
         (status = CONFLICT, description = "Another printed piece has this reference", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -620,6 +620,69 @@ mod tests {
     /// The number of contents the storage keeps.
     fn stored_contents(app: &TestApp) -> usize {
         fs::read_dir(app.storage_dir()).unwrap().count()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_new_piece_can_copy_profiles_from_a_specific_version_independently_of_the_file(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let model = create_machine_model(&app, "P200").await;
+        let file = app.upload_file("base.3mf", MODEL).await;
+        let source = create(&app, &json!({"reference": "BASE", "file_id": file})).await;
+        let uri = format!("/api/printed-pieces/{}", source["id"]);
+        let first = &source["current_version"]["id"];
+        let profiles = format!("{uri}/versions/{first}/profiles");
+        let profile = json!({
+            "machine_model_id": model, "nozzle_diameter": "400", "printing_time": "5040",
+            "filament_mass": "70", "pieces_per_plate": 3, "quality": 5,
+        });
+        let original = app.create(&profiles, &profile).await;
+
+        add_version(&app, &uri, &json!({})).await;
+
+        for (reference, file_id) in [("LINKED", file.clone()), ("UNLINKED", Value::Null)] {
+            let copy = create(
+                &app,
+                &json!({
+                    "reference": reference, "file_id": file_id, "copy_print_profiles_from": first,
+                }),
+            )
+            .await;
+            let version = &copy["current_version"];
+            let copied = &copy["best_profile"];
+
+            assert_eq!(version["file_id"], file_id);
+            assert_eq!(copy["profile_count"], 1);
+            assert_eq!(copied["printed_piece_version_id"], version["id"]);
+            assert_ne!(copied["id"], original["id"]);
+            assert_eq!(copied["quality"], 5);
+
+            let profile_uri = format!(
+                "/api/printed-pieces/{}/versions/{}/profiles/{}",
+                copy["id"], version["id"], copied["id"]
+            );
+            let (status, edited) = app.json("PATCH", &profile_uri, &json!({"quality": 2})).await;
+
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(edited["quality"], 2);
+            assert_eq!(app.get(&profiles).await.1, json!([original]));
+        }
+
+        let linked = create(&app, &json!({"reference": "FILE", "file_id": file})).await;
+
+        assert_eq!(linked["profile_count"], 0);
+        assert_eq!(linked["current_version"]["file_id"], file);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_missing_profile_source_leaves_no_piece(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let new = json!({"reference": "BASE", "copy_print_profiles_from": 999});
+        let (status, error) = app.json("POST", "/api/printed-pieces", &new).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "unknown_reference");
+
+        create(&app, &json!({"reference": "BASE"})).await;
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

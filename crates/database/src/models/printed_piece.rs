@@ -11,7 +11,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
     ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
-    models::{CurrentProfiles, FileId, PrintedPieceVersion, PrintedPieceVersionId},
+    models::{CurrentProfiles, FileId, PrintProfile, PrintedPieceVersion, PrintedPieceVersionId},
     types::{NonBlank, Positive},
 };
 
@@ -66,6 +66,8 @@ pub struct NewPrintedPiece {
     /// The file of version 1, when it has one.
     #[cfg_attr(feature = "serde", serde(default))]
     pub file_id: Option<FileId>,
+    /// Copy this version's print profiles into version 1. Omit or pass `null` to start without profiles.
+    pub copy_print_profiles_from: Option<PrintedPieceVersionId>,
 }
 
 /// What is read beside a printed piece: its current version and that version's print profiles.
@@ -184,9 +186,20 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
 
 impl<C: Connection> Repository<PrintedPiece> for C {
     /// Stores a new piece with its version 1, which is current. Fails with [`Error::UniqueViolation`] when another piece
-    /// has its reference, and [`Error::ForeignKeyViolation`] when the file does not exist.
+    /// has its reference, and [`Error::ForeignKeyViolation`] when the file or source version does not exist.
     async fn insert(&mut self, new: &NewPrintedPiece) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
+
+        if let Some(source) = new.copy_print_profiles_from {
+            transaction
+                .repository::<PrintedPieceVersion>()
+                .lock(source)
+                .await
+                .map_err(|error| match error {
+                    Error::NotFound => Error::ForeignKeyViolation,
+                    error => error,
+                })?;
+        }
 
         let current_version_id =
             sqlx::query_scalar("SELECT nextval(pg_get_serial_sequence('printed_piece_versions', 'id'))")
@@ -229,6 +242,13 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         .bind(version.file_id)
         .execute(transaction.executor())
         .await?;
+
+        if let Some(source) = new.copy_print_profiles_from {
+            transaction
+                .repository::<PrintProfile>()
+                .copy_all(source, current_version_id)
+                .await?;
+        }
 
         transaction.commit().await?;
 
