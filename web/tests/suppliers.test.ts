@@ -83,6 +83,38 @@ test('lists suppliers with sorting, search and pages of 15 rows', async ({ page,
 	await expect(page).toHaveURL(/\/components\/suppliers\/1$/);
 	await expect(page.getByRole('heading', { name: 'Loft Depot' })).toBeVisible();
 	await expect(page.locator('#supplier-phone')).toHaveValue('02 97 00 00 00');
+	await expect(page.getByRole('link', { name: 'Ouvrir le lien' })).toHaveAttribute(
+		'href',
+		'https://loftdepot.fr/'
+	);
+});
+
+test('opens a valid supplier website from the create dialog', async ({ page }) => {
+	await page.goto(LIST);
+	await page.getByRole('button', { name: 'Nouveau fournisseur' }).click();
+
+	const dialog = page.getByRole('dialog');
+	const site = dialog.locator('#supplier-site');
+	const disabledLink = dialog.getByRole('button', { name: 'Ouvrir le lien' });
+
+	for (const value of ['', 'depot.example', 'mailto:contact@depot.example']) {
+		await site.fill(value);
+		await expect(disabledLink).toBeVisible();
+		await expect(disabledLink).toBeDisabled();
+	}
+
+	const url = 'https://depot.example/contact';
+	await page.context().route(url, (route) => route.fulfill({ body: 'Supplier site' }));
+	await site.fill(url);
+	await site.press('Tab');
+	await expect(dialog.getByRole('link', { name: 'Ouvrir le lien' })).toBeFocused();
+
+	const popupPromise = page.waitForEvent('popup');
+	await page.keyboard.press('Enter');
+	const popup = await popupPromise;
+	await expect(popup).toHaveURL(url);
+	await popup.close();
+	await expect(dialog).toBeVisible();
 });
 
 test('adds a supplier, refuses an invalid email on its page and deletes it', async ({

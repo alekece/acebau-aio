@@ -1,5 +1,6 @@
 <script lang="ts">
 	import ContactInput from '#lib/components/ContactInput.svelte';
+	import UrlInput from '#lib/components/UrlInput.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -35,7 +36,7 @@
 {#snippet site()}
 	<Field.Field>
 		<Field.Label for="supplier-site">{m.supplier_site()}</Field.Label>
-		<Input id="supplier-site" type="url" bind:value={supplier.website} />
+		<UrlInput id="supplier-site" bind:value={supplier.website} />
 	</Field.Field>
 {/snippet}
 

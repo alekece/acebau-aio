@@ -116,7 +116,7 @@
 	"offer_per_lot": "Quantité par lot",
 	"offer_unit_price": "Prix unitaire",
 	"offer_link": "Lien",
-	"offer_open": "Ouvrir le lien",
+	"open_link": "Ouvrir le lien",
 	"offer_none": "Aucune offre : ajoutez où l'acheter",
 	"supplier_add": "Nouveau fournisseur",
 	"supplier_name": "Nom",

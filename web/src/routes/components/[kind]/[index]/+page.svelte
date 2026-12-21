@@ -4,7 +4,6 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import SlidersHorizontalIcon from '@lucide/svelte/icons/sliders-horizontal';
 	import StoreIcon from '@lucide/svelte/icons/store';
-	import ExternalLinkIcon from '@lucide/svelte/icons/external-link';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
@@ -31,11 +30,11 @@
 	import LibraryPicker from '#lib/components/LibraryPicker.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import IconButton from '#lib/components/IconButton.svelte';
 	import ModelCard from '#lib/components/ModelCard.svelte';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import QualityRating from '#lib/components/QualityRating.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import UrlInput from '#lib/components/UrlInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
@@ -46,7 +45,6 @@
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -760,17 +758,6 @@
 		}
 
 		return body;
-	}
-
-	/** Returns the current offer link when it is an absolute web address. */
-	function offerLinkHref(link: string): string | undefined {
-		try {
-			const url = new URL(link);
-
-			return url.protocol === 'http:' || url.protocol === 'https:' ? url.href : undefined;
-		} catch {
-			return undefined;
-		}
 	}
 
 	/** Queues a save of what changed in the offer, as it is when left; a required field left blank is not sent. */
@@ -1487,7 +1474,6 @@
 {/snippet}
 
 {#snippet offerRow(offer: ShownOffer, id: string, withLot: boolean, pending: boolean)}
-	{@const linkHref = offerLinkHref(offer.link)}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<CreatableCombobox
@@ -1538,27 +1524,7 @@
 			</Table.Cell>
 		{/if}
 		<Table.Cell>
-			<InputGroup.Root>
-				<InputGroup.Input
-					id={`${id}-link`}
-					type="url"
-					aria-label={m.offer_link()}
-					bind:value={offer.link}
-				/>
-				{#if linkHref}
-					<InputGroup.Addon align="inline-end" class="py-0 pr-0.5">
-						<IconButton
-							label={m.offer_open()}
-							href={linkHref}
-							target="_blank"
-							rel="noreferrer"
-							onclick={(event: MouseEvent) => event.stopPropagation()}
-						>
-							<ExternalLinkIcon />
-						</IconButton>
-					</InputGroup.Addon>
-				{/if}
-			</InputGroup.Root>
+			<UrlInput id={`${id}-link`} label={m.offer_link()} bind:value={offer.link} />
 		</Table.Cell>
 		<Table.Cell>
 			<RowEditActions

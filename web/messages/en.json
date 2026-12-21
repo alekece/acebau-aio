@@ -116,7 +116,7 @@
 	"offer_per_lot": "Quantity per lot",
 	"offer_unit_price": "Unit price",
 	"offer_link": "Link",
-	"offer_open": "Open the link",
+	"open_link": "Open the link",
 	"offer_none": "No offer: add where to buy it",
 	"supplier_add": "New supplier",
 	"supplier_name": "Name",
