@@ -94,7 +94,7 @@ test('lists environments with sorting, search and pages of 15 rows', async ({ pa
 	}
 
 	await page.getByPlaceholder('Rechercher…').fill('5400');
-	await expect(rows(page)).toContainText(['Aucun environnement']);
+	await expect(rows(page)).toHaveText(['Aucun résultat Effacer la recherche']);
 });
 
 test('adds an environment, edits it on its page and deletes it from the list', async ({

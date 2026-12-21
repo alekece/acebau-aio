@@ -222,7 +222,7 @@ test('lists machines with their model and environment, sorting, search and pages
 	}
 
 	await page.getByPlaceholder('Rechercher…').fill('600');
-	await expect(rows(page)).toHaveText(["Aucune machine pour l'instant"]);
+	await expect(rows(page)).toHaveText(['Aucun résultat Effacer la recherche']);
 });
 
 test('adds a machine, then shows its figures and saves its fields on its page', async ({

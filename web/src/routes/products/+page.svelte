@@ -205,6 +205,8 @@
 		};
 		confirming = true;
 	}
+
+	let searchInput = $state<ReturnType<typeof SearchInput>>();
 </script>
 
 <svelte:head>
@@ -218,7 +220,7 @@
 
 <main class="flex flex-col gap-4 p-6">
 	<div class="flex flex-wrap items-center justify-end gap-2">
-		<SearchInput bind:value={view.search} />
+		<SearchInput bind:value={view.search} bind:this={searchInput} />
 		<Button onclick={() => startDialog(blank(), false)}><PlusIcon />{m.product_add()}</Button>
 	</div>
 
@@ -326,7 +328,12 @@
 						{/each}
 					{/if}
 				{:else}
-					<EmptyRow columns={10} icon={PackageIcon} label={m.product_none()} />
+					<EmptyRow
+						columns={10}
+						icon={PackageIcon}
+						label={m.product_none()}
+						onclear={products.items.length ? searchInput?.clear : undefined}
+					/>
 				{/each}
 			</Table.Body>
 		</Table.Root>

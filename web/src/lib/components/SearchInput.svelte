@@ -7,6 +7,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	let { value = $bindable('') }: { value?: string } = $props();
+	let input = $state<HTMLInputElement | null>(null);
+
+	/** Clears the search and returns focus to the field. */
+	export function clear() {
+		value = '';
+		input?.focus();
+	}
 </script>
 
 <InputGroup.Root class="w-64">
@@ -17,6 +24,7 @@
 		class="[&::-webkit-search-cancel-button]:appearance-none"
 		placeholder={m.search()}
 		aria-label={m.search()}
+		bind:ref={input}
 		bind:value
 	/>
 	{#if value}
@@ -29,7 +37,7 @@
 								{...props}
 								size="icon-xs"
 								aria-label={m.search_clear()}
-								onclick={() => (value = '')}
+								onclick={clear}
 							>
 								<XIcon />
 							</InputGroup.Button>

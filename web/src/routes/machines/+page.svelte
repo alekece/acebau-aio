@@ -442,6 +442,8 @@
 	function labourRateText(environment: Environment) {
 		return `${exactly(euro, environment.labour_rate)}${m.per_hour()}`;
 	}
+
+	let searchInput = $state<ReturnType<typeof SearchInput>>();
 </script>
 
 <svelte:head>
@@ -459,7 +461,7 @@
 				<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
 			</Tabs.List>
 			<div class="flex flex-wrap items-center gap-2">
-				<SearchInput bind:value={views[tab.current].search} />
+				<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
 				<Button onclick={() => startCreating(tab.current)}>
 					<PlusIcon />{addLabels[tab.current]()}
 				</Button>
@@ -539,7 +541,12 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={8} icon={PrinterIcon} label={m.attached_none()} />
+							<EmptyRow
+								columns={8}
+								icon={PrinterIcon}
+								label={m.attached_none()}
+								onclear={machines.items.length ? searchInput?.clear : undefined}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -605,7 +612,12 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={6} icon={PrinterIcon} label={m.model_none()} />
+							<EmptyRow
+								columns={6}
+								icon={PrinterIcon}
+								label={m.model_none()}
+								onclear={models.items.length ? searchInput?.clear : undefined}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
@@ -690,7 +702,12 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={7} icon={HouseIcon} label={m.environment_none()} />
+							<EmptyRow
+								columns={7}
+								icon={HouseIcon}
+								label={m.environment_none()}
+								onclear={environments.items.length ? searchInput?.clear : undefined}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
