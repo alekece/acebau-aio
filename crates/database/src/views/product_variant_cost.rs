@@ -16,8 +16,8 @@ use crate::{
     models::{
         EnvironmentId, Filament, FilamentId, Machine, MachineFilter, MachineModelId, MachineState, Material,
         MaterialId, PrintProfile, PrintProfileFilter, PrintedPieceVersionId, ProductVariant, ProductVariantFilter,
-        ProductVariantId, ProductVersion, ProductVersionId, PublicPrice, RecipeElement, RecipeLine, RecipeLineFilter,
-        RecipeLineId, Settings, ShownCost, UnitPrice,
+        ProductVariantId, ProductVersion, ProductVersionId, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
+        Settings, ShownCost, UnitPrice,
     },
     types::{NonNegative, Rating},
     views::SuggestedPrice,
@@ -452,7 +452,7 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
         mut self,
         version: &Expanded<ProductVersion>,
         copy_recipe_from: Option<ProductVariantId>,
-        price: PublicPrice,
+        price: Option<NonNegative<Price>>,
     ) -> Result<SuggestedPrice, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
         let settings = transaction.singleton::<Settings>().fetch().await?;
@@ -488,7 +488,7 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             total,
             version.entity.reseller_divider,
             &settings,
-            price.price.map(|net| Exact::from(*net)),
+            price.map(|price| *price),
         ))
     }
 
@@ -717,7 +717,7 @@ mod tests {
                 values: Vec::new(),
                 sku: Sku::new("LAM-NIM").unwrap(),
                 photo_file_id: None,
-                public_price: Default::default(),
+                price: None,
                 length: None,
                 width: None,
                 height: None,
@@ -1010,7 +1010,7 @@ mod tests {
                     NewProductVariant {
                         values: Vec::new(),
                         photo_file_id: None,
-                        public_price: Default::default(),
+                        price: None,
                         length: None,
                         width: None,
                         height: None,

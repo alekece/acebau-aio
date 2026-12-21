@@ -5,21 +5,21 @@ use acebau_database::{
     Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record,
     models::{
         Collections, Filament, FileField, FileId, FileTypes, Material, NewProduct, NewProductVariant,
-        NewProductVersion, NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PriceInput,
-        PrintedPieceVersion, Product, ProductCategories, ProductId, ProductPatch, ProductVariant, ProductVariantCopy,
-        ProductVariantError, ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue,
-        ProductVersion, ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter,
-        ProductVersionId, ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId,
-        ProductVersionOptionPatch, ProductVersionOptionsExt, ProductVersionPatch, PublicPrice, RecipeElement,
-        RecipeLine, RecipeLineFilter, RecipeLineId, RecipeLinePatch, ReferentialEntry, ReferentialEntryRef,
-        ReferentialEntryRefSchema, SkuPreview,
+        NewProductVersion, NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product,
+        ProductCategories, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
+        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
+        ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
+        ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
+        RecipeLinePatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema, SkuPreview,
     },
-    types::{NonBlank, SkuBuilder, SkuPattern},
+    types::{NonBlank, NonNegative, SkuBuilder, SkuPattern},
     views::{
         ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures, ProductVariantFiguresFilter,
         ProductVersionFigures, ProductVersionFiguresFilter, RecipeCostPreview, SkuSpec, SkuSpecFilter, SuggestedPrice,
     },
 };
+use acebau_unit::Price;
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 use utoipa::ToSchema;
@@ -58,19 +58,13 @@ impl From<Record<ProductVersionFile>> for ProductVersionFileRecord {
     }
 }
 
-/// A variant request with at most one public price, including or excluding VAT.
+/// A starting recipe and an optional public price excluding VAT.
 #[derive(Deserialize, ToSchema)]
-pub struct WithPrice<T> {
-    #[serde(flatten)]
-    fields: T,
-    #[serde(flatten)]
-    input: PriceInput,
-}
-
-/// The variant whose recipe to copy. Omit for an empty recipe.
-#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
 pub struct StartingRecipe {
+    /// The variant whose recipe to copy. Omit for an empty recipe.
     copy_recipe_from: Option<ProductVariantId>,
+    price: Option<NonNegative<Price>>,
 }
 
 /// The values of a variant whose SKU to preview, the pattern to make it from, and the variant to leave out of the
@@ -123,34 +117,12 @@ pub struct ProductVersionFilePatchRequest {
     pub file_type: Option<ReferentialEntryRef<FileTypes>>,
 }
 
-/// Converts a proposed public price at the current VAT rate without saving it.
-/// Give either `price` excluding VAT or `price_including_vat`. A cleared price has neither amount.
-#[utoipa::path(
-    post,
-    path = "/api/products/price-preview",
-    tag = "products",
-    request_body = PriceInput,
-    responses(
-        (status = OK, description = "Both public prices", body = PublicPrice),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, both prices were given or the amount is out of range", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
-    ),
-)]
-pub async fn preview_product_price(
-    State(mut database): State<Database>,
-    Json(input): Json<PriceInput>,
-) -> Result<Json<PublicPrice>, ErrorResponse> {
-    let price = input.resolve(&mut database).await?;
-
-    Ok(Json(price.unwrap_or_default()))
-}
-
 /// Suggests a public price excluding VAT for a starting recipe without saving a variant.
 /// Supply one proposed public price to see its difference from the suggestion.
 #[utoipa::path(
     post, path = "/api/products/{product_id}/versions/{product_version_id}/suggested-price-preview", tag = "products",
     params(("product_id" = ProductId, Path, description = "The product's identifier"), ("product_version_id" = ProductVersionId, Path, description = "The version's identifier")),
-    request_body = WithPrice<StartingRecipe>,
+    request_body = StartingRecipe,
     responses(
         (status = OK, description = "The suggested price or why it is unavailable", body = SuggestedPrice),
         (status = NOT_FOUND, description = "Unknown version for this product or unknown recipe source", body = ErrorResponse),
@@ -161,7 +133,7 @@ pub async fn preview_product_price(
 pub async fn preview_suggested_price(
     State(mut database): State<Database>,
     Path((product_id, version_id)): Path<(ProductId, ProductVersionId)>,
-    Json(WithPrice { fields, input }): Json<WithPrice<StartingRecipe>>,
+    Json(recipe): Json<StartingRecipe>,
 ) -> Result<Json<SuggestedPrice>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
@@ -172,11 +144,9 @@ pub async fn preview_suggested_price(
         .fetch_by_id(version_id)
         .await?;
 
-    let price = input.resolve(&mut transaction).await?.unwrap_or_default();
-
     let suggestion = transaction
         .view::<ProductVariantCost>()
-        .preview_suggested_price(&version, fields.copy_recipe_from, price)
+        .preview_suggested_price(&version, recipe.copy_recipe_from, recipe.price)
         .await?;
 
     transaction.commit().await?;
@@ -1071,7 +1041,7 @@ pub async fn list_product_variants(
         ("product_id" = ProductId, Path, description = "The product's identifier"),
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
     ),
-    request_body = WithPrice<NewProductVariant>,
+    request_body = NewProductVariant,
     responses(
         (status = CREATED, description = "The added variant", body = ProductVariantRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier", body = ErrorResponse),
@@ -1084,10 +1054,9 @@ pub async fn add_product_variant(
     State(mut database): State<Database>,
     State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id)): Path<(ProductId, ProductVersionId)>,
-    Json(WithPrice { fields: mut new, input }): Json<WithPrice<NewProductVariant>>,
+    Json(new): Json<NewProductVariant>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
-    new.public_price = input.resolve(&mut transaction).await?.unwrap_or_default();
 
     file_library
         .check_selection(&mut transaction, new.photo_file_id, FileField::Photo)
@@ -1218,7 +1187,7 @@ pub async fn preview_product_variant_sku(
 }
 
 /// Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a
-/// new variant does. The copy takes its source's price unless either public price is given, and links the same photo
+/// new variant does. The copy takes its source's price unless `price` is given, and links the same photo
 /// and keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of
 /// its recipe lines unless `copy_recipe` is `false`.
 #[utoipa::path(
@@ -1230,7 +1199,7 @@ pub async fn preview_product_variant_sku(
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The identifier of the variant to copy"),
     ),
-    request_body = WithPrice<ProductVariantCopy>,
+    request_body = ProductVariantCopy,
     responses(
         (status = CREATED, description = "The added copy", body = ProductVariantRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
@@ -1243,13 +1212,9 @@ pub async fn copy_product_variant(
     State(mut database): State<Database>,
     State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
-    Json(WithPrice {
-        fields: mut copy,
-        input,
-    }): Json<WithPrice<ProductVariantCopy>>,
+    Json(copy): Json<ProductVariantCopy>,
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
-    copy.public_price = input.resolve(&mut transaction).await?;
 
     transaction
         .repository::<ProductVersion>()
@@ -1362,7 +1327,7 @@ pub async fn get_product_variant(
         ("product_version_id" = ProductVersionId, Path, description = "The version's identifier"),
         ("product_variant_id" = ProductVariantId, Path, description = "The variant's identifier"),
     ),
-    request_body = WithPrice<ProductVariantPatch>,
+    request_body = ProductVariantPatch,
     responses(
         (status = OK, description = "The variant as saved", body = ProductVariantRecord),
         (status = NOT_FOUND, description = "No version of this product has this identifier, or the version has no such variant", body = ErrorResponse),
@@ -1375,13 +1340,9 @@ pub async fn update_product_variant(
     State(mut database): State<Database>,
     State(file_library): State<FileLibrary>,
     Path((product_id, product_version_id, product_variant_id)): Path<(ProductId, ProductVersionId, ProductVariantId)>,
-    Json(WithPrice {
-        fields: mut patch,
-        input,
-    }): Json<WithPrice<ProductVariantPatch>>,
+    Json(patch): Json<ProductVariantPatch>,
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
-    patch.public_price = input.resolve(&mut transaction).await?;
 
     file_library
         .check_selection(&mut transaction, patch.photo_file_id.flatten(), FileField::Photo)
@@ -1572,7 +1533,7 @@ pub async fn get_product_variant_cost(
     Ok(Json(variant_cost))
 }
 
-/// Tells what a variant sells for and the margins it leaves: both public prices, its reseller price excluding VAT, the
+/// Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the
 /// manufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for
 /// direct sales and resellers, each its price less the cost over its price, saying when it is under the settings'
 /// target margin. When a line of its recipe has no cost, the cost leaves it out and is a minimum, and the margins are
@@ -4031,7 +3992,7 @@ mod tests {
             json!({
                 "values": [value(size, &sizes[0]), value(colour, ble)],
                 "photo_file_id": photo,
-                "price_including_vat": "79",
+                "price": "150",
                 "length": "300000",
                 "weight": "1200",
             }),
@@ -4046,7 +4007,6 @@ mod tests {
             )
             .await;
 
-        assert_eq!(l_lin["price_including_vat"], "79");
         assert_eq!(status, StatusCode::CREATED, "{l_lin}");
         assert_eq!(l_lin["sku"], "ORB-LAM-L-LI", "a copy gets the SKU its values make");
         assert_eq!(
@@ -4178,7 +4138,7 @@ mod tests {
         let large = app
             .create(
                 &format!("{medium}/copies"),
-                &json!({ "values": values(2), "price_including_vat": "52.8" }),
+                &json!({ "values": values(2), "price": "44" }),
             )
             .await;
 
@@ -4189,11 +4149,6 @@ mod tests {
 
         assert_eq!(summary["unpriced_variants"], 1);
         assert_eq!(summary["price"], json!({ "lowest": "22.123456789", "highest": "44" }));
-
-        assert_eq!(
-            summary["price_including_vat"],
-            json!({ "lowest": "26.5481481468", "highest": "52.8" })
-        );
 
         let large = format!("{version}/variants/{}", large["id"]);
 
@@ -4218,13 +4173,7 @@ mod tests {
             json!({"status":"available","price":"40","binding_target":"reseller","delta":null})
         );
 
-        for field in [
-            "price",
-            "price_including_vat",
-            "reseller_price",
-            "direct_margin",
-            "reseller_margin",
-        ] {
+        for field in ["price", "reseller_price", "direct_margin", "reseller_margin"] {
             assert_eq!(summary[field], Value::Null);
             assert_eq!(cleared[field], Value::Null);
         }
@@ -4238,181 +4187,12 @@ mod tests {
 
         assert_eq!(summary["unpriced_variants"], 1);
 
-        for field in ["price", "price_including_vat", "reseller_price"] {
+        for field in ["price", "reseller_price"] {
             assert_eq!(summary[field], json!({ "lowest": "0", "highest": "0" }));
         }
 
         assert_eq!(summary["direct_margin"], Value::Null);
         assert_eq!(summary["reseller_margin"], Value::Null);
-    }
-
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn vat_changes_only_the_public_price_including_tax(pool: PgPool) {
-        let app = TestApp::new(pool.clone());
-        let (_, version) = with_version(
-            &app,
-            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Orbit" } }),
-        )
-        .await;
-
-        let (created, variant) =
-            add_variant(&app, &version, json!({ "values": [], "price_including_vat": "120" })).await;
-
-        assert_eq!(created["price"], "100");
-        assert_eq!(created["price_including_vat"], "120");
-
-        let figures = format!("{variant}/figures");
-        let before = app.get(&figures).await.1;
-        let change_rate = async |rate: &str| {
-            let (status, settings) = app.json("PATCH", "/api/settings", &json!({ "vat_rate": rate })).await;
-
-            assert_eq!(status, StatusCode::OK, "{settings}");
-            assert_eq!(settings["vat_rate"], rate);
-        };
-
-        change_rate("0.1").await;
-
-        let after = app.get(&figures).await.1;
-
-        assert_eq!(after["price_including_vat"], "110");
-        for field in ["price", "reseller_price", "direct_margin", "reseller_margin"] {
-            assert_ne!(before[field], Value::Null);
-            assert_eq!(before[field], after[field]);
-        }
-
-        let preview = "/api/products/price-preview";
-        let ht = json!({ "price": "90" });
-        let both = app.json("POST", preview, &ht).await.1;
-
-        assert_eq!(both, json!({ "price": "90", "price_including_vat": "99" }));
-        assert_eq!(app.get(&variant).await.1["price"], "100");
-        assert_eq!(
-            app.json("PATCH", &variant, &both).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(app.json("PATCH", &variant, &ht).await.1["price_including_vat"], "99");
-
-        change_rate("0.2").await;
-
-        let ttc = json!({ "price_including_vat": "19.95" });
-        let saved = app.json("PATCH", &variant, &ttc).await.1;
-
-        assert_eq!(saved["price"], "16.625");
-        assert_eq!(app.get(&variant).await.1["price_including_vat"], "19.95");
-
-        let ttc = json!({ "price_including_vat": "19.99" });
-        let proposed = app.json("POST", preview, &ttc).await.1;
-
-        assert_eq!(
-            proposed,
-            json!({ "price": "16.6583333333", "price_including_vat": "19.99" })
-        );
-        assert_eq!(app.json("PATCH", &variant, &ttc).await.0, StatusCode::OK);
-        assert_eq!(
-            app.json("PATCH", &variant, &json!({ "weight": "500" })).await.0,
-            StatusCode::OK
-        );
-        assert_eq!(app.get(&variant).await.1["price_including_vat"], "19.99");
-
-        let stored: String = sqlx::query_scalar("SELECT price::text FROM product_variants")
-            .fetch_one(&pool)
-            .await
-            .unwrap();
-
-        assert_eq!(stored, "16.6583333333");
-
-        change_rate("0").await;
-
-        let zero = app.get(&variant).await.1;
-
-        assert_eq!(zero["price"], proposed["price"]);
-        assert_eq!(zero["price_including_vat"], proposed["price"]);
-
-        change_rate("0.2").await;
-        assert_eq!(app.get(&variant).await.1["price_including_vat"], "19.99");
-
-        let tiny_ttc = json!({ "price_including_vat": "0.00000000001" });
-
-        assert_eq!(
-            app.json("POST", preview, &tiny_ttc).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            app.json("PATCH", &variant, &tiny_ttc).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(app.get(&variant).await.1["price"], proposed["price"]);
-
-        let clear = json!({ "price_including_vat": null });
-        let cleared = app.json("PATCH", &variant, &clear).await.1;
-
-        assert_eq!(cleared["price"], Value::Null);
-        assert_eq!(cleared["price_including_vat"], Value::Null);
-        assert_eq!(
-            app.json("PATCH", &variant, &json!({ "price_including_vat": "0" }))
-                .await
-                .1["price"],
-            "0"
-        );
-    }
-
-    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn a_vat_increase_cannot_make_an_existing_price_unreadable(pool: PgPool) {
-        let app = TestApp::new(pool);
-        let (_, version) = with_version(
-            &app,
-            json!({ "category": { "name": "Lamp" }, "collection": { "name": "Orbit" } }),
-        )
-        .await;
-
-        let (_, size, sizes) = attribute(&app, "Size", "code", &["S", "L"]).await;
-        let option = add_option(
-            &app,
-            &version,
-            json!({ "referential_id": size, "value_ids": [sizes[0]["id"], sizes[1]["id"]] }),
-        )
-        .await;
-        let price = "50000000000000000000000000000";
-        let (_, variant) = add_variant(
-            &app,
-            &version,
-            json!({ "values": [value(&option, &sizes[1])], "price": price }),
-        )
-        .await;
-
-        add_variant(
-            &app,
-            &version,
-            json!({ "values": [value(&option, &sizes[0])], "price": "10" }),
-        )
-        .await;
-
-        assert_eq!(
-            app.json("PATCH", "/api/settings", &json!({ "vat_rate": "1" })).await.0,
-            StatusCode::OK
-        );
-
-        let (status, record) = app.get(&variant).await;
-
-        assert_eq!(status, StatusCode::OK, "{record}");
-        assert_eq!(record["price"], price);
-        assert_eq!(record["price_including_vat"], Value::Null);
-
-        let (status, figures) = app.get(&format!("{version}/figures")).await;
-
-        assert_eq!(status, StatusCode::OK, "{figures}");
-        assert_eq!(figures["price"]["highest"], price);
-        assert_eq!(figures["price_including_vat"], Value::Null);
-        assert_eq!(figures["reseller_price"], Value::Null);
-        assert_eq!(
-            app.json("PATCH", &variant, &json!({ "price": price })).await.0,
-            StatusCode::UNPROCESSABLE_ENTITY
-        );
-        assert_eq!(
-            app.json("PATCH", &variant, &json!({ "price": null })).await.0,
-            StatusCode::OK
-        );
-        assert_eq!(app.get(&variant).await.1["price"], Value::Null);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -5915,7 +5695,6 @@ mod tests {
                 "product_variant_id": variant["id"],
                 "price": "120",
                 "suggested_price": suggestion,
-                "price_including_vat": "144",
                 "reseller_price": "54.5454545455",
                 "unpriced_lines": 0,
                 "manufacturing_cost": {
@@ -6062,7 +5841,6 @@ mod tests {
                 "labour_cost": "10",
                 "variants": [],
                 "price": null,
-                "price_including_vat": null,
                 "reseller_price": null,
                 "manufacturing_cost": null,
                 "direct_margin": null,
@@ -6182,10 +5960,14 @@ mod tests {
             app.json(
                 "POST",
                 &preview,
-                &json!({"copy_recipe_from": moka["id"], "price_including_vat": "79"})
+                &json!({"copy_recipe_from": moka["id"], "price": "65.8333333333"})
             )
             .await,
             (StatusCode::OK, reseller_suggestion("134.59", "-68.7566666667"))
+        );
+        assert_eq!(
+            app.json("POST", &preview, &json!({"price": "-0.01"})).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
         );
         assert_eq!(app.get(&moka_uri).await.1["price"], "120");
 
@@ -6195,7 +5977,6 @@ mod tests {
             "unpriced_lines": 0,
             "product_variant_id": moka["id"],
             "price": "120",
-            "price_including_vat": "144",
             "reseller_price": "54.5454545455",
             "manufacturing_cost": {
                 "total": "12.235",
@@ -6214,7 +5995,6 @@ mod tests {
             "unpriced_lines": 0,
             "product_variant_id": wheat["id"],
             "price": "150",
-            "price_including_vat": "180",
             "reseller_price": "68.1818181818",
             "manufacturing_cost": {
                 "total": "12.88",
@@ -6233,7 +6013,6 @@ mod tests {
             "unpriced_lines": 1,
             "product_variant_id": linen["id"],
             "price": "90",
-            "price_including_vat": "108",
             "reseller_price": "40.9090909091",
             "manufacturing_cost": {
                 "total": "10",
@@ -6426,7 +6205,6 @@ mod tests {
         };
 
         let moka_figures_at = |price: &str,
-                               price_including_vat: &str,
                                reseller_price: &str,
                                total: &str,
                                printing: &str,
@@ -6438,7 +6216,6 @@ mod tests {
                 "suggested_price": suggestion,
                 "product_variant_id": moka["id"],
                 "price": price,
-                "price_including_vat": price_including_vat,
                 "reseller_price": reseller_price,
                 "unpriced_lines": 0,
                 "manufacturing_cost": {
@@ -6457,7 +6234,6 @@ mod tests {
         // Baseline: cable at 1.29 €/m (1.935 €) and filament at 20 €/kg (2 × 4.7 = 9.4 €).
         let baseline_figures = moka_figures_at(
             "120",
-            "144",
             "54.5454545455",
             "21.635",
             "9.4",
@@ -6494,7 +6270,6 @@ mod tests {
                 StatusCode::OK,
                 moka_figures_at(
                     "120",
-                    "144",
                     "54.5454545455",
                     "20.9",
                     "9.4",
@@ -6534,7 +6309,6 @@ mod tests {
                 StatusCode::OK,
                 moka_figures_at(
                     "120",
-                    "144",
                     "54.5454545455",
                     "19.535",
                     "7.3",
@@ -6563,7 +6337,6 @@ mod tests {
                 StatusCode::OK,
                 moka_figures_at(
                     "160",
-                    "192",
                     "72.7272727273",
                     "21.635",
                     "9.4",

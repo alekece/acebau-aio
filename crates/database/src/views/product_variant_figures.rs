@@ -63,7 +63,7 @@ impl SuggestedPrice {
         cost: Exact<Price>,
         divider: ResellerDivider,
         settings: &Settings,
-        current: Option<Exact<Price>>,
+        current: Option<Price>,
     ) -> Self {
         let threshold = |cost: Exact<Price>, target: Percentage| cost.checked_divided_by(Decimal::ONE - target.value());
 
@@ -92,11 +92,7 @@ impl SuggestedPrice {
             (price, binding)
         };
 
-        if price.to_ttc(settings.vat_rate.value()).is_err() {
-            return Self::TooLarge;
-        }
-
-        let delta = current.and_then(|amount| (amount - Exact::from(price)).carried().ok());
+        let delta = current.and_then(|amount| (Exact::from(amount) - Exact::from(price)).carried().ok());
 
         Self::Available {
             price,
@@ -116,9 +112,6 @@ pub struct ProductVariantFigures {
     /// Its selling price excluding VAT.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub price: Option<Price>,
-    /// Its selling price including VAT.
-    #[cfg_attr(feature = "utoipa", schema(required))]
-    pub price_including_vat: Option<Price>,
     /// Its price over its version's reseller divider.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub reseller_price: Option<Price>,
@@ -167,6 +160,10 @@ impl Margin {
 impl ProductVariantFigures {
     /// The figures of `variant`, of `version`, whose manufacturing cost the settings show is `cost`, a minimum unless
     /// `complete`, its margins compared with the targets of `settings`.
+    #[expect(
+        clippy::expect_used,
+        reason = "a price divided by a divider of at least 1 is a smaller decimal"
+    )]
     fn new(
         variant: &Record<ProductVariant>,
         version: &ProductVersion,
@@ -174,8 +171,8 @@ impl ProductVariantFigures {
         unpriced_lines: usize,
         settings: &Settings,
     ) -> Self {
-        let price = variant.public_price.price.map(|price| Exact::from(*price));
-        let reseller_price = price.clone().map(|price| version.reseller_price(price));
+        let price = variant.price.map(|price| *price);
+        let reseller_price = price.map(|price| version.reseller_price(price));
         let complete = unpriced_lines == 0;
 
         let total = cost.as_ref().map(|cost| cost.total.clone());
@@ -184,17 +181,14 @@ impl ProductVariantFigures {
         Self {
             product_variant_id: variant.id,
             suggested_price: match &total {
-                Some(cost) if complete => {
-                    SuggestedPrice::new(cost.clone(), version.reseller_divider, settings, price.clone())
-                }
+                Some(cost) if complete => SuggestedPrice::new(cost.clone(), version.reseller_divider, settings, price),
                 Some(_) => SuggestedPrice::MissingCost,
                 None => SuggestedPrice::TooLarge,
             },
-            price: variant.public_price.price.map(|price| *price),
-            price_including_vat: variant.public_price.price_including_vat,
-            direct_margin: margin(price, settings.direct_target_margin),
+            price,
+            direct_margin: margin(price.map(Exact::from), settings.direct_target_margin),
             reseller_margin: margin(reseller_price.clone(), settings.reseller_target_margin),
-            reseller_price: reseller_price.and_then(|price| price.carried().ok()),
+            reseller_price: reseller_price.map(|price| price.carried().expect("a reseller price is at most its price")),
             manufacturing_cost: cost.and_then(|cost| cost.carried().ok()),
             complete,
             unpriced_lines,
