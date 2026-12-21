@@ -4095,6 +4095,57 @@
         }
       }
     },
+    "/api/products/price-preview": {
+      "post": {
+        "tags": [
+          "products"
+        ],
+        "summary": "Converts a proposed public price at the current VAT rate without saving it.\nGive either `price` excluding VAT or `price_including_vat`. A cleared price has neither amount.",
+        "operationId": "preview_product_price",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PriceInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Both public prices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPrice"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, both prices were given or the amount is out of range",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/products/{product_id}": {
       "get": {
         "tags": [
@@ -5586,7 +5637,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/NewProductVariant"
+                "$ref": "#/components/schemas/WithPrice_NewProductVariant"
               }
             }
           },
@@ -5896,7 +5947,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProductVariantPatch"
+                "$ref": "#/components/schemas/WithPrice_ProductVariantPatch"
               }
             }
           },
@@ -5961,7 +6012,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless `price` is given, and links the same photo\nand keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of\nits recipe lines unless `copy_recipe` is `false`.",
+        "summary": "Adds to a product version a copy of one of its variants with values of its own, which gets the SKU they make, as a\nnew variant does. The copy takes its source's price unless either public price is given, and links the same photo\nand keeps the packed dimensions and weight unless `copy_characteristics` is `false`, and copies of\nits recipe lines unless `copy_recipe` is `false`.",
         "operationId": "copy_product_variant",
         "parameters": [
           {
@@ -5996,7 +6047,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ProductVariantCopy"
+                "$ref": "#/components/schemas/WithPrice_ProductVariantCopy"
               }
             }
           },
@@ -6131,7 +6182,7 @@
         "tags": [
           "products"
         ],
-        "summary": "Tells what a variant sells for and the margins it leaves, excluding VAT: its price, its reseller price, the\nmanufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for\ndirect sales and resellers, each its price less the cost over its price, saying when it is under the settings'\ntarget margin. When a line of its recipe has no cost, the cost leaves it out and is a minimum, and the margins are\nmaximums.",
+        "summary": "Tells what a variant sells for and the margins it leaves: both public prices, its reseller price excluding VAT, the\nmanufacturing cost the settings show split between printing, materials, packaging and labour, and its margins for\ndirect sales and resellers, each its price less the cost over its price, saying when it is under the settings'\ntarget margin. When a line of its recipe has no cost, the cost leaves it out and is a minimum, and the margins are\nmaximums.",
         "operationId": "get_product_variant_figures",
         "parameters": [
           {
@@ -9825,17 +9876,6 @@
               }
             ]
           },
-          "price": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NonNegative_Price",
-                "description": "Its price excluding VAT."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "values": {
             "type": "array",
             "items": {
@@ -10412,6 +10452,34 @@
           "0.5"
         ]
       },
+      "PriceInput": {
+        "type": "object",
+        "description": "Supply one public price. Null clears it. Omit both to keep the existing or copied price.",
+        "properties": {
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "Public price excluding VAT."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_including_vat": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "Public price including VAT at the current rate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "PricePerMass": {
         "type": "string",
         "format": "decimal",
@@ -10841,17 +10909,6 @@
             "type": "boolean",
             "description": "Whether it takes copies of its source's recipe lines; `true` by default."
           },
-          "price": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NonNegative_Price",
-                "description": "Its price excluding VAT. Omit to keep the source's price, or give `null` to leave the copy unpriced."
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "values": {
             "type": "array",
             "items": {
@@ -10916,6 +10973,7 @@
         "required": [
           "product_variant_id",
           "price",
+          "price_including_vat",
           "reseller_price",
           "manufacturing_cost",
           "complete",
@@ -10955,6 +11013,17 @@
               {
                 "$ref": "#/components/schemas/Price",
                 "description": "Its selling price excluding VAT."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_including_vat": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "Its selling price including VAT."
               },
               {
                 "type": "null"
@@ -11036,16 +11105,6 @@
               }
             ]
           },
-          "price": {
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/NonNegative_Price"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "values": {
             "type": "array",
             "items": {
@@ -11078,101 +11137,97 @@
       "ProductVariantRecord": {
         "allOf": [
           {
-            "type": "object",
-            "description": "A variant of a product version: one combination of the version's options, with its SKU.",
-            "required": [
-              "product_version_id",
-              "values",
-              "sku",
-              "archived"
-            ],
-            "properties": {
-              "archived": {
-                "type": "boolean",
-                "description": "Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored."
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublicPrice"
               },
-              "height": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Positive_Length",
-                    "description": "Its height once packed."
+              {
+                "type": "object",
+                "required": [
+                  "product_version_id",
+                  "values",
+                  "sku",
+                  "archived"
+                ],
+                "properties": {
+                  "archived": {
+                    "type": "boolean",
+                    "description": "Whether it is archived: withdrawn from sale, keeping its SKU and values, until it is restored."
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "length": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Positive_Length",
-                    "description": "Its length once packed."
+                  "height": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Positive_Length",
+                        "description": "Its height once packed."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "photo_file_id": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/FileId",
-                    "description": "Its photo, when it has one."
+                  "length": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Positive_Length",
+                        "description": "Its length once packed."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "price": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/NonNegative_Price",
-                    "description": "Its price excluding VAT."
+                  "photo_file_id": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/FileId",
+                        "description": "Its photo, when it has one."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "product_version_id": {
-                "$ref": "#/components/schemas/ProductVersionId",
-                "description": "The version it is a variant of; it never changes."
-              },
-              "sku": {
-                "$ref": "#/components/schemas/Sku",
-                "description": "Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its\nproduct and its values, and kept when they change."
-              },
-              "values": {
-                "type": "array",
-                "items": {
-                  "$ref": "#/components/schemas/ProductVariantValue"
-                },
-                "description": "Its values, one per option of its version, in the order of the options. An option has none when it was given\nvalues after the variant; deleting a value deletes the variants taking it."
-              },
-              "weight": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Positive_Mass",
-                    "description": "Its weight once packed."
+                  "product_version_id": {
+                    "$ref": "#/components/schemas/ProductVersionId",
+                    "description": "The version it is a variant of; it never changes."
                   },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "width": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/Positive_Length",
-                    "description": "Its width once packed."
+                  "sku": {
+                    "$ref": "#/components/schemas/Sku",
+                    "description": "Its SKU, unique within its version: made at creation from the settings' SKU pattern and the codes of its\nproduct and its values, and kept when they change."
                   },
-                  {
-                    "type": "null"
+                  "values": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/ProductVariantValue"
+                    },
+                    "description": "Its values, one per option of its version, in the order of the options. An option has none when it was given\nvalues after the variant; deleting a value deletes the variants taking it."
+                  },
+                  "weight": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Positive_Mass",
+                        "description": "Its weight once packed."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "width": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Positive_Length",
+                        "description": "Its width once packed."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   }
-                ]
+                }
               }
-            }
+            ],
+            "description": "A variant of a product version: one combination of the version's options, with its SKU."
           },
           {
             "type": "object",
@@ -11215,6 +11270,7 @@
           "labour_cost",
           "variants",
           "price",
+          "price_including_vat",
           "reseller_price",
           "manufacturing_cost",
           "direct_margin",
@@ -11269,6 +11325,17 @@
               {
                 "$ref": "#/components/schemas/Span_Price",
                 "description": "None without an active priced variant."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_including_vat": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Span_Price",
+                "description": "Public prices including VAT, absent without an active priced variant or if any amount exceeds decimal range."
               },
               {
                 "type": "null"
@@ -11549,6 +11616,38 @@
             }
           }
         ]
+      },
+      "PublicPrice": {
+        "type": "object",
+        "description": "Both amounts of a variant's public price at the current VAT rate.",
+        "required": [
+          "price",
+          "price_including_vat"
+        ],
+        "properties": {
+          "price": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "The public price excluding VAT."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price_including_vat": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price",
+                "description": "The public price including VAT, absent if a rate increase puts it outside decimal range."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
       },
       "Rating": {
         "type": "integer",
@@ -12030,6 +12129,7 @@
           "shown_cost",
           "loss_rate",
           "overhead_rate",
+          "vat_rate",
           "direct_target_margin",
           "reseller_target_margin",
           "lifetime_warning",
@@ -12092,6 +12192,10 @@
           "table_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32",
             "description": "How many rows a page of a table inside a page shows, above 0; 10 by default."
+          },
+          "vat_rate": {
+            "$ref": "#/components/schemas/Percentage",
+            "description": "VAT on public prices, from 0 to 1. Initially 0.2 for 20 %."
           }
         }
       },
@@ -12136,6 +12240,9 @@
           },
           "table_rows_per_page": {
             "$ref": "#/components/schemas/Positive_i32"
+          },
+          "vat_rate": {
+            "$ref": "#/components/schemas/Percentage"
           }
         },
         "additionalProperties": false
@@ -12580,6 +12687,199 @@
         "type": "string",
         "format": "uri",
         "description": "The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,\nwith a host. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the\nstored text exactly."
+      },
+      "WithPrice_NewProductVariant": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A variant to add to a product version, which gets the SKU its values make.",
+            "required": [
+              "values"
+            ],
+            "properties": {
+              "copy_recipe_from": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ProductVariantId",
+                    "description": "A variant whose recipe it starts from, as copies of its lines; without it, its recipe starts empty."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "height": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "length": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "photo_file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId",
+                    "description": "Its photo, a file received beforehand."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductVariantValue"
+                },
+                "description": "Its values: one of each option of its version that uses values, among those the option uses."
+              },
+              "weight": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Mass"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "width": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/PriceInput"
+          }
+        ],
+        "description": "A variant request with at most one public price, including or excluding VAT."
+      },
+      "WithPrice_ProductVariantCopy": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A copy of a variant to add to its version, with values of its own, which gets the SKU they make.",
+            "required": [
+              "values"
+            ],
+            "properties": {
+              "copy_characteristics": {
+                "type": "boolean",
+                "description": "Whether it links the same photo and takes its source's packed dimensions and weight; `true` by default."
+              },
+              "copy_recipe": {
+                "type": "boolean",
+                "description": "Whether it takes copies of its source's recipe lines; `true` by default."
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductVariantValue"
+                },
+                "description": "Its values, as [`NewProductVariant::values`] gives them."
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/PriceInput"
+          }
+        ],
+        "description": "A variant request with at most one public price, including or excluding VAT."
+      },
+      "WithPrice_ProductVariantPatch": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "The fields of a variant to change; a field left out keeps its value, and `null` removes the photo or clears\nthe price or a packed dimension. Its SKU is kept unless the server regenerates it.",
+            "properties": {
+              "archived": {
+                "type": "boolean",
+                "description": "`true` archives the variant, `false` restores it."
+              },
+              "height": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "length": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "photo_file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ProductVariantValue"
+                },
+                "description": "All its values, as [`NewProductVariant::values`] gives them."
+              },
+              "weight": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Mass"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "width": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Positive_Length"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "$ref": "#/components/schemas/PriceInput"
+          }
+        ],
+        "description": "A variant request with at most one public price, including or excluding VAT."
       }
     }
   }

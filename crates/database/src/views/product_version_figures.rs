@@ -42,6 +42,9 @@ pub struct ProductVersionFigures {
     /// None without an active priced variant.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub price: Option<Span<Price>>,
+    /// Public prices including VAT, absent without an active priced variant or if any amount exceeds decimal range.
+    #[cfg_attr(feature = "utoipa", schema(required))]
+    pub price_including_vat: Option<Span<Price>>,
     /// None without an active priced variant.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub reseller_price: Option<Span<Price>>,
@@ -106,6 +109,14 @@ impl ProductVersionFigures {
             unpriced_lines: active.iter().map(|figures| figures.unpriced_lines).sum(),
             labour_cost: version.labour_cost().carried().ok(),
             price: Span::new(active.iter().filter_map(|figures| figures.price)),
+            price_including_vat: if active
+                .iter()
+                .any(|figures| figures.price.is_some() && figures.price_including_vat.is_none())
+            {
+                None
+            } else {
+                Span::new(active.iter().filter_map(|figures| figures.price_including_vat))
+            },
             reseller_price: Span::new(active.iter().filter_map(|figures| figures.reseller_price)),
             manufacturing_cost: Span::new(
                 active
@@ -247,7 +258,7 @@ mod tests {
                 NewProductVariant {
                     values: Vec::new(),
                     photo_file_id: None,
-                    price: None,
+                    public_price: Default::default(),
                     length: None,
                     width: None,
                     height: None,

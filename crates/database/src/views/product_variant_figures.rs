@@ -34,6 +34,9 @@ pub struct ProductVariantFigures {
     /// Its selling price excluding VAT.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub price: Option<Price>,
+    /// Its selling price including VAT.
+    #[cfg_attr(feature = "utoipa", schema(required))]
+    pub price_including_vat: Option<Price>,
     /// Its price over its version's reseller divider.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub reseller_price: Option<Price>,
@@ -82,10 +85,6 @@ impl Margin {
 impl ProductVariantFigures {
     /// The figures of `variant`, of `version`, whose manufacturing cost the settings show is `cost`, a minimum unless
     /// `complete`, its margins compared with the targets of `settings`.
-    #[expect(
-        clippy::expect_used,
-        reason = "a price divided by a divider of at least 1 is a smaller decimal"
-    )]
     fn new(
         variant: &Record<ProductVariant>,
         version: &ProductVersion,
@@ -93,8 +92,8 @@ impl ProductVariantFigures {
         unpriced_lines: usize,
         settings: &Settings,
     ) -> Self {
-        let price = variant.price.map(|price| *price);
-        let reseller_price = price.map(|price| version.reseller_price(price));
+        let price = variant.public_price.excluding_vat();
+        let reseller_price = price.clone().map(|price| version.reseller_price(price));
         let complete = unpriced_lines == 0;
 
         let total = cost.as_ref().map(|cost| cost.total.clone());
@@ -102,10 +101,11 @@ impl ProductVariantFigures {
 
         Self {
             product_variant_id: variant.id,
-            price,
-            direct_margin: margin(price.map(Exact::from), settings.direct_target_margin),
+            price: variant.public_price.price,
+            price_including_vat: variant.public_price.price_including_vat,
+            direct_margin: margin(price, settings.direct_target_margin),
             reseller_margin: margin(reseller_price.clone(), settings.reseller_target_margin),
-            reseller_price: reseller_price.map(|price| price.carried().expect("a reseller price is at most its price")),
+            reseller_price: reseller_price.and_then(|price| price.carried().ok()),
             manufacturing_cost: cost.and_then(|cost| cost.carried().ok()),
             complete,
             unpriced_lines,

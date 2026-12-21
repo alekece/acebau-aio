@@ -700,7 +700,7 @@ pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
             NewProductVariant {
                 values: Vec::new(),
                 photo_file_id: None,
-                price: None,
+                public_price: Default::default(),
                 length: None,
                 width: None,
                 height: None,
@@ -845,7 +845,7 @@ pub(crate) async fn store_colours(database: &mut Database) -> Colours {
                 value_id,
             }],
             photo_file_id: None,
-            price: None,
+            public_price: Default::default(),
             length: None,
             width: None,
             height: None,

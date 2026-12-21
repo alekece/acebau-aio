@@ -116,6 +116,8 @@ pub struct Settings {
     /// The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3
     /// for 30 % more by default.
     pub overhead_rate: NonNegative<Scalar>,
+    /// VAT on public prices, from 0 to 1. Initially 0.2 for 20 %.
+    pub vat_rate: Percentage,
     /// The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default.
     pub direct_target_margin: Percentage,
     /// The margin of sales to resellers under which it shows as a warning, from 0 to 1; 0.45 by default.
@@ -147,6 +149,7 @@ impl Default for Settings {
             shown_cost: ShownCost::default(),
             loss_rate: NonNegative::new(Scalar::from_number(Decimal::new(5, 2))).expect("0.05 is not negative"),
             overhead_rate: NonNegative::new(Scalar::from_number(Decimal::new(3, 1))).expect("0.3 is not negative"),
+            vat_rate: percentage(Decimal::new(2, 1)),
             direct_target_margin: percentage(Decimal::new(7, 1)),
             reseller_target_margin: percentage(Decimal::new(45, 2)),
             lifetime_warning: Positive::new(percentage(Decimal::new(8, 1))).expect("0.8 is positive"),
@@ -199,7 +202,7 @@ impl<C: Connection> Singleton<Settings> for C {
              mass_unit = $10, \
              power_unit = $11, \
              duration_unit = $12, \
-             sku_pattern = $13",
+             sku_pattern = $13, vat_rate = $14",
         )
         .bind(settings.shown_cost)
         .bind(settings.loss_rate)
@@ -214,6 +217,7 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.power_unit)
         .bind(settings.duration_unit)
         .bind(&settings.sku_pattern)
+        .bind(settings.vat_rate)
         .execute(transaction.executor())
         .await?;
         transaction.commit().await?;
@@ -225,8 +229,8 @@ impl<C: Connection> Singleton<Settings> for C {
         sqlx::query(
             "INSERT INTO settings (shown_cost, loss_rate, overhead_rate, direct_target_margin, \
              reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
-             power_unit, duration_unit, sku_pattern) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13) \
+             power_unit, duration_unit, sku_pattern, vat_rate) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(settings.shown_cost)
@@ -242,6 +246,7 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.power_unit)
         .bind(settings.duration_unit)
         .bind(&settings.sku_pattern)
+        .bind(settings.vat_rate)
         .execute(self.executor())
         .await?;
 

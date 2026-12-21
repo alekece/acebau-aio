@@ -447,7 +447,7 @@ mod tests {
                 NewProductVariant {
                     values: Vec::new(),
                     photo_file_id: None,
-                    price: None,
+                    public_price: Default::default(),
                     length: None,
                     width: None,
                     height: None,
