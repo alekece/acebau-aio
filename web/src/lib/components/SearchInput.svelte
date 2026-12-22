@@ -16,7 +16,7 @@
 	}
 </script>
 
-<InputGroup.Root class="w-64">
+<InputGroup.Root class="w-64 max-w-full max-sm:w-full">
 	<InputGroup.Addon><SearchIcon /></InputGroup.Addon>
 	<!-- The browser's own clear button is hidden for one that matches the other icons. -->
 	<InputGroup.Input

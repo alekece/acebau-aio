@@ -31,16 +31,10 @@
 <div class="flex justify-end gap-2">
 	{@render children?.()}
 	{#if pending}
-		<IconButton
-			label={m.row_confirm()}
-			tone="success"
-			class="text-foreground"
-			disabled={!ready}
-			onclick={onconfirm}
-		>
+		<IconButton label={m.row_confirm()} tone="success" disabled={!ready} onclick={onconfirm}>
 			<CheckIcon />
 		</IconButton>
-		<IconButton label={m.cancel()} tone="destructive" onclick={oncancel}><XIcon /></IconButton>
+		<IconButton label={m.cancel()} class="text-foreground" onclick={oncancel}><XIcon /></IconButton>
 	{:else}
 		<IconButton label={m.recipe_remove()} tone="destructive" onclick={onremove}>
 			<Trash2Icon />

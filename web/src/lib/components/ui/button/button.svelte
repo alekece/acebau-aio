@@ -45,6 +45,8 @@
 	export type ButtonProps = WithElementRef<HTMLButtonAttributes> &
 		WithElementRef<HTMLAnchorAttributes> & {
 			variant?: ButtonVariant;
+			/** Skip the press effect when the action immediately replaces the button. */
+			noRipple?: boolean;
 			size?: ButtonSize;
 		};
 </script>
@@ -56,6 +58,7 @@
 		size = 'default',
 		ref = $bindable(null),
 		href = undefined,
+		noRipple = false,
 		type = 'button',
 		disabled,
 		children,
@@ -68,7 +71,7 @@
 		bind:this={ref}
 		data-slot="button"
 		class={cn(buttonVariants({ variant, size }), className)}
-		{@attach ripple}
+		{@attach noRipple ? undefined : ripple}
 		href={disabled ? undefined : href}
 		aria-disabled={disabled}
 		role={disabled ? 'link' : undefined}
@@ -82,7 +85,7 @@
 		bind:this={ref}
 		data-slot="button"
 		class={cn(buttonVariants({ variant, size }), className)}
-		{@attach ripple}
+		{@attach noRipple ? undefined : ripple}
 		{type}
 		{disabled}
 		{...restProps}

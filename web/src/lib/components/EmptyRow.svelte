@@ -11,12 +11,14 @@
 		columns,
 		icon,
 		label,
+		filtered = false,
 		onclear
 	}: {
 		/** How many columns the table has, so the row spans them all. */
 		columns: number;
 		icon: Component<{ class?: string; 'aria-hidden'?: 'true' }>;
 		label: string;
+		filtered?: boolean;
 		/** Clears a search with no matches when the collection has records. */
 		onclear?: () => void;
 	} = $props();
@@ -27,7 +29,9 @@
 	<Table.Cell colspan={columns} class="p-0">
 		{#if onclear}
 			<EmptyState icon={SearchIcon} label={m.search_no_results()}>
-				<Button variant="outline" size="sm" onclick={onclear}>{m.search_clear()}</Button>
+				<Button variant="outline" size="sm" onclick={onclear}>
+					{filtered ? m.list_clear() : m.search_clear()}
+				</Button>
 			</EmptyState>
 		{:else}
 			<EmptyState {icon} {label} />

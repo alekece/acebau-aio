@@ -18,25 +18,35 @@
 		editable?: boolean;
 	} = $props();
 
+	let preview = $state<number>();
+
 	function starClass(index: number) {
-		return index < value ? 'fill-primary text-primary' : 'text-muted-foreground/40';
+		return index < (preview ?? value) ? 'fill-warning text-warning' : 'text-muted-foreground/40';
 	}
 </script>
 
 {#if editable}
-	<!-- Bordered like the other fields: each star is a choice, and the stars up to the chosen one light up. -->
+	<!-- Hovering or moving between stars previews the rating without saving it. -->
 	<ToggleGroup.Root
 		{id}
 		type="single"
-		variant="outline"
-		class="w-full"
+		onpointerleave={() => (preview = undefined)}
 		aria-label={m.profile_quality()}
 		bind:value={() => String(value), (chosen) => chosen && (value = Number(chosen))}
 	>
 		{#each { length: MAXIMUM }, index (index)}
 			<ToggleGroup.Item
 				value={String(index + 1)}
-				class="flex-1 data-[state=on]:bg-transparent"
+				class="w-6 min-w-6 group-data-[spacing=0]/toggle-group:px-0 hover:bg-transparent aria-pressed:bg-transparent data-[state=on]:bg-transparent"
+				onpointerenter={() => (preview = index + 1)}
+				onfocus={(event: FocusEvent) => {
+					if (
+						event.currentTarget instanceof Element &&
+						event.currentTarget.matches(':focus-visible')
+					)
+						preview = index + 1;
+				}}
+				onblur={() => (preview = undefined)}
 				aria-label={m.quality_rating({ value: index + 1, maximum: MAXIMUM })}
 			>
 				<StarIcon class={starClass(index)} />

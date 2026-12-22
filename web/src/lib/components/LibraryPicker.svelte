@@ -1,12 +1,10 @@
 <script lang="ts">
-	import FileIcon from '@lucide/svelte/icons/file';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { ApiError } from '#lib/api/errors.js';
-	import EmptyState from '#lib/components/EmptyState.svelte';
 	import FileImportButton from '#lib/components/FileImportButton.svelte';
 	import FileTable from '#lib/components/FileTable.svelte';
 	import FileTypeFilter from '#lib/components/FileTypeFilter.svelte';
@@ -126,28 +124,31 @@
 </script>
 
 <Dialog.Root bind:open>
-	<Dialog.Content class="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-4xl">
+	<Dialog.Content
+		class="flex max-h-[calc(100dvh-2rem)] flex-col gap-4 overflow-hidden p-4 sm:max-w-4xl sm:p-6"
+	>
 		<Dialog.Header>
 			<Dialog.Title>{m.file_library_pick()}</Dialog.Title>
-			{#if description}<Dialog.Description>{description}</Dialog.Description>{/if}
+			{#if description}<Dialog.Description class="truncate">{description}</Dialog.Description>{/if}
 		</Dialog.Header>
-		<div class="flex flex-wrap items-center justify-end gap-2">
+		<div class="flex flex-wrap items-center gap-2">
 			<SearchInput bind:value={query} />
 			<FileTypeFilter bind:value={type} />
-			<FileImportButton
-				accept={FILE_FIELD_ACCEPT[field]}
-				fileType={FILE_FIELD_TYPE[field]}
-				onimported={imported}
-			/>
+			<div class="ml-auto">
+				<FileImportButton
+					variant="outline"
+					accept={FILE_FIELD_ACCEPT[field]}
+					fileType={FILE_FIELD_TYPE[field]}
+					onimported={imported}
+				/>
+			</div>
 		</div>
-		{#if shown.length}
+		{#if files.loaded || shown.length}
 			<FileTable {view} scroll picking selected={chosen} onactivate={toggle} />
-		{:else if files.loaded}
-			<EmptyState icon={FileIcon} label={m.file_library_empty()} />
 		{/if}
 		<Dialog.Footer class="items-center">
 			{#if selection.length}
-				<p class="mr-auto max-w-[48%] truncate text-sm text-muted-foreground">
+				<p class="mr-auto max-w-full truncate text-sm text-muted-foreground sm:max-w-[48%]">
 					{selection.map((file) => file.name).join(', ')}
 				</p>
 			{/if}

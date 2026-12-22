@@ -14,7 +14,7 @@
 	bind:this={ref}
 	data-slot="table-row"
 	class={cn(
-		'border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted',
+		'border-b transition-colors hover:bg-muted/50 data-[state=selected]:bg-muted motion-safe:data-pending:animate-in motion-safe:data-pending:duration-150 motion-safe:data-pending:fade-in-50',
 		className
 	)}
 	{...restProps}

@@ -228,3 +228,19 @@
 		opacity: 0;
 	}
 }
+
+@layer components {
+	@media (width < 64rem) {
+		.row-actions {
+			position: sticky;
+			right: 0;
+			width: 1%;
+			padding-inline: 0.5rem;
+			background: var(--background);
+			box-shadow: -4px 0 8px -8px var(--foreground);
+		}
+		th.row-actions {
+			background: var(--muted);
+		}
+	}
+}

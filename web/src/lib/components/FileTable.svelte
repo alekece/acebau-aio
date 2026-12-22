@@ -1,6 +1,8 @@
 <script lang="ts">
+	import FileIcon from '@lucide/svelte/icons/file';
 	import type { Snippet } from 'svelte';
 
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
@@ -24,6 +26,7 @@
 		picking = false,
 		selected,
 		scroll = false,
+		totalSize,
 		actions
 	}: {
 		view: TableView<LibraryEntry>;
@@ -34,72 +37,100 @@
 		selected?: number[];
 		/** Keeps the header and pagination in place while only the rows scroll. */
 		scroll?: boolean;
+		/** Size of every upload, including those outside the current search. */
+		totalSize?: string;
 		/** The actions at the end of a row; a table without any has no such column. */
 		actions?: Snippet<[LibraryEntry]>;
 	} = $props();
 </script>
 
 <div class="min-w-0 rounded-lg border" class:scroll-table={scroll}>
-	<Table.Root>
-		<Table.Header class="sticky top-0 z-10 bg-background">
-			<Table.Row>
-				{#if picking}<Table.Head class="w-10"></Table.Head>{/if}
-				<Table.Head class="w-14">
-					<span class="sr-only">{m.file_library_preview()}</span>
-				</Table.Head>
-				<SortableHead {view} column="name" label={m.file_library_name()} />
-				<SortableHead {view} column="kind" label={m.product_file_kind()} />
-				<SortableHead {view} column="added" label={m.file_library_added()} />
-				<SortableHead {view} column="size" label={m.file_library_size()} end />
-				<SortableHead {view} column="uses" label={m.file_library_usage()} end />
-				{#if actions}
-					<Table.Head class="w-14"><span class="sr-only">{m.row_actions()}</span></Table.Head>
-				{/if}
-			</Table.Row>
-		</Table.Header>
-		<Table.Body>
-			{#each view.rows as file (file.id)}
-				<Table.Row
-					class="cursor-pointer"
-					data-state={selected?.includes(file.id) ? 'selected' : undefined}
-					onclick={(event: MouseEvent) => isRowClick(event) && onactivate(file)}
-				>
-					{#if picking}
-						<Table.Cell>
-							<Checkbox
-								checked={selected?.includes(file.id)}
-								aria-label={m.file_library_select({ name: file.name })}
-								onCheckedChange={() => onactivate(file)}
-							/>
-						</Table.Cell>
+	{#if view.matching.length}
+		<Table.Root>
+			<Table.Header class="sticky top-0 z-10 bg-background">
+				<Table.Row>
+					{#if picking}<Table.Head class="w-10"></Table.Head>{/if}
+					<Table.Head class="w-14">
+						<span class="sr-only">{m.file_library_preview()}</span>
+					</Table.Head>
+					<SortableHead {view} column="name" label={m.file_library_name()} />
+					<SortableHead {view} column="kind" label={m.product_file_kind()} />
+					<SortableHead {view} column="added" label={m.file_library_added()} />
+					<SortableHead {view} column="size" label={m.file_library_size()} end />
+					<SortableHead {view} column="uses" label={m.file_library_usage()} end />
+					{#if actions}
+						<Table.Head class="row-actions text-right lg:w-24">
+							<span class="max-lg:sr-only">{m.row_actions()}</span>
+						</Table.Head>
 					{/if}
-					<Table.Cell><Thumbnail src={previewOf(file)} alt="" class="size-10" /></Table.Cell>
-					<Table.Cell>
-						{#if picking}
-							{file.name}
-						{:else}
-							<Button
-								variant="link"
-								class="h-auto p-0 text-foreground"
-								aria-label={m.file_library_view({ name: file.name })}
-								onclick={() => onactivate(file)}
-							>
-								{file.name}
-							</Button>
-						{/if}
-					</Table.Cell>
-					<Table.Cell>{fileTypeLabel(file.file_type)}</Table.Cell>
-					<Table.Cell>{formatDate(file.added_at)}</Table.Cell>
-					<Table.Cell class="text-right tabular-nums">
-						{file.missing_content ? '—' : formatFileSize(file.size)}
-					</Table.Cell>
-					<Table.Cell class="text-right tabular-nums">{file.uses}</Table.Cell>
-					{#if actions}<Table.Cell>{@render actions(file)}</Table.Cell>{/if}
 				</Table.Row>
-			{/each}
-		</Table.Body>
-	</Table.Root>
-	<TablePagination {view} />
+			</Table.Header>
+			<Table.Body>
+				{#each view.rows as file (file.id)}
+					<Table.Row
+						class="cursor-pointer"
+						data-state={selected?.includes(file.id) ? 'selected' : undefined}
+						onclick={(event: MouseEvent) => isRowClick(event) && onactivate(file)}
+					>
+						{#if picking}
+							<Table.Cell>
+								<Checkbox
+									checked={selected?.includes(file.id)}
+									aria-label={m.file_library_select({ name: file.name })}
+									onCheckedChange={() => onactivate(file)}
+								/>
+							</Table.Cell>
+						{/if}
+						<Table.Cell>
+							<Thumbnail src={previewOf(file)} kind={file.file_type} alt="" class="size-10" />
+						</Table.Cell>
+						<Table.Cell class="max-w-80 min-w-52 wrap-anywhere whitespace-normal">
+							{#if picking}
+								{file.name}
+							{:else}
+								<Button
+									variant="link"
+									class="h-auto max-w-80 p-0 text-left wrap-anywhere whitespace-normal text-foreground"
+									aria-label={m.file_library_view({ name: file.name })}
+									onclick={() => onactivate(file)}
+								>
+									{file.name}
+								</Button>
+							{/if}
+						</Table.Cell>
+						{#if !view.hidden.has('kind')}
+							<Table.Cell>
+								{fileTypeLabel(file.file_type)}
+							</Table.Cell>
+						{/if}
+						{#if !view.hidden.has('added')}
+							<Table.Cell>
+								{formatDate(file.added_at)}
+							</Table.Cell>
+						{/if}
+						{#if !view.hidden.has('size')}
+							<Table.Cell class="text-right tabular-nums">
+								{file.missing_content ? '—' : formatFileSize(file.size)}
+							</Table.Cell>
+						{/if}
+						{#if !view.hidden.has('uses')}
+							<Table.Cell class="text-right tabular-nums">
+								{file.uses}
+							</Table.Cell>
+						{/if}
+						{#if actions}<Table.Cell class="row-actions">{@render actions(file)}</Table.Cell>{/if}
+					</Table.Row>
+				{/each}
+			</Table.Body>
+		</Table.Root>
+	{:else}
+		<EmptyState icon={FileIcon} label={m.file_library_empty()} />
+	{/if}
+	<TablePagination
+		{view}
+		detail={totalSize ? m.file_library_total({ size: totalSize }) : undefined}
+		list={picking ? 'picker' : 'files'}
+	/>
 </div>
 
 <style>

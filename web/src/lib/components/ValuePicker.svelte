@@ -1,6 +1,6 @@
 <script lang="ts">
 	import CheckIcon from '@lucide/svelte/icons/check';
-	import ChevronsUpDownIcon from '@lucide/svelte/icons/chevrons-up-down';
+	import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -62,12 +62,12 @@
 				role="combobox"
 				aria-label={label}
 				aria-expanded={open}
-				class="w-full justify-between font-normal"
+				class="w-full min-w-0 justify-between font-normal"
 			>
 				<span class="truncate {chosen.length ? '' : 'text-muted-foreground'}">
 					{chosen.length ? chosen.join(' · ') : placeholder}
 				</span>
-				<ChevronsUpDownIcon class="text-muted-foreground" />
+				<ChevronDownIcon class="text-muted-foreground" />
 			</Button>
 		{/snippet}
 	</Popover.Trigger>
@@ -76,15 +76,25 @@
 		align="start"
 		onFocusOutside={() => (open = false)}
 	>
-		<Command.Root shouldFilter={false}>
+		<Command.Root shouldFilter={false} disableInitialScroll>
 			<Command.Input placeholder={m.search()} bind:value={search} />
 			<Command.List>
 				<Command.Group>
 					{#each matching as option (option)}
 						{@const picked = chosen.includes(option)}
-						<Command.Item value={option} onSelect={() => ontoggle(option, !picked)}>
-							<CheckIcon class={picked ? '' : 'invisible'} />
+						<Command.Item
+							value={option}
+							class="[&>svg:last-child]:hidden"
+							onSelect={() => ontoggle(option, !picked)}
+						>
 							{option}
+							<span
+								class="ml-auto flex size-4 shrink-0 items-center justify-center rounded-[4px] border {picked
+									? 'border-primary bg-primary text-primary-foreground'
+									: 'border-input'}"
+							>
+								{#if picked}<CheckIcon class="size-3.5 text-primary-foreground!" />{/if}
+							</span>
 						</Command.Item>
 					{/each}
 					{#if search.trim() && !exists}

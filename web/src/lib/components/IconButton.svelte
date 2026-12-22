@@ -11,7 +11,7 @@
 	type Props = {
 		/** What the button does, read by screen readers and shown on hover. */
 		label: string;
-		/** The colour it takes on hover: a removal turns red, a confirmation green. */
+		/** A removal is red, a confirmation green. */
 		tone?: 'neutral' | 'destructive' | 'success';
 		class?: string;
 		children: Snippet;
@@ -19,10 +19,10 @@
 
 	let { label, tone = 'neutral', class: className = '', children, ...rest }: Props = $props();
 
-	const hover = {
-		neutral: 'hover:text-foreground',
-		destructive: 'hover:text-destructive',
-		success: 'hover:text-success'
+	const colors = {
+		neutral: 'text-muted-foreground hover:text-foreground',
+		destructive: 'text-destructive hover:bg-destructive/10 hover:text-destructive',
+		success: 'text-success hover:bg-success/10 hover:text-success'
 	};
 </script>
 
@@ -36,7 +36,7 @@
 					{...rest}
 					variant="ghost"
 					size="icon-sm"
-					class="text-muted-foreground {hover[tone]} {className}"
+					class="{colors[tone]} {className}"
 					aria-label={label}
 				>
 					{@render children()}
