@@ -21,9 +21,7 @@ impl StatementFormat for RevolutFormat {
         while let Some((index, page)) = pages.next() {
             let first = page?;
             let count = Self::pagination(&first, 1)?;
-            let mut statement = Self::summary(&first, index + 1)?;
-
-            statement.movements = Self::movements(&first, index + 1)?;
+            let mut statement = Self::first_page(&first, index + 1)?;
 
             for expected in 2..=count {
                 let (number, page) = pages.next().ok_or(Unsupported)?;
@@ -33,7 +31,7 @@ impl StatementFormat for RevolutFormat {
                     return Err(Unsupported);
                 }
 
-                statement.movements.extend(Self::movements(&page, number + 1)?);
+                statement.movements.extend(Self::movements(page.lines(), number + 1)?);
             }
 
             Self::reconcile(&statement, index + 1)?;
@@ -215,15 +213,25 @@ impl RevolutFormat {
         Ok(iban)
     }
 
-    fn summary(layout: &Page, page: usize) -> Result<Statement, Error> {
+    fn period(text: &str) -> Option<(Date, Date)> {
+        let (start, end) = text.split_once(" à ")?;
+
+        Some((Self::date(start)?, Self::date(end)?))
+    }
+
+    fn first_page(layout: &Page, page: usize) -> Result<Statement, Error> {
         let iban = Self::iban(layout)?;
 
-        let mut rows = layout.lines().map(|(_, cells)| cells);
-        rows.find(|cells| matches!(cells, [(40, label), ..] if label == "Résumé du solde"))
+        let mut rows = layout.lines();
+
+        let (_, summary) = rows
+            .find(|(_, cells)| matches!(cells, [(40, label), ..] if label == "Résumé du solde"))
             .ok_or(Unsupported)?;
-        let pro = rows
-            .find(|cells| matches!(cells, [(43, label), ..] if label == "Pro"))
+
+        let (_, pro) = rows
+            .find(|(_, cells)| matches!(cells, [(43, label), ..] if label == "Pro"))
             .ok_or(Unsupported)?;
+
         let [
             (43, _),
             (253, opening),
@@ -234,34 +242,51 @@ impl RevolutFormat {
         else {
             return Err(Unsupported);
         };
-        let total = rows.next().ok_or(Unsupported)?;
+
+        let (_, total) = rows.next().ok_or(Unsupported)?;
 
         if !matches!(total, [(43, label), ..] if label == "Total") || pro[1..] != total[1..] {
             return Err(Totals { page });
         }
 
         let (start, end) = rows
-            .find_map(|cells| match cells {
-                [(40, title)] => title.strip_prefix("Transactions Pro de ")?.split_once(" à "),
+            .by_ref()
+            .take_while(|(_, cells)| !Self::has_transaction_cells(cells))
+            .find_map(|(_, cells)| match cells {
+                [(40, title)] => Self::period(title.strip_prefix("Transactions Pro de ")?),
                 _ => None,
             })
             .ok_or(Unsupported)?;
 
+        if let [_, (_, range)] = summary
+            && range.strip_prefix("De ").and_then(Self::period) != Some((start, end))
+        {
+            return Err(Unsupported);
+        }
+
         Ok(Statement {
             iban,
             currency: "EUR",
-            start: Self::date(start).ok_or(Unsupported)?,
-            end: Self::date(end).ok_or(Unsupported)?,
+            start,
+            end,
             opening: Self::money(opening).ok_or(Unsupported)?,
             closing: Self::money(closing).ok_or(Unsupported)?,
             incoming: Self::money(incoming).ok_or(Unsupported)?,
             outgoing: Self::money(outgoing).ok_or(Unsupported)?,
-            movements: Vec::new(),
+            movements: Self::movements(rows, page)?,
         })
     }
 
-    fn movements(layout: &Page, page: usize) -> Result<Vec<Movement>, Error> {
-        let mut rows = layout.lines();
+    fn has_transaction_cells(cells: &[(i32, String)]) -> bool {
+        cells.iter().any(|(x, text)| {
+            matches!(x, 43 | 125 | 335 | 417) || ((480..=550).contains(x) && Self::money(text).is_some())
+        })
+    }
+
+    fn movements<'a>(
+        mut rows: impl Iterator<Item = (i32, &'a [(i32, String)])>,
+        page: usize,
+    ) -> Result<Vec<Movement>, Error> {
         let header = [
             (43, "Date"),
             (125, "Description"),
@@ -270,15 +295,19 @@ impl RevolutFormat {
             (535, "Solde"),
         ];
 
-        rows.find(|(_, cells)| cells.iter().map(|(x, text)| (*x, text.as_str())).eq(header))
+        let (_, cells) = rows
+            .find(|(_, cells)| Self::has_transaction_cells(cells))
             .ok_or(Unsupported)?;
+
+        if !cells.iter().map(|(x, text)| (*x, text.as_str())).eq(header) {
+            return Err(Unsupported);
+        }
+
         let mut movements: Vec<Movement> = Vec::new();
 
         for (y, cells) in rows {
             if y <= 120 {
-                if cells.iter().any(|(x, text)| {
-                    matches!(x, 43 | 125 | 335 | 417) || ((480..=550).contains(x) && Self::money(text).is_some())
-                }) {
+                if Self::has_transaction_cells(cells) {
                     return Err(Unsupported);
                 }
 
@@ -302,6 +331,7 @@ impl RevolutFormat {
 
         Ok(movements)
     }
+
     fn append_detail(movement: &mut Movement, detail: &str, rest: &[(i32, String)]) -> Result<(), Error> {
         let rejected = || Rejected(movement.source);
 
@@ -328,7 +358,7 @@ impl RevolutFormat {
 
             match rest {
                 [] => {}
-                [(335 | 417, converted)] => {
+                [(335 | 417, converted)] if detail.starts_with("Taux Revolut = ") && !converted.ends_with('€') => {
                     movement.description.push('\n');
                     movement.description.push_str(converted);
                 }
@@ -557,8 +587,11 @@ mod tests {
             "30 526 2",
             "30 526 2\n650 353 IBAN\n650 376 FR7600000000000000000000000",
         );
+
         assert_eq!(RevolutFormat::parse(&pdf(&[&first, &duplicate_iban])), Err(Unsupported));
+
         let description = second.replace("400 125 Vente", "400 125 IBAN");
+
         assert!(RevolutFormat::parse(&pdf(&[&first, &description])).is_ok());
 
         assert_eq!(RevolutFormat::parse(&pdf(&[&first, &second, &first])), Err(Unsupported));
@@ -566,6 +599,35 @@ mod tests {
             RevolutFormat::parse(&pdf_with_fonts(&[&first, &second], 9)),
             Err(Unsupported)
         );
+    }
+
+    #[test]
+    fn rejects_conflicting_periods_and_rows_above_the_header() {
+        let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}");
+        let second = format!("{HEADER}\n{CREDIT}");
+        let misplaced = "430 43 2 févr. 2030\n430 125 Atelier\n430 335 10,10€";
+
+        let extra_table = "490 43 Date
+490 125 Description
+490 335 Argent sortant
+490 417 Argent entrant
+490 535 Solde
+480 43 2 févr. 2030
+480 125 Atelier
+480 335 10,10€
+480 531 89,90€";
+
+        for pages in [
+            [format!("{first}\n{extra_table}"), second.clone()],
+            [
+                format!("{first}\n587 346 De 1 janvier 2030 à 31 janvier 2030"),
+                second.clone(),
+            ],
+            [format!("{first}\n{misplaced}"), second.clone()],
+            [first, format!("{second}\n{misplaced}")],
+        ] {
+            assert_eq!(RevolutFormat::parse(&pdf(&[&pages[0], &pages[1]])), Err(Unsupported));
+        }
     }
 
     #[test]
@@ -627,6 +689,29 @@ mod tests {
         assert_eq!(sections, F::parse(document)?);
 
         Ok(sections)
+    }
+
+    #[test]
+    fn distinguishes_currency_conversions_from_incomplete_movements() {
+        let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}");
+        let second = format!("{HEADER}\n{CREDIT}");
+        let rate = "Taux Revolut = 1,00€ = 1,10$";
+        let converted = format!("{first}\n350 125 {rate}\n350 335 11,11$");
+        let statements = RevolutFormat::parse(&pdf(&[&converted, &second])).unwrap();
+
+        assert_eq!(
+            statements[0].movements[1].description,
+            format!("Atelier\nCarte\n{rate}\n11,11$")
+        );
+
+        for column in [335, 417] {
+            let incomplete = format!("{first}\n350 125 Atelier\n350 {column} 10,10€");
+
+            assert_eq!(
+                RevolutFormat::parse(&pdf(&[&incomplete, &second])),
+                Err(Rejected(Source { page: 1, row: 2 }))
+            );
+        }
     }
 
     #[test]

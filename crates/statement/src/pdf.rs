@@ -57,11 +57,33 @@ impl Pdf {
             },
         )?;
 
-        let page_ids = document
-            .page_iter()
-            .enumerate()
-            .map(|(index, id)| (index < options.max_pages).then_some(id).ok_or(Unsupported))
-            .collect::<Result<_, _>>()?;
+        let count = document
+            .catalog()?
+            .get_deref(b"Pages", &document)?
+            .as_dict()?
+            .get_deref(b"Count", &document)?
+            .as_i64()?;
+
+        let count = usize::try_from(count).map_err(|_| Unsupported)?;
+
+        if count == 0 || count > options.max_pages {
+            return Err(Unsupported);
+        }
+
+        // A broken page reference can disappear from the list of readable pages.
+        let page_ids = document.page_iter().try_fold(Vec::new(), |mut ids, id| {
+            if ids.len() == count {
+                return Err(Unsupported);
+            }
+
+            ids.push(id);
+
+            Ok(ids)
+        })?;
+
+        if page_ids.len() != count {
+            return Err(Unsupported);
+        }
 
         Ok(Self { document, page_ids })
     }
@@ -98,7 +120,7 @@ impl Page {
         let mut position = None;
         let mut remaining = MAX_PAGE_TEXT_BYTES;
 
-        for operation in Content::decode(&bytes)?.operations {
+        for operation in Content::decode_strict(&bytes)?.operations {
             match (operation.operator.as_str(), operation.operands.as_slice()) {
                 ("Tf", [name, _]) => font = encodings.get(name.as_name()?),
                 ("Tm", [_, _, _, _, x, y]) => {
@@ -135,8 +157,56 @@ impl Page {
 #[cfg(test)]
 mod tests {
     use acebau_unit::DataSize;
+    use lopdf::{Document, Object::Null};
 
     use crate::{Error::Unsupported, Pdf, PdfOptions};
+
+    const DOCUMENT: &[u8] = include_bytes!("../tests/fixtures/revolut_pro_fr_eur.pdf");
+
+    #[test]
+    fn rejects_a_missing_final_page() {
+        let mut document = Document::load_mem(DOCUMENT).unwrap();
+
+        let pages = document
+            .catalog()
+            .unwrap()
+            .get(b"Pages")
+            .unwrap()
+            .as_reference()
+            .unwrap();
+
+        let kids = document
+            .get_dictionary_mut(pages)
+            .unwrap()
+            .get_mut(b"Kids")
+            .unwrap()
+            .as_array_mut()
+            .unwrap();
+
+        *kids.last_mut().unwrap() = Null;
+
+        let mut bytes = Vec::new();
+
+        document.save_to(&mut bytes).unwrap();
+
+        assert!(matches!(Pdf::load(&bytes), Err(Unsupported)));
+    }
+
+    #[test]
+    fn rejects_unreadable_content_after_valid_text() {
+        let mut document = Document::load_mem(DOCUMENT).unwrap();
+        let first = document.page_iter().next().unwrap();
+
+        document.add_page_contents(first, b"\n(unfinished".to_vec()).unwrap();
+
+        let mut bytes = Vec::new();
+
+        document.save_to(&mut bytes).unwrap();
+
+        let pdf = Pdf::load(&bytes).unwrap();
+
+        assert!(matches!(pdf.pages().next(), Some(Err(Unsupported))));
+    }
 
     #[test]
     fn rejects_unreadable_files() {
@@ -145,20 +215,19 @@ mod tests {
 
     #[test]
     fn applies_file_and_page_limits_to_the_whole_document() {
-        let bytes = include_bytes!("../tests/fixtures/revolut_pro_fr_eur.pdf");
         let defaults = PdfOptions::default();
         let exact = PdfOptions {
-            max_file_size: DataSize::from_bytes(bytes.len()),
+            max_file_size: DataSize::from_bytes(DOCUMENT.len()),
             max_pages: 3,
         };
 
         assert_eq!(defaults.max_file_size, DataSize::from_mebibytes(16));
         assert_eq!(defaults.max_pages, 1_000);
-        assert!(Pdf::load_with_options(bytes, exact).is_ok());
+        assert!(Pdf::load_with_options(DOCUMENT, exact).is_ok());
 
         for options in [
             PdfOptions {
-                max_file_size: DataSize::from_bytes(bytes.len() - 1),
+                max_file_size: DataSize::from_bytes(DOCUMENT.len() - 1),
                 ..defaults
             },
             PdfOptions {
@@ -166,7 +235,7 @@ mod tests {
                 ..defaults
             },
         ] {
-            assert!(matches!(Pdf::load_with_options(bytes, options), Err(Unsupported)));
+            assert!(matches!(Pdf::load_with_options(DOCUMENT, options), Err(Unsupported)));
         }
     }
 }
