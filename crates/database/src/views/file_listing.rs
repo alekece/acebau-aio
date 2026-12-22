@@ -17,7 +17,6 @@ pub struct FileListing {
     #[sqlx(flatten)]
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub file: FileRecord,
-    pub protected: bool,
     /// A record that takes the file for more than one purpose counts once.
     #[cfg_attr(feature = "utoipa", schema(minimum = 0))]
     pub uses: i64,
@@ -73,7 +72,7 @@ impl<C: Connection> View<FileListing> for C {
             "WITH uses AS (",
             include_str!("../../sql/file_uses.sql"),
             ")
-             SELECT files.*, document.file_id IS NOT NULL AS protected,
+             SELECT files.*,
                     coalesce(use_totals.uses, 0) + (document.file_id IS NOT NULL)::int AS uses
              FROM files
              LEFT JOIN financial_documents document ON document.file_id = files.id

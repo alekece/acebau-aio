@@ -1,3 +1,5 @@
+ALTER TABLE files ADD COLUMN protected boolean NOT NULL DEFAULT false;
+
 CREATE TYPE document_purpose AS ENUM (
     'sales_invoice', 'purchase_evidence', 'bank_statement', 'filing_receipt', 'payment_proof'
 );

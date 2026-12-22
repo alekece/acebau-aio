@@ -4,7 +4,7 @@
 use std::{collections::HashMap, convert::Infallible};
 
 use acebau_database::{
-    Connection, Database, Error, IsolationLevel, Record,
+    Connection, Database, Error, Record,
     models::{
         File, FileField, FileId, FilePatch, FileType, FinancialDocument, NewProductVersion, ProductVariant,
         ProductVariantFilter, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
@@ -76,7 +76,6 @@ pub struct ReceivedFile {
 pub struct LibraryEntry {
     #[serde(flatten)]
     listing: FileListing,
-    domain: FileDomain,
     missing_content: bool,
     duplicate: bool,
 }
@@ -86,23 +85,7 @@ pub struct LibraryEntry {
 pub struct FileDetail {
     #[serde(flatten)]
     file: FileRecord,
-    domain: FileDomain,
-    protected: bool,
     missing_content: bool,
-}
-
-/// The library domain the file belongs to.
-#[derive(serde::Serialize, utoipa::ToSchema)]
-#[serde(rename_all = "lowercase")]
-pub enum FileDomain {
-    Atelier,
-    Finance,
-}
-
-impl FileDomain {
-    fn from_protection(protected: bool) -> Self {
-        if protected { Self::Finance } else { Self::Atelier }
-    }
 }
 
 /// The formats in which the API accepts file uploads.
@@ -177,6 +160,7 @@ impl FileLibrary {
         let extension = file.name.extension();
 
         let new = File {
+            protected: false,
             file_type: file_type.unwrap_or_else(|| FileType::from_extension(extension.as_deref())),
             extension,
             content_hash: Some(file.content.digest()),
@@ -192,7 +176,7 @@ impl FileLibrary {
             Some(document) => {
                 transaction
                     .repository::<File>()
-                    .insert_document(document, &new, file.content.header())
+                    .insert_document(document, new, file.content.header())
                     .await?
             }
             None => transaction.repository::<File>().insert(&new).await?,
@@ -220,13 +204,13 @@ impl FileLibrary {
         Ok(record)
     }
 
-    /// Deletes an Atelier file even if its content is missing. Financial originals cannot be deleted.
+    /// Deletes a file even if its content is missing. Protected files cannot be deleted.
     pub async fn delete(&mut self, id: FileId) -> Result<(), ErrorResponse> {
         let mut transaction = self.database.begin().await?;
         let owners = transaction.repository::<File>().content_owners(id).await?;
         let file = owners.iter().find(|file| file.id == id).ok_or(Error::NotFound)?;
 
-        if transaction.repository::<File>().is_protected(id).await? {
+        if file.protected {
             return Err(ErrorResponse::protected_file());
         }
 
@@ -349,7 +333,6 @@ impl FileLibrary {
             }
 
             entries.push(LibraryEntry {
-                domain: FileDomain::from_protection(listing.protected),
                 listing,
                 missing_content,
                 duplicate,
@@ -358,7 +341,7 @@ impl FileLibrary {
 
         if let Some(field) = field {
             entries.retain(|entry| {
-                !entry.listing.protected && !entry.missing_content && field.accepts(&entry.listing.file)
+                !entry.listing.file.protected && !entry.missing_content && field.accepts(&entry.listing.file)
             });
         }
 
@@ -367,20 +350,10 @@ impl FileLibrary {
 
     /// The file `id`. Fails with not found when it does not exist.
     pub async fn get(&mut self, id: FileId) -> Result<FileDetail, ErrorResponse> {
-        let mut transaction = self.database.begin_with(IsolationLevel::RepeatableRead).await?;
-        let file = transaction.repository::<File>().fetch_by_id(id).await?;
-        let protected = transaction.repository::<File>().is_protected(id).await?;
-
-        transaction.commit().await?;
-
+        let file = self.database.repository::<File>().fetch_by_id(id).await?;
         let missing_content = Self::content(&self.storage, &file).await?.is_none();
 
-        Ok(FileDetail {
-            file,
-            domain: FileDomain::from_protection(protected),
-            protected,
-            missing_content,
-        })
+        Ok(FileDetail { file, missing_content })
     }
 
     /// The file `id` with its content. Fails with not found when the file does not exist.
@@ -554,6 +527,54 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn protection_applies_without_a_financial_record(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let (_, file) = app.upload("POST", "/api/files", "guide.pdf", b"%PDF-1.7").await;
+        let id = FileId(file["id"].as_i64().unwrap());
+        let uri = format!("/api/files/{}", id.0);
+
+        sqlx::query("UPDATE files SET protected = true WHERE id = $1")
+            .bind(id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(app.get("/api/files").await.1[0]["protected"], true);
+        assert_eq!(app.get("/api/files?field=attachment").await.1, json!([]));
+        assert_eq!(
+            app.json("PATCH", &uri, &json!({"name":"copy.pdf"})).await.1["protected"],
+            true
+        );
+        assert_eq!(app.delete(&uri).await.0, StatusCode::CONFLICT);
+        assert_eq!(app.get(&uri).await.1["missing_content"], false);
+
+        let mut database = Database::from(pool);
+
+        assert!(database.repository::<File>().for_reference(id).await.is_err());
+        assert!(database.repository::<File>().delete(id).await.is_err());
+        assert_eq!(app.get(&uri).await.1["protected"], true);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn ordinary_files_remain_selectable_and_deletable(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (status, file) = app.upload("POST", "/api/files", "guide.pdf", b"%PDF-1.7").await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let uri = format!("/api/files/{}", file["id"]);
+        let (_, detail) = app.get(&uri).await;
+        let (_, entries) = app.get("/api/files?field=attachment").await;
+
+        for entry in [&detail, &entries[0]] {
+            assert_eq!(entry["id"], file["id"]);
+            assert_eq!(entry["protected"], false);
+        }
+
+        assert_eq!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn financial_documents_keep_each_proof_and_its_history(pool: PgPool) {
         let app = TestApp::new(pool.clone());
         let mut database = Database::from(pool);
@@ -629,7 +650,7 @@ mod tests {
         assert!(
             entries
                 .iter()
-                .all(|entry| entry["domain"] == "finance" && entry["protected"] == true && entry["uses"] == 1)
+                .all(|entry| entry["protected"] == true && entry["uses"] == 1)
         );
         assert_eq!(app.get("/api/files?field=attachment").await.1, json!([]));
         assert_eq!(app.get("/api/files?field=photo").await.1, json!([]));
@@ -640,8 +661,11 @@ mod tests {
             let uri = format!("/api/files/{}", id.0);
             let (_, detail) = app.get(&uri).await;
 
-            assert_eq!(detail["domain"], "finance");
             assert_eq!(detail["protected"], true);
+            assert_eq!(
+                app.json("PATCH", &uri, &json!({"protected":false})).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
             assert_eq!(
                 app.delete(&uri).await,
                 (StatusCode::CONFLICT, json!({"code":"protected_file"}))

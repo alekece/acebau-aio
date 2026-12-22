@@ -69,7 +69,7 @@ pub enum ErrorCode {
     ConflictRetry,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
-    /// A financial record retains the file, so it cannot be deleted.
+    /// The file is protected and cannot be deleted.
     ProtectedFile,
     /// The browser says a page of another origin sent this request, and the API refuses such requests when they
     /// change data.

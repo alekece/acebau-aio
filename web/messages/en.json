@@ -307,7 +307,7 @@
 	"error_not_found": "This item no longer exists.",
 	"error_method_not_allowed": "The app no longer matches the API; reload the page.",
 	"error_unavailable": "The API cannot answer for now; try again later.",
-	"error_protected_file": "This file is kept with a financial record and cannot be deleted.",
+	"error_protected_file": "This file is protected and cannot be deleted.",
 	"error_file_too_large": "This file is too large; choose a smaller file and try again.",
 	"error_cross_origin_request": "This change was sent from another site; open the app at its own address and try again.",
 	"error_unreachable": "The API cannot be reached; check the connection, then try again.",

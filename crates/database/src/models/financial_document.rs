@@ -1,15 +1,15 @@
-//! Financial evidence retained with its record, including superseded originals.
+//! Supporting documents kept with a financial record, including earlier versions.
 
 use crate::{Connection, Error, Executor, Handle, Record, handle::AsRepository, models::File};
 
-/// The record and purpose whose latest upload is current.
+/// A supporting document for a financial record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FinancialDocument {
     pub purpose: DocumentPurpose,
     pub record_id: i64,
 }
 
-/// The kind of record and the role of the original on that record.
+/// What the document proves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "document_purpose", rename_all = "snake_case")]
 pub enum DocumentPurpose {
@@ -21,7 +21,7 @@ pub enum DocumentPurpose {
 }
 
 impl DocumentPurpose {
-    /// Whether the original extension and the content signature agree on an accepted format.
+    /// Bank statements must be PDFs. Other documents may also be JPEG or PNG images.
     pub fn accepts(self, extension: Option<&str>, header: &[u8]) -> bool {
         match extension {
             Some("pdf") => header.starts_with(b"%PDF-"),
@@ -38,15 +38,17 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
     pub async fn insert_document(
         mut self,
         document: FinancialDocument,
-        file: &File,
+        mut file: File,
         header: &[u8],
     ) -> Result<Record<File>, Error> {
         if document.record_id <= 0 || !document.purpose.accepts(file.extension.as_deref(), header) {
             return Err(Error::InvalidValue("invalid financial document".into()));
         }
 
+        file.protected = true;
+
         let mut transaction = self.begin().await?;
-        let record = transaction.repository::<File>().insert(file).await?;
+        let record = transaction.repository::<File>().insert(&file).await?;
 
         sqlx::query("INSERT INTO financial_documents (file_id, purpose, record_id) VALUES ($1, $2, $3)")
             .bind(record.id)

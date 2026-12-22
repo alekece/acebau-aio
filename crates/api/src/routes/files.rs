@@ -28,7 +28,7 @@ pub struct ImportQuery {
 #[derive(serde::Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct LibraryQuery {
-    /// Limits the listing to available Atelier files whose format fits this field.
+    /// Only files that can be used in this field.
     field: Option<FileField>,
 }
 
@@ -123,11 +123,11 @@ pub async fn patch_file(
     Ok(Json(file_library.patch(file_id, patch).await?))
 }
 
-/// Deletes an Atelier file and detaches it from every entity using it.
+/// Deletes a file and removes it from the records that use it.
 #[utoipa::path(delete, path = "/api/files/{file_id}", tag = "files",
     params(("file_id" = FileId, Path, description = "The file's identifier")),
     responses((status = NO_CONTENT, description = "File deleted"),
-    (status = CONFLICT, description = "A financial record retains this file", body = ErrorResponse),
+    (status = CONFLICT, description = "This file is protected", body = ErrorResponse),
     (status = NOT_FOUND, description = "No file has this identifier", body = ErrorResponse),
     (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse)))]
 pub async fn delete_file(

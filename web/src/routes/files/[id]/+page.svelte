@@ -128,7 +128,7 @@
 
 			if (file?.id !== currentId) return;
 
-			file = { ...file, ...updated };
+			file = { ...updated, missing_content: file.missing_content };
 			title = updated.name;
 		}, resource(currentId));
 	}
@@ -148,7 +148,7 @@
 
 			if (file?.id !== currentId) return;
 
-			file = { ...file, ...updated };
+			file = { ...updated, missing_content: file.missing_content };
 		}, resource(currentId));
 	}
 </script>

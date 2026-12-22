@@ -1109,7 +1109,7 @@
           {
             "name": "field",
             "in": "query",
-            "description": "Limits the listing to available Atelier files whose format fits this field.",
+            "description": "Only files that can be used in this field.",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/FileField"
@@ -1283,7 +1283,7 @@
         "tags": [
           "files"
         ],
-        "summary": "Deletes an Atelier file and detaches it from every entity using it.",
+        "summary": "Deletes a file and removes it from the records that use it.",
         "operationId": "delete_file",
         "parameters": [
           {
@@ -1311,7 +1311,7 @@
             }
           },
           "409": {
-            "description": "A financial record retains this file",
+            "description": "This file is protected",
             "content": {
               "application/json": {
                 "schema": {
@@ -8796,7 +8796,7 @@
           },
           {
             "type": "string",
-            "description": "A financial record retains the file, so it cannot be deleted.",
+            "description": "The file is protected and cannot be deleted.",
             "enum": [
               "protected_file"
             ]
@@ -9041,32 +9041,16 @@
           {
             "type": "object",
             "required": [
-              "domain",
-              "protected",
               "missing_content"
             ],
             "properties": {
-              "domain": {
-                "$ref": "#/components/schemas/FileDomain"
-              },
               "missing_content": {
-                "type": "boolean"
-              },
-              "protected": {
                 "type": "boolean"
               }
             }
           }
         ],
         "description": "File metadata, including whether the content is still available."
-      },
-      "FileDomain": {
-        "type": "string",
-        "description": "The library domain the file belongs to.",
-        "enum": [
-          "atelier",
-          "finance"
-        ]
       },
       "FileField": {
         "type": "string",
@@ -9105,13 +9089,9 @@
           {
             "type": "object",
             "required": [
-              "protected",
               "uses"
             ],
             "properties": {
-              "protected": {
-                "type": "boolean"
-              },
               "uses": {
                 "type": "integer",
                 "format": "int64",
@@ -9145,6 +9125,7 @@
             "type": "object",
             "description": "A file, such as a piece's 3MF model, as last received.",
             "required": [
+              "protected",
               "name",
               "file_type",
               "size",
@@ -9169,6 +9150,10 @@
               "name": {
                 "$ref": "#/components/schemas/FileName",
                 "description": "Its library and download name."
+              },
+              "protected": {
+                "type": "boolean",
+                "description": "A protected file cannot be deleted or selected for a new use."
               },
               "size": {
                 "$ref": "#/components/schemas/DataSize",
@@ -9393,14 +9378,10 @@
           {
             "type": "object",
             "required": [
-              "domain",
               "missing_content",
               "duplicate"
             ],
             "properties": {
-              "domain": {
-                "$ref": "#/components/schemas/FileDomain"
-              },
               "duplicate": {
                 "type": "boolean"
               },
