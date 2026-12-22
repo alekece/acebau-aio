@@ -65,6 +65,10 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await link.focus();
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('heading', { name: 'Urssaf · avril 2020' })).toBeVisible();
+	await page.locator('a[href="/accounting"]').first().click();
+	await expect(page.getByRole('heading', { name: /Comptabilité/ })).toBeVisible();
+	await page.goBack();
+	await expect(page.getByRole('heading', { name: 'Urssaf · avril 2020' })).toBeVisible();
 	await page
 		.getByRole('navigation', { name: /Fil d.Ariane/ })
 		.getByRole('link', { name: 'Déclarations' })

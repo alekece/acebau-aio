@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { afterNavigate } from '$app/navigation';
+	import { afterNavigate, snapshot } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '#lib/api/errors.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -17,8 +17,13 @@
 	let fromList = $state(false);
 	const summary = ['status', 'filing_date', 'payment_date', 'amount'] as const;
 
+	snapshot({
+		capture: () => fromList,
+		restore: (value: boolean) => (fromList = value)
+	});
+
 	afterNavigate(({ from, type }) => {
-		if (type !== 'enter') fromList = from?.route.id === '/declarations';
+		if (type !== 'enter' && type !== 'popstate') fromList = from?.route.id === '/declarations';
 	});
 
 	function back(event: MouseEvent) {
