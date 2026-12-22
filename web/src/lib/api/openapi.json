@@ -1549,6 +1549,392 @@
         }
       }
     },
+    "/api/invoices": {
+      "get": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Lists invoices in due date order.",
+        "operationId": "list_invoices",
+        "responses": {
+          "200": {
+            "description": "The invoices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/InvoiceRecord"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Records an externally issued invoice.",
+        "operationId": "register_invoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssuedInvoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed or inconsistent invoice, or duplicate source and reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invoices/{invoice_id}": {
+      "get": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Reads an invoice and its current balance.",
+        "operationId": "get_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invoices/{invoice_id}/credits": {
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Reduces the balance without adding a receipt.",
+        "operationId": "credit_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreditNote"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed, duplicate or inconsistent credit note",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invoices/{invoice_id}/originals": {
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Retains an invoice original or replacement. Earlier versions remain downloadable.",
+        "operationId": "upload_original",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonFile"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new current file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid upload or file other than PDF, JPEG or PNG",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invoices/{invoice_id}/payments": {
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Applies one receipt. Repeat a new payment with the same key and values to retrieve the current invoice.",
+        "operationId": "pay_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoicePayment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice or receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed or inconsistent payment, or key already used for a different payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/machine-models": {
       "get": {
         "tags": [
@@ -7001,8 +7387,18 @@
               }
             }
           },
+          "409": {
+            "description": "Concurrent changes prevented the correction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
           "422": {
-            "description": "The body is malformed, the reason is blank or amounts do not balance",
+            "description": "The body is malformed, the reason is blank, amounts do not balance or the correction conflicts with the invoice",
             "content": {
               "application/json": {
                 "schema": {
@@ -8446,6 +8842,35 @@
         ],
         "description": "The fields of a new material, with an optional source for its supplier offers."
       },
+      "CreditNote": {
+        "type": "object",
+        "description": "A reduction of an invoice, in positive amounts.",
+        "required": [
+          "reference",
+          "issue_date",
+          "net",
+          "vat",
+          "gross"
+        ],
+        "properties": {
+          "gross": {
+            "$ref": "#/components/schemas/Positive_Price"
+          },
+          "issue_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "net": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          }
+        }
+      },
       "DataSize": {
         "type": "string",
         "format": "decimal",
@@ -9299,6 +9724,188 @@
           }
         ],
         "description": "One purpose for which a record holds a file."
+      },
+      "InvoiceId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of an issued invoice."
+      },
+      "InvoiceLine": {
+        "type": "object",
+        "description": "The description and amounts of one line as issued.",
+        "required": [
+          "description",
+          "net",
+          "vat"
+        ],
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "net": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          }
+        }
+      },
+      "InvoicePayment": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "new"
+            ],
+            "properties": {
+              "new": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "receipt"
+                ],
+                "properties": {
+                  "key": {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  "receipt": {
+                    "$ref": "#/components/schemas/Receipt"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "existing"
+            ],
+            "properties": {
+              "existing": {
+                "type": "object",
+                "required": [
+                  "receipt_id"
+                ],
+                "properties": {
+                  "receipt_id": {
+                    "$ref": "#/components/schemas/ReceiptId"
+                  }
+                }
+              }
+            }
+          }
+        ],
+        "description": "A new collection with a stable key for retries, or a whole receipt already in the book."
+      },
+      "InvoiceRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "An invoice with its supporting files, payments and exact unpaid amount in euros including VAT.",
+            "required": [
+              "issued",
+              "original_ids",
+              "receipt_ids",
+              "credit_notes",
+              "outstanding",
+              "overdue"
+            ],
+            "properties": {
+              "credit_notes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/CreditNote"
+                }
+              },
+              "issued": {
+                "$ref": "#/components/schemas/IssuedInvoice"
+              },
+              "original_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileId"
+                },
+                "description": "Library files, current original first, followed by earlier versions."
+              },
+              "outstanding": {
+                "type": "string"
+              },
+              "overdue": {
+                "type": "boolean"
+              },
+              "receipt_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ReceiptId"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/InvoiceId"
+              }
+            }
+          }
+        ]
+      },
+      "IssuedInvoice": {
+        "type": "object",
+        "description": "An external invoice. Its lines must add up to its totals.",
+        "required": [
+          "source",
+          "reference",
+          "customer",
+          "activity",
+          "issue_date",
+          "due_date",
+          "lines",
+          "net",
+          "vat",
+          "gross"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "due_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "gross": {
+            "$ref": "#/components/schemas/Positive_Price"
+          },
+          "issue_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLine"
+            }
+          },
+          "net": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "source": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          }
+        }
       },
       "Item": {
         "type": "object",

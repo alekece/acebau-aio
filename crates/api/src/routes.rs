@@ -4,6 +4,7 @@ pub mod environments;
 pub mod filaments;
 pub mod files;
 pub mod health;
+pub mod invoices;
 pub mod machine_models;
 pub mod machines;
 pub mod materials;
@@ -39,6 +40,10 @@ impl Default for Routes {
         Self(
             OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
+                .routes(routes!(invoices::list_invoices, invoices::register_invoice))
+                .routes(routes!(invoices::get_invoice))
+                .routes(routes!(invoices::credit_invoice))
+                .routes(routes!(invoices::pay_invoice))
                 .routes(routes!(receipts::list_receipts, receipts::create_receipt))
                 .routes(routes!(receipts::get_receipt))
                 .routes(routes!(receipts::receipt_history))
@@ -206,6 +211,7 @@ impl Default for Routes {
                 .merge(
                     OpenApiRouter::new()
                         .routes(routes!(files::upload_file))
+                        .routes(routes!(invoices::upload_original))
                         // The form limits its own body, after the largest file the API receives.
                         .layer(DefaultBodyLimit::disable()),
                 ),
@@ -220,7 +226,7 @@ impl Routes {
     }
 
     /// The router serving every route over `state`, the OpenAPI document and the shared error answers included. It
-    /// sends a request the database undid to break a deadlock up to three times.
+    /// attempts a request up to three times when a concurrent change forces a rollback.
     pub(crate) fn into_router(self, state: ApiState) -> Router {
         let (router, openapi) = self.0.split_for_parts();
 

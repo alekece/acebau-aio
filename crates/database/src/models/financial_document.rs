@@ -1,6 +1,10 @@
 //! Supporting documents kept with a financial record, including earlier versions.
 
-use crate::{Connection, Error, Executor, Handle, Record, handle::AsRepository, models::File};
+use crate::{
+    Connection, Error, Executor, Handle, Record,
+    handle::AsRepository,
+    models::{File, Invoice, InvoiceId},
+};
 
 /// A supporting document for a financial record.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,7 +38,7 @@ impl DocumentPurpose {
 
 impl<C: Connection> Handle<'_, C, File, AsRepository> {
     /// Retains a new library file for this purpose, preserving all earlier versions.
-    /// Fails if the record identifier or document format is invalid.
+    /// Fails with [Error::NotFound] for an unknown invoice or [Error::InvalidValue] for an invalid identifier or format.
     pub async fn insert_document(
         mut self,
         document: FinancialDocument,
@@ -48,6 +52,14 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
         file.protected = true;
 
         let mut transaction = self.begin().await?;
+
+        if document.purpose == DocumentPurpose::SalesInvoice {
+            transaction
+                .repository::<Invoice>()
+                .ensure_exists(InvoiceId(document.record_id))
+                .await?;
+        }
+
         let record = transaction.repository::<File>().insert(&file).await?;
 
         sqlx::query("INSERT INTO financial_documents (file_id, purpose, record_id) VALUES ($1, $2, $3)")

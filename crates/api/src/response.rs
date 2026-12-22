@@ -270,7 +270,7 @@ impl From<DatabaseError> for ErrorResponse {
                 };
             }
             DatabaseError::InvalidValue(_) => return Self::invalid_input(),
-            DatabaseError::Deadlock => return Self::conflict_retry(),
+            DatabaseError::TransactionConflict => return Self::conflict_retry(),
             _ => {}
         }
 
@@ -352,7 +352,7 @@ mod tests {
 
     #[test]
     fn a_deadlock_asks_the_client_to_retry() {
-        let response = ErrorResponse::from(DatabaseError::Deadlock);
+        let response = ErrorResponse::from(DatabaseError::TransactionConflict);
 
         assert_eq!(response.status, StatusCode::CONFLICT);
         assert_eq!(serde_json::to_value(&response).unwrap()["code"], "conflict_retry");

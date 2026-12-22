@@ -89,7 +89,8 @@ pub async fn receipt_history(
     responses(
         (status = CREATED, description = "The corrected collection", body = ReceiptRecord),
         (status = NOT_FOUND, description = "No collection has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the reason is blank or amounts do not balance", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, the reason is blank, amounts do not balance or the correction conflicts with the invoice", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented the correction", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
