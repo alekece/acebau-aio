@@ -1,5 +1,6 @@
 //! Every route of the API, one module per resource.
 
+mod books;
 pub mod declarations;
 pub mod environments;
 pub mod filaments;
@@ -54,6 +55,9 @@ impl Default for Routes {
                 .routes(routes!(invoices::credit_invoice))
                 .routes(routes!(invoices::pay_invoice))
                 .routes(routes!(purchases::list_purchases, purchases::create_purchase))
+                .routes(routes!(books::export_receipts))
+                .routes(routes!(books::export_purchases))
+                .routes(routes!(books::export_evidence))
                 .routes(routes!(purchases::get_purchase))
                 .routes(routes!(purchases::purchase_history))
                 .routes(routes!(purchases::correct_purchase))

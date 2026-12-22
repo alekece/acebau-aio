@@ -7686,6 +7686,218 @@
         }
       }
     },
+    "/api/purchases/evidence": {
+      "get": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Downloads the current proofs and a manifest listing and counting missing files.",
+        "operationId": "export_evidence",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "shared",
+            "in": "query",
+            "description": "True for shared costs only, false for activity-specific costs only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deduction_month",
+            "in": "query",
+            "description": "First day of the deduction month, independent of payment dates.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ZIP of current proofs and manifest.json",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/export": {
+      "get": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Downloads all matching purchases with exact decimal amounts and totals.",
+        "operationId": "export_purchases",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "shared",
+            "in": "query",
+            "description": "True for shared costs only, false for activity-specific costs only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deduction_month",
+            "in": "query",
+            "description": "First day of the deduction month, independent of payment dates.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Excel purchases book",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The book cannot be generated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/purchases/{purchase_id}": {
       "get": {
         "tags": [
@@ -8124,6 +8336,110 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/export": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Downloads all matching collections with exact decimal amounts and totals.",
+        "operationId": "export_receipts",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest collection date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest collection date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "nature",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the customer, reference, origin or nature, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Excel receipts book",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed filter",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The book cannot be generated",
             "content": {
               "application/json": {
                 "schema": {

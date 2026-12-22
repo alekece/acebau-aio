@@ -356,13 +356,16 @@ impl FileLibrary {
         Ok(FileDetail { file, missing_content })
     }
 
+    /// The stored content, absent when the file is missing. Fails when storage is unavailable.
+    pub(crate) async fn stored_content(&self, file: &File) -> Result<Option<tokio::fs::File>, ErrorResponse> {
+        Self::content(&self.storage, file).await
+    }
+
     /// The file `id` with its content. Fails with not found when the file does not exist.
     pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, tokio::fs::File), ErrorResponse> {
         let file = self.database.repository::<File>().fetch_by_id(id).await?;
 
-        let content = Self::content(&self.storage, &file)
-            .await?
-            .ok_or_else(ErrorResponse::not_found)?;
+        let content = self.stored_content(&file).await?.ok_or_else(ErrorResponse::not_found)?;
 
         Ok((file, content))
     }

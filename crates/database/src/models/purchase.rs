@@ -12,14 +12,14 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
     handle::AsRepository,
-    models::FileId,
+    models::{BookEntry, FileId},
     types::{NonBlank, NonNegative, Percentage, Positive},
 };
 
 type PurchasePage = Page<Record<Purchase>>;
 
 /// The identifier of a purchase, unchanged by corrections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(derive_more::Display, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -195,8 +195,13 @@ impl PurchaseFilter {
           AND ($6::date IS NULL OR deduction_month = $6)
           AND ($7::text IS NULL OR category = $7)";
 
-    fn records(&self, limit: Option<i64>, offset: usize) -> QueryAs<'_, Postgres, Record<Purchase>, PgArguments> {
-        self.query("*", &format!("ORDER BY {} LIMIT $8 OFFSET $9", Purchase::ORDER_BY))
+    fn records<T: for<'r> FromRow<'r, PgRow>>(
+        &self,
+        columns: &'static str,
+        limit: Option<i64>,
+        offset: usize,
+    ) -> QueryAs<'_, Postgres, T, PgArguments> {
+        self.query(columns, &format!("ORDER BY {} LIMIT $8 OFFSET $9", Purchase::ORDER_BY))
             .bind(limit)
             .bind(offset.to_sql())
     }
@@ -241,7 +246,7 @@ impl<C: Connection> ReadOnlyRepository<Purchase> for C {
     type Filter = PurchaseFilter;
 
     async fn find(&mut self, filter: PurchaseFilter) -> Result<Vec<Record<Purchase>>, Error> {
-        Ok(filter.records(None, 0).fetch_all(self.executor()).await?)
+        Ok(filter.records("*", None, 0).fetch_all(self.executor()).await?)
     }
 }
 
@@ -340,7 +345,28 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
 
     /// Reads the selected page and totals together. Fails with [Error::IsolationLevel] inside a
     /// transaction weaker than repeatable read.
-    pub async fn book(mut self, filter: PurchaseFilter, page: PageQuery) -> Result<PurchaseBook, Error> {
+    pub async fn book(self, filter: PurchaseFilter, page: PageQuery) -> Result<PurchaseBook, Error> {
+        let (page, totals) = self.selection(filter, page, "*").await?;
+
+        Ok(PurchaseBook { page, totals })
+    }
+
+    /// The complete selection with its invoice and correction references and exact totals.
+    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
+    pub async fn entries(self, filter: PurchaseFilter) -> Result<(Vec<BookEntry<Purchase>>, PurchaseTotals), Error> {
+        let (page, totals) = self
+            .selection(filter, PageQuery::All, "*, reference AS invoice_reference")
+            .await?;
+
+        Ok((page.records, totals))
+    }
+
+    async fn selection<T: for<'r> FromRow<'r, PgRow> + Send + Unpin>(
+        mut self,
+        filter: PurchaseFilter,
+        page: PageQuery,
+        columns: &'static str,
+    ) -> Result<(Page<T>, PurchaseTotals), Error> {
         let (limit, offset) = match page {
             PageQuery::All => (None, 0),
             PageQuery::Page { limit, offset } => (Some(limit.get().to_sql()), offset),
@@ -357,19 +383,22 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
             .fetch_one(transaction.executor())
             .await?;
 
-        let records = filter.records(limit, offset).fetch_all(transaction.executor()).await?;
+        let records = filter
+            .records(columns, limit, offset)
+            .fetch_all(transaction.executor())
+            .await?;
 
         transaction.commit().await?;
 
-        Ok(PurchaseBook {
-            page: Page::new(records, offset, usize::from_sql(count)?),
-            totals: PurchaseTotals {
+        Ok((
+            Page::new(records, offset, usize::from_sql(count)?),
+            PurchaseTotals {
                 net,
                 vat,
                 gross,
                 other_taxes,
                 retained_vat,
             },
-        })
+        ))
     }
 }

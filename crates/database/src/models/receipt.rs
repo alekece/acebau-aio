@@ -12,14 +12,14 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
     handle::AsRepository,
-    models::Invoice,
+    models::{BookEntry, Invoice},
     types::{NonBlank, NonNegative, Positive},
 };
 
 type ReceiptPage = Page<Record<Receipt>>;
 
 /// The identifier of a collection, unchanged by corrections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(derive_more::Display, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -104,8 +104,13 @@ impl ReceiptFilter {
                   WHERE p.receipt_id = receipts.id AND strpos(lower(i.reference), lower($7)) > 0
               )))";
 
-    fn records(&self, limit: Option<i64>, offset: usize) -> QueryAs<'_, Postgres, Record<Receipt>, PgArguments> {
-        self.query("*", &format!("ORDER BY {} LIMIT $8 OFFSET $9", Receipt::ORDER_BY))
+    fn records<T: for<'r> FromRow<'r, PgRow>>(
+        &self,
+        columns: &'static str,
+        limit: Option<i64>,
+        offset: usize,
+    ) -> QueryAs<'_, Postgres, T, PgArguments> {
+        self.query(columns, &format!("ORDER BY {} LIMIT $8 OFFSET $9", Receipt::ORDER_BY))
             .bind(limit)
             .bind(offset.to_sql())
     }
@@ -148,7 +153,7 @@ impl<C: Connection> ReadOnlyRepository<Receipt> for C {
     type Filter = ReceiptFilter;
 
     async fn find(&mut self, filter: ReceiptFilter) -> Result<Vec<Record<Receipt>>, Error> {
-        Ok(filter.records(None, 0).fetch_all(self.executor()).await?)
+        Ok(filter.records("*", None, 0).fetch_all(self.executor()).await?)
     }
 }
 
@@ -238,7 +243,33 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
 
     /// Reads the selected page and totals together. Fails with [Error::IsolationLevel] inside a
     /// transaction weaker than repeatable read.
-    pub async fn book(mut self, filter: ReceiptFilter, page: PageQuery) -> Result<ReceiptBook, Error> {
+    pub async fn book(self, filter: ReceiptFilter, page: PageQuery) -> Result<ReceiptBook, Error> {
+        let (page, totals) = self.selection(filter, page, "*").await?;
+
+        Ok(ReceiptBook { page, totals })
+    }
+
+    /// The complete selection with its invoice and correction references and exact totals.
+    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
+    pub async fn entries(self, filter: ReceiptFilter) -> Result<(Vec<BookEntry<Receipt>>, ReceiptTotals), Error> {
+        let (page, totals) = self
+            .selection(
+                filter,
+                PageQuery::All,
+                "*, coalesce(reference, (SELECT i.reference FROM invoice_payments p
+                JOIN issued_invoices i ON i.id = p.invoice_id WHERE p.receipt_id = receipts.id)) AS invoice_reference",
+            )
+            .await?;
+
+        Ok((page.records, totals))
+    }
+
+    async fn selection<T: for<'r> FromRow<'r, PgRow> + Send + Unpin>(
+        mut self,
+        filter: ReceiptFilter,
+        page: PageQuery,
+        columns: &'static str,
+    ) -> Result<(Page<T>, ReceiptTotals), Error> {
         let (limit, offset) = match page {
             PageQuery::All => (None, 0),
             PageQuery::Page { limit, offset } => (Some(limit.get().to_sql()), offset),
@@ -255,13 +286,16 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
             .fetch_one(transaction.executor())
             .await?;
 
-        let records = filter.records(limit, offset).fetch_all(transaction.executor()).await?;
+        let records = filter
+            .records(columns, limit, offset)
+            .fetch_all(transaction.executor())
+            .await?;
 
         transaction.commit().await?;
 
-        Ok(ReceiptBook {
-            page: Page::new(records, offset, usize::from_sql(count)?),
-            totals: ReceiptTotals { net, vat, gross },
-        })
+        Ok((
+            Page::new(records, offset, usize::from_sql(count)?),
+            ReceiptTotals { net, vat, gross },
+        ))
     }
 }

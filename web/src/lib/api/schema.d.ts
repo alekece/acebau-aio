@@ -1381,6 +1381,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/purchases/evidence': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Downloads the current proofs and a manifest listing and counting missing files. */
+		get: operations['export_evidence'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/purchases/export': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Downloads all matching purchases with exact decimal amounts and totals. */
+		get: operations['export_purchases'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/purchases/{purchase_id}': {
 		parameters: {
 			query?: never;
@@ -1461,6 +1495,23 @@ export interface paths {
 		put?: never;
 		/** Records money received without creating an invoice or an outstanding balance. */
 		post: operations['create_receipt'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/receipts/export': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Downloads all matching collections with exact decimal amounts and totals. */
+		get: operations['export_receipts'];
+		put?: never;
+		post?: never;
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -9316,6 +9367,106 @@ export interface operations {
 			};
 		};
 	};
+	export_evidence: {
+		parameters: {
+			query?: {
+				/** @description Earliest payment date, inclusive. */
+				from?: string;
+				/** @description Latest payment date, inclusive. */
+				to?: string;
+				activity?: components['schemas']['NonBlank'];
+				payment_method?: components['schemas']['NonBlank'];
+				/** @description True for shared costs only, false for activity-specific costs only. */
+				shared?: boolean;
+				/** @description First day of the deduction month, independent of payment dates. */
+				deduction_month?: string;
+				category?: components['schemas']['NonBlank'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description ZIP of current proofs and manifest.json */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/zip': string;
+				};
+			};
+			/** @description Malformed filter */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	export_purchases: {
+		parameters: {
+			query?: {
+				/** @description Earliest payment date, inclusive. */
+				from?: string;
+				/** @description Latest payment date, inclusive. */
+				to?: string;
+				activity?: components['schemas']['NonBlank'];
+				payment_method?: components['schemas']['NonBlank'];
+				/** @description True for shared costs only, false for activity-specific costs only. */
+				shared?: boolean;
+				/** @description First day of the deduction month, independent of payment dates. */
+				deduction_month?: string;
+				category?: components['schemas']['NonBlank'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Excel purchases book */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': string;
+				};
+			};
+			/** @description Malformed filter */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The book cannot be generated */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	get_purchase: {
 		parameters: {
 			query?: never;
@@ -9610,6 +9761,55 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	export_receipts: {
+		parameters: {
+			query?: {
+				/** @description Earliest collection date, inclusive. */
+				from?: string;
+				/** @description Latest collection date, inclusive. */
+				to?: string;
+				activity?: components['schemas']['NonBlank'];
+				payment_method?: components['schemas']['NonBlank'];
+				origin?: components['schemas']['NonBlank'];
+				nature?: components['schemas']['NonBlank'];
+				/** @description Literal text in the customer, reference, origin or nature, ignoring case. */
+				search?: components['schemas']['NonBlank'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Excel receipts book */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': string;
+				};
+			};
+			/** @description Malformed filter */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The book cannot be generated */
 			503: {
 				headers: {
 					[name: string]: unknown;
