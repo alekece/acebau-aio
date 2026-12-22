@@ -6,6 +6,7 @@
 	import type { TableView } from '#lib/table-view.svelte.js';
 
 	const names = {
+		receipts: [m.receipts_one, m.receipts_other],
 		products: [m.list_products_one, m.list_products_other],
 		variants: [m.list_variants_one, m.list_variants_other],
 		recipe: [m.list_recipe_one, m.list_recipe_other],
@@ -62,7 +63,7 @@
 	<p class="mr-auto text-muted-foreground tabular-nums" aria-live="polite">
 		<span>{count > view.perPage ? m.pagination_range({ first, last, count: total }) : total}</span>
 		{#if detail}
-			· <span class="whitespace-nowrap">{detail}</span>{/if}
+			· <span class="sm:whitespace-nowrap">{detail}</span>{/if}
 	</p>
 	{#if count > 5}
 		<Select.Root type="single" value={String(view.perPage)} onValueChange={resize}>
