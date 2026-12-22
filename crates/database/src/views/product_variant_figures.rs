@@ -319,29 +319,38 @@ mod tests {
 
     #[test]
     fn a_full_margin_is_only_possible_without_costs() {
-        let settings = Settings {
-            direct_target_margin: Percentage::new(Scalar::from_number(1)).unwrap(),
-            ..Settings::default()
-        };
+        let full = Percentage::new(Scalar::from_number(1)).unwrap();
 
-        let suggest = |cost| {
-            SuggestedPrice::new(
-                Exact::from(Price::from_euros(cost)),
-                ResellerDivider::DEFAULT,
-                &settings,
-                None,
-            )
-        };
+        for settings in [
+            Settings {
+                direct_target_margin: full,
+                ..Settings::default()
+            },
+            Settings {
+                reseller_target_margin: full,
+                ..Settings::default()
+            },
+        ] {
+            let suggest = |cost| {
+                SuggestedPrice::new(
+                    Exact::from(Price::from_euros(cost)),
+                    ResellerDivider::DEFAULT,
+                    &settings,
+                    None,
+                )
+            };
 
-        assert_eq!(suggest(1), SuggestedPrice::Unattainable);
-        assert_eq!(
-            suggest(0),
-            SuggestedPrice::Available {
-                price: Price::from_euros(dec!(0.01)),
-                binding_target: BindingTarget::Both,
-                delta: None
-            }
-        );
+            assert_eq!(suggest(1), SuggestedPrice::Unattainable, "{settings:?}");
+            assert_eq!(
+                suggest(0),
+                SuggestedPrice::Available {
+                    price: Price::from_euros(dec!(0.01)),
+                    binding_target: BindingTarget::Both,
+                    delta: None
+                },
+                "{settings:?}"
+            );
+        }
     }
 
     fn margin(price: Decimal, cost: Decimal, complete: bool, target: Decimal) -> Option<Margin> {
