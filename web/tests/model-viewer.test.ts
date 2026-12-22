@@ -38,6 +38,8 @@ test('previews a 3MF model in 3D, moves it with the pointer and closes back to t
 	api
 }) => {
 	await openPiece(page, api);
+	const thumbnail = page.getByRole('button', { name: 'Voir en 3D' });
+	await expectRendered(thumbnail.locator('[data-status]'));
 	const { dialog, viewer } = await openPreview(page);
 
 	await expect(dialog.getByRole('img', { name: 'ORBIT-SOCLE-L · v1' })).toBeVisible();
@@ -54,7 +56,9 @@ test('previews a 3MF model in 3D, moves it with the pointer and closes back to t
 
 	await page.keyboard.press('Escape');
 	await expect(dialog).toBeHidden();
-	await expect(page.getByRole('button', { name: 'Voir en 3D' })).toBeVisible();
+	await expect(thumbnail).toBeVisible();
+	await page.getByRole('button', { name: 'Agrandir le modèle' }).press('Enter');
+	await expectRendered(viewer);
 });
 
 test('previews an STL model, and says a STEP model has no preview', async ({ page, api }) => {
@@ -90,7 +94,7 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 		.locator('section')
 		.filter({ has: page.getByRole('heading', { name: 'Modèle 3D' }) });
 	const pickModel = async (
-		button: 'Ajouter un fichier' | 'Remplacer',
+		button: 'Ajouter un modèle' | 'Remplacer',
 		content: { name: string; mimeType: string; buffer: Buffer }
 	) => {
 		await modelSection.getByRole('button', { name: button }).click();
@@ -104,7 +108,7 @@ test('previews an STL model, and says a STEP model has no preview', async ({ pag
 		await expect(picker).toBeHidden();
 	};
 
-	await pickModel('Ajouter un fichier', {
+	await pickModel('Ajouter un modèle', {
 		name: 'lampe.stl',
 		mimeType: 'model/stl',
 		buffer: readFileSync('static/samples/sample.stl')
