@@ -1,21 +1,21 @@
 import { created } from './seed.js';
 import { expect, test } from './services.js';
 
+const receipt = {
+	collection_date: '2026-04-04',
+	customer: 'Lodge',
+	origin: 'Orbit',
+	activity: 'Design',
+	nature: 'Plan',
+	payment_method: 'Carte',
+	net: '10',
+	vat: '2',
+	gross: '12'
+};
 test('filters collections across pages and keeps the original manual entry after correction', async ({
 	page,
 	api
 }) => {
-	const receipt = {
-		collection_date: '2026-04-04',
-		customer: 'Lodge',
-		origin: 'Orbit',
-		activity: 'Design',
-		nature: 'Plan',
-		payment_method: 'Carte',
-		net: '10',
-		vat: '2',
-		gross: '12'
-	};
 	for (const extra of [
 		{ activity: 'Studio' },
 		{ collection_date: '2025-04-04' },
@@ -128,4 +128,41 @@ test('filters collections across pages and keeps the original manual entry after
 	await expect(dialog.getByText(/\d{4}-\d{2}-\d{2} · Relevé/)).toBeVisible();
 	await dialog.getByText(/Saisie initiale/).click();
 	await expect(dialog.getByText('12,00 €')).toBeVisible();
+});
+
+test('shows and sorts by a later invoice without copying its reference into the receipt', async ({
+	page,
+	api
+}) => {
+	const entry = created(await api.POST('/api/receipts', { body: receipt }));
+	created(await api.POST('/api/receipts', { body: { ...receipt, reference: 'A-1' } }));
+	const invoice = created(
+		await api.POST('/api/invoices', {
+			body: {
+				source: receipt.origin,
+				reference: 'L-54',
+				customer: receipt.customer,
+				activity: receipt.activity,
+				issue_date: '2026-04-01',
+				due_date: '2026-04-30',
+				net: receipt.net,
+				vat: receipt.vat,
+				gross: receipt.gross,
+				lines: [{ description: 'Plan', net: receipt.net, vat: receipt.vat }]
+			}
+		})
+	);
+	created(
+		await api.POST('/api/invoices/{invoice_id}/payments', {
+			params: { path: { invoice_id: invoice.id } },
+			body: { existing: { receipt_id: entry.id } }
+		})
+	);
+	await page.goto('/accounting');
+	await page.getByRole('button', { name: 'Facture', exact: true }).click();
+	await page.getByRole('row').last().getByText('L-54').click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('heading', { name: /L-54/ })).toBeVisible();
+	await dialog.getByRole('button', { name: 'Corriger la recette' }).click();
+	await expect(dialog.getByRole('textbox', { name: 'Facture' })).toHaveValue('');
 });

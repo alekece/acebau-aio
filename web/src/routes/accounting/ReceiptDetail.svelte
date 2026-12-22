@@ -2,6 +2,7 @@
 	import { untrack } from 'svelte';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
+	import type { components } from '#lib/api/schema.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -9,17 +10,21 @@
 	import { fields, keys, money, valueOfReceipt, type Receipt, type RecordRow } from './receipts.js';
 	import Original from './Original.svelte';
 
-	let { row, onclose, onedit }: { row: RecordRow; onclose: () => void; onedit: () => void } =
-		$props();
+	let {
+		row,
+		invoice,
+		onclose,
+		onedit
+	}: {
+		row: RecordRow;
+		invoice: components['schemas']['InvoiceRecord'] | undefined;
+		onclose: () => void;
+		onedit: () => void;
+	} = $props();
 	const details = untrack(() =>
-		Promise.all([
-			ApiError.unwrap(
-				api.GET('/api/receipts/{receipt_id}/history', { params: { path: { receipt_id: row.id } } })
-			),
-			ApiError.unwrap(api.GET('/api/invoices')).then((list) =>
-				list.find((i) => i.receipt_ids.includes(row.id))
-			)
-		])
+		ApiError.unwrap(
+			api.GET('/api/receipts/{receipt_id}/history', { params: { path: { receipt_id: row.id } } })
+		)
 	);
 </script>
 
@@ -43,7 +48,7 @@
 		</Dialog.Header>
 		{#await details}
 			<p>{m.action_pending()}</p>
-		{:then [entries, invoice]}
+		{:then entries}
 			<div class="grid min-w-0 gap-5 md:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
 				<div class="min-w-0 space-y-5 md:max-h-[68vh] md:overflow-y-auto md:pr-3">
 					{@render values(row)}

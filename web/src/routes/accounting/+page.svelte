@@ -2,7 +2,7 @@
 	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import Big from 'big.js';
-	import { SvelteSet } from 'svelte/reactivity';
+	import { SvelteMap, SvelteSet } from 'svelte/reactivity';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
@@ -53,6 +53,25 @@
 	let opened = $state<RecordRow>();
 	let editing = $state(false);
 	const selected = new SvelteSet<number>();
+	let invoices = $state.raw<Map<number, components['schemas']['InvoiceRecord']>>();
+	let invoiceError = $state('');
+	function reference(row: RecordRow) {
+		return row.reference ?? invoices?.get(row.id)?.issued.reference ?? '';
+	}
+	$effect(() => {
+		const controller = new AbortController();
+		const signal = controller.signal;
+		ApiError.unwrap(api.GET('/api/invoices', { signal }))
+			.then((list) => {
+				const linked = new SvelteMap<number, components['schemas']['InvoiceRecord']>();
+				for (const invoice of list) for (const id of invoice.receipt_ids) linked.set(id, invoice);
+				invoices = linked;
+			})
+			.catch((e) => {
+				if (!signal.aborted) invoiceError = ApiError.message(e);
+			});
+		return () => controller.abort();
+	});
 	const view = new TableView<RecordRow>(() => book?.page.records ?? [], {
 		collection_date: (r) => r.collection_date,
 		customer: (r) => r.customer,
@@ -60,7 +79,7 @@
 		nature: (r) => r.nature,
 		activity: (r) => r.activity,
 		payment_method: (r) => r.payment_method,
-		reference: (r) => r.reference ?? '',
+		reference,
 		net: (r) => new Big(r.net),
 		vat: (r) => new Big(r.vat),
 		gross: (r) => new Big(r.gross)
@@ -168,8 +187,8 @@
 			</Button>
 		</div>
 		<Tabs.Content value="receipts" class="mt-2">
-			{#if error}<p role="alert">{error}</p>
-			{:else if book}
+			{#if error || invoiceError}<p role="alert">{error || invoiceError}</p>
+			{:else if book && invoices}
 				<div class="min-w-0 rounded-lg border">
 					<Table.Root>
 						<Table.Header>
@@ -218,6 +237,7 @@
 													>
 														{row.customer}
 													</Button>
+												{:else if key === 'reference'}{reference(row) || '—'}
 												{:else}{valueOfReceipt(row, key)}{/if}
 											</Table.Cell>
 										{/if}
@@ -256,6 +276,7 @@
 {:else if opened}
 	<ReceiptDetail
 		row={opened}
+		invoice={invoices?.get(opened.id)}
 		onedit={() => (editing = true)}
 		onclose={() => (opened = undefined)}
 	/>
