@@ -75,7 +75,7 @@ Every screen follows the same rules, so what is learnt on one works on the other
   are edited where they are. The table's last row adds one: it turns into the new row, whose first field takes the
   focus, and comes back under it. A new row stays apart, with its required fields marked, until it is confirmed or
   cancelled; removing a row asks first.
-- **Files.** Adding or changing an Atelier file opens the library picker, which also imports a new file. A 3D
+- **Files.** Adding or changing a file on an Atelier item opens the library picker, which also imports a new file. A 3D
   model shows as a card with the picture saved in its file. Clicking its picture opens the model in 3D, to rotate,
   zoom and pan. The card's actions download it or detach it. A block of files has its action at the right of its
   title: « Ajouter un fichier », or « Remplacer » once its single file is set.
@@ -367,20 +367,20 @@ its own page under it.
 
 « Fichiers » opens **Bibliothèque de fichiers** from the main navigation, outside Atelier and directly above
 « Paramètres ». A file's contents are fixed at import. Changing a file on an Atelier item links a different
-library file. Detaching an Atelier file or deleting the item that uses it leaves the file in the library.
+library file. Detaching a file or deleting the item that uses it leaves the file in the library.
 
 ### Library
 
 - The table shows each file's thumbnail, full name with its extension, type, date added, size and number of entities
   using the file. The thumbnail shows the image or model preview when available, otherwise an icon.
   The total size below the list includes each upload, even when two files have the same contents.
-- Search matches the file name. The type filter uses the file's library type. The domain filter starts with
-  Atelier selected and Finance unchecked. Selecting Finance includes financial originals and replacements in
-  search. « Non utilisés » shows files with zero uses. « Doublons » shows every file whose contents match another
+- Search matches the file name. The type filter uses the file's library type. « Afficher aussi les fichiers protégés »
+  starts unchecked and includes protected files when checked. « Non utilisés » shows files with zero uses.
+  « Doublons » shows every file whose contents match another
   file, even if the names differ. The filters can be combined. The result count reflects the filters.
 - Clicking a row opens the file's page, under the library in the breadcrumb. It shows the preview and the date
-  added and size, and edits the name and the type in place. For an Atelier file, a paginated table lists each
-  piece version, product version or variant using it and what it uses it as, such as a product's 3D model.
+  added and size, and edits the name and the type in place. A paginated table lists each entity using it and what
+  it uses it as, such as a product's 3D model.
 - « Importer un fichier » opens the computer's file picker and adds the chosen file to the library. Its type is
   « Modèle 3D », « Image » or « Fichier », from its format here and from the field it is imported for in the
   picker, and can be changed on its page. Reimporting the same contents creates another library entry.
@@ -395,16 +395,16 @@ library file. Detaching an Atelier file or deleting the item that uses it leaves
   type filter and « Importer un fichier » sit above it, on the right. Clicking a row checks it and « Sélectionner »
   links what is checked: one file for a model or a photo, any number for a product's files. An imported file shows
   first in the table, checked. A picked file keeps its type.
-- Atelier pickers show only Atelier files with content compatible with the field, regardless of the library's
-  domain filter. A printed piece version takes 3MF, an assembled product model takes 3MF, STEP, STP or STL, and a
+- Pickers always exclude protected files and show only files with content compatible with the field. A printed
+  piece version takes 3MF, an assembled product model takes 3MF, STEP, STP or STL, and a
   variant photo takes an image. Attachments accept any format.
 - In the picker, only the table scrolls. The title, search, type filter, import and actions stay visible.
 
 ### Deleting files
 
-- Delete one Atelier file at a time from its row. Confirmation names the file and lists each entity losing a
+- Delete one unprotected file at a time from its row. Confirmation names the file and lists each entity losing a
   link, with what it used the file as. Confirming removes the file and its links. All other data on the listed
-  entities stays as it was. An Atelier file can still be deleted from the list when its content is missing,
+  entities stays as it was. An unprotected file can still be deleted from the list when its content is missing,
   including after an interrupted deletion.
 - For current and earlier financial documents, a lock replaces the delete action. Its tooltip explains that
   the file is kept with the record. The server refuses deletion of these files before touching stored content,
