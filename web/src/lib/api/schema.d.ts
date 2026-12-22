@@ -233,7 +233,7 @@ export interface paths {
 		get: operations['get_file'];
 		put?: never;
 		post?: never;
-		/** Deletes a library file and detaches it from every entity using it. */
+		/** Deletes a file and removes it from the records that use it. */
 		delete: operations['delete_file'];
 		options?: never;
 		head?: never;
@@ -1631,6 +1631,7 @@ export interface components {
 			| 'replacement_duplicates'
 			| 'conflict_retry'
 			| 'file_too_large'
+			| 'protected_file'
 			| 'cross_origin_request';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
@@ -1741,6 +1742,8 @@ export interface components {
 			file_type: components['schemas']['FileType'];
 			/** @description Its library and download name. */
 			name: components['schemas']['FileName'];
+			/** @description A protected file cannot be deleted or selected for a new use. */
+			protected: boolean;
 			/** @description The size of its content. */
 			size: components['schemas']['DataSize'];
 		} & {
@@ -4008,7 +4011,7 @@ export interface operations {
 	list_files: {
 		parameters: {
 			query?: {
-				/** @description Limits the listing to available files whose format fits this field. */
+				/** @description Only files that can be used in this field. */
 				field?: components['schemas']['FileField'];
 			};
 			header?: never;
@@ -4163,6 +4166,15 @@ export interface operations {
 			};
 			/** @description No file has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description This file is protected */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

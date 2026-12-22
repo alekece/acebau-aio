@@ -1109,7 +1109,7 @@
           {
             "name": "field",
             "in": "query",
-            "description": "Limits the listing to available files whose format fits this field.",
+            "description": "Only files that can be used in this field.",
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/FileField"
@@ -1283,7 +1283,7 @@
         "tags": [
           "files"
         ],
-        "summary": "Deletes a library file and detaches it from every entity using it.",
+        "summary": "Deletes a file and removes it from the records that use it.",
         "operationId": "delete_file",
         "parameters": [
           {
@@ -1302,6 +1302,16 @@
           },
           "404": {
             "description": "No file has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "This file is protected",
             "content": {
               "application/json": {
                 "schema": {
@@ -8786,6 +8796,13 @@
           },
           {
             "type": "string",
+            "description": "The file is protected and cannot be deleted.",
+            "enum": [
+              "protected_file"
+            ]
+          },
+          {
+            "type": "string",
             "description": "The browser says a page of another origin sent this request, and the API refuses such requests when they\nchange data.\n",
             "enum": [
               "cross_origin_request"
@@ -9108,6 +9125,7 @@
             "type": "object",
             "description": "A file, such as a piece's 3MF model, as last received.",
             "required": [
+              "protected",
               "name",
               "file_type",
               "size",
@@ -9132,6 +9150,10 @@
               "name": {
                 "$ref": "#/components/schemas/FileName",
                 "description": "Its library and download name."
+              },
+              "protected": {
+                "type": "boolean",
+                "description": "A protected file cannot be deleted or selected for a new use."
               },
               "size": {
                 "$ref": "#/components/schemas/DataSize",

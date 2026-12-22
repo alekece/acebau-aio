@@ -76,6 +76,9 @@ impl FileField {
 #[cfg_attr(feature = "serde", patch(attribute(serde(deny_unknown_fields))))]
 #[cfg_attr(feature = "utoipa", patch(attribute(derive(utoipa::ToSchema))))]
 pub struct File {
+    /// A protected file cannot be deleted or selected for a new use.
+    #[patch(skip)]
+    pub protected: bool,
     /// Its library and download name.
     #[patch(attribute(cfg_attr(
         feature = "serde",
@@ -147,7 +150,7 @@ impl<C: Connection> Repository<File> for C {
         let file = new.clone().validate(&())?;
 
         let record =
-            sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key, file_type, content_hash, extension) VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING *")
+            sqlx::query_as("INSERT INTO files (name, size, added_at, storage_key, file_type, content_hash, extension, protected) VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *")
                 .bind(&file.name)
                 .bind(file.size)
                 .bind(file.added_at)
@@ -155,6 +158,7 @@ impl<C: Connection> Repository<File> for C {
                 .bind(file.file_type)
                 .bind(&file.content_hash)
                 .bind(&file.extension)
+                .bind(file.protected)
                 .fetch_one(self.executor())
                 .await?;
 
@@ -172,7 +176,7 @@ impl<C: Connection> Repository<File> for C {
     }
 
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM files WHERE id = $1")
+        let result = sqlx::query("DELETE FROM files WHERE id = $1 AND NOT protected")
             .bind(id)
             .execute(self.executor())
             .await?;
@@ -186,10 +190,10 @@ impl<C: Connection> Repository<File> for C {
 }
 
 impl<C: Connection> Handle<'_, C, File, AsRepository> {
-    /// Reads a file for a reference, preventing its deletion until the caller's transaction ends.
-    /// Fails with [`Error::ForeignKeyViolation`] when the file does not exist.
+    /// A file available for a new use.
+    /// Fails with [`Error::ForeignKeyViolation`] when the file is missing or protected.
     pub async fn for_reference(mut self, id: FileId) -> Result<File, Error> {
-        sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR KEY SHARE")
+        sqlx::query_as("SELECT * FROM files WHERE id = $1 AND NOT protected FOR KEY SHARE")
             .bind(id)
             .fetch_optional(self.executor())
             .await?
@@ -227,6 +231,7 @@ mod tests {
     async fn follows_the_repository_contract(pool: PgPool) {
         let files = ["tmp", "base", "arm"].map(|label| {
             let file = File {
+                protected: false,
                 name: FileName::new(label).unwrap(),
                 file_type: FileType::File,
                 extension: None,

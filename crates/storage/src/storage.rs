@@ -16,6 +16,7 @@ pub struct Storage {
 #[derive(Debug)]
 pub struct Upload {
     size: u64,
+    header: Vec<u8>,
     hash: Sha256,
     content: NamedTempFile,
     writer: tokio::fs::File,
@@ -42,6 +43,7 @@ impl Storage {
 
         Ok(Upload {
             size: 0,
+            header: Vec::new(),
             hash: Sha256::new(),
             content,
             writer: tokio::fs::File::from_std(writer),
@@ -102,10 +104,17 @@ impl Upload {
     /// Appends `chunk` to the content received so far. Fails with [`Error::Io`] when it cannot be written.
     pub async fn write(&mut self, chunk: &[u8]) -> Result<(), Error> {
         self.writer.write_all(chunk).await?;
+        self.header
+            .extend_from_slice(&chunk[..chunk.len().min(8 - self.header.len())]);
         self.hash.update(chunk);
         self.size += chunk.len() as u64;
 
         Ok(())
+    }
+
+    /// The first eight bytes received, or the whole upload if shorter.
+    pub fn header(&self) -> &[u8] {
+        &self.header
     }
 
     /// The digest of the bytes received so far.
@@ -142,6 +151,8 @@ mod tests {
         let mut upload = storage.upload().unwrap();
         upload.write(b"PK\x03\x04").await.unwrap();
         upload.write(b"\xff3D").await.unwrap();
+        assert_eq!(upload.header(), b"PK\x03\x04\xff3D");
+
         let key = StorageKey::generate();
         storage.keep(upload, &key).await.unwrap();
         let other_key = StorageKey::generate();

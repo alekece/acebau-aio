@@ -23,6 +23,7 @@ const messages: Record<ErrorCode, () => string> = {
 	not_found: m.error_not_found,
 	method_not_allowed: m.error_method_not_allowed,
 	unavailable: m.error_unavailable,
+	protected_file: m.error_protected_file,
 	file_too_large: m.error_file_too_large,
 	cross_origin_request: m.error_cross_origin_request
 };
