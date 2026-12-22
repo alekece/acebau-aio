@@ -18,14 +18,13 @@
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
-	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import StateSelect from '#lib/components/StateSelect.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import Section from '#lib/components/Section.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
@@ -726,8 +725,7 @@
 	<title>{shown?.variant.sku ?? ''} · {m.app_name()}</title>
 </svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+<PageHeader {autosave}>
 	<Breadcrumb.Root>
 		<Breadcrumb.List>
 			<Breadcrumb.Item>
@@ -747,8 +745,7 @@
 			{/if}
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
-	<SaveStatus {autosave} />
-</header>
+</PageHeader>
 
 {#if loadError}
 	<div class="p-6">
@@ -800,11 +797,6 @@
 					</Button>
 				{/if}
 			</div>
-			{#if autosave.status === 'failed'}
-				<p class="text-sm text-destructive">
-					{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
-				</p>
-			{/if}
 		</div>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked. -->

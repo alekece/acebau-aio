@@ -35,7 +35,6 @@
 	import UrlInput from '#lib/components/UrlInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
-	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
@@ -44,7 +43,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
@@ -1168,8 +1167,7 @@
 	<title>{title} · {m.app_name()}</title>
 </svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+<PageHeader autosave={shownAutosave}>
 	<Breadcrumb.Root>
 		<Breadcrumb.List>
 			<Breadcrumb.Item>
@@ -1187,8 +1185,7 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
-	<SaveStatus autosave={shownAutosave} />
-</header>
+</PageHeader>
 
 <div class="flex flex-col gap-6 p-4 sm:p-6">
 	<div class="flex flex-col gap-1">
@@ -1211,11 +1208,7 @@
 				/>
 			{/if}
 		</div>
-		{#if shownAutosave.status === 'failed'}
-			<p class="text-sm text-destructive">
-				{shownAutosave.error ? ApiError.message(shownAutosave.error) : m.autosave_failed_hint()}
-			</p>
-		{:else if loadError}
+		{#if loadError}
 			<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
 		{/if}
 	</div>

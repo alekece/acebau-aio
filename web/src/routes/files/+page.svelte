@@ -17,7 +17,7 @@
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import {
 		deleteFile,
@@ -157,10 +157,9 @@
 
 <svelte:head><title>{m.file_library_title()} · {m.app_name()}</title></svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+<PageHeader>
 	<h1 class="text-sm font-medium">{m.file_library_title()}</h1>
-</header>
+</PageHeader>
 
 <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
 	<div class="flex flex-wrap items-center gap-2">

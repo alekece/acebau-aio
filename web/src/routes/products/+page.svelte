@@ -27,7 +27,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import type { Deletion } from '#lib/deletion.js';
 	import FigureValue from './FigureValue.svelte';
@@ -218,10 +218,9 @@
 	<title>{m.products_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+<PageHeader>
 	<h1 class="text-sm font-medium">{m.products_title()}</h1>
-</header>
+</PageHeader>
 
 <div class="flex flex-col gap-4 p-4 md:p-6">
 	<div class="flex flex-wrap items-center gap-2">

@@ -17,7 +17,6 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
-	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import ShownValue from '#lib/components/ShownValue.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -26,7 +25,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import {
 		FILE_TYPES,
@@ -156,8 +155,7 @@
 
 <svelte:head><title>{title || m.file_library_title()} · {m.app_name()}</title></svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+<PageHeader {autosave}>
 	<Breadcrumb.Root>
 		<Breadcrumb.List>
 			<Breadcrumb.Item>
@@ -169,18 +167,12 @@
 			{/if}
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
-	<SaveStatus {autosave} />
-</header>
+</PageHeader>
 
 <div class="flex flex-col gap-6 p-4 sm:p-6">
 	{#if file}
 		<div class="flex flex-col gap-1">
 			<h1 class="text-xl font-semibold tracking-tight break-all">{title}</h1>
-			{#if autosave.status === 'failed'}
-				<p class="text-sm text-destructive">
-					{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
-				</p>
-			{/if}
 		</div>
 		<div class="grid gap-6 lg:grid-cols-2">
 			<Section title={m.section_information()} padded>

@@ -22,7 +22,6 @@
 	import IconButton from '#lib/components/IconButton.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
-	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import { TableView } from '#lib/table-view.svelte.js';
@@ -518,19 +517,17 @@
 	<title>{m.settings_title()} · {m.app_name()}</title>
 </svelte:head>
 
-<TabbedHeader title={m.settings_title()} href={resolve('/settings')} {tab}>
-	<SaveStatus {autosave} />
-</TabbedHeader>
+<TabbedHeader
+	title={m.settings_title()}
+	href={resolve('/settings')}
+	{tab}
+	{autosave}
+	saveError={tab.current === 'products' && autosave.error instanceof ApiError && autosave.error.code
+		? ApiError.message(autosave.error)
+		: m.autosave_failed_hint()}
+/>
 
 <div class="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
-	{#if autosave.status === 'failed'}
-		<p class="text-sm text-destructive">
-			{tab.current === 'products' && autosave.error instanceof ApiError && autosave.error.code
-				? ApiError.message(autosave.error)
-				: m.autosave_failed_hint()}
-		</p>
-	{/if}
-
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
 		<Tabs.List>
 			<Tabs.Trigger value="referentials">{m.settings_tab_referentials()}</Tabs.Trigger>
