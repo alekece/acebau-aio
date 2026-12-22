@@ -1,0 +1,243 @@
+//! Collections, their corrections and the receipts book.
+
+use acebau_unit::{Exact, Price};
+use sqlx::{
+    AssertSqlSafe, FromRow, Postgres,
+    postgres::{PgArguments, PgRow},
+    query::QueryAs,
+};
+use time::Date;
+
+use crate::{
+    Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
+    SqlCompat,
+    handle::AsRepository,
+    types::{NonBlank, NonNegative, Positive},
+};
+
+type ReceiptPage = Page<Record<Receipt>>;
+
+/// The identifier of a collection, unchanged by corrections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ReceiptId(pub i64);
+
+/// Money received from a customer. The gross amount must equal net plus VAT.
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Receipt {
+    pub collection_date: Date,
+    pub issue_date: Option<Date>,
+    pub vat_date: Option<Date>,
+    pub customer: NonBlank,
+    pub reference: Option<NonBlank>,
+    pub origin: NonBlank,
+    pub nature: NonBlank,
+    pub activity: NonBlank,
+    pub payment_method: NonBlank,
+    pub net: NonNegative<Price>,
+    pub vat: NonNegative<Price>,
+    pub gross: Positive<Price>,
+}
+
+impl Identity for Receipt {
+    type Id = ReceiptId;
+    const TABLE: &'static str = "receipts";
+    const ORDER_BY: &'static str = "collection_date DESC, id DESC";
+}
+
+/// A full replacement of the collection's values and the reason for changing them.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ReceiptCorrection {
+    pub reason: NonBlank,
+    pub receipt: Receipt,
+}
+
+/// A collection as recorded on a given date. Only the original has no reason.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ReceiptEntry {
+    pub recorded_on: Date,
+    pub reason: Option<NonBlank>,
+    #[sqlx(flatten)]
+    pub receipt: Receipt,
+}
+
+/// Limits on the current values of collections, across all years by default.
+#[derive(Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
+pub struct ReceiptFilter {
+    /// Earliest collection date, inclusive.
+    pub from: Option<Date>,
+    /// Latest collection date, inclusive.
+    pub to: Option<Date>,
+    pub activity: Option<NonBlank>,
+    pub payment_method: Option<NonBlank>,
+    pub origin: Option<NonBlank>,
+    pub nature: Option<NonBlank>,
+    /// Literal text in the customer, reference, origin or nature, ignoring case.
+    pub search: Option<String>,
+}
+
+impl ReceiptFilter {
+    const SELECTION: &'static str = "FROM receipts
+        WHERE ($1::date IS NULL OR collection_date >= $1)
+          AND ($2::date IS NULL OR collection_date <= $2)
+          AND ($3::text IS NULL OR activity = $3)
+          AND ($4::text IS NULL OR payment_method = $4)
+          AND ($5::text IS NULL OR origin = $5)
+          AND ($6::text IS NULL OR nature = $6)
+          AND ($7::text IS NULL OR strpos(lower(customer), lower($7)) > 0
+              OR strpos(lower(reference), lower($7)) > 0 OR strpos(lower(origin), lower($7)) > 0
+              OR strpos(lower(nature), lower($7)) > 0)";
+
+    fn records(&self, limit: Option<i64>, offset: usize) -> QueryAs<'_, Postgres, Record<Receipt>, PgArguments> {
+        self.query("*", &format!("ORDER BY {} LIMIT $8 OFFSET $9", Receipt::ORDER_BY))
+            .bind(limit)
+            .bind(offset.to_sql())
+    }
+
+    fn query<'a, T>(&'a self, columns: &'static str, order: &str) -> QueryAs<'a, Postgres, T, PgArguments>
+    where
+        T: for<'r> FromRow<'r, PgRow>,
+    {
+        sqlx::query_as(AssertSqlSafe(format!("SELECT {columns} {} {order}", Self::SELECTION)))
+            .bind(self.from)
+            .bind(self.to)
+            .bind(&self.activity)
+            .bind(&self.payment_method)
+            .bind(&self.origin)
+            .bind(&self.nature)
+            .bind(&self.search)
+    }
+}
+
+/// Exact decimal amounts in euros across the whole selection, zero when empty.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ReceiptTotals {
+    pub net: String,
+    pub vat: String,
+    pub gross: String,
+}
+
+/// A page of the book, newest collections first, and totals across all its pages.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ReceiptBook {
+    pub page: ReceiptPage,
+    pub totals: ReceiptTotals,
+}
+
+impl<C: Connection> ReadOnlyRepository<Receipt> for C {
+    type Filter = ReceiptFilter;
+
+    async fn find(&mut self, filter: ReceiptFilter) -> Result<Vec<Record<Receipt>>, Error> {
+        Ok(filter.records(None, 0).fetch_all(self.executor()).await?)
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
+    /// Records a collection. Fails with [Error::InvalidValue] when the amounts do not balance.
+    pub async fn collect(mut self, receipt: &Receipt) -> Result<Record<Receipt>, Error> {
+        self.append(receipt, None).await
+    }
+
+    /// Preserves the old values and records the corrected collection. Fails with [Error::NotFound]
+    /// for an unknown collection or [Error::InvalidValue] when the amounts do not balance.
+    pub async fn correct(mut self, id: ReceiptId, correction: &ReceiptCorrection) -> Result<Record<Receipt>, Error> {
+        self.append(&correction.receipt, Some((id, &correction.reason))).await
+    }
+
+    async fn append(
+        &mut self,
+        receipt: &Receipt,
+        correction: Option<(ReceiptId, &NonBlank)>,
+    ) -> Result<Record<Receipt>, Error> {
+        if Exact::from(*receipt.net) + Exact::from(*receipt.vat) != Exact::from(*receipt.gross) {
+            return Err(Error::InvalidValue("gross must equal net plus VAT".into()));
+        }
+
+        let (original, reason) = correction.unzip();
+
+        let record = sqlx::query_as(
+            "INSERT INTO receipt_entries
+            (original_id, reason, collection_date, issue_date, vat_date, customer, reference, origin, nature,
+             activity, payment_method, net, vat, gross)
+            SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
+            WHERE $1::bigint IS NULL OR EXISTS (SELECT FROM receipt_entries WHERE initial_id = $1)
+            RETURNING *",
+        )
+        .bind(original)
+        .bind(reason)
+        .bind(receipt.collection_date)
+        .bind(receipt.issue_date)
+        .bind(receipt.vat_date)
+        .bind(&receipt.customer)
+        .bind(&receipt.reference)
+        .bind(&receipt.origin)
+        .bind(&receipt.nature)
+        .bind(&receipt.activity)
+        .bind(&receipt.payment_method)
+        .bind(receipt.net)
+        .bind(receipt.vat)
+        .bind(receipt.gross)
+        .fetch_optional(self.executor())
+        .await?;
+
+        record.ok_or(Error::NotFound)
+    }
+
+    /// The original followed by every correction in recording order. Fails with [Error::NotFound]
+    /// for an unknown collection.
+    pub async fn history(mut self, id: ReceiptId) -> Result<Vec<ReceiptEntry>, Error> {
+        let entries = sqlx::query_as("SELECT * FROM receipt_entries WHERE id = $1 ORDER BY entry_id")
+            .bind(id)
+            .fetch_all(self.executor())
+            .await?;
+
+        if entries.is_empty() {
+            return Err(Error::NotFound);
+        }
+
+        Ok(entries)
+    }
+
+    /// Reads the selected page and totals together. Fails with [Error::IsolationLevel] inside a
+    /// transaction weaker than repeatable read.
+    pub async fn book(mut self, filter: ReceiptFilter, page: PageQuery) -> Result<ReceiptBook, Error> {
+        let (limit, offset) = match page {
+            PageQuery::All => (None, 0),
+            PageQuery::Page { limit, offset } => (Some(limit.get().to_sql()), offset),
+        };
+
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        let (count, net, vat, gross) = filter
+            .query(
+                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
+                 coalesce(sum(gross),0)::text",
+                "",
+            )
+            .fetch_one(transaction.executor())
+            .await?;
+
+        let records = filter.records(limit, offset).fetch_all(transaction.executor()).await?;
+
+        transaction.commit().await?;
+
+        Ok(ReceiptBook {
+            page: Page::new(records, offset, usize::from_sql(count)?),
+            totals: ReceiptTotals { net, vat, gross },
+        })
+    }
+}

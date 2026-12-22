@@ -1191,6 +1191,75 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/receipts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists collections by descending collection date with totals over the whole selection. */
+		get: operations['list_receipts'];
+		put?: never;
+		/** Records money received without creating an invoice or an outstanding balance. */
+		post: operations['create_receipt'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/receipts/{receipt_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the current values of a collection. */
+		get: operations['get_receipt'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/receipts/{receipt_id}/corrections': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records a dated correction with all replacement values and a reason. */
+		post: operations['correct_receipt'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/receipts/{receipt_id}/history': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the original collection followed by each correction in recording order. */
+		get: operations['receipt_history'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/referentials': {
 		parameters: {
 			query?: never;
@@ -2230,6 +2299,12 @@ export interface components {
 		Positive_Power: string;
 		/**
 		 * Format: decimal
+		 * @description An exact decimal number, in €.
+		 * @example 0.5
+		 */
+		Positive_Price: string;
+		/**
+		 * Format: decimal
 		 * @description An exact decimal number, without unit.
 		 * @example 0.5
 		 */
@@ -2604,6 +2679,78 @@ export interface components {
 		 * @description A quality rating from 1 to 5 stars.
 		 */
 		Rating: number;
+		/** @description Money received from a customer. The gross amount must equal net plus VAT. */
+		Receipt: {
+			activity: components['schemas']['NonBlank'];
+			/** Format: date */
+			collection_date: string;
+			customer: components['schemas']['NonBlank'];
+			gross: components['schemas']['Positive_Price'];
+			/** Format: date */
+			issue_date?: string | null;
+			nature: components['schemas']['NonBlank'];
+			net: components['schemas']['NonNegative_Price'];
+			origin: components['schemas']['NonBlank'];
+			payment_method: components['schemas']['NonBlank'];
+			reference?: components['schemas']['NonBlank'] | null;
+			vat: components['schemas']['NonNegative_Price'];
+			/** Format: date */
+			vat_date?: string | null;
+		};
+		/** @description A page of the book, newest collections first, and totals across all its pages. */
+		ReceiptBook: {
+			page: components['schemas']['ReceiptRecordPage'];
+			totals: components['schemas']['ReceiptTotals'];
+		};
+		/** @description A full replacement of the collection's values and the reason for changing them. */
+		ReceiptCorrection: {
+			reason: components['schemas']['NonBlank'];
+			receipt: components['schemas']['Receipt'];
+		};
+		/** @description A collection as recorded on a given date. Only the original has no reason. */
+		ReceiptEntry: {
+			reason?: components['schemas']['NonBlank'] | null;
+			receipt: components['schemas']['Receipt'];
+			/** Format: date */
+			recorded_on: string;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a collection, unchanged by corrections.
+		 */
+		ReceiptId: number;
+		ReceiptRecord: {
+			activity: components['schemas']['NonBlank'];
+			/** Format: date */
+			collection_date: string;
+			customer: components['schemas']['NonBlank'];
+			gross: components['schemas']['Positive_Price'];
+			/** Format: date */
+			issue_date?: string | null;
+			nature: components['schemas']['NonBlank'];
+			net: components['schemas']['NonNegative_Price'];
+			origin: components['schemas']['NonBlank'];
+			payment_method: components['schemas']['NonBlank'];
+			reference?: components['schemas']['NonBlank'] | null;
+			vat: components['schemas']['NonNegative_Price'];
+			/** Format: date */
+			vat_date?: string | null;
+		} & {
+			id: components['schemas']['ReceiptId'];
+		};
+		ReceiptRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['ReceiptRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
+		/** @description Exact decimal amounts in euros across the whole selection, zero when empty. */
+		ReceiptTotals: {
+			gross: string;
+			net: string;
+			vat: string;
+		};
 		/** @description What a proposed recipe element would cost, without adding it to a recipe. */
 		RecipeCostPreview:
 			| {
@@ -7958,6 +8105,237 @@ export interface operations {
 			};
 			/** @description The variant's values make no SKU, since an option of the version lacks its value */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_receipts: {
+		parameters: {
+			query?: {
+				/** @description Earliest collection date, inclusive. */
+				from?: string;
+				/** @description Latest collection date, inclusive. */
+				to?: string;
+				activity?: components['schemas']['NonBlank'];
+				payment_method?: components['schemas']['NonBlank'];
+				origin?: components['schemas']['NonBlank'];
+				nature?: components['schemas']['NonBlank'];
+				/** @description Literal text in the customer, reference, origin or nature, ignoring case. */
+				search?: string;
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The selected receipts and their totals */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceiptBook'];
+				};
+			};
+			/** @description A query parameter is malformed or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_receipt: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Receipt'];
+			};
+		};
+		responses: {
+			/** @description The collection */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceiptRecord'];
+				};
+			};
+			/** @description The body is malformed or amounts do not balance */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_receipt: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The collection's identifier */
+				receipt_id: components['schemas']['ReceiptId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The current collection */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceiptRecord'];
+				};
+			};
+			/** @description No collection has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	correct_receipt: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The collection's identifier */
+				receipt_id: components['schemas']['ReceiptId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['ReceiptCorrection'];
+			};
+		};
+		responses: {
+			/** @description The corrected collection */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceiptRecord'];
+				};
+			};
+			/** @description No collection has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, the reason is blank or amounts do not balance */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	receipt_history: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The collection's identifier */
+				receipt_id: components['schemas']['ReceiptId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The original and all corrections */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceiptEntry'][];
+				};
+			};
+			/** @description No collection has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
