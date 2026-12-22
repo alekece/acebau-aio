@@ -1,11 +1,12 @@
 <script lang="ts">
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
+	import Settings2Icon from '@lucide/svelte/icons/settings-2';
 	import LayersIcon from '@lucide/svelte/icons/layers';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import FileUpIcon from '@lucide/svelte/icons/file-up';
 	import BoxIcon from '@lucide/svelte/icons/box';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
@@ -13,7 +14,7 @@
 	import { page } from '$app/state';
 	import { ApiError } from '#lib/api/errors.js';
 	import { api } from '#lib/api/client.js';
-	import { fileSize } from '#lib/format.js';
+
 	import FigureValue from '../FigureValue.svelte';
 	import ProductFigures from '../ProductFigures.svelte';
 	import MarginCells from '../MarginCells.svelte';
@@ -54,7 +55,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
-	import { editableRow, requiredCell } from '#lib/editable-row.js';
+	import { editableRow } from '#lib/editable-row.js';
 	import type { Deletion } from '#lib/deletion.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -62,7 +63,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { fileContent, readFile, type StoredFile } from '../../components/pieces.js';
-	import { fileTypeLabel, type LibraryEntry } from '#lib/files.js';
+	import { formatFileSize, fileTypeLabel, type LibraryEntry } from '#lib/files.js';
 	import type { Environment } from '../../machines/machines.js';
 	import { addEntry, addReferential } from '../../settings/referentials.js';
 	import ProductFields from '../ProductFields.svelte';
@@ -90,6 +91,7 @@
 		productForm,
 		priceKey,
 		productName,
+		publicPriceIncludingVat,
 		readVersionFigures,
 		marginTarget,
 		removeVersionFile,
@@ -185,11 +187,47 @@
 			sku: (variant) => variant.sku,
 			options: (variant) => optionsOf(variant),
 			state: (variant) => variantStates[variant.archived ? 'archived' : 'active'].label(),
-			price: (variant) => priceKey(figuresOf(variant)?.price)
+			price: (variant) => priceKey(figuresOf(variant)?.price),
+			ttc: { key: (variant) => priceKey(figuresOf(variant)?.price), text: () => '' },
+			cost: {
+				key: (variant) => priceKey(figuresOf(variant)?.manufacturing_cost?.total),
+				text: () => ''
+			},
+			direct: {
+				key: (variant) => priceKey(figuresOf(variant)?.direct_margin?.rate),
+				text: () => ''
+			},
+			reseller: {
+				key: (variant) => priceKey(figuresOf(variant)?.reseller_margin?.rate),
+				text: () => ''
+			}
 		},
 		'table',
 		(variant) => Number(variant.archived)
 	);
+
+	let variantsOpen = $state(true);
+	let highlighted = $state<number[]>([]);
+	const showVat = $derived(variantView.sort?.column === 'ttc');
+
+	function sortVariants(metric: string) {
+		variantsOpen = true;
+		variantView.sort =
+			variantView.sort?.column === metric ? null : { column: metric, descending: false };
+		variantView.page = 1;
+	}
+
+	async function locateVariant(id: number) {
+		const index = variantView.matching.findIndex((item) => item.id === id);
+		if (index < 0) {
+			toast.info(m.variant_hidden());
+			return;
+		}
+		variantsOpen = true;
+		variantView.page = Math.floor(index / variantView.perPage) + 1;
+		await tick();
+		document.querySelector<HTMLAnchorElement>(`#variant-${id} a`)?.focus();
+	}
 
 	// The title shows the saved name: it changes once the field is left, not at each key.
 	let title = $state('');
@@ -903,10 +941,10 @@
 	</div>
 {:else if shown && shown.current}
 	{@const current = shown.current}
-	<div class="flex flex-col gap-8 p-6">
+	<div class="flex flex-col gap-6 p-4 sm:p-6">
 		<div class="flex flex-col gap-1">
-			<div class="flex items-center gap-2">
-				<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+			<div class="flex flex-wrap items-center gap-2">
+				<h1 class="text-xl font-semibold tracking-tight wrap-anywhere">{title}</h1>
 				<VersionSelect
 					versions={shown.versions.map((item) => item.number)}
 					last={shown.record.last_version_number ?? current.number}
@@ -924,13 +962,20 @@
 		</div>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
-		{#if shown.figures}<ProductFigures figures={shown.figures} />{/if}
+		{#if shown.figures}<ProductFigures
+				figures={shown.figures}
+				variants={shown.variants}
+				bind:highlighted
+				locate={locateVariant}
+				sort={sortVariants}
+				sorted={variantView.sort?.column}
+			/>{/if}
 		<form
-			class="flex flex-col gap-8"
+			class="flex flex-col gap-6"
 			onchange={fieldLeft}
 			onsubmit={(event) => event.preventDefault()}
 		>
-			<Section collapsible title={m.product_variants()}>
+			<Section collapsible bind:open={variantsOpen} title={m.product_variants()}>
 				{#snippet actions()}
 					<SearchInput bind:value={variantView.search} />
 					<Button variant="outline" onclick={() => startVariant()}>
@@ -940,26 +985,31 @@
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<Table.Head class="w-14">
-								<span class="sr-only">{m.variant_photo()}</span>
-							</Table.Head>
 							<SortableHead view={variantView} column="sku" label={m.variant_sku()} />
 							<SortableHead view={variantView} column="options" label={m.product_options()} />
 							<SortableHead view={variantView} column="state" label={m.state()} />
 							<SortableHead
 								view={variantView}
-								column="price"
-								label={m.product_price()}
+								column={showVat ? 'ttc' : 'price'}
+								label={showVat ? m.product_price_including_vat() : m.product_price()}
 								class="w-28"
 								end
 							/>
-							<Table.Head class="text-right">{m.figure_cost()}</Table.Head>
-							<Table.Head class="text-right" hint={marginTarget('direct')}>
-								{m.variant_margin_direct()}
-							</Table.Head>
-							<Table.Head class="text-right" hint={marginTarget('reseller')}>
-								{m.variant_margin_reseller()}
-							</Table.Head>
+							<SortableHead view={variantView} column="cost" label={m.figure_cost()} end />
+							<SortableHead
+								view={variantView}
+								column="direct"
+								label={m.variant_margin_direct()}
+								hint={marginTarget('direct')}
+								end
+							/>
+							<SortableHead
+								view={variantView}
+								column="reseller"
+								label={m.variant_margin_reseller()}
+								hint={marginTarget('reseller')}
+								end
+							/>
 							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 						</Table.Row>
 					</Table.Header>
@@ -967,16 +1017,20 @@
 						{#each variantView.rows as variant (variant.id)}
 							{@const figures = figuresOf(variant)}
 							<Table.Row
+								id={`variant-${variant.id}`}
+								data-state={highlighted.includes(variant.id) ? 'selected' : undefined}
+								onpointerenter={() => (highlighted = [variant.id])}
+								onpointerleave={() => (highlighted = [])}
+								onfocusin={() => (highlighted = [variant.id])}
+								onfocusout={() => (highlighted = [])}
 								class={variant.archived
 									? 'cursor-pointer bg-muted/40 text-muted-foreground'
 									: 'cursor-pointer'}
 								onclick={(event: MouseEvent) => isRowClick(event) && openVariant(variant)}
 							>
-								<Table.Cell>
-									<Thumbnail src={photoOf(variant)} alt={variant.sku} />
-								</Table.Cell>
 								<Table.Cell class="font-mono text-xs">
-									<span class="inline-flex items-center gap-1.5">
+									<span class="inline-flex items-center gap-2">
+										<Thumbnail src={photoOf(variant)} alt={variant.sku} />
 										<RowLink href={variantPage(id, variant)}>{variant.sku}</RowLink>
 										{#if figures?.complete === false}<Hint
 												problem
@@ -984,7 +1038,7 @@
 											/>{/if}
 									</span>
 								</Table.Cell>
-								<Table.Cell>{optionsOf(variant)}</Table.Cell>
+								<Table.Cell>{optionsOf(variant) || '—'}</Table.Cell>
 								<Table.Cell>
 									<StateSelect
 										state={variant.archived ? 'archived' : 'active'}
@@ -994,7 +1048,9 @@
 									/>
 								</Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
-									<FigureValue value={figures?.price} />
+									{#if showVat}{publicPriceIncludingVat(figures?.price)}{:else}<FigureValue
+											value={figures?.price}
+										/>{/if}
 								</Table.Cell>
 								<Table.Cell class="text-right">
 									<FigureValue
@@ -1011,30 +1067,17 @@
 								</Table.Cell>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={9} icon={LayersIcon} label={m.product_no_variant()} />
+							<EmptyRow columns={8} icon={LayersIcon} label={m.product_no_variant()} />
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={variantView} />
+				<TablePagination view={variantView} list="variants" />
 			</Section>
 
 			<!-- All but the name, collection and category belongs to the chosen version, the current one. -->
-			<Section title={m.section_price_and_making()} padded>
-				<Field.Group>
-					<ProductFields
-						bind:form
-						categories={names.categories}
-						collections={names.collections}
-						{environments}
-						labourCost={shown.figures?.labour_cost}
-						onchange={save}
-						part="making"
-					/>
-				</Field.Group>
-			</Section>
 			<!-- Cards share the line on a large screen and stack on a small one. -->
-			<div class="grid gap-8 xl:grid-cols-3">
-				<Section title={m.section_information()} padded class="min-w-0 xl:col-span-2">
+			<div class="grid gap-6 xl:grid-cols-3">
+				<Section title={m.section_information_and_making()} padded class="min-w-0 xl:col-span-2">
 					<Field.Group class="flex-1">
 						<ProductFields
 							bind:form
@@ -1043,7 +1086,7 @@
 							{environments}
 							onchange={save}
 							fill
-							part="identity"
+							labourCost={shown.figures?.labour_cost}
 						/>
 					</Field.Group>
 				</Section>
@@ -1051,18 +1094,11 @@
 					{#snippet actions()}
 						<Button variant="outline" onclick={() => (pickingModel = true)}>
 							{#if shown?.model}<FileUpIcon />{m.replace()}{:else}<PlusIcon
-								/>{m.product_file_add()}{/if}
+								/>{m.product_model_add()}{/if}
 						</Button>
 					{/snippet}
 					{#if shown.model}
-						<ModelCard
-							thumbnail={shown.variants[0] && photoOf(shown.variants[0])}
-							file={shown.model.name}
-							size={fileSize(Number(shown.model.size))}
-							added={day.format(new Date(shown.model.added_at))}
-							download={fileContent(shown.model.id)}
-							onpreview={() => (previewing = true)}
-						/>
+						<ModelCard file={shown.model} onpreview={() => (previewing = true)} />
 					{:else}
 						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
 					{/if}
@@ -1073,21 +1109,16 @@
 						onpick={([file]: LibraryEntry[]) => setModel(file.id)}
 					/>
 				</Section>
-				<Section
-					title={m.product_options()}
-					framed={Boolean(options.length || newOption)}
-					class="min-w-0 xl:col-span-2"
-				>
+				<Section title={m.product_options()} class="min-w-0 xl:col-span-2">
 					{#snippet actions()}
 						<Button
 							variant="outline"
-							disabled={newOption !== null}
 							onclick={() => (newOption = { name: '', source: '', values: [] })}
 						>
 							<PlusIcon />{m.option_add()}
 						</Button>
 					{/snippet}
-					{#if options.length || newOption}
+					{#if options.length}
 						<Table.Root>
 							<Table.Header>
 								<Table.Row>
@@ -1095,30 +1126,40 @@
 										{m.option_source()}
 									</Table.Head>
 									<Table.Head class="w-40 min-w-32">
-										<Field.Label
-											for={options.length ? 'option-0-name' : 'option-new-name'}
-											hint={m.option_name_hint()}
-										>
+										<Field.Label for="option-0-name" hint={m.option_name_hint()}>
 											{m.option_name()}
 										</Field.Label>
 									</Table.Head>
 									<Table.Head class="min-w-44">{m.option_values()}</Table.Head>
-									<Table.Head class="w-24 min-w-24">
+									<Table.Head class="w-16">
 										<span class="sr-only">{m.row_actions()}</span>
 									</Table.Head>
 								</Table.Row>
 							</Table.Header>
 							<Table.Body>
 								{#each options as option, row (option)}
-									{@render optionRow(option, `option-${row}`, false)}
+									<Table.Row class={editableRow}>
+										<Table.Cell>{option.source}</Table.Cell>
+										<Table.Cell>
+											<Input
+												id={`option-${row}-name`}
+												aria-label={m.option_name()}
+												bind:value={option.name}
+												onchange={() => saveName(option)}
+											/>
+										</Table.Cell>
+										<Table.Cell>
+											{@render optionValues(option, `option-${row}-values`, false)}
+										</Table.Cell>
+										<Table.Cell>
+											<RowEditActions pending={false} onremove={() => askOptionRemoval(option)} />
+										</Table.Cell>
+									</Table.Row>
 								{/each}
-								{#if newOption}
-									{@render optionRow(newOption, 'option-new', true)}
-								{/if}
 							</Table.Body>
 						</Table.Root>
 					{:else}
-						<p class="text-sm text-muted-foreground">{m.product_no_option()}</p>
+						<EmptyState class="flex-1" icon={Settings2Icon} label={m.product_no_option()} />
 					{/if}
 				</Section>
 				<Section title={m.product_files()} class="min-w-0">
@@ -1156,7 +1197,7 @@
 												>
 													<Badge variant="secondary">{fileTypeLabel(file.file_type)}</Badge>
 													{m.piece_file_details({
-														size: fileSize(Number(file.size)),
+														size: formatFileSize(file.size),
 														date: day.format(new Date(file.added_at))
 													})}
 												</span>
@@ -1192,53 +1233,69 @@
 {/if}
 
 <!-- An option takes its values from its attribute, where their SKU codes are set once for every product. -->
-{#snippet optionRow(option: OptionRow, id: string, pending: boolean)}
-	<Table.Row class={editableRow} data-pending={pending || undefined}>
-		<Table.Cell class={requiredCell(pending)}>
-			<!-- A saved option keeps its attribute. -->
-			{#if pending}
-				<CreatableCombobox
-					id={`${id}-source`}
-					label={m.option_source()}
-					bind:value={() => option.source, (value) => chooseSource(option, value)}
-					options={attributes.map((item) => item.name)}
-					placeholder={m.recipe_choose()}
-					oncreate={createAttribute}
-				/>
-			{:else}
-				<span class="px-1">{option.source}</span>
-			{/if}
-		</Table.Cell>
-		<Table.Cell class={requiredCell(pending)}>
-			<Input
-				id={`${id}-name`}
-				aria-label={m.option_name()}
-				bind:value={option.name}
-				onchange={() => !pending && saveName(option)}
-			/>
-		</Table.Cell>
-		<Table.Cell class={requiredCell(pending)}>
-			<ValuePicker
-				id={`${id}-values`}
-				label={m.option_values()}
-				chosen={option.values}
-				options={attributeNamed(option.source)?.values.map((item) => item.name) ?? []}
-				placeholder={m.recipe_choose()}
-				ontoggle={(value: string, picked: boolean) => toggleValue(option, value, picked, pending)}
-				oncreate={(name: string) => createValue(option.source, name)}
-			/>
-		</Table.Cell>
-		<Table.Cell>
-			<RowEditActions
-				{pending}
-				ready={Boolean(option.name.trim() && option.source && option.values.length)}
-				onconfirm={confirmOption}
-				oncancel={() => (newOption = null)}
-				onremove={() => askOptionRemoval(option)}
-			/>
-		</Table.Cell>
-	</Table.Row>
+{#snippet optionValues(option: OptionRow, id: string, pending: boolean)}
+	<ValuePicker
+		{id}
+		label={m.option_values()}
+		chosen={option.values}
+		options={attributeNamed(option.source)?.values.map((item) => item.name) ?? []}
+		placeholder={m.recipe_choose()}
+		ontoggle={(value: string, picked: boolean) => toggleValue(option, value, picked, pending)}
+		oncreate={(name: string) => createValue(option.source, name)}
+	/>
 {/snippet}
+
+<Dialog.Root open={newOption !== null} onOpenChange={(open) => !open && (newOption = null)}>
+	<Dialog.Content class="sm:max-w-md">
+		<Dialog.Header>
+			<Dialog.Title>{m.option_add()}</Dialog.Title>
+			<Dialog.Description>{m.option_name_hint()}</Dialog.Description>
+		</Dialog.Header>
+		{#if newOption}
+			{@const option = newOption}
+			<Dialog.Body>
+				<Field.Group>
+					<div class="grid gap-4 sm:grid-cols-2">
+						<Field.Field>
+							<Field.Label for="option-new-source" required>{m.option_source()}</Field.Label>
+							<CreatableCombobox
+								id="option-new-source"
+								required
+								bind:value={() => option.source, (value) => chooseSource(option, value)}
+								options={attributes.map((item) => item.name)}
+								placeholder={m.recipe_choose()}
+								oncreate={createAttribute}
+							/>
+						</Field.Field>
+						<Field.Field>
+							<Field.Label for="option-new-name" required>{m.option_name()}</Field.Label>
+							<Input id="option-new-name" required bind:value={option.name} />
+						</Field.Field>
+					</div>
+					{#if option.source}
+						<Field.Field>
+							<Field.Label for="option-new-values" required>{m.option_values()}</Field.Label>
+							{@render optionValues(option, 'option-new-values', true)}
+						</Field.Field>
+					{/if}
+				</Field.Group>
+			</Dialog.Body>
+			<Dialog.Footer>
+				<Dialog.Close>
+					{#snippet child({ props })}
+						<Button variant="outline" {...props}>{m.cancel()}</Button>
+					{/snippet}
+				</Dialog.Close>
+				<Button
+					disabled={!option.name.trim() || !option.source || !option.values.length}
+					onclick={confirmOption}
+				>
+					{m.create()}
+				</Button>
+			</Dialog.Footer>
+		{/if}
+	</Dialog.Content>
+</Dialog.Root>
 
 <Dialog.Root open={creating !== null} onOpenChange={(isOpen) => !isOpen && (creating = null)}>
 	<Dialog.Content class="sm:max-w-md">
@@ -1255,7 +1312,7 @@
 					bind:form={draftVariant}
 					bind:values={draftValues}
 					options={variantChoices}
-					suggestedPrice={suggestion?.status === 'available' ? suggestion.price : undefined}
+					{suggestion}
 					onchange={previewSku}
 				/>
 				<Field.Field>

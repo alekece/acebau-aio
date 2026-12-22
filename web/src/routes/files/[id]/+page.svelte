@@ -1,4 +1,5 @@
 <script lang="ts">
+	import DownloadIcon from '@lucide/svelte/icons/download';
 	import FileIcon from '@lucide/svelte/icons/file';
 	import FileWarningIcon from '@lucide/svelte/icons/file-warning';
 	import LinkIcon from '@lucide/svelte/icons/link-2-off';
@@ -10,6 +11,10 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import EmptyState from '#lib/components/EmptyState.svelte';
+	import ModelCard from '#lib/components/ModelCard.svelte';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import ModelViewer from '#lib/components/ModelViewer.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
@@ -49,6 +54,7 @@
 
 	const id = $derived(Number(page.params.id));
 	let file = $state<FileDetail>();
+	let previewing = $state(false);
 	let uses = $state<FileUse[]>([]);
 	let name = $state('');
 	let fileType = $state<FileType>('file');
@@ -78,6 +84,8 @@
 			const load = ++loads;
 
 			file = undefined;
+			previewing = false;
+			view.search = '';
 			uses = [];
 			loaded = false;
 			loadError = undefined;
@@ -164,7 +172,7 @@
 	<SaveStatus {autosave} />
 </header>
 
-<div class="flex flex-col gap-8 p-6">
+<div class="flex flex-col gap-6 p-4 sm:p-6">
 	{#if file}
 		<div class="flex flex-col gap-1">
 			<h1 class="text-xl font-semibold tracking-tight break-all">{title}</h1>
@@ -174,9 +182,9 @@
 				</p>
 			{/if}
 		</div>
-		<div class="grid gap-8 xl:grid-cols-3">
-			<Section title={m.section_information()} padded class="xl:col-span-2">
-				<div class="grid gap-4 sm:grid-cols-2">
+		<div class="grid gap-6 lg:grid-cols-2">
+			<Section title={m.section_information()} padded>
+				<div class="grid gap-4">
 					<Field.Field>
 						<Field.Label for="file-name" required>{m.file_library_name()}</Field.Label>
 						<Input
@@ -219,22 +227,37 @@
 				</div>
 			</Section>
 			<Section title={m.file_library_preview()}>
+				{#snippet actions()}
+					{#if !model && file && !file.missing_content}
+						<Button variant="outline" href={fileContent(file.id)} download="">
+							<DownloadIcon />{m.download()}
+						</Button>
+					{/if}
+				{/snippet}
 				{#if model}
-					<ModelViewer
-						url={fileContent(file.id)}
-						format={model}
-						label={file.name}
-						class="aspect-video w-full rounded-none"
-					/>
+					<ModelCard {file} library onpreview={() => (previewing = true)} />
+				{:else if !file.missing_content && isImageExtension(file.extension)}
+					<Button
+						variant="ghost"
+						class="relative min-h-60 flex-1 bg-muted/40 p-0 focus-visible:ring-inset"
+						aria-label={m.file_image_expand()}
+						onclick={() => (previewing = true)}
+					>
+						<img
+							src={fileContent(file.id)}
+							alt=""
+							class="absolute inset-0 size-full object-contain"
+						/>
+					</Button>
 				{:else}
-					<div class="grid aspect-video place-items-center bg-muted text-muted-foreground">
+					<div
+						class="grid min-h-60 flex-1 place-items-center rounded-lg bg-muted text-muted-foreground"
+					>
 						{#if file.missing_content}
 							<div class="grid justify-items-center gap-2 px-4 text-center text-sm">
 								<FileWarningIcon class="size-10" />
 								{m.file_library_missing()}
 							</div>
-						{:else if isImageExtension(file.extension)}
-							<img src={fileContent(file.id)} alt="" class="h-full w-full object-contain" />
 						{:else}
 							<FileIcon class="size-12" strokeWidth={1.2} />
 						{/if}
@@ -242,7 +265,34 @@
 				{/if}
 			</Section>
 		</div>
+		<Dialog.Root bind:open={previewing}>
+			<Dialog.Content class="sm:max-w-3xl">
+				<Dialog.Header>
+					<Dialog.Title class="wrap-anywhere">{file.name}</Dialog.Title>
+					<Dialog.Description class={model ? '' : 'sr-only'}>
+						{model ? m.piece_preview_description() : m.file_library_preview()}
+					</Dialog.Description>
+				</Dialog.Header>
+				{#if model}
+					<ModelViewer
+						url={fileContent(file.id)}
+						format={model}
+						label={file.name}
+						class="aspect-video"
+					/>
+				{:else if !file.missing_content && isImageExtension(file.extension)}
+					<img
+						src={fileContent(file.id)}
+						alt={file.name}
+						class="max-h-[70dvh] w-full object-contain"
+					/>
+				{/if}
+			</Dialog.Content>
+		</Dialog.Root>
 		<Section title={m.file_library_usage()}>
+			{#snippet actions()}
+				{#if uses.length}<SearchInput bind:value={view.search} />{/if}
+			{/snippet}
 			{#if view.rows.length}
 				<Table.Root>
 					<Table.Header>
@@ -263,10 +313,10 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination {view} />
 			{:else}
 				<EmptyState icon={LinkIcon} label={m.file_library_no_use()} />
 			{/if}
+			<TablePagination {view} list="uses" />
 		</Section>
 	{:else if loaded}
 		<EmptyState

@@ -5,6 +5,6 @@ export const editableRow =
 /** Marks a required field of a row being added with an asterisk on its top right corner. */
 export function requiredCell(pending: boolean) {
 	return pending
-		? "relative after:absolute after:top-0.5 after:right-1.5 after:text-destructive after:content-['*']"
+		? "relative after:pointer-events-none after:absolute after:top-2 after:right-1 after:leading-none after:text-primary after:content-['*']"
 		: '';
 }

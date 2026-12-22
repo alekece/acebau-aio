@@ -16,7 +16,7 @@
 	bind:this={ref}
 	data-slot="breadcrumb"
 	aria-label={m.breadcrumb()}
-	class={cn(className)}
+	class={cn('min-w-0', className)}
 	{...restProps}
 >
 	{@render children?.()}

@@ -8,10 +8,12 @@
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
+		variant = 'default',
 		accept,
 		fileType,
 		onimported
 	}: {
+		variant?: 'default' | 'outline';
 		/** The file formats the file system picker offers, as a file input accepts them. */
 		accept?: string;
 		/** The classification supplied by the importing field; otherwise inferred by the server. */
@@ -42,7 +44,7 @@
 </script>
 
 <!-- Opens the computer's file picker; the chosen file joins the library. -->
-<Button disabled={importing} onclick={() => input?.click()}>
+<Button {variant} disabled={importing} onclick={() => input?.click()}>
 	<UploadIcon />{m.file_library_import()}
 </Button>
 <input

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { Component, Snippet } from 'svelte';
 
 	import InfoIcon from '@lucide/svelte/icons/info';
 	import Hint from '#lib/components/Hint.svelte';
@@ -12,12 +12,14 @@
 
 	let {
 		label,
+		icon: Icon,
 		value = '',
 		detail = [],
 		hint,
 		children
 	}: {
 		label: string;
+		icon?: Component<{ class?: string }>;
 		/** The figure, already formatted; a dash stands in for a missing one. */
 		value?: string;
 		/** What makes up the figure, shown on demand rather than crowding the block. */
@@ -29,8 +31,12 @@
 </script>
 
 <!-- A calculated figure in its own block; nothing in it is typed. -->
-<div class="flex flex-col gap-1 rounded-lg border p-3">
-	<div class="flex items-center gap-1.5">
+<div
+	class="relative flex min-w-0 flex-col gap-2 rounded-lg border bg-card p-3.5 text-card-foreground"
+>
+	<div
+		class="flex min-h-5 items-center gap-1.5 font-normal tracking-normal [&_button]:relative [&_button]:z-10"
+	>
 		<span class="text-xs text-muted-foreground">{label}</span>
 		{#if hint}<Hint {hint} />{/if}
 		{#if detail.length}
@@ -54,6 +60,7 @@
 				</Tooltip.Root>
 			</Tooltip.Provider>
 		{/if}
+		{#if Icon}<Icon class="ml-auto size-4 shrink-0 text-muted-foreground" />{/if}
 	</div>
 	{#if children}
 		{@render children()}

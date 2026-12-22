@@ -175,7 +175,7 @@ async function addProfile(
 ) {
 	await page.getByRole('button', { name: 'Nouveau profil' }).click();
 
-	const row = profileRows(page).last();
+	const row = profileRows(page).first();
 
 	await expect(row.getByRole('button', { name: 'Valider la ligne' })).toBeDisabled();
 	await row.getByRole('combobox', { name: 'Modèle' }).click();
@@ -250,7 +250,7 @@ test('creates a piece, picks its file, adds a version, goes back to v1, download
 	await expect(page.getByText('Aucun modèle 3D')).toBeVisible();
 	await importAndPick(
 		page,
-		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		page.getByRole('button', { name: 'Ajouter un modèle' }),
 		file('socle-v1.3mf', SAMPLE)
 	);
 	await expect(page.getByText('socle-v1.3mf')).toBeVisible();
@@ -261,7 +261,7 @@ test('creates a piece, picks its file, adds a version, goes back to v1, download
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
 	await importAndPick(
 		page,
-		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		page.getByRole('button', { name: 'Ajouter un modèle' }),
 		file('socle-v2.3mf', 'v2')
 	);
 	await expect(page.getByText('socle-v2.3mf')).toBeVisible();
@@ -316,7 +316,7 @@ test('creates a piece without a file, then gives its version a file and replaces
 
 	await importAndPick(
 		page,
-		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		page.getByRole('button', { name: 'Ajouter un modèle' }),
 		file('abat-jour.3mf', 'v1')
 	);
 	await expect(page.getByText('abat-jour.3mf')).toBeVisible();
@@ -667,7 +667,7 @@ test('keeps a description typed while a file uploads, then saves it', async ({ p
 
 	await importAndPick(
 		page,
-		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		page.getByRole('button', { name: 'Ajouter un modèle' }),
 		file('abat-jour.3mf', 'v1')
 	);
 	await page.locator('#piece-description').fill('Abat-jour translucide.');
@@ -696,7 +696,7 @@ test('keeps a profile typed while a file uploads, then saves it', async ({ page,
 
 	await importAndPick(
 		page,
-		page.getByRole('button', { name: 'Ajouter un fichier' }),
+		page.getByRole('button', { name: 'Ajouter un modèle' }),
 		file('socle.3mf', 'v1')
 	);
 	await page.locator('#profile-0-grams').fill('75');
@@ -741,9 +741,22 @@ test('adds, edits and removes the profiles of a version, and copies them with it
 		printing_time: '3720'
 	});
 
+	const first = profileRows(page).first();
+	const secondStar = first.getByLabel('Qualité 2 sur 5');
+	await secondStar.hover();
+	await expect(first.locator('svg.fill-warning')).toHaveCount(2);
+	await page.locator('#piece-reference').hover();
+	await expect(first.locator('svg.fill-warning')).toHaveCount(5);
+	expect((await profiles(api, 1, 1))[0].quality).toBe(5);
+
+	const search = page.locator('#profiles').getByRole('searchbox');
+	await search.fill('Kubrix');
+	await expect(profileRows(page)).toHaveCount(1);
+
 	await page.locator('#profile-1-grams').fill('75');
 	await page.locator('#profile-1-grams').press('Tab');
 	await expect.poll(() => saved.at(-1)).toEqual({ filament_mass: '75' });
+	await search.clear();
 
 	await addVersion(page, { details: true, profiles: true });
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');

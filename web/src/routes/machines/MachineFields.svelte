@@ -34,8 +34,8 @@
 		wide?: boolean;
 		/** Called when a choice is picked; typed fields report their changes through the form. */
 		onchange: () => void;
-		/** Shows only who the machine is, how it is used or what it cost. */
-		part?: 'identity' | 'usage' | 'purchase';
+		/** Shows only who the machine is, or what it cost and how it is used. */
+		part?: 'identity' | 'purchase';
 	} = $props();
 </script>
 
@@ -51,7 +51,7 @@
 		onValueChange={(picked) => onchange(Number(picked))}
 	>
 		<Select.Trigger {id} aria-required="true" class="w-full">
-			{options.find((option) => option.value === value)?.label ?? ''}
+			<span class="truncate">{options.find((option) => option.value === value)?.label ?? ''}</span>
 		</Select.Trigger>
 		<Select.Content>
 			{#each options as option (option.value)}
@@ -92,8 +92,6 @@
 				}
 			)}
 		</Field.Field>
-	{/if}
-	{#if !part || part === 'usage'}
 		<Field.Field>
 			<Field.Label for="machine-nozzle" required>{m.machine_nozzle()}</Field.Label>
 			<QuantityInput
@@ -101,17 +99,6 @@
 				required
 				bind:value={machine.nozzle_diameter}
 				units={[{ label: 'mm', factor: MICROMETRES_PER_MILLIMETRE }]}
-			/>
-		</Field.Field>
-		<Field.Field>
-			<Field.Label for="machine-printed-hours" required hint={m.machine_printed_hours_hint()}>
-				{m.machine_printed_hours()}
-			</Field.Label>
-			<QuantityInput
-				id="machine-printed-hours"
-				required
-				bind:value={machine.printed_time}
-				units={[{ label: m.unit_hour(), factor: SECONDS_PER_HOUR }]}
 			/>
 		</Field.Field>
 	{/if}
@@ -146,5 +133,16 @@
 				/>
 			</Field.Field>
 		{/if}
+		<Field.Field>
+			<Field.Label for="machine-printed-hours" required hint={m.machine_printed_hours_hint()}>
+				{m.machine_printed_hours()}
+			</Field.Label>
+			<QuantityInput
+				id="machine-printed-hours"
+				required
+				bind:value={machine.printed_time}
+				units={[{ label: m.unit_hour(), factor: SECONDS_PER_HOUR }]}
+			/>
+		</Field.Field>
 	{/if}
 </div>

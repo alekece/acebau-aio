@@ -1,14 +1,17 @@
 <script lang="ts">
+	import BoxIcon from '@lucide/svelte/icons/box';
 	import { onMount } from 'svelte';
 	import type { BufferGeometry } from 'three';
 
 	import type { ModelFormat } from '#lib/model-format.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import { cn } from '#lib/utils.js';
 
 	let {
 		url,
 		format,
 		label,
+		thumbnail = false,
 		class: className = ''
 	}: {
 		/** Where the file is fetched from. */
@@ -16,6 +19,7 @@
 		format: ModelFormat;
 		/** Names the model for assistive technology. */
 		label: string;
+		thumbnail?: boolean;
 		class?: string;
 	} = $props();
 
@@ -57,9 +61,9 @@
 				camera.add(new THREE.DirectionalLight(undefined, 2));
 				scene.add(camera, new THREE.AmbientLight(undefined, 1));
 
-				const controls = new OrbitControls(camera, canvas);
+				const controls = thumbnail ? undefined : new OrbitControls(camera, canvas);
 				const render = () => renderer.render(scene, camera);
-				controls.addEventListener('change', render);
+				controls?.addEventListener('change', render);
 
 				const resize = () => {
 					const { clientWidth: width, clientHeight: height } = container;
@@ -81,7 +85,7 @@
 
 				cleanup = () => {
 					observer.disconnect();
-					controls.dispose();
+					controls?.dispose();
 					model.traverse((object) => {
 						if (object instanceof THREE.Mesh) (object.geometry as BufferGeometry).dispose();
 					});
@@ -108,8 +112,12 @@
 				camera.position.set(1, 0.8, 1.4).setLength(distance);
 				camera.near = distance / 100;
 				camera.far = distance * 10;
-				controls.maxDistance = distance * 4;
-				controls.update();
+				if (controls) {
+					controls.maxDistance = distance * 4;
+					controls.update();
+				} else {
+					camera.lookAt(0, 0, 0);
+				}
 				resize();
 				status = 'ready';
 			} catch {
@@ -128,14 +136,17 @@
 <!-- Drag to rotate, scroll to zoom, right-drag or shift-drag to pan. -->
 <div
 	bind:this={container}
-	class="relative overflow-hidden rounded-lg bg-muted {className}"
+	class={cn('relative overflow-hidden rounded-lg bg-muted', className)}
 	role="img"
+	aria-hidden={thumbnail}
 	aria-label={label}
 	data-status={status}
 >
 	<canvas bind:this={canvas} class="size-full cursor-grab touch-none active:cursor-grabbing"
 	></canvas>
-	{#if status !== 'ready'}
+	{#if thumbnail && status === 'failed'}
+		<BoxIcon class="absolute inset-0 m-auto size-12 text-muted-foreground" />
+	{:else if status !== 'ready'}
 		<p
 			class="absolute inset-0 grid place-items-center p-4 text-center text-sm text-muted-foreground"
 		>

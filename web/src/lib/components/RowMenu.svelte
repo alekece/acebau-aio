@@ -1,5 +1,6 @@
 <script lang="ts">
 	import CopyIcon from '@lucide/svelte/icons/copy';
+	import DownloadIcon from '@lucide/svelte/icons/download';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
@@ -11,30 +12,37 @@
 
 	let {
 		warning,
+		download,
 		onduplicate,
 		ondelete
 	}: {
 		/** Something the item lacks, shown first; following it starts fixing it. */
 		warning?: { label: string; onclick: () => void };
+		download?: string;
 		onduplicate?: () => void;
 		ondelete: () => void;
 	} = $props();
 </script>
 
 <!-- The actions show as icons on a wide screen and gather in a menu on a narrow one. -->
-<div class="flex justify-end gap-2">
+<div class="flex justify-end gap-1">
 	{#if warning}
 		<IconButton label={warning.label} onclick={warning.onclick}><TriangleAlertIcon /></IconButton>
 	{/if}
+	{#if download}
+		<IconButton label={m.download()} href={download} download="" class="hidden lg:inline-flex">
+			<DownloadIcon />
+		</IconButton>
+	{/if}
 	{#if onduplicate}
-		<IconButton label={m.duplicate()} class="hidden md:inline-flex" onclick={onduplicate}>
+		<IconButton label={m.duplicate()} class="hidden lg:inline-flex" onclick={onduplicate}>
 			<CopyIcon />
 		</IconButton>
 	{/if}
 	<IconButton
 		label={m.delete()}
 		tone="destructive"
-		class="hidden md:inline-flex"
+		class="hidden lg:inline-flex"
 		onclick={ondelete}
 	>
 		<Trash2Icon />
@@ -47,7 +55,8 @@
 					{...props}
 					variant="ghost"
 					size="icon-sm"
-					class="md:hidden"
+					class="lg:hidden"
+					title={m.row_actions()}
 					aria-label={m.row_actions()}
 				>
 					<EllipsisIcon />
@@ -55,6 +64,16 @@
 			{/snippet}
 		</DropdownMenu.Trigger>
 		<DropdownMenu.Content align="end" class="w-auto">
+			{#if download}
+				<DropdownMenu.Item>
+					{#snippet child({ props })}
+						<Button {...props} href={download} download="" variant="ghost" size="sm">
+							<DownloadIcon />{m.download()}
+						</Button>
+					{/snippet}
+				</DropdownMenu.Item>
+				<DropdownMenu.Separator />
+			{/if}
 			{#if onduplicate}
 				<DropdownMenu.Item onclick={onduplicate}><CopyIcon />{m.duplicate()}</DropdownMenu.Item>
 				<DropdownMenu.Separator />

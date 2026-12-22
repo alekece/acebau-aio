@@ -7,6 +7,7 @@ type Settings = components['schemas']['Settings'];
 /** The shared settings that say how lists, tables and quantity fields show. */
 export type Display = Pick<
 	Settings,
+	| 'lifetime_warning'
 	| 'list_rows_per_page'
 	| 'table_rows_per_page'
 	| 'length_unit'
@@ -20,6 +21,7 @@ export type Display = Pick<
 
 /** How lists, tables and quantity fields show, as the API stores it; the API's defaults until it is read. */
 export const display = $state<Display>({
+	lifetime_warning: '0.8',
 	list_rows_per_page: 15,
 	table_rows_per_page: 10,
 	length_unit: 'cm',
@@ -30,6 +32,7 @@ export const display = $state<Display>({
 
 /** Keeps the display settings among `settings`. */
 function keep(settings: Settings) {
+	display.lifetime_warning = settings.lifetime_warning;
 	display.list_rows_per_page = settings.list_rows_per_page;
 	display.table_rows_per_page = settings.table_rows_per_page;
 	display.length_unit = settings.length_unit;

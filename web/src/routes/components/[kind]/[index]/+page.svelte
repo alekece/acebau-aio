@@ -14,10 +14,8 @@
 	import { page } from '$app/state';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
-	import { fileSize } from '#lib/format.js';
 	import type { LibraryEntry } from '#lib/files.js';
 	import { modelFormat } from '#lib/model-format.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { Autosave, fresh, settled } from '#lib/autosave.svelte.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
@@ -159,8 +157,6 @@
 	/** The fields of a filament's offer, a spool of 1 kg without brand. */
 	const FILAMENT_OFFER_FIELDS = ['supplier', 'price', 'link'] as const;
 
-	const day = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'short' });
-
 	const tabs: Record<Kind, () => string> = {
 		pieces: m.components_tab_pieces,
 		materials: m.components_tab_materials,
@@ -226,13 +222,51 @@
 	);
 	const offers = $derived<ShownOffer[] | undefined>(offered ? itemOffers : undefined);
 
+	// Filter and order saved values so a profile stays in place while its fields are being typed.
+	const profileView = new TableView(
+		() =>
+			piece?.profiles.map((profile, row) => ({
+				profile,
+				row,
+				saved: savedProfiles.get(profile.id) ?? profile
+			})) ?? [],
+		{
+			model: ({ saved: profile }) => {
+				const model = profileModels.find((item) => item.id === profile.machine_model_id);
+				return model ? modelName(model) : '';
+			},
+			nozzle: {
+				key: ({ saved: profile }) => new Big(profile.nozzle_diameter || 0),
+				text: ({ saved: profile }) => (profile.nozzle_diameter ? nozzleText(profile) : '')
+			},
+			time: {
+				key: ({ saved: profile }) => new Big(profile.printing_time || 0),
+				text: ({ saved: profile }) =>
+					new Big(profile.printing_time || 0)
+						.div(
+							profileUnits.time().find((unit) => unit.name === display.duration_unit)?.factor ?? 1
+						)
+						.toFixed()
+			},
+			mass: {
+				key: ({ saved: profile }) => new Big(profile.filament_mass || 0),
+				text: ({ saved: profile }) =>
+					new Big(profile.filament_mass || 0)
+						.div(profileUnits.mass().find((unit) => unit.name === display.mass_unit)?.factor ?? 1)
+						.toFixed()
+			},
+			plate: ({ saved: profile }) => Number(profile.pieces_per_plate),
+			quality: ({ saved: profile }) => profile.quality
+		},
+		'table'
+	);
 	const offerView = new TableView(
 		() => offers ?? [],
 		{
 			supplier: (offer) => offer.supplier,
 			brand: (offer) => offer.brand,
-			price: (offer) => Number(offer.price),
-			lot: (offer) => Number(offer.perLot),
+			price: (offer) => new Big(offer.price || 0),
+			lot: (offer) => new Big(offer.perLot || 0),
 			unit: {
 				// An offer without a unit price sorts after every priced one.
 				key: (offer) => new Big(offer.unitPrice ?? Number.MAX_SAFE_INTEGER),
@@ -1010,7 +1044,8 @@
 	}
 
 	function showOffer(offer: ShownOffer) {
-		offerView.page = Math.floor(offerView.matching.indexOf(offer) / offerView.perPage) + 1;
+		const position = offerView.matching.indexOf(offer);
+		if (position >= 0) offerView.page = Math.floor(position / offerView.perPage) + 1;
 	}
 
 	function addProfile() {
@@ -1064,6 +1099,8 @@
 			if (piece?.id !== id || piece.current.id !== version) return;
 
 			piece.profiles.push(shown);
+			const position = profileView.matching.findIndex(({ profile }) => profile.id === added.id);
+			if (position >= 0) profileView.page = Math.floor(position / profileView.perPage) + 1;
 			if (newProfile === profile) newProfile = null;
 		})
 			.catch(() => {})
@@ -1153,10 +1190,12 @@
 	<SaveStatus autosave={shownAutosave} />
 </header>
 
-<div class="flex flex-col gap-8 p-6">
+<div class="flex flex-col gap-6 p-4 sm:p-6">
 	<div class="flex flex-col gap-1">
-		<div class="flex items-center gap-2">
-			<h1 class="text-xl font-semibold tracking-tight {piece ? 'font-mono' : ''}">{title}</h1>
+		<div class="flex flex-wrap items-center gap-3">
+			<h1 class="text-xl font-semibold tracking-tight wrap-anywhere {piece ? 'font-mono' : ''}">
+				{title}
+			</h1>
 			{#if piece}
 				<VersionSelect
 					versions={piece.versions.map((item) => item.number)}
@@ -1183,32 +1222,25 @@
 
 	<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->
 	<form
-		class="flex flex-col gap-8"
+		class="flex flex-col gap-6"
 		onchange={fieldLeft}
 		onsubmit={(event) => event.preventDefault()}
 	>
 		{#if piece}
 			<!-- Cards share the line on a large screen and stack on a small one. -->
-			<div class="grid gap-8 xl:grid-cols-3">
-				<Section title={m.section_information()} padded class="xl:col-span-2">
+			<div class="grid gap-6 lg:grid-cols-2">
+				<Section title={m.section_information()} padded>
 					<PieceFields bind:piece={piece.form} fill />
 				</Section>
 				<Section title={m.section_model()}>
 					{#snippet actions()}
 						<Button variant="outline" onclick={() => (picking = true)}>
 							{#if piece?.file}<FileUpIcon />{m.replace()}{:else}<PlusIcon
-								/>{m.product_file_add()}{/if}
+								/>{m.product_model_add()}{/if}
 						</Button>
 					{/snippet}
 					{#if piece.file}
-						{@const shown = piece.file}
-						<ModelCard
-							file={shown.name}
-							size={fileSize(Number(shown.size))}
-							added={day.format(new Date(shown.added_at))}
-							download={fileContent(shown.id)}
-							onpreview={() => (previewing = true)}
-						/>
+						<ModelCard file={piece.file} onpreview={() => (previewing = true)} />
 					{:else}
 						<EmptyState class="flex-1" icon={BoxIcon} label={m.file_library_no_model()} />
 					{/if}
@@ -1222,45 +1254,70 @@
 			</div>
 
 			<Section id="profiles" title={m.piece_profiles()}>
-				<Table.Root>
+				{#snippet actions()}
+					<SearchInput bind:value={profileView.search} />
+				{/snippet}
+				<Table.Root class="[&_td:not([colspan])]:px-3 [&_th]:px-3">
 					<Table.Header>
 						<Table.Row>
-							<Table.Head>{m.profile_model()}</Table.Head>
-							<Table.Head class="w-32 min-w-32">
-								{m.machine_nozzle()}
-							</Table.Head>
-							<Table.Head class="w-36 min-w-36">
-								{m.profile_time()}
-							</Table.Head>
-							<Table.Head class="w-36 min-w-36">
-								{m.piece_filament()}
-							</Table.Head>
-							<Table.Head class="w-36 min-w-36">
-								<Field.Label for="profile-0-plate" hint={m.profile_per_plate_hint()}>
-									{m.profile_per_plate()}
-								</Field.Label>
-							</Table.Head>
-							<Table.Head class="w-48 min-w-48">{m.profile_quality()}</Table.Head>
-							<Table.Head class="w-28 min-w-28">
+							<SortableHead
+								view={profileView}
+								column="model"
+								label={m.profile_model()}
+								class="w-1/4 min-w-44"
+							/>
+							<SortableHead
+								view={profileView}
+								column="nozzle"
+								label={m.machine_nozzle()}
+								class="min-w-28"
+							/>
+							<SortableHead
+								view={profileView}
+								column="time"
+								label={m.profile_time()}
+								class="min-w-32"
+							/>
+							<SortableHead
+								view={profileView}
+								column="mass"
+								label={m.piece_filament()}
+								class="min-w-32"
+							/>
+							<SortableHead
+								view={profileView}
+								column="plate"
+								label={m.profile_per_plate()}
+								hint={m.profile_per_plate_hint()}
+								class="min-w-32"
+							/>
+							<SortableHead
+								view={profileView}
+								column="quality"
+								label={m.profile_quality()}
+								class="w-36 min-w-36"
+							/>
+							<Table.Head class="w-24">
 								<span class="sr-only">{m.row_actions()}</span>
 							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each piece.profiles as profile, row (profile)}
+						{#if newProfile}
+							{@render profileRow(newProfile, 'new', true)}
+						{:else}
+							<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
+						{/if}
+						{#each profileView.rows as { profile, row } (profile)}
 							{@render profileRow(profile, row, false)}
 						{:else}
 							{#if !newProfile}
 								<EmptyRow columns={7} icon={SlidersHorizontalIcon} label={m.piece_no_profile()} />
 							{/if}
 						{/each}
-						{#if newProfile}
-							{@render profileRow(newProfile, 'new', true)}
-						{:else}
-							<AddRow columns={7} label={m.profile_add()} onclick={addProfile} />
-						{/if}
 					</Table.Body>
 				</Table.Root>
+				<TablePagination view={profileView} list="profiles" />
 			</Section>
 		{:else if material}
 			<Section title={m.section_information()} padded>
@@ -1281,7 +1338,7 @@
 			</Section>
 			{@render offerTable(false)}
 		{:else if supplier}
-			<Section title={m.section_information()} padded>
+			<Section title={m.section_contact()} padded>
 				<SupplierFields bind:supplier wide />
 			</Section>
 			<Section title={m.offers()}>
@@ -1322,7 +1379,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={soldView} />
+				<TablePagination view={soldView} list="sold" />
 			</Section>
 		{/if}
 	</form>
@@ -1333,51 +1390,56 @@
 		{#snippet actions()}
 			<SearchInput bind:value={offerView.search} />
 		{/snippet}
-		<Table.Root>
+		<Table.Root class="[&_td:not([colspan])]:px-3 [&_th]:px-3">
 			<Table.Header>
 				<Table.Row>
 					<SortableHead
 						view={offerView}
 						column="supplier"
 						label={m.offer_supplier()}
-						class="w-56 min-w-56"
+						class="w-1/4 min-w-44"
 					/>
 					{#if withLot}
 						<SortableHead
 							view={offerView}
 							column="brand"
 							label={m.offer_brand()}
-							class="w-40 min-w-40"
+							class="min-w-24"
 						/>
 					{/if}
 					<SortableHead
 						view={offerView}
 						column="price"
 						label={withLot ? m.offer_lot_price() : m.filament_price()}
-						class="w-40 min-w-40"
+						class="min-w-32"
 					/>
 					{#if withLot}
 						<SortableHead
 							view={offerView}
 							column="lot"
 							label={m.offer_per_lot()}
-							class="w-40 min-w-40"
+							class="min-w-32"
 						/>
 						<SortableHead
 							view={offerView}
 							column="unit"
 							label={m.offer_unit_price()}
-							class="w-32 min-w-32"
+							class="min-w-28"
 							end
 						/>
 					{/if}
-					<Table.Head class="min-w-48">{m.offer_link()}</Table.Head>
-					<Table.Head class="w-28 min-w-28">
+					<Table.Head class="w-1/4 min-w-36">{m.offer_link()}</Table.Head>
+					<Table.Head class="w-24">
 						<span class="sr-only">{m.row_actions()}</span>
 					</Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
+				{#if newOffer}
+					{@render offerRow(newOffer, 'offer-new', withLot, true)}
+				{:else}
+					<AddRow columns={withLot ? 7 : 4} label={m.offer_add()} onclick={addOffer} />
+				{/if}
 				{#each offerView.rows as offer (offer)}
 					{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
 				{:else}
@@ -1385,14 +1447,9 @@
 						<EmptyRow columns={withLot ? 7 : 4} icon={StoreIcon} label={m.offer_none()} />
 					{/if}
 				{/each}
-				{#if newOffer}
-					{@render offerRow(newOffer, 'offer-new', withLot, true)}
-				{:else}
-					<AddRow columns={withLot ? 7 : 4} label={m.offer_add()} onclick={addOffer} />
-				{/if}
 			</Table.Body>
 		</Table.Root>
-		<TablePagination view={offerView} />
+		<TablePagination view={offerView} list="offers" />
 	</Section>
 {/snippet}
 
@@ -1409,7 +1466,7 @@
 				}}
 			>
 				<Select.Trigger class="w-full" aria-label={m.profile_model()}>
-					{model ? modelName(model) : m.recipe_choose()}
+					<span class="truncate">{model ? modelName(model) : m.recipe_choose()}</span>
 				</Select.Trigger>
 				<Select.Content>
 					{#each profileModels as item (item.id)}

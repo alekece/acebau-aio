@@ -77,7 +77,6 @@
 					{#if stops.length > 1}
 						<IconButton
 							label={m.shade_remove_stop({ index: index + 1 })}
-							tone="destructive"
 							onclick={() => removeStop(index)}
 						>
 							<XIcon />

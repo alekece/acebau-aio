@@ -6,7 +6,7 @@
 		variants: {
 			variant: {
 				default: 'bg-muted',
-				line: 'gap-1 bg-transparent'
+				line: 'w-full min-w-0 justify-start gap-5 overflow-x-auto border-b bg-transparent p-0 group-data-horizontal/tabs:h-11'
 			}
 		},
 		defaultVariants: {
@@ -23,7 +23,7 @@
 
 	let {
 		ref = $bindable(null),
-		variant = 'default',
+		variant = 'line',
 		class: className,
 		...restProps
 	}: TabsPrimitive.ListProps & {

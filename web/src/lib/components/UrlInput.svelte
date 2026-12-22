@@ -33,14 +33,14 @@
 
 <InputGroup.Root>
 	<InputGroup.Input {id} aria-label={label} type="url" bind:value />
-	<InputGroup.Addon align="inline-end" class="self-stretch border-l px-0.5 py-0 has-[>button]:mr-0">
+	<InputGroup.Addon align="inline-end" class="w-9 shrink-0 self-stretch border-l p-0">
 		<IconButton
 			label={m.open_link()}
 			{href}
 			disabled={!href}
 			target={href ? '_blank' : undefined}
 			rel={href ? 'noreferrer' : undefined}
-			class={href ? 'text-foreground' : undefined}
+			class="size-full rounded-l-none {href ? 'text-foreground' : ''}"
 			onclick={(event: MouseEvent) => event.stopPropagation()}
 		>
 			<ExternalLinkIcon />

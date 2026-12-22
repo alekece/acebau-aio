@@ -1,6 +1,4 @@
 <script lang="ts">
-	import CheckIcon from '@lucide/svelte/icons/check';
-	import FileIcon from '@lucide/svelte/icons/file';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
@@ -11,18 +9,19 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
-	import EmptyState from '#lib/components/EmptyState.svelte';
+	import ListControls from '#lib/components/ListControls.svelte';
 	import FileImportButton from '#lib/components/FileImportButton.svelte';
 	import FileTable from '#lib/components/FileTable.svelte';
 	import FileTypeFilter from '#lib/components/FileTypeFilter.svelte';
 	import FileUses from '#lib/components/FileUses.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
-	import { Button } from '#lib/components/ui/button/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
 	import {
 		deleteFile,
+		fileContent,
 		fileTypeLabel,
 		formatFileSize,
 		listFiles,
@@ -40,8 +39,29 @@
 
 	let query = $state('');
 	let type = $state<FileType | ''>('');
-	let unused = $state(false);
-	let duplicates = $state(false);
+	const usageFilters = [
+		{ key: '', label: m.file_usage_all, matches: () => true },
+		{ key: 'used', label: m.file_usage_used, matches: (file: LibraryEntry) => file.uses > 0 },
+		{
+			key: 'unused',
+			label: m.file_library_unused,
+			matches: (file: LibraryEntry) => file.uses === 0
+		},
+		{
+			key: 'duplicates',
+			label: m.file_library_duplicates,
+			matches: (file: LibraryEntry) => file.duplicate
+		},
+		{
+			key: 'unused-duplicates',
+			label: m.file_usage_unused_duplicates,
+			matches: (file: LibraryEntry) => file.duplicate && file.uses === 0
+		}
+	];
+	let usage = $state('');
+	const usageFilter = $derived(
+		usageFilters.find((filter) => filter.key === usage) ?? usageFilters[0]
+	);
 
 	let target = $state<LibraryEntry>();
 	let targetUses = $state<FileUse[] | null>(null);
@@ -49,12 +69,7 @@
 	let useReads = 0;
 
 	const visible = $derived(
-		files.items.filter(
-			(file) =>
-				matchesFile(file, query, type) &&
-				(!unused || file.uses === 0) &&
-				(!duplicates || file.duplicate)
-		)
+		files.items.filter((file) => matchesFile(file, query, type) && usageFilter.matches(file))
 	);
 
 	const total = $derived(
@@ -75,6 +90,11 @@
 		},
 		'list'
 	);
+
+	function reset() {
+		type = '';
+		usage = '';
+	}
 
 	function reload() {
 		return files.load().catch((error: unknown) => {
@@ -144,35 +164,65 @@
 
 <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
 	<div class="flex flex-wrap items-center gap-2">
-		<Button
-			variant={unused ? 'default' : 'outline'}
-			aria-pressed={unused}
-			onclick={() => (unused = !unused)}
+		<SearchInput
+			bind:value={
+				() => query,
+				(value) => {
+					query = value;
+					view.page = 1;
+				}
+			}
+		/>
+		<ListControls
+			{view}
+			columns={{
+				kind: m.product_file_kind(),
+				added: m.file_library_added(),
+				size: m.file_library_size(),
+				uses: m.file_library_usage()
+			}}
+			active={[type, usage].filter(Boolean).length}
+			onreset={reset}
 		>
-			{#if unused}<CheckIcon />{/if}{m.file_library_unused()}
-		</Button>
-		<Button
-			variant={duplicates ? 'default' : 'outline'}
-			aria-pressed={duplicates}
-			onclick={() => (duplicates = !duplicates)}
-		>
-			{#if duplicates}<CheckIcon />{/if}{m.file_library_duplicates()}
-		</Button>
-		<div class="ml-auto flex flex-wrap items-center justify-end gap-2">
-			<SearchInput bind:value={query} />
-			<FileTypeFilter bind:value={type} />
+			<div class="grid gap-1.5 [&>button]:w-full">
+				<span class="text-xs font-medium">{m.file_library_type()}</span>
+				<FileTypeFilter
+					bind:value={
+						() => type,
+						(value) => {
+							type = value;
+							view.page = 1;
+						}
+					}
+				/>
+			</div>
+			<div class="grid gap-1.5">
+				<span class="text-xs font-medium">{m.file_usage_filter()}</span>
+				<Select.Root type="single" bind:value={usage} onValueChange={() => (view.page = 1)}>
+					<Select.Trigger class="w-full" aria-label={m.file_usage_filter()}>
+						{usageFilter.label()}
+					</Select.Trigger>
+					<Select.Content>
+						{#each usageFilters as filter (filter.key)}
+							<Select.Item value={filter.key} label={filter.label()} />
+						{/each}
+					</Select.Content>
+				</Select.Root>
+			</div>
+		</ListControls>
+		<div class="ml-auto">
 			<FileImportButton onimported={imported} />
 		</div>
 	</div>
-	{#if files.loaded && visible.length !== files.items.length}
-		<p class="text-sm text-muted-foreground" aria-live="polite">
-			{m.file_library_results({ count: visible.length })}
-		</p>
-	{/if}
-	{#if visible.length}
-		<FileTable {view} onactivate={open}>
+	{#if files.loaded || visible.length}
+		<FileTable
+			{view}
+			onactivate={open}
+			totalSize={files.items.length ? formatFileSize(total) : undefined}
+		>
 			{#snippet actions(file: LibraryEntry)}
 				<RowMenu
+					download={file.missing_content ? undefined : fileContent(file.id)}
 					warning={file.missing_content
 						? { label: m.file_library_missing(), onclick: () => open(file) }
 						: undefined}
@@ -180,13 +230,6 @@
 				/>
 			{/snippet}
 		</FileTable>
-	{:else if files.loaded}
-		<EmptyState class="rounded-lg border" icon={FileIcon} label={m.file_library_empty()} />
-	{/if}
-	{#if files.items.length}
-		<p class="text-sm text-muted-foreground">
-			{m.file_library_total({ size: formatFileSize(total) })}
-		</p>
 	{/if}
 </div>
 

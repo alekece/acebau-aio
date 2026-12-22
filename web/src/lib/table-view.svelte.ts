@@ -1,4 +1,5 @@
 import Big from 'big.js';
+import { SvelteSet } from 'svelte/reactivity';
 
 import { display } from '#lib/display.svelte.js';
 
@@ -10,7 +11,12 @@ type Key = string | number | Big;
  * as the table shows it.
  */
 type Column<Row> =
-	((row: Row) => Key) | { key: (row: Row) => Key; text: (row: Row) => string | readonly string[] };
+	| ((row: Row) => Key)
+	| {
+			key: (row: Row) => Key;
+			text: (row: Row) => string | readonly string[];
+			filter?: (row: Row) => string;
+	  };
 
 /** Rows narrowed by a search, ordered by a column and shown a page at a time, as a table shows them. */
 export class TableView<Row> {
@@ -18,6 +24,9 @@ export class TableView<Row> {
 
 	#page = $state(1);
 	#search = $state('');
+	#size = $state<number>();
+	readonly hidden = new SvelteSet<string>();
+	filters = $state<Record<string, string>>({});
 
 	readonly #rows: () => readonly Row[];
 	readonly #columns: Record<string, Column<Row>>;
@@ -41,11 +50,26 @@ export class TableView<Row> {
 		this.#group = group;
 	}
 
-	/** How many rows show at once. */
-	get perPage() {
+	/** The size set in Display, alongside the standard page sizes. */
+	get configuredSize() {
 		if (this.#placement === 'whole') return Infinity;
 
 		return this.#placement === 'list' ? display.list_rows_per_page : display.table_rows_per_page;
+	}
+
+	get sizes() {
+		return [...new SvelteSet([5, 10, 20, this.configuredSize])].sort((a, b) => a - b);
+	}
+
+	get perPage() {
+		return this.#size && this.sizes.includes(this.#size) ? this.#size : this.configuredSize;
+	}
+
+	/** Keep the first visible row on screen when the page size changes. */
+	set perPage(size: number) {
+		const first = (this.page - 1) * this.perPage;
+		this.#size = size;
+		this.page = Math.floor(first / this.perPage) + 1;
 	}
 
 	/** The page shown, the last one when fewer rows remain than it starts at. */
@@ -67,15 +91,41 @@ export class TableView<Row> {
 		this.page = 1;
 	}
 
-	/** Every row the search keeps, in the chosen order. */
-	get matching() {
+	/** The first displayed text, or a category such as whether a piece has a profile. */
+	#filterLabel(key: string, row: Row) {
+		const column = this.#columns[key];
+		if (typeof column !== 'function' && column.filter) return column.filter(row);
+		return texts(column, row)[0];
+	}
+
+	choices(key: string) {
+		return [...new SvelteSet(this.#rows().map((row) => this.#filterLabel(key, row)))]
+			.filter(Boolean)
+			.sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+	}
+
+	filter(key: string, value: string) {
+		if (value) this.filters[key] = value;
+		else delete this.filters[key];
+		this.page = 1;
+	}
+
+	resetFilters() {
+		this.filters = {};
+		this.page = 1;
+	}
+
+	/** Every row the search and filters keep, in the chosen order. */
+	readonly matching = $derived.by(() => {
 		const words = normalize(this.#search.trim());
+		const filters = Object.entries(this.filters);
 		const matching = this.#rows().filter(
 			(row) =>
-				!words ||
-				Object.values(this.#columns).some((column) =>
-					texts(column, row).some((text) => normalize(text).includes(words))
-				)
+				filters.every(([key, value]) => this.#filterLabel(key, row) === value) &&
+				(!words ||
+					Object.values(this.#columns).some((column) =>
+						texts(column, row).some((text) => normalize(text).includes(words))
+					))
 		);
 
 		if (!this.sort) return matching;
@@ -99,7 +149,7 @@ export class TableView<Row> {
 
 			return descending ? -order : order;
 		});
-	}
+	});
 
 	/** The rows of the current page. */
 	get rows() {

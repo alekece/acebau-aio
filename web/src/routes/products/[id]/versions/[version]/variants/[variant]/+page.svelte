@@ -21,12 +21,10 @@
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import StateSelect from '#lib/components/StateSelect.svelte';
-	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import Section from '#lib/components/Section.svelte';
@@ -35,6 +33,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { display } from '#lib/display.svelte.js';
+	import CostBreakdown from '../../../../../CostBreakdown.svelte';
 	import ProductFigures from '../../../../../ProductFigures.svelte';
 	import Hint from '#lib/components/Hint.svelte';
 	import FigureValue from '../../../../../FigureValue.svelte';
@@ -66,6 +65,7 @@
 		entryName,
 		listAttributes,
 		listOptions,
+		listVariants,
 		listRecipeLines,
 		listVocabularies,
 		newRecipeLineForm,
@@ -117,6 +117,7 @@
 		pricing: Awaited<ReturnType<typeof readPricing>> | null;
 		productName: string;
 		options: VariantOption[];
+		siblings: ProductVariant['values'][];
 		variant: ProductVariant;
 		recipe: SavedLine[];
 		choices: RecipeChoices;
@@ -229,7 +230,7 @@
 	}
 
 	async function readShown({ id, version, variant }: typeof address): Promise<ShownVariant> {
-		const [product, vocabularies, attributes, options, record, lines, choices, pricing] =
+		const [product, vocabularies, attributes, options, variants, record, lines, choices, pricing] =
 			await Promise.all([
 				ApiError.unwrap(
 					api.GET('/api/products/{product_id}', { params: { path: { product_id: id } } })
@@ -237,6 +238,7 @@
 				listVocabularies(),
 				listAttributes(),
 				listOptions(id, version),
+				listVariants(id, version),
 				readVariant(id, version, variant),
 				listRecipeLines(id, version, variant),
 				readRecipeChoices(),
@@ -259,6 +261,7 @@
 			}),
 			options: variantOptions(options, attributes),
 			variant: record,
+			siblings: variants.filter((item) => item.id !== variant).map((item) => item.values),
 			pricing,
 			recipe: lines.map((line) => ({ ...recipeLineForm(line), id: line.id })),
 			choices,
@@ -402,15 +405,15 @@
 		void change(() => ({ photo_file_id: fileId }));
 	}
 
-	// One heading per filament, its colours under it, so the type is seen at once and the colour picked in a click.
-	const filamentGroups = $derived(
-		Object.entries(
-			Object.groupBy(
-				shown?.choices.filaments ?? [],
-				(filament) => `${filament.brand} ${kindName(filament)}`
-			)
-		)
+	const filaments = $derived(
+		new Map(shown?.choices.filaments.map((item) => [String(item.id), item]))
 	);
+	const filamentIds = $derived([...filaments.keys()]);
+
+	function filamentGroup(id: string) {
+		const item = filaments.get(id);
+		return item ? `${item.brand} ${kindName(item)}` : '';
+	}
 
 	function kindName(filament: Filament) {
 		return shown?.choices.filamentKinds.find((kind) => kind.id === filament.kind_id)?.name ?? '';
@@ -536,7 +539,7 @@
 		const version = variant.choices.pieces.find(
 			(piece) => piece.id === element.id
 		)?.current_version;
-		const filament = filamentGroups[0]?.[1]?.[0];
+		const filament = variant.choices.filaments[0];
 
 		if (pending) {
 			if (elementOf(line) === element) return;
@@ -753,7 +756,7 @@
 	</div>
 {:else if shown}
 	{@const variant = shown.variant}
-	<div class="flex flex-col gap-8 p-6">
+	<div class="flex flex-col gap-6 p-4 sm:p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex flex-wrap items-center gap-3">
 				<!-- The photo is changed where it shows: a click opens the file picker. -->
@@ -772,7 +775,7 @@
 					description={variant.sku}
 					onpick={([file]: LibraryEntry[]) => choosePhoto(file.id)}
 				/>
-				<h1 class="font-mono text-xl font-semibold tracking-tight">{variant.sku}</h1>
+				<h1 class="font-mono text-xl font-semibold tracking-tight wrap-anywhere">{variant.sku}</h1>
 				<StateSelect
 					state={variant.archived ? 'archived' : 'active'}
 					states={variantStates}
@@ -783,6 +786,14 @@
 						problem
 						hint={m.figure_incomplete()}
 					/>{/if}
+				<VariantFields
+					bind:values={shown.variant.values}
+					bind:form
+					options={shown.options}
+					part="options"
+					siblings={shown.siblings}
+					onchange={saveValues}
+				/>
 				{#if skuPreview?.status === 'free' && skuPreview.sku !== variant.sku}
 					<Button variant="outline" class="ml-auto" onclick={regenerate}>
 						<RefreshCwIcon />{m.variant_sku_regenerate()}
@@ -801,12 +812,14 @@
 			<ProductFigures figures={shown.pricing.figures} />
 		{/if}
 		<form
-			class="flex flex-col gap-8"
+			class="flex flex-col gap-6"
 			onchange={fieldLeft}
 			onsubmit={(event) => event.preventDefault()}
 		>
 			<!-- Cards share the line on a large screen and stack on a small one. -->
-			<div class="grid gap-8 xl:grid-cols-2">
+			<div
+				class="grid gap-5 md:grid-cols-2 xl:grid-cols-[minmax(0,1.22fr)_minmax(0,1fr)_minmax(0,1.57fr)]"
+			>
 				<Section title={m.section_information()} padded>
 					<Field.Group>
 						<VariantFields
@@ -814,11 +827,9 @@
 							bind:form
 							options={shown.options}
 							resellerPrice={shown.pricing?.figures.reseller_price ?? null}
-							suggestedPrice={shown.pricing?.figures.suggested_price.status === 'available'
-								? shown.pricing.figures.suggested_price.price
-								: undefined}
+							suggestion={shown.pricing?.figures.suggested_price}
 							onpriceapply={() => saveField('price')}
-							part="main"
+							part="price"
 							onchange={saveValues}
 						/>
 					</Field.Group>
@@ -832,13 +843,34 @@
 						onchange={saveValues}
 					/>
 				</Section>
+				{#if shown.pricing?.figures.manufacturing_cost}
+					<CostBreakdown
+						split={shown.pricing.figures.manufacturing_cost}
+						complete={shown.pricing.figures.complete}
+					/>
+				{/if}
 			</div>
 
-			<Section collapsible title={m.recipe()}>
+			<Section title={m.recipe()}>
+				{#snippet actions()}
+					{#if shown?.pricing?.figures.manufacturing_cost}
+						<span class="text-sm text-muted-foreground">
+							{m.figure_cost()} · <FigureValue
+								value={shown.pricing.figures.manufacturing_cost.total}
+								incomplete={!shown.pricing.figures.complete}
+							/>
+						</span>
+					{/if}
+				{/snippet}
 				<Table.Root>
 					<Table.Header>
 						<Table.Row>
-							<SortableHead view={recipeView} column="element" label={m.recipe_item()} />
+							<SortableHead
+								view={recipeView}
+								column="element"
+								class="min-w-64"
+								label={m.recipe_item()}
+							/>
 							<SortableHead
 								view={recipeView}
 								column="filament"
@@ -858,6 +890,12 @@
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
+						{#if newLine}
+							{@render recipeRow(newLine, 'line-new', true)}
+						{:else}
+							<AddRow columns={5} label={m.recipe_add()} onclick={addLine} />
+						{/if}
+
 						{#each recipeView.rows as line (line.id)}
 							{@render recipeRow(line, `line-${line.id}`, false)}
 						{:else}
@@ -865,14 +903,9 @@
 								<EmptyRow columns={5} icon={ListIcon} label={m.recipe_none()} />
 							{/if}
 						{/each}
-						{#if newLine}
-							{@render recipeRow(newLine, 'line-new', true)}
-						{:else}
-							<AddRow columns={5} label={m.recipe_add()} onclick={addLine} />
-						{/if}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={recipeView} />
+				<TablePagination view={recipeView} list="recipe" />
 			</Section>
 		</form>
 	</div>
@@ -883,7 +916,6 @@
 	{@const cost = pending ? preview : costOf((line as SavedLine).id)}
 	{@const missing = cost && 'missing' in cost && cost.missing}
 	{@const versions = versionsOf(line)}
-	{@const filament = filamentOf(line)}
 	{@const replacing = !pending && !!replacingLines[(line as SavedLine).id]}
 	{@const error = pending ? (newLineError ?? previewError) : lineErrors[(line as SavedLine).id]}
 	<Table.Row class={editableRow} data-pending={pending || undefined} aria-busy={replacing}>
@@ -923,36 +955,19 @@
 		</Table.Cell>
 		{#if line.kind === 'printed_piece'}
 			<Table.Cell class={requiredCell(pending)} inert={replacing}>
-				<Select.Root
-					type="single"
-					value={String(line.filamentId ?? '')}
-					onValueChange={(value: string) => chooseFilament(line, pending, Number(value))}
-				>
-					<Select.Trigger id={`${id}-filament`} class="w-full" aria-label={m.piece_filament()}>
-						{#if filament}
-							<span class="flex items-center gap-2">
-								<SwatchDot color={filament.shade} />{filamentText(line)}
-							</span>
-						{:else}
-							{m.recipe_choose()}
-						{/if}
-					</Select.Trigger>
-					<Select.Content>
-						{#each filamentGroups as [kind, colours] (kind)}
-							<Select.Group>
-								<Select.GroupHeading>{kind}</Select.GroupHeading>
-								{#each colours ?? [] as item (item.id)}
-									<Select.Item
-										value={String(item.id)}
-										label={filamentName({ ...item, kind: kindName(item) })}
-									>
-										<SwatchDot color={item.shade} />{item.colour}
-									</Select.Item>
-								{/each}
-							</Select.Group>
-						{/each}
-					</Select.Content>
-				</Select.Root>
+				<CreatableCombobox
+					id={`${id}-filament`}
+					label={m.piece_filament()}
+					bind:value={
+						() => String(line.filamentId ?? ''),
+						(value: string) => chooseFilament(line, pending, Number(value))
+					}
+					options={filamentIds}
+					optionLabel={(value: string) => filaments.get(value)?.colour ?? ''}
+					group={filamentGroup}
+					shade={(value: string) => filaments.get(value)?.shade}
+					placeholder={m.recipe_choose()}
+				/>
 			</Table.Cell>
 		{:else}
 			<Table.Cell></Table.Cell>

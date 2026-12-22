@@ -96,7 +96,7 @@ function rows(page: Page) {
 
 /** The row of the value at `index` of the shown vocabulary, in order. */
 function row(page: Page, index: number) {
-	return rows(page).nth(index + 1);
+	return rows(page).nth(index + 2);
 }
 
 test('adds a collection, renames a material category and deletes an unused collection', async ({
@@ -277,7 +277,7 @@ test('shows why a code is refused', async ({ page, api }) => {
 	await page.locator('#entry-new-name').fill('Lampe');
 	await page.getByRole('button', { name: 'Valider la ligne' }).click();
 
-	await expect(rows(page).last()).toContainText(
+	await expect(rows(page).nth(1)).toContainText(
 		'Ce nom est déjà utilisé ; choisissez-en un autre.'
 	);
 	expect(await builtinEntries(api, 'product_category')).toHaveLength(2);
@@ -293,7 +293,7 @@ function attributeValue(page: Page, index: number) {
 		.getByRole('table')
 		.nth(1)
 		.getByRole('row')
-		.nth(index + 1);
+		.nth(index + 2);
 }
 
 async function addAttributeValue(page: Page, name: string) {
@@ -322,8 +322,8 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await create.click();
 
 	await expect(attributes(page)).toContainText('Couleur');
-	await expect(page.locator('#attribute-kind')).toHaveText('Couleur');
-	await expect(page.locator('#attribute-kind')).not.toHaveRole('combobox');
+	await expect(attributes(page).getByRole('button', { name: /Couleur · 0 valeur/ })).toBeVisible();
+	await expect(attributes(page).getByRole('combobox')).toHaveCount(0);
 
 	const [colour] = await customReferentials(api);
 
@@ -614,7 +614,7 @@ test('shows why an attribute change is refused', async ({ page, api }) => {
 
 	await page.goto('/settings');
 	await attributes(page)
-		.getByRole('button', { name: /Taille/ })
+		.getByRole('button', { name: /^Taille/ })
 		.click();
 
 	const code = attributeValue(page, 1).getByLabel('Code');
@@ -626,6 +626,7 @@ test('shows why an attribute change is refused', async ({ page, api }) => {
 	await expect(code).toHaveValue('S');
 	expect((await entriesOf(api, size.id))[1].code).toBe('M');
 
+	await attributes(page).getByRole('button', { name: 'Renommer Taille' }).click();
 	const name = page.locator('#attribute-name');
 
 	await name.fill('Finition');
@@ -642,6 +643,7 @@ test('keeps showing an attribute renamed past another', async ({ page, api }) =>
 
 	await page.goto('/settings');
 
+	await attributes(page).getByRole('button', { name: 'Renommer Finition' }).click();
 	const name = page.locator('#attribute-name');
 
 	await name.fill('Volume');
@@ -650,7 +652,10 @@ test('keeps showing an attribute renamed past another', async ({ page, api }) =>
 	await expect
 		.poll(async () => (await customReferentials(api)).map((referential) => referential.name))
 		.toContain('Volume');
-	await expect(name).toHaveValue('Volume');
+	await expect(attributes(page).getByRole('button', { name: /^Volume/ })).toHaveAttribute(
+		'aria-current',
+		'true'
+	);
 	await expect(attributeValue(page, 0).getByLabel('Valeur', { exact: true })).toHaveValue('Mat');
 });
 
@@ -929,7 +934,7 @@ test('saves the global VAT rate without changing HT prices or margins', async ({
 	expect(before).toMatchObject({ price: '100', reseller_price: '50' });
 
 	await page.goto('/settings?tab=products');
-	const vat = page.getByRole('spinbutton', { name: 'Taux de TVA' });
+	const vat = page.getByRole('spinbutton', { name: 'Taux', exact: true });
 	await expect(vat).toHaveValue('20');
 
 	await vat.fill('101');

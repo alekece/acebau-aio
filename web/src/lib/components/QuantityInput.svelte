@@ -84,6 +84,10 @@
 		aria-label={label}
 		type="number"
 		step="any"
+		inputmode="decimal"
+		onbeforeinput={(event: InputEvent) => {
+			if (event.data && /[a-z]/i.test(event.data)) event.preventDefault();
+		}}
 		class="[appearance:textfield] tabular-nums [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
 		bind:ref={field}
 		oninput={() => {
@@ -91,14 +95,18 @@
 			value = parse(text);
 		}}
 	/>
-	<InputGroup.Addon align="inline-end" class="self-stretch border-l pl-2">
+	<InputGroup.Addon align="inline-end" class="self-stretch border-l px-2 py-0 has-[>button]:px-0">
 		{#if units.length === 1}
 			<InputGroup.Text>{unit.label}</InputGroup.Text>
 		{:else}
 			<DropdownMenu.Root>
 				<DropdownMenu.Trigger>
 					{#snippet child({ props })}
-						<InputGroup.Button {...props} variant="ghost" class="text-foreground">
+						<InputGroup.Button
+							{...props}
+							variant="ghost"
+							class="h-full rounded-l-none px-2 text-foreground"
+						>
 							{unit.label}<ChevronDownIcon />
 						</InputGroup.Button>
 					{/snippet}

@@ -20,6 +20,7 @@
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
+	import ListControls from '#lib/components/ListControls.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
@@ -163,11 +164,56 @@
 	});
 	const suppliers = new ApiList(listSuppliers);
 
+	const controls = $derived({
+		pieces: {
+			columns: {
+				version: m.piece_version(),
+				profiles: m.piece_profiles(),
+				time: m.piece_best_time(),
+				filament: m.piece_filament()
+			},
+			filters: { version: m.piece_version(), profiles: m.piece_profiles() }
+		},
+		materials: {
+			columns: {
+				category: m.material_category(),
+				price: m.material_best_price(),
+				offers: m.offers()
+			},
+			filters: { category: m.material_category(), offers: m.offers() }
+		},
+		filaments: {
+			columns: {
+				kind: m.filament_type(),
+				colour: m.filament_color(),
+				price: m.filament_best_price(),
+				offers: m.offers()
+			},
+			filters: { brand: m.filament_brand(), kind: m.filament_type(), colour: m.filament_color() }
+		},
+		suppliers: {
+			columns: {
+				website: m.supplier_site(),
+				email: m.supplier_email(),
+				phone: m.supplier_phone(),
+				note: m.note()
+			},
+			filters: {}
+		}
+	});
+
 	const views = {
 		pieces: new TableView(() => pieces.items, {
 			reference: (piece) => piece.reference,
-			version: (piece) => piece.current_version.number,
-			profiles: (piece) => piece.profile_count,
+			version: {
+				key: (piece) => piece.current_version.number,
+				text: (piece) => 'v' + piece.current_version.number
+			},
+			profiles: {
+				key: (piece) => piece.profile_count,
+				text: (piece) => String(piece.profile_count),
+				filter: (piece) => (piece.profile_count ? m.list_with_profile() : m.list_without_profile())
+			},
 			// A piece without profiles has no best one and sorts after every profiled one.
 			time: {
 				key: (piece) => new Big(piece.best_profile?.printing_time ?? Number.MAX_SAFE_INTEGER),
@@ -540,7 +586,12 @@
 		};
 	}
 
-	let searchInput = $state<ReturnType<typeof SearchInput>>();
+	let searchInput = $state<{ clear: () => void }>();
+
+	function clear() {
+		views[tab.current].resetFilters();
+		searchInput?.clear();
+	}
 </script>
 
 <svelte:head>
@@ -549,24 +600,23 @@
 
 <TabbedHeader title={m.components_title()} href={resolve('/components')} {tab} />
 
-<div class="flex flex-col gap-4 p-6">
+<div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
-		<div class="flex flex-wrap items-center justify-between gap-4">
-			<Tabs.List class="max-sm:grid max-sm:h-auto! max-sm:grid-cols-2">
-				<Tabs.Trigger value="pieces">{m.components_tab_pieces()}</Tabs.Trigger>
-				<Tabs.Trigger value="materials">{m.components_tab_materials()}</Tabs.Trigger>
-				<Tabs.Trigger value="filaments">{m.components_tab_filaments()}</Tabs.Trigger>
-				<Tabs.Trigger value="suppliers">{m.components_tab_suppliers()}</Tabs.Trigger>
-			</Tabs.List>
-			<div class="flex flex-wrap items-center gap-2">
-				<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
-				<Button onclick={() => startCreating(tab.current)}>
-					<PlusIcon />{addLabels[tab.current]()}
-				</Button>
-			</div>
+		<Tabs.List>
+			<Tabs.Trigger value="pieces">{m.components_tab_pieces()}</Tabs.Trigger>
+			<Tabs.Trigger value="materials">{m.components_tab_materials()}</Tabs.Trigger>
+			<Tabs.Trigger value="filaments">{m.components_tab_filaments()}</Tabs.Trigger>
+			<Tabs.Trigger value="suppliers">{m.components_tab_suppliers()}</Tabs.Trigger>
+		</Tabs.List>
+		<div class="mt-2 flex flex-wrap items-center gap-2">
+			<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
+			<ListControls view={views[tab.current]} {...controls[tab.current]} />
+			<Button class="ml-auto" onclick={() => startCreating(tab.current)}>
+				<PlusIcon />{addLabels[tab.current]()}
+			</Button>
 		</div>
 
-		<Tabs.Content value="pieces" class="mt-4">
+		<Tabs.Content value="pieces" class="mt-2">
 			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
@@ -599,7 +649,9 @@
 								class="w-32"
 								end
 							/>
-							<Table.Head class="w-36"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions text-right lg:w-24">
+								<span class="max-lg:sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -608,16 +660,32 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && openRecord('pieces', piece)}
 							>
-								<Table.Cell class="font-mono text-xs">
+								<Table.Cell
+									class="max-w-72 min-w-40 font-mono text-xs wrap-anywhere whitespace-normal"
+								>
 									<RowLink href={recordPage('pieces', piece)}>{piece.reference}</RowLink>
 								</Table.Cell>
-								<Table.Cell>
-									<Badge variant="secondary">v{piece.current_version.number}</Badge>
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{piece.profile_count}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{bestTimeText(piece)}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{bestMassText(piece)}</Table.Cell>
-								<Table.Cell>
+								{#if !views.pieces.hidden.has('version')}
+									<Table.Cell>
+										<Badge variant="secondary">v{piece.current_version.number}</Badge>
+									</Table.Cell>
+								{/if}
+								{#if !views.pieces.hidden.has('profiles')}
+									<Table.Cell class="text-right tabular-nums">
+										{piece.profile_count}
+									</Table.Cell>
+								{/if}
+								{#if !views.pieces.hidden.has('time')}
+									<Table.Cell class="text-right tabular-nums">
+										{bestTimeText(piece)}
+									</Table.Cell>
+								{/if}
+								{#if !views.pieces.hidden.has('filament')}
+									<Table.Cell class="text-right tabular-nums">
+										{bestMassText(piece)}
+									</Table.Cell>
+								{/if}
+								<Table.Cell class="row-actions">
 									<RowMenu
 										warning={piece.profile_count
 											? undefined
@@ -632,19 +700,20 @@
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={6}
+								columns={6 - views.pieces.hidden.size}
 								icon={BoxIcon}
 								label={m.piece_none()}
-								onclear={pieces.items.length ? searchInput?.clear : undefined}
+								filtered={Boolean(Object.keys(views.pieces.filters).length)}
+								onclear={pieces.items.length ? clear : undefined}
 							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={views.pieces} />
+				<TablePagination list="pieces" view={views.pieces} />
 			</div>
 		</Tabs.Content>
 
-		<Tabs.Content value="materials" class="mt-4">
+		<Tabs.Content value="materials" class="mt-2">
 			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
@@ -670,7 +739,9 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions text-right lg:w-24">
+								<span class="max-lg:sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -680,15 +751,25 @@
 								onclick={(event: MouseEvent) =>
 									isRowClick(event) && openRecord('materials', material)}
 							>
-								<Table.Cell>
+								<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
 									<RowLink href={recordPage('materials', material)}>{material.name}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{categoryText(material)}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{bestPriceText(material)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{material.offer_count}</Table.Cell>
-								<Table.Cell>
+								{#if !views.materials.hidden.has('category')}
+									<Table.Cell>
+										{categoryText(material)}
+									</Table.Cell>
+								{/if}
+								{#if !views.materials.hidden.has('price')}
+									<Table.Cell class="text-right tabular-nums">
+										{bestPriceText(material)}
+									</Table.Cell>
+								{/if}
+								{#if !views.materials.hidden.has('offers')}
+									<Table.Cell class="text-right tabular-nums">
+										{material.offer_count}
+									</Table.Cell>
+								{/if}
+								<Table.Cell class="row-actions">
 									<RowMenu
 										warning={!material.category_id
 											? {
@@ -703,19 +784,20 @@
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={5}
+								columns={5 - views.materials.hidden.size}
 								icon={PackageIcon}
 								label={m.material_none()}
-								onclear={materials.items.length ? searchInput?.clear : undefined}
+								filtered={Boolean(Object.keys(views.materials.filters).length)}
+								onclear={materials.items.length ? clear : undefined}
 							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={views.materials} />
+				<TablePagination list="materials" view={views.materials} />
 			</div>
 		</Tabs.Content>
 
-		<Tabs.Content value="filaments" class="mt-4">
+		<Tabs.Content value="filaments" class="mt-2">
 			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
@@ -737,7 +819,9 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions text-right lg:w-24">
+								<span class="max-lg:sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -747,20 +831,32 @@
 								onclick={(event: MouseEvent) =>
 									isRowClick(event) && openRecord('filaments', filament)}
 							>
-								<Table.Cell>
+								<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
 									<RowLink href={recordPage('filaments', filament)}>{filament.brand}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{kindText(filament)}</Table.Cell>
-								<Table.Cell>
-									<span class="flex items-center gap-2">
-										<SwatchDot color={filament.shade} />{filament.colour}
-									</span>
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{kilogramPriceText(filament.best_price)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{filament.offer_count}</Table.Cell>
-								<Table.Cell>
+								{#if !views.filaments.hidden.has('kind')}
+									<Table.Cell>
+										{kindText(filament)}
+									</Table.Cell>
+								{/if}
+								{#if !views.filaments.hidden.has('colour')}
+									<Table.Cell>
+										<span class="flex items-center gap-2">
+											<SwatchDot color={filament.shade} />{filament.colour}
+										</span>
+									</Table.Cell>
+								{/if}
+								{#if !views.filaments.hidden.has('price')}
+									<Table.Cell class="text-right tabular-nums">
+										{kilogramPriceText(filament.best_price)}
+									</Table.Cell>
+								{/if}
+								{#if !views.filaments.hidden.has('offers')}
+									<Table.Cell class="text-right tabular-nums">
+										{filament.offer_count}
+									</Table.Cell>
+								{/if}
+								<Table.Cell class="row-actions">
 									<RowMenu
 										onduplicate={() => startDuplicatingFilament(filament)}
 										ondelete={() => confirmDeletion(filamentDeletion(filament))}
@@ -769,19 +865,20 @@
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={6}
+								columns={6 - views.filaments.hidden.size}
 								icon={SpoolIcon}
 								label={m.filament_none()}
-								onclear={filaments.items.length ? searchInput?.clear : undefined}
+								filtered={Boolean(Object.keys(views.filaments.filters).length)}
+								onclear={filaments.items.length ? clear : undefined}
 							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={views.filaments} />
+				<TablePagination list="filaments" view={views.filaments} />
 			</div>
 		</Tabs.Content>
 
-		<Tabs.Content value="suppliers" class="mt-4">
+		<Tabs.Content value="suppliers" class="mt-2">
 			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
@@ -791,7 +888,9 @@
 							<SortableHead view={views.suppliers} column="email" label={m.supplier_email()} />
 							<SortableHead view={views.suppliers} column="phone" label={m.supplier_phone()} />
 							<SortableHead view={views.suppliers} column="note" label={m.note()} />
-							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions text-right lg:w-24">
+								<span class="max-lg:sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -801,14 +900,30 @@
 								onclick={(event: MouseEvent) =>
 									isRowClick(event) && openRecord('suppliers', supplier)}
 							>
-								<Table.Cell>
+								<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
 									<RowLink href={recordPage('suppliers', supplier)}>{supplier.name}</RowLink>
 								</Table.Cell>
-								<Table.Cell class="max-w-48 truncate">{supplier.website || '—'}</Table.Cell>
-								<Table.Cell class="max-w-56 truncate">{supplier.email || '—'}</Table.Cell>
-								<Table.Cell class="tabular-nums">{phoneText(supplier.phone) || '—'}</Table.Cell>
-								<Table.Cell class="max-w-64 truncate">{supplier.note || '—'}</Table.Cell>
-								<Table.Cell>
+								{#if !views.suppliers.hidden.has('website')}
+									<Table.Cell class="max-w-48 truncate">
+										{supplier.website || '—'}
+									</Table.Cell>
+								{/if}
+								{#if !views.suppliers.hidden.has('email')}
+									<Table.Cell class="max-w-56 truncate">
+										{supplier.email || '—'}
+									</Table.Cell>
+								{/if}
+								{#if !views.suppliers.hidden.has('phone')}
+									<Table.Cell class="tabular-nums">
+										{phoneText(supplier.phone) || '—'}
+									</Table.Cell>
+								{/if}
+								{#if !views.suppliers.hidden.has('note')}
+									<Table.Cell class="max-w-64 truncate">
+										{supplier.note || '—'}
+									</Table.Cell>
+								{/if}
+								<Table.Cell class="row-actions">
 									<RowMenu
 										onduplicate={() => startDuplicatingSupplier(supplier)}
 										ondelete={() => confirmDeletion(supplierDeletion(supplier))}
@@ -817,15 +932,15 @@
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={6}
+								columns={6 - views.suppliers.hidden.size}
 								icon={StoreIcon}
 								label={m.supplier_none()}
-								onclear={suppliers.items.length ? searchInput?.clear : undefined}
+								onclear={suppliers.items.length ? clear : undefined}
 							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={views.suppliers} />
+				<TablePagination list="suppliers" view={views.suppliers} />
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>

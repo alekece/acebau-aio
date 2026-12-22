@@ -25,19 +25,21 @@
 
 		onclick();
 		await tick();
-		table?.querySelector<HTMLElement>('[data-pending] :is(input, button, textarea)')?.focus();
+		table
+			?.querySelector<HTMLElement>('[data-pending] :is(input, button, textarea)')
+			?.focus({ preventScroll: true });
 	}
 </script>
 
-<!-- A table's last row adds an entry: it turns into the row to fill in, and comes back under it once done. -->
-<Table.Row class="hover:bg-transparent">
+<Table.Row class="hover:bg-muted/40">
 	<Table.Cell colspan={columns} class="p-0" bind:ref={cell}>
 		<Button
 			variant="ghost"
-			class="h-auto w-full justify-start rounded-none px-4 py-3 font-normal text-muted-foreground"
+			noRipple
+			class="h-auto w-full justify-start rounded-none px-4 py-2.5 text-foreground active:not-aria-[haspopup]:translate-y-0"
 			onclick={add}
 		>
-			<PlusIcon />{label}
+			<PlusIcon class="text-muted-foreground" />{label}
 		</Button>
 	</Table.Cell>
 </Table.Row>

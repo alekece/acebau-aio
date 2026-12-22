@@ -1,11 +1,12 @@
 <script lang="ts">
+	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
 	import { resetMode, setMode, userPrefersMode } from 'mode-watcher';
 	import TagsIcon from '@lucide/svelte/icons/tags';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import XIcon from '@lucide/svelte/icons/x';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { resolve } from '$app/paths';
@@ -23,6 +24,8 @@
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import Section from '#lib/components/Section.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
+	import { TableView } from '#lib/table-view.svelte.js';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
@@ -160,6 +163,11 @@
 	const attributeValues = new ApiList(() =>
 		shownAttribute ? listEntries(shownAttribute.id) : Promise.resolve([])
 	);
+	const vocabularyTable = new TableView(() => values.items, {}, 'table');
+	const attributeTable = new TableView(() => attributeValues.items, {}, 'table');
+	let renaming = $state<number>();
+	let nameField = $state<HTMLInputElement | null>(null);
+
 	/** The name typed for an attribute, by attribute, until it is saved; a refusal shows its reason beside it. */
 	let attributeEdits = $state<Record<number, string>>({});
 	let attributeErrors = $state<Record<number, string>>({});
@@ -265,6 +273,7 @@
 	});
 
 	function chooseVocabulary(kind: BuiltinReferential) {
+		vocabularyTable.page = 1;
 		shownKind = kind;
 		values.items = [];
 		closeEntry();
@@ -272,6 +281,7 @@
 	}
 
 	function chooseAttribute(id: number) {
+		attributeTable.page = 1;
 		selectedAttribute = id;
 		attributeValues.items = [];
 		closeValue();
@@ -326,6 +336,7 @@
 			return;
 		}
 
+		vocabularyTable.page = Math.ceil((values.items.length + 1) / vocabularyTable.perPage);
 		closeEntry();
 		reloadReferentials();
 	}
@@ -375,6 +386,13 @@
 		patternField?.focus();
 	}
 
+	async function editAttribute(attribute: UserReferential) {
+		if (shownAttribute !== attribute) chooseAttribute(attribute.id);
+		renaming = attribute.id;
+		await tick();
+		nameField?.select();
+	}
+
 	/** Saves an attribute's name as typed when left; a refusal keeps the typed name and shows its reason. */
 	function saveAttributeName(attribute: UserReferential) {
 		const id = attribute.id;
@@ -389,7 +407,10 @@
 			() =>
 				renameReferential(id, name).then(
 					(saved) => {
-						if (attributeEdits[id] === name) delete attributeEdits[id];
+						if (attributeEdits[id] === name) {
+							delete attributeEdits[id];
+							if (renaming === id) renaming = undefined;
+						}
 						referentials.saved(saved);
 					},
 					(error: unknown) => {
@@ -477,6 +498,7 @@
 			return;
 		}
 
+		attributeTable.page = Math.ceil((attributeValues.items.length + 1) / attributeTable.perPage);
 		closeValue();
 		reloadReferentials();
 	}
@@ -500,7 +522,7 @@
 	<SaveStatus {autosave} />
 </TabbedHeader>
 
-<div class="flex flex-col gap-4 p-6">
+<div class="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
 	{#if autosave.status === 'failed'}
 		<p class="text-sm text-destructive">
 			{tab.current === 'products' && autosave.error instanceof ApiError && autosave.error.code
@@ -521,8 +543,8 @@
 		being added saves once confirmed, and the vocabularies' terms save each field themselves. -->
 		<form class="mt-4" onsubmit={(event) => event.preventDefault()}>
 			<Tabs.Content value="referentials" class="flex flex-col gap-8">
-				<Section collapsible title={m.settings_vocabularies()}>
-					<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
+				<Section title={m.settings_vocabularies()}>
+					<div class="grid md:grid-cols-[minmax(16rem,25%)_minmax(0,1fr)]">
 						<div
 							role="group"
 							class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
@@ -543,7 +565,7 @@
 					</div>
 				</Section>
 
-				<Section collapsible title={m.settings_attributes()}>
+				<Section title={m.settings_attributes()}>
 					{#snippet actions()}
 						<Button
 							variant="outline"
@@ -558,22 +580,59 @@
 					{#if attributes.length === 0}
 						<EmptyState icon={TagsIcon} label={m.settings_attribute_none()} />
 					{:else}
-						<div class="grid md:grid-cols-[16rem_minmax(0,1fr)]">
+						<div class="grid md:grid-cols-[minmax(16rem,25%)_minmax(0,1fr)]">
 							<div
 								role="group"
 								class="flex flex-col gap-1 border-b p-2 md:border-r md:border-b-0"
 								aria-label={m.settings_attributes()}
 							>
 								{#each attributes as attribute (attribute.id)}
-									<div class="flex items-center gap-1">
-										<div class="min-w-0 flex-1">
-											{@render navItem(
-												attribute.name,
-												`${attributeKinds[attribute.shape]()} · ${count(attribute.size, m.settings_value_one, m.settings_value_other)}`,
-												attribute === shownAttribute,
-												() => chooseAttribute(attribute.id)
-											)}
-										</div>
+									<div class="flex items-center gap-1" data-saved-alone>
+										{#if renaming === attribute.id}
+											<Field.Field class="min-w-0 flex-1">
+												<Input
+													id="attribute-name"
+													aria-label={m.option_name()}
+													bind:ref={nameField}
+													aria-invalid={attributeErrors[attribute.id] !== undefined || undefined}
+													bind:value={
+														() => attributeEdits[attribute.id] ?? attribute.name,
+														(name) => (attributeEdits[attribute.id] = name)
+													}
+													onkeydown={(event: KeyboardEvent) => {
+														if (event.key === 'Enter') nameField?.blur();
+														if (event.key === 'Escape') {
+															delete attributeEdits[attribute.id];
+															delete attributeErrors[attribute.id];
+															renaming = undefined;
+														}
+													}}
+													onblur={() => {
+														if (attributeEdits[attribute.id] !== undefined)
+															saveAttributeName(attribute);
+														else renaming = undefined;
+													}}
+												/>
+												{#if attributeErrors[attribute.id]}<p class="text-xs text-destructive">
+														{attributeErrors[attribute.id]}
+													</p>{/if}
+											</Field.Field>
+										{:else}
+											<div class="min-w-0 flex-1">
+												{@render navItem(
+													attribute.name,
+													`${attributeKinds[attribute.shape]()} · ${count(attribute.size, m.settings_value_one, m.settings_value_other)}`,
+													attribute === shownAttribute,
+													() => chooseAttribute(attribute.id)
+												)}
+											</div>
+											<IconButton
+												label={m.settings_attribute_rename({ name: attribute.name })}
+												onclick={() => editAttribute(attribute)}
+											>
+												<PencilIcon />
+											</IconButton>
+										{/if}
 										<IconButton
 											label={m.delete()}
 											tone="destructive"
@@ -595,9 +654,8 @@
 			<Tabs.Content value="products" class="flex flex-col gap-8">
 				{#if settings}
 					<Section title={m.settings_sku_section()} padded>
-						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+						<div class="grid items-start gap-4 sm:grid-cols-2">
 							<Field.Field
-								class="lg:col-span-2"
 								data-saved-alone
 								onchange={() => saveSettings({ sku_pattern: settings!.sku_pattern })}
 							>
@@ -681,55 +739,57 @@
 							)}
 						</div>
 					</Section>
-					<Section title={m.settings_margins()} padded>
-						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-							<Field.Field
-								data-saved-alone
-								onchange={() =>
-									saveSettings({ direct_target_margin: settings!.direct_target_margin })}
-							>
-								<Field.Label for="margin-direct" hint={m.settings_margin_hint()}>
-									{m.variant_margin_direct()}
-								</Field.Label>
-								<QuantityInput
-									id="margin-direct"
-									bind:value={settings.direct_target_margin}
-									units={[{ label: '%', factor: 0.01 }]}
-								/>
-							</Field.Field>
-							<Field.Field
-								data-saved-alone
-								onchange={() =>
-									saveSettings({ reseller_target_margin: settings!.reseller_target_margin })}
-							>
-								<Field.Label for="margin-reseller" hint={m.settings_margin_hint()}>
-									{m.variant_margin_reseller()}
-								</Field.Label>
-								<QuantityInput
-									id="margin-reseller"
-									bind:value={settings.reseller_target_margin}
-									units={[{ label: '%', factor: 0.01 }]}
-								/>
-							</Field.Field>
-						</div>
-					</Section>
-					<Section title={m.settings_vat()} padded>
-						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-							{@render rate(
-								'vat-rate',
-								m.settings_vat_rate(),
-								m.settings_vat_rate_hint(),
-								'vat_rate'
-							)}
-						</div>
-					</Section>
+					<div class="grid gap-6 xl:grid-cols-2">
+						<Section title={m.settings_margins()} padded>
+							<div class="grid items-start gap-4 sm:grid-cols-2">
+								<Field.Field
+									data-saved-alone
+									onchange={() =>
+										saveSettings({ direct_target_margin: settings!.direct_target_margin })}
+								>
+									<Field.Label for="margin-direct" hint={m.settings_margin_hint()}>
+										{m.variant_margin_direct()}
+									</Field.Label>
+									<QuantityInput
+										id="margin-direct"
+										bind:value={settings.direct_target_margin}
+										units={[{ label: '%', factor: 0.01 }]}
+									/>
+								</Field.Field>
+								<Field.Field
+									data-saved-alone
+									onchange={() =>
+										saveSettings({ reseller_target_margin: settings!.reseller_target_margin })}
+								>
+									<Field.Label for="margin-reseller" hint={m.settings_margin_hint()}>
+										{m.variant_margin_reseller()}
+									</Field.Label>
+									<QuantityInput
+										id="margin-reseller"
+										bind:value={settings.reseller_target_margin}
+										units={[{ label: '%', factor: 0.01 }]}
+									/>
+								</Field.Field>
+							</div>
+						</Section>
+						<Section title={m.settings_vat()} padded>
+							<div class="grid grid-cols-1 items-start gap-4">
+								{@render rate(
+									'vat-rate',
+									m.settings_vat_rate(),
+									m.settings_vat_rate_hint(),
+									'vat_rate'
+								)}
+							</div>
+						</Section>
+					</div>
 				{/if}
 			</Tabs.Content>
 
 			<Tabs.Content value="machines" class="flex flex-col gap-8">
 				{#if settings}
-					<Section title={m.settings_machines_wear()} padded>
-						<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
+					<Section title={m.settings_machines_wear()} padded class="max-w-xl">
+						<div class="grid gap-4">
 							<Field.Field
 								data-saved-alone
 								onchange={() => saveSettings({ lifetime_warning: settings!.lifetime_warning })}
@@ -749,67 +809,69 @@
 			</Tabs.Content>
 
 			<Tabs.Content value="display" class="flex flex-col gap-8">
-				<Section title={m.settings_interface()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
-						<Field.Field>
-							<Field.Label for="theme">{m.settings_theme()}</Field.Label>
-							<Select.Root
-								type="single"
-								bind:value={
-									() => userPrefersMode.current,
-									(value) => (value === 'system' ? resetMode() : setMode(value))
-								}
-							>
-								<Select.Trigger id="theme" class="w-full">
-									{themes[userPrefersMode.current]()}
-								</Select.Trigger>
-								<Select.Content>
-									{#each Object.entries(themes) as [value, label] (value)}
-										<Select.Item {value} label={label()} />
-									{/each}
-								</Select.Content>
-							</Select.Root>
-						</Field.Field>
-						<Field.Field>
-							<Field.Label for="language">{m.language()}</Field.Label>
-							<Select.Root
-								type="single"
-								bind:value={() => language.current, (value) => changeLanguage(value)}
-							>
-								<Select.Trigger id="language" class="w-full">
-									{languageNames[language.current]}
-								</Select.Trigger>
-								<Select.Content>
-									{#each locales as locale (locale)}
-										<Select.Item value={locale} label={languageNames[locale]} />
-									{/each}
-								</Select.Content>
-							</Select.Root>
-						</Field.Field>
-					</div>
-				</Section>
-				<Section title={m.settings_tables()} padded>
-					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-3">
-						<Field.Field data-saved-alone onchange={() => savePageSize('list_rows_per_page')}>
-							<Field.Label for="page-size">{m.settings_page_size()}</Field.Label>
-							<QuantityInput
-								id="page-size"
-								bind:value={pageSizes.list_rows_per_page}
-								units={[{ label: m.settings_rows(), factor: 1 }]}
-							/>
-						</Field.Field>
-						<Field.Field data-saved-alone onchange={() => savePageSize('table_rows_per_page')}>
-							<Field.Label for="nested-page-size" hint={m.settings_nested_page_size_hint()}>
-								{m.settings_nested_page_size()}
-							</Field.Label>
-							<QuantityInput
-								id="nested-page-size"
-								bind:value={pageSizes.table_rows_per_page}
-								units={[{ label: m.settings_rows(), factor: 1 }]}
-							/>
-						</Field.Field>
-					</div>
-				</Section>
+				<div class="grid gap-6 xl:grid-cols-2">
+					<Section title={m.settings_interface()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2">
+							<Field.Field>
+								<Field.Label for="theme">{m.settings_theme()}</Field.Label>
+								<Select.Root
+									type="single"
+									bind:value={
+										() => userPrefersMode.current,
+										(value) => (value === 'system' ? resetMode() : setMode(value))
+									}
+								>
+									<Select.Trigger id="theme" class="w-full">
+										{themes[userPrefersMode.current]()}
+									</Select.Trigger>
+									<Select.Content>
+										{#each Object.entries(themes) as [value, label] (value)}
+											<Select.Item {value} label={label()} />
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</Field.Field>
+							<Field.Field>
+								<Field.Label for="language">{m.language()}</Field.Label>
+								<Select.Root
+									type="single"
+									bind:value={() => language.current, (value) => changeLanguage(value)}
+								>
+									<Select.Trigger id="language" class="w-full">
+										{languageNames[language.current]}
+									</Select.Trigger>
+									<Select.Content>
+										{#each locales as locale (locale)}
+											<Select.Item value={locale} label={languageNames[locale]} />
+										{/each}
+									</Select.Content>
+								</Select.Root>
+							</Field.Field>
+						</div>
+					</Section>
+					<Section title={m.settings_tables()} padded>
+						<div class="grid items-start gap-4 sm:grid-cols-2">
+							<Field.Field data-saved-alone onchange={() => savePageSize('list_rows_per_page')}>
+								<Field.Label for="page-size">{m.settings_page_size()}</Field.Label>
+								<QuantityInput
+									id="page-size"
+									bind:value={pageSizes.list_rows_per_page}
+									units={[{ label: m.settings_rows(), factor: 1 }]}
+								/>
+							</Field.Field>
+							<Field.Field data-saved-alone onchange={() => savePageSize('table_rows_per_page')}>
+								<Field.Label for="nested-page-size" hint={m.settings_nested_page_size_hint()}>
+									{m.settings_nested_page_size()}
+								</Field.Label>
+								<QuantityInput
+									id="nested-page-size"
+									bind:value={pageSizes.table_rows_per_page}
+									units={[{ label: m.settings_rows(), factor: 1 }]}
+								/>
+							</Field.Field>
+						</div>
+					</Section>
+				</div>
 				<Section title={m.settings_units()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
 						{#each Object.entries(preferred) as [kind, choice] (kind)}
@@ -854,15 +916,14 @@
 {#snippet navItem(label: string, detail: string, current: boolean, onclick: () => void)}
 	<Button
 		variant="ghost"
-		class="h-auto w-full flex-col items-start gap-0 px-3 py-2 text-left font-normal {current
-			? 'bg-muted font-medium'
+		class="h-auto w-full flex-col items-start gap-0 px-3 py-2 text-left font-normal wrap-anywhere whitespace-normal {current
+			? 'bg-muted font-medium text-foreground hover:bg-muted'
 			: ''}"
 		aria-current={current ? 'true' : undefined}
 		{onclick}
 	>
 		{label}
-		<!-- On the chosen item's shaded background, a muted detail would be too faint to read. -->
-		<span class="text-xs font-normal {current ? 'text-foreground' : 'text-muted-foreground'}">
+		<span class="text-xs font-normal text-muted-foreground">
 			{detail}
 		</span>
 	</Button>
@@ -885,7 +946,45 @@
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each values.items as value (value.id)}
+				{#if newEntry}
+					{@const entry = newEntry}
+					<Table.Row class={editableRow} data-pending>
+						<Table.Cell class={requiredCell(true)}>
+							<div class="flex flex-col gap-1">
+								<Input id="entry-new-name" aria-label={m.option_name()} bind:value={entry.name} />
+								{#if newEntryError}
+									<p class="text-xs text-destructive">{newEntryError}</p>
+								{/if}
+							</div>
+						</Table.Cell>
+						{#if coded}
+							<Table.Cell>
+								{@render codeField(
+									'entry-new-code',
+									() => entry.code,
+									(code) => (entry.code = code)
+								)}
+							</Table.Cell>
+						{/if}
+						<Table.Cell></Table.Cell>
+						<Table.Cell>
+							<RowEditActions
+								pending
+								ready={entry.name.trim() !== ''}
+								onconfirm={() => confirmEntry(vocabulary)}
+								oncancel={closeEntry}
+								onremove={() => {}}
+							/>
+						</Table.Cell>
+					</Table.Row>
+				{:else}
+					<AddRow
+						columns={coded ? 4 : 3}
+						label={m.option_value_add()}
+						onclick={() => (newEntry = { name: '', code: '' })}
+					/>
+				{/if}
+				{#each vocabularyTable.rows as value (value.id)}
 					{@const id = `value-${value.id}`}
 					{@const error = valueErrors[value.id]}
 					<Table.Row class={editableRow}>
@@ -925,72 +1024,14 @@
 						</Table.Cell>
 					</Table.Row>
 				{/each}
-				{#if newEntry}
-					{@const entry = newEntry}
-					<Table.Row class={editableRow} data-pending>
-						<Table.Cell class={requiredCell(true)}>
-							<div class="flex flex-col gap-1">
-								<Input id="entry-new-name" aria-label={m.option_name()} bind:value={entry.name} />
-								{#if newEntryError}
-									<p class="text-xs text-destructive">{newEntryError}</p>
-								{/if}
-							</div>
-						</Table.Cell>
-						{#if coded}
-							<Table.Cell>
-								{@render codeField(
-									'entry-new-code',
-									() => entry.code,
-									(code) => (entry.code = code)
-								)}
-							</Table.Cell>
-						{/if}
-						<Table.Cell></Table.Cell>
-						<Table.Cell>
-							<RowEditActions
-								pending
-								ready={entry.name.trim() !== ''}
-								onconfirm={() => confirmEntry(vocabulary)}
-								oncancel={closeEntry}
-								onremove={() => {}}
-							/>
-						</Table.Cell>
-					</Table.Row>
-				{:else}
-					<AddRow
-						columns={coded ? 4 : 3}
-						label={m.option_value_add()}
-						onclick={() => (newEntry = { name: '', code: '' })}
-					/>
-				{/if}
 			</Table.Body>
 		</Table.Root>
+		<TablePagination view={vocabularyTable} list="values" />
 	</div>
 {/snippet}
 
-<!-- An attribute's name saves when left; its type is set at creation and only shown since. -->
 {#snippet attributeDetail(attribute: UserReferential)}
-	{@const nameError = attributeErrors[attribute.id]}
 	<div class="flex min-w-0 flex-col" data-saved-alone>
-		<div class="flex flex-wrap items-start gap-4 border-b p-4">
-			<Field.Field class="w-64">
-				<Field.Label for="attribute-name" required>{m.option_name()}</Field.Label>
-				<Input
-					id="attribute-name"
-					aria-invalid={nameError !== undefined || undefined}
-					bind:value={
-						() => attributeEdits[attribute.id] ?? attribute.name,
-						(name) => (attributeEdits[attribute.id] = name)
-					}
-					onchange={() => saveAttributeName(attribute)}
-				/>
-				{#if nameError}<p class="text-xs text-destructive">{nameError}</p>{/if}
-			</Field.Field>
-			<Field.Field class="w-40">
-				<Field.Label for="attribute-kind">{m.option_kind()}</Field.Label>
-				<ShownValue id="attribute-kind" value={attributeKinds[attribute.shape]()} />
-			</Field.Field>
-		</div>
 		<Table.Root>
 			<Table.Header>
 				<Table.Row>
@@ -1006,7 +1047,58 @@
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each attributeValues.items as value (value.id)}
+				{#if newValue}
+					{@const value = newValue}
+					<Table.Row class={editableRow} data-pending>
+						{#if attribute.shape === 'colour'}
+							<Table.Cell>
+								<ColorInput
+									id="attribute-value-new-shade"
+									label={m.option_value_color()}
+									bind:value={
+										() => value.colour ?? DEFAULT_SHADE, (shade) => (value.colour = shade)
+									}
+								/>
+							</Table.Cell>
+						{/if}
+						<Table.Cell class={requiredCell(true)}>
+							<div class="flex flex-col gap-1">
+								<Input
+									id="attribute-value-new-name"
+									aria-label={m.option_value()}
+									bind:value={value.name}
+								/>
+								{#if newValueError}
+									<p class="text-xs text-destructive">{newValueError}</p>
+								{/if}
+							</div>
+						</Table.Cell>
+						<Table.Cell>
+							{@render codeField(
+								'attribute-value-new-code',
+								() => value.code,
+								(code) => (value.code = code)
+							)}
+						</Table.Cell>
+						<Table.Cell></Table.Cell>
+						<Table.Cell>
+							<RowEditActions
+								pending
+								ready={value.name.trim() !== ''}
+								onconfirm={() => confirmValue(attribute)}
+								oncancel={closeValue}
+								onremove={() => {}}
+							/>
+						</Table.Cell>
+					</Table.Row>
+				{:else}
+					<AddRow
+						columns={attribute.shape === 'colour' ? 5 : 4}
+						label={m.option_value_add()}
+						onclick={() => (newValue = { name: '', code: '', colour: null })}
+					/>
+				{/if}
+				{#each attributeTable.rows as value (value.id)}
 					{@const id = `attribute-value-${value.id}`}
 					{@const edits = attributeValueEdits[value.id]}
 					{@const error = attributeValueErrors[value.id]}
@@ -1079,59 +1171,9 @@
 						</Table.Cell>
 					</Table.Row>
 				{/each}
-				{#if newValue}
-					{@const value = newValue}
-					<Table.Row class={editableRow} data-pending>
-						{#if attribute.shape === 'colour'}
-							<Table.Cell>
-								<ColorInput
-									id="attribute-value-new-shade"
-									label={m.option_value_color()}
-									bind:value={
-										() => value.colour ?? DEFAULT_SHADE, (shade) => (value.colour = shade)
-									}
-								/>
-							</Table.Cell>
-						{/if}
-						<Table.Cell class={requiredCell(true)}>
-							<div class="flex flex-col gap-1">
-								<Input
-									id="attribute-value-new-name"
-									aria-label={m.option_value()}
-									bind:value={value.name}
-								/>
-								{#if newValueError}
-									<p class="text-xs text-destructive">{newValueError}</p>
-								{/if}
-							</div>
-						</Table.Cell>
-						<Table.Cell>
-							{@render codeField(
-								'attribute-value-new-code',
-								() => value.code,
-								(code) => (value.code = code)
-							)}
-						</Table.Cell>
-						<Table.Cell></Table.Cell>
-						<Table.Cell>
-							<RowEditActions
-								pending
-								ready={value.name.trim() !== ''}
-								onconfirm={() => confirmValue(attribute)}
-								oncancel={closeValue}
-								onremove={() => {}}
-							/>
-						</Table.Cell>
-					</Table.Row>
-				{:else}
-					<AddRow
-						columns={attribute.shape === 'colour' ? 5 : 4}
-						label={m.option_value_add()}
-						onclick={() => (newValue = { name: '', code: '', colour: null })}
-					/>
-				{/if}
 			</Table.Body>
 		</Table.Root>
+		<TablePagination view={attributeTable} list="values" />
 	</div>
 {/snippet}
 

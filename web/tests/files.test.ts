@@ -16,7 +16,7 @@ test('opens the file library from the sidebar and imports a file', async ({ page
 	await page.getByRole('link', { name: 'Bibliothèque de fichiers' }).click();
 
 	await expect(page).toHaveURL(/\/files$/);
-	const empty = page.getByText('Aucun fichier trouvé');
+	const empty = page.getByText('Aucun fichier trouvé').locator('..');
 	await expect(empty).toBeVisible();
 	await expect(empty).toHaveCSS('border-top-style', 'solid');
 	await expect(empty).toHaveCSS('border-top-width', '1px');
@@ -39,6 +39,11 @@ test('opens the file library from the sidebar and imports a file', async ({ page
 	await expect(page.getByText(/2\sko au total/)).toBeVisible();
 });
 
+async function filterUsage(page: Page, label: string) {
+	await page.getByRole('combobox', { name: 'Utilisation' }).click();
+	await page.getByRole('option', { name: label, exact: true }).click();
+}
+
 test('filters by name, type, unused and duplicates, and sums all uploads', async ({
 	page,
 	api
@@ -56,21 +61,25 @@ test('filters by name, type, unused and duplicates, and sums all uploads', async
 
 	await page.goto('/files');
 	await expect(rows(page)).toHaveCount(4);
+	await page.getByRole('button', { name: 'Filtres' }).click();
 
-	await page.getByRole('button', { name: 'Non utilisés' }).click();
+	await filterUsage(page, 'Utilisés');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('socle.3mf');
+	await filterUsage(page, 'Non utilisés');
 	await expect(rows(page)).toHaveCount(3);
-	await expect(page.getByText('3 fichiers affichés')).toBeVisible();
+	await expect(page.getByText('3 fichiers', { exact: true })).toBeVisible();
 
-	await page.getByRole('button', { name: 'Doublons' }).click();
+	await filterUsage(page, 'Doublons non utilisés');
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('socle-copie.3mf');
 
-	await page.getByRole('button', { name: 'Non utilisés' }).click();
+	await filterUsage(page, 'Doublons');
 	await expect(rows(page)).toHaveCount(2);
 	await expect(rows(page).first()).toContainText('socle-copie.3mf');
 	await expect(rows(page).nth(1)).toContainText('socle.3mf');
 
-	await page.getByRole('button', { name: 'Doublons' }).click();
+	await filterUsage(page, 'Tous les fichiers');
 	await page.getByRole('combobox', { name: 'Type de fichier' }).click();
 	await page.getByRole('option', { name: 'Image' }).click();
 	await expect(rows(page)).toHaveCount(1);
@@ -78,6 +87,7 @@ test('filters by name, type, unused and duplicates, and sums all uploads', async
 
 	await page.getByRole('combobox', { name: 'Type de fichier' }).click();
 	await page.getByRole('option', { name: 'Tous les types' }).click();
+	await page.keyboard.press('Escape');
 	await page.getByPlaceholder('Rechercher…').fill('notice');
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('notice.pdf');
@@ -276,7 +286,7 @@ test('picks an existing 3MF across pieces, detects duplicates and detaches on li
 	const piece = created(await api.POST('/api/printed-pieces', { body: { reference: 'SOCLE-A' } }));
 
 	await page.goto(`/components/pieces/${piece.id}`);
-	await page.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await page.getByRole('button', { name: 'Ajouter un modèle' }).click();
 
 	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
 	const chooser = page.waitForEvent('filechooser');
@@ -299,7 +309,9 @@ test('picks an existing 3MF across pieces, detects duplicates and detaches on li
 	});
 
 	await page.goto('/files');
-	await page.getByRole('button', { name: 'Non utilisés' }).click();
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await filterUsage(page, 'Non utilisés');
+	await page.keyboard.press('Escape');
 	await expect(rows(page)).toHaveCount(1);
 	await expect(rows(page).first()).toContainText('socle.3mf');
 
@@ -311,7 +323,7 @@ test('picks an existing 3MF across pieces, detects duplicates and detaches on li
 	await page.getByRole('dialog').getByRole('button', { name: 'Créer' }).click();
 
 	await expect(page).toHaveURL(/\/components\/pieces\/\d+$/);
-	await page.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await page.getByRole('button', { name: 'Ajouter un modèle' }).click();
 	await picker.getByRole('row', { name: /socle\.3mf/ }).click();
 	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
 	await expect(picker).toBeHidden();
@@ -331,7 +343,9 @@ test('picks an existing 3MF across pieces, detects duplicates and detaches on li
 		mimeType: 'application/octet-stream',
 		buffer: Buffer.from('shared-3mf-bytes')
 	});
-	await page.getByRole('button', { name: 'Doublons' }).click();
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await filterUsage(page, 'Doublons');
+	await page.keyboard.press('Escape');
 	await expect(rows(page)).toHaveCount(2);
 
 	const original = rows(page).filter({ hasText: /^.*socle\.3mf/ });
@@ -387,7 +401,7 @@ test('picker filters by format, search and type, pins imports first, and support
 	const pickerRows = picker.locator('tbody tr');
 
 	// Model picker shows only compatible 3D models (3MF + STEP, not PNG/PDF) and is single-select.
-	await modelSection.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await modelSection.getByRole('button', { name: 'Ajouter un modèle' }).click();
 	await expect(pickerRows).toHaveCount(2);
 	await picker.getByPlaceholder('Rechercher…').fill('beta');
 	await expect(pickerRows).toHaveCount(1);

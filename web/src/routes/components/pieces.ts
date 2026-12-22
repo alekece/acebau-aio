@@ -10,7 +10,7 @@ import { MICROMETRES_PER_MILLIMETRE, SECONDS_PER_MINUTE, timeUnits } from '../ma
 
 export type PrintedPiece = components['schemas']['PrintedPieceResponse'];
 export type PrintedPieceVersion = components['schemas']['PrintedPieceVersionRecord'];
-export type StoredFile = components['schemas']['FileRecord'];
+export type StoredFile = components['schemas']['FileDetail'];
 export type PrintProfile = components['schemas']['PrintProfileRecord'];
 export type PrintProfilePatch = components['schemas']['PrintProfilePatch'];
 export type NewPrintProfile = components['schemas']['NewPrintProfile'];

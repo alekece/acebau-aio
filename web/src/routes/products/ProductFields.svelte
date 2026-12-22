@@ -20,8 +20,7 @@
 		environments,
 		labourCost,
 		onchange,
-		fill = false,
-		part
+		fill = false
 	}: {
 		form: ProductForm;
 		/** The names of the product categories; a new one joins them once the product is saved. */
@@ -39,8 +38,6 @@
 		onchange: (field: 'category' | 'collection' | 'environment_id') => void;
 		/** Lets the description grow to the height of its card. */
 		fill?: boolean;
-		/** Shows only the manufacturing and reseller settings, or only what names and describes the product. */
-		part?: 'making' | 'identity';
 	} = $props();
 
 	const euro = euros();
@@ -74,104 +71,100 @@
 	</Field.Field>
 {/snippet}
 
-{#if part !== 'identity'}
-	<div
-		class="grid items-start gap-4 {part === 'making'
-			? '@sm/field-group:grid-cols-2 @3xl/field-group:grid-cols-4'
-			: 'sm:grid-cols-3'}"
-	>
-		<Field.Field>
-			<Field.Label for="product-divider" required hint={m.product_divider_hint()}>
-				{m.product_divider()}
-			</Field.Label>
-			<QuantityInput
-				id="product-divider"
-				required
-				bind:value={form.divider}
-				units={[{ label: '÷', factor: 1 }]}
-			/>
-		</Field.Field>
-		<Field.Field>
-			<Field.Label for="product-labour-time" required hint={m.product_labour_time_hint()}>
-				{m.product_labour_time()}
-			</Field.Label>
-			<QuantityInput
-				id="product-labour-time"
-				required
-				bind:value={form.labour_time}
-				preferred={display.duration_unit}
-				units={timeUnits()}
-			/>
-		</Field.Field>
-		<Field.Field>
-			<Field.Label for="product-environment" required hint={m.product_environment_hint()}>
-				{m.product_environment()}
-			</Field.Label>
-			{#if environments.length > 1}
-				<Select.Root
-					type="single"
-					value={form.environment_id === null ? '' : String(form.environment_id)}
-					onValueChange={(picked) => {
-						form.environment_id = Number(picked);
-						onchange('environment_id');
-					}}
-				>
-					<Select.Trigger id="product-environment" aria-required="true" class="w-full">
-						{environment?.name ?? m.recipe_choose()}
-					</Select.Trigger>
-					<Select.Content>
-						{#each environments as item (item.id)}
-							<Select.Item value={String(item.id)} label={item.name} />
-						{/each}
-					</Select.Content>
-				</Select.Root>
-			{:else}
-				<ShownValue id="product-environment" value={environment?.name ?? ''} />
-			{/if}
-		</Field.Field>
-		{#if labourCost !== undefined}
-			<Field.Field>
-				<Field.Label for="product-labour-cost">{m.product_labour_cost()}</Field.Label>
-				<ShownValue
-					id="product-labour-cost"
-					value={labourCost === null ? '—' : exactly(euro, labourCost)}
-				/>
-			</Field.Field>
-		{/if}
-	</div>
-{/if}
-{#if part !== 'making'}
-	<!-- What names the product shares a line. -->
-	<div class="grid items-start gap-4 sm:grid-cols-3">
-		{@render vocabulary(
-			'category',
-			'product-category',
-			m.product_category(),
-			m.product_category_choose(),
-			categories,
-			() => form.category,
-			(value) => (form.category = value)
-		)}
-		{@render vocabulary(
-			'collection',
-			'product-collection',
-			m.product_collection(),
-			m.product_collection_choose(),
-			collections,
-			() => form.collection,
-			(value) => (form.collection = value)
-		)}
-		<Field.Field>
-			<Field.Label for="product-name" hint={m.product_name_hint()}>{m.product_name()}</Field.Label>
-			<Input id="product-name" bind:value={form.name} />
-		</Field.Field>
-	</div>
-	<Field.Field class={fill ? 'flex-1' : ''}>
-		<Field.Label for="product-description">{m.description()}</Field.Label>
-		<Textarea
-			id="product-description"
-			class={fill ? 'flex-1 resize-none' : ''}
-			bind:value={form.description}
+<!-- What names the product shares a line. -->
+<div class="grid items-start gap-4 sm:grid-cols-3">
+	{@render vocabulary(
+		'category',
+		'product-category',
+		m.product_category(),
+		m.product_category_choose(),
+		categories,
+		() => form.category,
+		(value) => (form.category = value)
+	)}
+	{@render vocabulary(
+		'collection',
+		'product-collection',
+		m.product_collection(),
+		m.product_collection_choose(),
+		collections,
+		() => form.collection,
+		(value) => (form.collection = value)
+	)}
+	<Field.Field>
+		<Field.Label for="product-name" hint={m.product_name_hint()}>{m.product_name()}</Field.Label>
+		<Input id="product-name" bind:value={form.name} />
+	</Field.Field>
+</div>
+<div
+	class="grid gap-3 [&>[data-slot=field]]:justify-end {fill
+		? '@sm/field-group:grid-cols-2 xl:@xl/field-group:grid-cols-[1fr_0.9fr_1.2fr_1fr] xl:@xl/field-group:[&_[data-slot=field-label]]:text-xs'
+		: 'sm:grid-cols-3'}"
+>
+	<Field.Field>
+		<Field.Label for="product-divider" required hint={m.product_divider_hint()}>
+			{m.product_divider()}
+		</Field.Label>
+		<QuantityInput
+			id="product-divider"
+			required
+			bind:value={form.divider}
+			units={[{ label: '÷', factor: 1 }]}
 		/>
 	</Field.Field>
-{/if}
+	<Field.Field>
+		<Field.Label for="product-environment" required hint={m.product_environment_hint()}>
+			{m.product_environment()}
+		</Field.Label>
+		{#if environments.length > 1}
+			<Select.Root
+				type="single"
+				value={form.environment_id === null ? '' : String(form.environment_id)}
+				onValueChange={(picked) => {
+					form.environment_id = Number(picked);
+					onchange('environment_id');
+				}}
+			>
+				<Select.Trigger id="product-environment" aria-required="true" class="w-full">
+					{environment?.name ?? m.recipe_choose()}
+				</Select.Trigger>
+				<Select.Content>
+					{#each environments as item (item.id)}
+						<Select.Item value={String(item.id)} label={item.name} />
+					{/each}
+				</Select.Content>
+			</Select.Root>
+		{:else}
+			<ShownValue id="product-environment" value={environment?.name ?? ''} />
+		{/if}
+	</Field.Field>
+	<Field.Field>
+		<Field.Label for="product-labour-time" required hint={m.product_labour_time_hint()}>
+			{m.product_labour_time()}
+		</Field.Label>
+		<QuantityInput
+			id="product-labour-time"
+			required
+			bind:value={form.labour_time}
+			preferred={display.duration_unit}
+			units={timeUnits()}
+		/>
+	</Field.Field>
+	{#if labourCost !== undefined}
+		<Field.Field>
+			<Field.Label for="product-labour-cost">{m.product_labour_cost()}</Field.Label>
+			<ShownValue
+				id="product-labour-cost"
+				value={labourCost === null ? '—' : exactly(euro, labourCost)}
+			/>
+		</Field.Field>
+	{/if}
+</div>
+<Field.Field class={fill ? 'flex-1' : ''}>
+	<Field.Label for="product-description">{m.description()}</Field.Label>
+	<Textarea
+		id="product-description"
+		class={fill ? 'flex-1 resize-none' : ''}
+		bind:value={form.description}
+	/>
+</Field.Field>
