@@ -160,7 +160,11 @@ test('shows and sorts by a later invoice without copying its reference into the 
 	);
 	await page.goto('/accounting');
 	await page.getByRole('button', { name: 'Facture', exact: true }).click();
-	await page.getByRole('row').last().getByText('L-54').click();
+	await expect(page.getByRole('row').last().getByText('L-54')).toBeVisible();
+	await page.getByRole('searchbox').fill('l-54');
+	await expect(page.getByText('1 recette')).toBeVisible();
+	await expect(page.getByText('HT 10,00 € · TVA 2,00 € · TTC 12,00 €')).toBeVisible();
+	await page.getByText('L-54').click();
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByRole('heading', { name: /L-54/ })).toBeVisible();
 	await dialog.getByRole('button', { name: 'Corriger la recette' }).click();

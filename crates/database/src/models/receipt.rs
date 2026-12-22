@@ -97,7 +97,12 @@ impl ReceiptFilter {
           AND ($6::text IS NULL OR nature = $6)
           AND ($7::text IS NULL OR strpos(lower(customer), lower($7)) > 0
               OR strpos(lower(reference), lower($7)) > 0 OR strpos(lower(origin), lower($7)) > 0
-              OR strpos(lower(nature), lower($7)) > 0)";
+              OR strpos(lower(nature), lower($7)) > 0
+              OR (receipts.reference IS NULL AND EXISTS (
+                  SELECT 1 FROM invoice_payments p
+                  JOIN issued_invoices i ON i.id = p.invoice_id
+                  WHERE p.receipt_id = receipts.id AND strpos(lower(i.reference), lower($7)) > 0
+              )))";
 
     fn records(&self, limit: Option<i64>, offset: usize) -> QueryAs<'_, Postgres, Record<Receipt>, PgArguments> {
         self.query("*", &format!("ORDER BY {} LIMIT $8 OFFSET $9", Receipt::ORDER_BY))

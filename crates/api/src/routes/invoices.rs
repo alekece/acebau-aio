@@ -238,6 +238,7 @@ mod tests {
         assert_eq!(paid["outstanding"], "0");
         assert_eq!(app.json("POST", &payments, &link).await.1, paid);
         assert_eq!(app.get("/api/receipts").await, book);
+        assert_eq!(app.get("/api/receipts?search=f1").await, book);
 
         let mut other = invoice();
 
