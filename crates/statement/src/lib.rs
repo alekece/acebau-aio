@@ -11,7 +11,7 @@ use time::Date;
 pub use crate::{
     error::Error,
     format::{RevolutFormat, StatementFormat},
-    pdf::PdfOptions,
+    pdf::{Pdf, PdfOptions},
 };
 
 /// One-based physical page and transaction row on that page.

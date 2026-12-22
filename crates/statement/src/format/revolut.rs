@@ -4,18 +4,17 @@ use time::{Date, Month};
 use crate::{
     Error,
     Error::{Balance, Rejected, Totals, Unsupported},
-    Movement, PdfOptions, Source, Statement, StatementFormat,
-    pdf::{Page, Pdf},
+    Movement, Pdf, Source, Statement, StatementFormat,
+    pdf::Page,
 };
 
 /// French Revolut Pro PDF statements in euros, with a French IBAN.
 pub struct RevolutFormat;
 
 impl StatementFormat for RevolutFormat {
-    type Options = PdfOptions;
+    type Document = Pdf;
 
-    fn read_with_options(bytes: &[u8], options: PdfOptions) -> Result<Vec<Statement>, Error> {
-        let pdf = Pdf::load(bytes, options)?;
+    fn parse(pdf: &Pdf) -> Result<Vec<Statement>, Error> {
         let mut pages = pdf.pages().enumerate();
         let mut statements = Vec::new();
 
@@ -373,17 +372,15 @@ impl RunningTotals {
 mod tests {
     use std::fmt::Write;
 
-    use acebau_unit::{DataSize, Decimal};
+    use acebau_unit::Decimal;
     use lopdf::{Document, Object, Stream, dictionary};
     use time::{Date, Month};
 
     use crate::{
         Error,
         Error::{Balance, Rejected, Totals, Unsupported},
-        PdfOptions, RevolutFormat, Source, Statement, StatementFormat,
+        Pdf, RevolutFormat, Source, Statement, StatementFormat,
     };
-
-    const STATEMENT: &[u8] = include_bytes!("../../tests/fixtures/revolut_pro_fr_eur.pdf");
 
     const SUMMARY: &str = "665 353 IBAN
 665 376 FR7600000000000000000000000
@@ -430,11 +427,11 @@ mod tests {
 390 125 Frais: 0,10€
 390 417 5,00€";
 
-    fn pdf(pages: &[&str]) -> Vec<u8> {
+    fn pdf(pages: &[&str]) -> Pdf {
         pdf_with_fonts(pages, 1)
     }
 
-    fn pdf_with_fonts(pages: &[&str], count: usize) -> Vec<u8> {
+    fn pdf_with_fonts(pages: &[&str], count: usize) -> Pdf {
         let mut doc = Document::with_version("1.7");
         let parent = doc.new_object_id();
         let font = doc.add_object(dictionary! {
@@ -483,17 +480,16 @@ mod tests {
         doc.trailer.set("Root", root);
         doc.save_to(&mut bytes).unwrap();
 
-        bytes
+        Pdf::load(&bytes).unwrap()
     }
 
     #[test]
     fn separates_sections_and_identical_payments() {
         let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}");
         let second = format!("{HEADER}\n{CREDIT}");
-        let bytes = pdf(&[&first, &second, &first, &second]);
-        let sections = RevolutFormat::read(&bytes).unwrap();
+        let document = pdf(&[&first, &second, &first, &second]);
+        let sections = parse_twice::<RevolutFormat>(&document).unwrap();
 
-        assert_eq!(RevolutFormat::read(&bytes).unwrap(), sections);
         assert_eq!(sections.len(), 2);
 
         let statement = &sections[0];
@@ -552,7 +548,7 @@ mod tests {
             ("2 févr.", "31 févr.", Rejected(Source { page: 1, row: 1 })),
         ] {
             assert_eq!(
-                RevolutFormat::read(&pdf(&[&first.replace(from, to), &second])),
+                RevolutFormat::parse(&pdf(&[&first.replace(from, to), &second])),
                 Err(error)
             );
         }
@@ -561,16 +557,15 @@ mod tests {
             "30 526 2",
             "30 526 2\n650 353 IBAN\n650 376 FR7600000000000000000000000",
         );
-        assert_eq!(RevolutFormat::read(&pdf(&[&first, &duplicate_iban])), Err(Unsupported));
+        assert_eq!(RevolutFormat::parse(&pdf(&[&first, &duplicate_iban])), Err(Unsupported));
         let description = second.replace("400 125 Vente", "400 125 IBAN");
-        assert!(RevolutFormat::read(&pdf(&[&first, &description])).is_ok());
+        assert!(RevolutFormat::parse(&pdf(&[&first, &description])).is_ok());
 
-        assert_eq!(RevolutFormat::read(&pdf(&[&first, &second, &first])), Err(Unsupported));
+        assert_eq!(RevolutFormat::parse(&pdf(&[&first, &second, &first])), Err(Unsupported));
         assert_eq!(
-            RevolutFormat::read(&pdf_with_fonts(&[&first, &second], 9)),
+            RevolutFormat::parse(&pdf_with_fonts(&[&first, &second], 9)),
             Err(Unsupported)
         );
-        assert_eq!(RevolutFormat::read(b"not a PDF"), Err(Unsupported));
     }
 
     #[test]
@@ -582,12 +577,12 @@ mod tests {
             "665 40 Adresse fictive\n665 353 IBAN\n645 353 BIC\n645 376 BICFICTIF",
         );
 
-        assert!(RevolutFormat::read(&pdf(&[&addressed, &second])).is_ok());
+        assert!(RevolutFormat::parse(&pdf(&[&addressed, &second])).is_ok());
 
         for extra in ["665 353 Autre", "665 376 Autre", "665 40 Autre", "665 125 Autre"] {
             let invalid = addressed.replace("665 353 IBAN", &format!("{extra}\n665 353 IBAN"));
 
-            assert_eq!(RevolutFormat::read(&pdf(&[&invalid, &second])), Err(Unsupported));
+            assert_eq!(RevolutFormat::parse(&pdf(&[&invalid, &second])), Err(Unsupported));
         }
 
         for extra in [
@@ -599,42 +594,14 @@ mod tests {
         ] {
             let invalid = first.replace("30 526 1", &format!("30 526 1\n{extra}"));
 
-            assert_eq!(RevolutFormat::read(&pdf(&[&invalid, &second])), Err(Unsupported));
-        }
-    }
-
-    #[test]
-    fn applies_file_and_page_limits_to_the_whole_statement() {
-        let defaults = PdfOptions::default();
-        let exact = PdfOptions {
-            max_file_size: DataSize::from_bytes(STATEMENT.len()),
-            max_pages: 3,
-        };
-
-        assert_eq!(defaults.max_file_size, DataSize::from_mebibytes(16));
-        assert_eq!(defaults.max_pages, 1_000);
-        assert_eq!(
-            RevolutFormat::read_with_options(STATEMENT, exact).unwrap(),
-            RevolutFormat::read(STATEMENT).unwrap()
-        );
-
-        for options in [
-            PdfOptions {
-                max_file_size: DataSize::from_bytes(STATEMENT.len() - 1),
-                ..defaults
-            },
-            PdfOptions {
-                max_pages: 2,
-                ..defaults
-            },
-        ] {
-            assert_eq!(RevolutFormat::read_with_options(STATEMENT, options), Err(Unsupported));
+            assert_eq!(RevolutFormat::parse(&pdf(&[&invalid, &second])), Err(Unsupported));
         }
     }
 
     #[test]
     fn reads_both_accounts_in_a_french_euro_statement() {
-        let statements = read_twice::<RevolutFormat>(STATEMENT).unwrap();
+        let pdf = Pdf::load(include_bytes!("../../tests/fixtures/revolut_pro_fr_eur.pdf")).unwrap();
+        let statements = parse_twice::<RevolutFormat>(&pdf).unwrap();
         let [first, second] = statements.as_slice() else {
             panic!("expected two accounts");
         };
@@ -654,10 +621,10 @@ mod tests {
         assert_eq!(second.closing, Decimal::from(185));
     }
 
-    fn read_twice<F: StatementFormat>(bytes: &[u8]) -> Result<Vec<Statement>, Error> {
-        let sections = F::read(bytes)?;
+    fn parse_twice<F: StatementFormat>(document: &F::Document) -> Result<Vec<Statement>, Error> {
+        let sections = F::parse(document)?;
 
-        assert_eq!(sections, F::read(bytes)?);
+        assert_eq!(sections, F::parse(document)?);
 
         Ok(sections)
     }
@@ -666,7 +633,7 @@ mod tests {
     fn checks_fees_against_the_amount_before_fees_on_both_sides() {
         let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}\n350 125 Frais: 0,10€\n350 335 10,00€");
         let second = format!("{HEADER}\n{CREDIT}");
-        let statements = RevolutFormat::read(&pdf(&[&first, &second])).unwrap();
+        let statements = RevolutFormat::parse(&pdf(&[&first, &second])).unwrap();
 
         assert_eq!(statements[0].movements[1].amount, Decimal::new(-1010, 2));
         assert_eq!(statements[0].movements[1].fee, Some(Decimal::new(10, 2)));
@@ -675,7 +642,7 @@ mod tests {
         let wrong_debit = first.replace("350 335 10,00€", "350 335 10,01€");
 
         assert_eq!(
-            RevolutFormat::read(&pdf(&[&wrong_debit, &second])),
+            RevolutFormat::parse(&pdf(&[&wrong_debit, &second])),
             Err(Rejected(Source { page: 1, row: 2 }))
         );
 
@@ -687,7 +654,7 @@ mod tests {
             let wrong_credit = second.replace("390 417 5,00€", detail);
 
             assert_eq!(
-                RevolutFormat::read(&pdf(&[&first, &wrong_credit])),
+                RevolutFormat::parse(&pdf(&[&first, &wrong_credit])),
                 Err(Rejected(Source { page: 2, row: 1 }))
             );
         }
@@ -699,7 +666,7 @@ mod tests {
         let second = format!("{HEADER}\n{CREDIT}").replace("3 févr. 2030", "1 mars 2030");
 
         assert_eq!(
-            RevolutFormat::read(&pdf(&[&first, &second])),
+            RevolutFormat::parse(&pdf(&[&first, &second])),
             Err(Rejected(Source { page: 2, row: 1 }))
         );
     }
