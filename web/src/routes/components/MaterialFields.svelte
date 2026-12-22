@@ -22,7 +22,7 @@
 </script>
 
 {#snippet name()}
-	<Field.Field>
+	<Field.Field class={categories ? undefined : 'col-span-full'}>
 		<Field.Label for="material-name" required>{m.material_name()}</Field.Label>
 		<Input id="material-name" required bind:value={material.name} />
 	</Field.Field>
@@ -89,19 +89,20 @@
 {/snippet}
 
 {#snippet note()}
-	<Field.Field>
+	<Field.Field class="col-span-full">
 		<Field.Label for="material-note">{m.note()}</Field.Label>
 		<Input id="material-note" bind:value={material.note} />
 	</Field.Field>
 {/snippet}
 
-<!-- Short fields share lines, two to a line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2">
-	{@render name()}
-	{@render unit()}
-	{@render kind()}
-	{#if categories}
-		{@render category()}
-	{/if}
-	{@render note()}
+<div class="@container">
+	<div class="grid items-start gap-4 sm:grid-cols-2 @min-[48rem]:grid-cols-4">
+		{@render name()}
+		{@render unit()}
+		{@render kind()}
+		{#if categories}
+			{@render category()}
+		{/if}
+		{@render note()}
+	</div>
 </div>

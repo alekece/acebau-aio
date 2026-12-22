@@ -63,7 +63,7 @@
 {/snippet}
 
 {#snippet colour()}
-	<Field.Field class="min-w-0 sm:col-span-2">
+	<Field.Field class="min-w-0 sm:col-span-2 @min-[42rem]:col-span-1">
 		<Field.Label for="filament-colour" required>{m.filament_color()}</Field.Label>
 		<div class="flex gap-2">
 			<div class="min-w-0 flex-1">
@@ -88,15 +88,17 @@
 {/snippet}
 
 {#snippet note()}
-	<Field.Field class="sm:col-span-2">
+	<Field.Field class="col-span-full">
 		<Field.Label for="filament-note">{m.note()}</Field.Label>
 		<Input id="filament-note" bind:value={filament.note} />
 	</Field.Field>
 {/snippet}
 
-<div class="grid items-start gap-4 sm:grid-cols-2">
-	{@render brand()}
-	{@render kind()}
-	{@render colour()}
-	{@render note()}
+<div class="@container">
+	<div class="grid items-start gap-4 sm:grid-cols-2 @min-[42rem]:grid-cols-[1fr_1fr_1.2fr]">
+		{@render brand()}
+		{@render kind()}
+		{@render colour()}
+		{@render note()}
+	</div>
 </div>

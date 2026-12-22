@@ -23,6 +23,7 @@
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
+	import ListControls from '#lib/components/ListControls.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
@@ -43,6 +44,7 @@
 	import {
 		hourlyCostText,
 		lifetimeUsedText,
+		machineHoursText,
 		machineResource,
 		modelName,
 		nozzleMillimetres,
@@ -129,6 +131,39 @@
 		new Map(environments.items.map((environment) => [environment.id, environment.name]))
 	);
 
+	const controls = $derived({
+		machines: {
+			columns: {
+				model: m.machine_model(),
+				state: m.state(),
+				nozzle: m.machine_nozzle(),
+				environment: m.machine_environment(),
+				hourlyCost: m.machine_hourly_cost(),
+				lifetimeUsed: m.machine_lifetime()
+			},
+			filters: { model: m.machine_model(), environment: m.machine_environment(), state: m.state() }
+		},
+		models: {
+			columns: {
+				name: m.model_name(),
+				power_consumption: m.model_power(),
+				average_lifetime: m.model_lifetime(),
+				machines: m.environment_machines()
+			},
+			filters: { brand: m.model_brand() }
+		},
+		environments: {
+			columns: {
+				electricity: m.environment_electricity(),
+				usage: m.environment_usage(),
+				fixedCosts: m.environment_fixed_costs(),
+				labourRate: m.environment_labour_rate(),
+				machines: m.environment_machines()
+			},
+			filters: {}
+		}
+	});
+
 	const views = {
 		machines: new TableView(() => machines.items, {
 			name: (machine) => machine.nickname,
@@ -157,7 +192,7 @@
 			},
 			average_lifetime: {
 				key: (model) => new Big(model.average_lifetime),
-				text: (model) => [lifetimeText(model), lifetimeHours(model).toFixed()]
+				text: (model) => [machineHoursText(model.average_lifetime), lifetimeHours(model).toFixed()]
 			},
 			machines: {
 				key: (model) => machineCount('machine_model_id', model.id) ?? -1,
@@ -450,10 +485,6 @@
 		return new Big(model.average_lifetime).div(SECONDS_PER_HOUR);
 	}
 
-	function lifetimeText(model: Model) {
-		return m.model_lifetime_value({ hours: exactly(number, lifetimeHours(model)) });
-	}
-
 	function electricityText(environment: Environment) {
 		return `${exactly(euro, environment.electricity_price)}/kWh`;
 	}
@@ -470,7 +501,12 @@
 		return `${exactly(euro, environment.labour_rate)}${m.per_hour()}`;
 	}
 
-	let searchInput = $state<ReturnType<typeof SearchInput>>();
+	let searchInput = $state<{ clear: () => void }>();
+
+	function clear() {
+		views[tab.current].resetFilters();
+		searchInput?.clear();
+	}
 </script>
 
 <svelte:head>
@@ -479,23 +515,22 @@
 
 <TabbedHeader title={m.machines_title()} href={resolve('/machines')} {tab} />
 
-<div class="flex flex-col gap-4 p-6">
+<div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
-		<div class="flex flex-wrap items-center justify-between gap-4">
-			<Tabs.List>
-				<Tabs.Trigger value="machines">{m.machines_tab_machines()}</Tabs.Trigger>
-				<Tabs.Trigger value="models">{m.machines_tab_models()}</Tabs.Trigger>
-				<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
-			</Tabs.List>
-			<div class="flex flex-wrap items-center gap-2">
-				<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
-				<Button onclick={() => startCreating(tab.current)}>
-					<PlusIcon />{addLabels[tab.current]()}
-				</Button>
-			</div>
+		<Tabs.List>
+			<Tabs.Trigger value="machines">{m.machines_tab_machines()}</Tabs.Trigger>
+			<Tabs.Trigger value="models">{m.machines_tab_models()}</Tabs.Trigger>
+			<Tabs.Trigger value="environments">{m.machines_tab_environments()}</Tabs.Trigger>
+		</Tabs.List>
+		<div class="mt-2 flex flex-wrap items-center gap-2">
+			<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
+			<ListControls view={views[tab.current]} {...controls[tab.current]} />
+			<Button class="ml-auto" onclick={() => startCreating(tab.current)}>
+				<PlusIcon />{addLabels[tab.current]()}
+			</Button>
 		</div>
 
-		<Tabs.Content value="machines" class="mt-4">
+		<Tabs.Content value="machines" class="mt-2">
 			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
@@ -527,7 +562,9 @@
 								label={m.machine_lifetime()}
 								end
 							/>
-							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions text-right lg:w-24">
+								<span class="max-lg:sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -536,26 +573,47 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('machines', machine)}
 							>
-								<Table.Cell>
+								<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
 									<RowLink href={pageOf('machines', machine)}>{machine.nickname}</RowLink>
 								</Table.Cell>
-								<Table.Cell>{machineModelName(machine)}</Table.Cell>
-								<Table.Cell>
-									<StateSelect
-										state={machine.state}
-										{states}
-										onchange={(state: MachineState) => changeState(machine, state)}
-									/>
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{nozzleText(machine)}
-								</Table.Cell>
-								<Table.Cell>{environmentNames.get(machine.environment_id)}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">{hourlyCostText(machine)}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									<MachineLifetimeUsed {machine} model={modelsById.get(machine.machine_model_id)} />
-								</Table.Cell>
-								<Table.Cell>
+								{#if !views.machines.hidden.has('model')}
+									<Table.Cell>
+										{machineModelName(machine)}
+									</Table.Cell>
+								{/if}
+								{#if !views.machines.hidden.has('state')}
+									<Table.Cell>
+										<StateSelect
+											state={machine.state}
+											{states}
+											onchange={(state: MachineState) => changeState(machine, state)}
+										/>
+									</Table.Cell>
+								{/if}
+								{#if !views.machines.hidden.has('nozzle')}
+									<Table.Cell class="text-right tabular-nums">
+										{nozzleText(machine)}
+									</Table.Cell>
+								{/if}
+								{#if !views.machines.hidden.has('environment')}
+									<Table.Cell>
+										{environmentNames.get(machine.environment_id)}
+									</Table.Cell>
+								{/if}
+								{#if !views.machines.hidden.has('hourlyCost')}
+									<Table.Cell class="text-right tabular-nums">
+										{hourlyCostText(machine)}
+									</Table.Cell>
+								{/if}
+								{#if !views.machines.hidden.has('lifetimeUsed')}
+									<Table.Cell class="text-right tabular-nums">
+										<MachineLifetimeUsed
+											{machine}
+											model={modelsById.get(machine.machine_model_id)}
+										/>
+									</Table.Cell>
+								{/if}
+								<Table.Cell class="row-actions">
 									<RowMenu
 										onduplicate={() => startDuplicating('machines', machine)}
 										ondelete={() =>
@@ -569,19 +627,20 @@
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={8}
+								columns={8 - views.machines.hidden.size}
 								icon={PrinterIcon}
 								label={m.attached_none()}
-								onclear={machines.items.length ? searchInput?.clear : undefined}
+								filtered={Boolean(Object.keys(views.machines.filters).length)}
+								onclear={machines.items.length ? clear : undefined}
 							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={views.machines} />
+				<TablePagination list="machines" view={views.machines} />
 			</div>
 		</Tabs.Content>
 
-		<Tabs.Content value="models" class="mt-4">
+		<Tabs.Content value="models" class="mt-2">
 			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
@@ -609,7 +668,9 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions text-right lg:w-24">
+								<span class="max-lg:sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -618,20 +679,30 @@
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && open('models', model)}
 							>
-								<Table.Cell>
+								<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
 									<RowLink href={pageOf('models', model)}>{model.brand}</RowLink>
 								</Table.Cell>
-								<Table.Cell class="font-medium">{model.name}</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{powerText(model)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{lifetimeText(model)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{machineCount('machine_model_id', model.id) ?? '—'}
-								</Table.Cell>
-								<Table.Cell>
+								{#if !views.models.hidden.has('name')}
+									<Table.Cell class="font-medium">
+										{model.name}
+									</Table.Cell>
+								{/if}
+								{#if !views.models.hidden.has('power_consumption')}
+									<Table.Cell class="text-right tabular-nums">
+										{powerText(model)}
+									</Table.Cell>
+								{/if}
+								{#if !views.models.hidden.has('average_lifetime')}
+									<Table.Cell class="text-right tabular-nums">
+										{machineHoursText(model.average_lifetime)}
+									</Table.Cell>
+								{/if}
+								{#if !views.models.hidden.has('machines')}
+									<Table.Cell class="text-right tabular-nums">
+										{machineCount('machine_model_id', model.id) ?? '—'}
+									</Table.Cell>
+								{/if}
+								<Table.Cell class="row-actions">
 									<RowMenu
 										onduplicate={() => startDuplicating('models', model)}
 										ondelete={() => confirmDeletion(modelDeletion(model))}
@@ -640,19 +711,20 @@
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={6}
+								columns={6 - views.models.hidden.size}
 								icon={PrinterIcon}
 								label={m.model_none()}
-								onclear={models.items.length ? searchInput?.clear : undefined}
+								filtered={Boolean(Object.keys(views.models.filters).length)}
+								onclear={models.items.length ? clear : undefined}
 							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={views.models} />
+				<TablePagination list="models" view={views.models} />
 			</div>
 		</Tabs.Content>
 
-		<Tabs.Content value="environments" class="mt-4">
+		<Tabs.Content value="environments" class="mt-2">
 			<div class="rounded-lg border">
 				<Table.Root>
 					<Table.Header>
@@ -693,7 +765,9 @@
 								class="w-28"
 								end
 							/>
-							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions text-right lg:w-24">
+								<span class="max-lg:sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -703,25 +777,35 @@
 								onclick={(event: MouseEvent) =>
 									isRowClick(event) && open('environments', environment)}
 							>
-								<Table.Cell>
+								<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
 									<RowLink href={pageOf('environments', environment)}>{environment.name}</RowLink>
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{electricityText(environment)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{usageText(environment)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{fixedCostsText(environment)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{labourRateText(environment)}
-								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									{machineCount('environment_id', environment.id) ?? '—'}
-								</Table.Cell>
-								<Table.Cell>
+								{#if !views.environments.hidden.has('electricity')}
+									<Table.Cell class="text-right tabular-nums">
+										{electricityText(environment)}
+									</Table.Cell>
+								{/if}
+								{#if !views.environments.hidden.has('usage')}
+									<Table.Cell class="text-right tabular-nums">
+										{usageText(environment)}
+									</Table.Cell>
+								{/if}
+								{#if !views.environments.hidden.has('fixedCosts')}
+									<Table.Cell class="text-right tabular-nums">
+										{fixedCostsText(environment)}
+									</Table.Cell>
+								{/if}
+								{#if !views.environments.hidden.has('labourRate')}
+									<Table.Cell class="text-right tabular-nums">
+										{labourRateText(environment)}
+									</Table.Cell>
+								{/if}
+								{#if !views.environments.hidden.has('machines')}
+									<Table.Cell class="text-right tabular-nums">
+										{machineCount('environment_id', environment.id) ?? '—'}
+									</Table.Cell>
+								{/if}
+								<Table.Cell class="row-actions">
 									<RowMenu
 										onduplicate={() => startDuplicating('environments', environment)}
 										ondelete={() => confirmDeletion(environmentDeletion(environment))}
@@ -730,15 +814,15 @@
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={7}
+								columns={7 - views.environments.hidden.size}
 								icon={HouseIcon}
 								label={m.environment_none()}
-								onclear={environments.items.length ? searchInput?.clear : undefined}
+								onclear={environments.items.length ? clear : undefined}
 							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={views.environments} />
+				<TablePagination list="environments" view={views.environments} />
 			</div>
 		</Tabs.Content>
 	</Tabs.Root>

@@ -97,6 +97,37 @@ test('lists environments with sorting, search and pages of 15 rows', async ({ pa
 	await expect(rows(page)).toHaveText(['Aucun résultat Effacer la recherche']);
 });
 
+test('remembers the list size and keeps the first visible result on screen', async ({
+	page,
+	api
+}) => {
+	await addEnvironments(
+		api,
+		Array.from({ length: 17 }, (_, index) => ({ ...workshop, name: 'Studio ' + index }))
+	);
+	await page.goto(LIST);
+	const size = page.getByRole('combobox', { name: 'Lignes par page' });
+	await expect(size).toHaveText('15 par page');
+	await page.getByRole('button', { name: 'Page suivante' }).click();
+	await size.click();
+	await expect(page.getByRole('option')).toHaveText([
+		'5 par page',
+		'10 par page',
+		'15 par page',
+		'20 par page'
+	]);
+	await page.getByRole('option', { name: '5 par page', exact: true }).click();
+	await expect(page.getByText('16–17 sur 17 environnements')).toBeVisible();
+	await page.reload();
+	await expect(size).toHaveText('5 par page');
+	await expect(rows(page)).toHaveCount(5);
+	await page.getByRole('searchbox').fill('Studio 16');
+	await expect(rows(page)).toHaveCount(1);
+	await expect(page.getByText('1 environnement', { exact: true })).toBeVisible();
+	await expect(size).toBeHidden();
+	await expect(page.getByRole('button', { name: 'Page suivante' })).toBeHidden();
+});
+
 test('adds an environment, edits it on its page and deletes it from the list', async ({
 	page,
 	api

@@ -22,7 +22,7 @@
 </script>
 
 <!-- Short fields share a line on a wide screen; long texts take the whole line. -->
-<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? 'lg:grid-cols-3' : ''}">
+<div class="grid items-start gap-4 sm:grid-cols-2 {wide ? '@[32rem]:grid-cols-3' : ''}">
 	{#if part !== 'characteristics'}
 		<Field.Field>
 			<Field.Label for="model-brand" required>{m.model_brand()}</Field.Label>
@@ -58,7 +58,7 @@
 				units={[{ label: m.unit_hour(), factor: SECONDS_PER_HOUR }]}
 			/>
 		</Field.Field>
-		<Field.Field>
+		<Field.Field class={part ? undefined : 'col-span-full'}>
 			<Field.Label for="model-maintenance">{m.model_maintenance()}</Field.Label>
 			<QuantityInput
 				id="model-maintenance"

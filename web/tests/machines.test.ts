@@ -190,6 +190,24 @@ test('compares hourly cost and lifetime used in Parc › Machines', async ({ pag
 	);
 });
 
+test('marks the configured lifetime warning and caps only the gauge at the rated lifetime', async ({
+	page,
+	api
+}) => {
+	await seedMachines(api, [machine('Rowan', { printed_time: String(24_090 * 3600) })]);
+	created(await api.PATCH('/api/settings', { body: { lifetime_warning: '0.65' } }));
+	await page.goto('/machines/machines/1');
+	const gauge = page.getByRole('progressbar', { name: 'Durée de vie utilisée' });
+	await expect(page.getByText('Durée de vie', { exact: true })).toBeVisible();
+	await expect(page.getByText(/2\s190 h de dépassement/)).toBeVisible();
+	await expect(gauge).toHaveAttribute('aria-valuenow', '100');
+	await expect(gauge).toHaveAttribute('aria-valuetext', /^110\s%$/);
+	await expect(page.getByTitle(/Seuil d'alerte de durée de vie/)).toHaveAttribute(
+		'style',
+		/left: 65%/
+	);
+});
+
 test('lists machines with their model and environment, sorting, search and pages of 15 rows', async ({
 	page,
 	api
@@ -209,6 +227,11 @@ test('lists machines with their model and environment, sorting, search and pages
 		/Basil\s*Bolt Lab P200\s*Disponible\s*0,4\smm\s*Local Lodge/
 	);
 	await expect(page.getByText(/Données d'exemple/)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Colonnes' }).click();
+	const column = page.getByRole('menuitemcheckbox', { name: 'Environnement' });
+	await expect(column).toBeVisible();
+	expect(await column.evaluate((item) => item.scrollWidth <= item.clientWidth)).toBe(true);
+	await page.keyboard.press('Escape');
 
 	await page.getByRole('button', { name: 'Buse' }).click();
 	await page.getByRole('button', { name: 'Buse' }).click();

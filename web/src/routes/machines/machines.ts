@@ -35,6 +35,12 @@ export function hourlyCostText(machine: Pick<Machine, 'hourly_cost'>) {
 		: `${exactly(euros(), machine.hourly_cost)}${m.per_hour()}`;
 }
 
+/** A machine's printed or rated time in hours. */
+export function machineHoursText(seconds: string | Big) {
+	const number = new Intl.NumberFormat(getLocale());
+	return m.model_lifetime_value({ hours: exactly(number, new Big(seconds).div(SECONDS_PER_HOUR)) });
+}
+
 /** The share of rated lifetime used, including percentages above 100. */
 export function lifetimeUsedText(machine: Pick<Machine, 'lifetime_used'>) {
 	const percent = new Intl.NumberFormat(getLocale(), { style: 'percent' });

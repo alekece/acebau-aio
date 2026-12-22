@@ -13,7 +13,7 @@
 		invalid = $bindable(false)
 	}: {
 		supplier: SupplierForm;
-		/** Puts three fields on a line on a large screen. */
+		/** Puts four fields on a line on a large screen. */
 		wide?: boolean;
 		invalid?: boolean;
 	} = $props();
@@ -65,14 +65,18 @@
 {/snippet}
 
 {#snippet note()}
-	<Field.Field>
+	<Field.Field class="col-span-full">
 		<Field.Label for="supplier-note">{m.note()}</Field.Label>
 		<Input id="supplier-note" bind:value={supplier.note} />
 	</Field.Field>
 {/snippet}
 
-<!-- On a page, short fields share lines: two to a line, three on a large screen. -->
-<div class="grid items-start gap-4 {wide ? 'sm:grid-cols-2 lg:grid-cols-3' : ''}">
+<!-- On a page, short fields share lines: two to a line, four on a large screen. -->
+<div
+	class="grid items-start gap-4 {wide
+		? 'sm:grid-cols-2 xl:grid-cols-[1fr_1.2fr_1.15fr_0.85fr]'
+		: ''}"
+>
 	{@render name()}
 	{@render site()}
 	{@render email()}

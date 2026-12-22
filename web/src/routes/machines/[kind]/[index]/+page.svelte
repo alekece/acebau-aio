@@ -1,4 +1,7 @@
 <script lang="ts">
+	import ClockIcon from '@lucide/svelte/icons/clock-3';
+	import CoinsIcon from '@lucide/svelte/icons/coins';
+	import GaugeIcon from '@lucide/svelte/icons/gauge';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import Big from 'big.js';
 	import { goto } from '$app/navigation';
@@ -21,20 +24,19 @@
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
-	import { Progress } from '#lib/components/ui/progress/index.js';
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
+	import MachineLifetimeUsed from '../../MachineLifetimeUsed.svelte';
 	import EnvironmentFields from '../../EnvironmentFields.svelte';
 	import MachineFields from '../../MachineFields.svelte';
 	import {
 		MACHINE_FIELDS,
 		hourlyCostText,
-		lifetimeTones,
-		lifetimeUsedText,
+		machineHoursText,
 		machineResource,
 		modelName,
 		nozzleMillimetres,
@@ -82,6 +84,8 @@
 	const index = $derived(Number(page.params.index));
 	// The item comes from the API, found by its identifier in the address; its fields are edited in place.
 	let machine = $state<Machine>();
+	// The figures stay together while the printed hours or model are being edited.
+	let figures = $state.raw<Machine>();
 	let model = $state<Model>();
 	let environment = $state<Environment>();
 	// Each record's fields as last saved, by identifier, so a save sends only what changed since.
@@ -181,7 +185,7 @@
 				(loaded) => {
 					savedMachines.set(id, fieldsOf<MachinePatch>(loaded, MACHINE_FIELDS));
 					machine = loaded;
-					title = loaded.nickname;
+					showFigures(loaded);
 				}
 			);
 		} else if (shown === 'models') {
@@ -351,9 +355,7 @@
 		if (machine?.id !== saved.id) return;
 
 		title = saved.nickname;
-		machine.hourly_cost = saved.hourly_cost;
-		machine.lifetime_used = saved.lifetime_used;
-		machine.lifetime = saved.lifetime;
+		figures = saved;
 	}
 
 	/** Queues a save of the fields as they are when one is left, so later edits never join it. */
@@ -430,10 +432,10 @@
 	<SaveStatus {autosave} />
 </header>
 
-<div class="flex flex-col gap-8 p-6">
+<div class="flex flex-col gap-6 p-4 sm:p-6">
 	<div class="flex flex-col gap-1">
 		<div class="flex flex-wrap items-center gap-3">
-			<h1 class="text-xl font-semibold tracking-tight">{title}</h1>
+			<h1 class="text-xl font-semibold tracking-tight wrap-anywhere">{title}</h1>
 			{#if machine}
 				<StateSelect
 					state={machine.state}
@@ -451,21 +453,17 @@
 		{/if}
 	</div>
 
-	{#if machine}
-		<section class="grid gap-3 sm:grid-cols-2">
-			<!-- Figures are rounded for display only; the API calculates them exactly. -->
-			<Figure label={m.machine_cost()} value={hourlyCostText(machine)} />
-			<Figure label={m.machine_lifetime()}>
-				<div class="flex items-center gap-3">
-					<Progress
-						value={Math.min(Number(machine.lifetime_used ?? 1), 1) * 100}
-						tone={lifetimeTones[machine.lifetime]}
-						aria-label={m.machine_lifetime()}
-					/>
-					<span class="font-medium tabular-nums">
-						{lifetimeUsedText(machine)}
-					</span>
-				</div>
+	{#if machine && figures}
+		{@const rated = models.items.find((item) => item.id === figures?.machine_model_id)}
+		<section class="grid gap-3 md:grid-cols-3">
+			<Figure icon={CoinsIcon} label={m.machine_hourly_cost()} value={hourlyCostText(figures)} />
+			<Figure icon={GaugeIcon} label={m.machine_lifetime()}>
+				<MachineLifetimeUsed machine={figures} model={rated} expanded />
+			</Figure>
+			<Figure icon={ClockIcon} label={m.profile_time()}>
+				<span class="text-lg font-semibold tabular-nums">
+					{machineHoursText(figures.printed_time)}
+				</span>
 			</Figure>
 		</section>
 	{/if}
@@ -473,7 +471,7 @@
 	<!-- A field saves when it is left or, for a choice, when it is picked. -->
 	<!-- Cards share the line on a large screen and stack on a small one. -->
 	<form
-		class="grid gap-8 xl:grid-cols-2 {machine ? '2xl:grid-cols-3' : ''}"
+		class="grid gap-6 xl:grid-cols-2"
 		onchange={save}
 		onsubmit={(event) => event.preventDefault()}
 	>
@@ -481,7 +479,7 @@
 			<Section title={m.section_information()} padded>
 				<ModelFields bind:model part="identity" />
 			</Section>
-			<Section title={m.section_characteristics()} padded>
+			<Section title={m.section_characteristics()} padded class="@container">
 				<ModelFields bind:model wide part="characteristics" />
 			</Section>
 		{:else if kind === 'machines' && machine}
@@ -495,7 +493,7 @@
 					onchange={save}
 				/>
 			</Section>
-			<Section title={m.section_purchase()} padded>
+			<Section title={m.section_purchase_usage()} padded>
 				<MachineFields
 					bind:machine
 					models={models.items}
@@ -505,22 +503,13 @@
 					onchange={save}
 				/>
 			</Section>
-			<Section title={m.section_usage()} padded>
-				<MachineFields
-					bind:machine
-					models={models.items}
-					environments={environments.items}
-					full
-					part="usage"
-					onchange={save}
-				/>
-			</Section>
 		{:else if kind === 'environments' && environment}
-			<div class="xl:col-span-2">
-				<Section title={m.section_information()} padded>
-					<EnvironmentFields bind:environment wide />
-				</Section>
-			</div>
+			<Section title={m.section_information()} padded>
+				<EnvironmentFields bind:environment part="identity" />
+			</Section>
+			<Section title={m.settings_costs()} padded class="@container">
+				<EnvironmentFields bind:environment part="costs" />
+			</Section>
 		{/if}
 	</form>
 
@@ -580,10 +569,10 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination view={attachedView} />
 			{:else}
 				<EmptyState icon={PrinterIcon} label={m.attached_none()} />
 			{/if}
+			{#if attached.loaded}<TablePagination view={attachedView} list="attached" />{/if}
 		</Section>
 	{/if}
 </div>
