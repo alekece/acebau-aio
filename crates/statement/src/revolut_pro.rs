@@ -1,0 +1,179 @@
+use std::fmt::Write;
+
+use lopdf::{Document, Object, Stream, dictionary};
+use rust_decimal::Decimal;
+use time::{Date, Month};
+
+use crate::{Error, Source, Statement};
+
+const SUMMARY: &str = "665 353 IBAN
+665 376 FR0000000000000000000000000
+587 40 Résumé du solde
+529 43 Pro
+529 253 100,00€
+529 335 20,30€
+529 417 5,00€
+529 522 84,70€
+510 43 Total
+510 253 100,00€
+510 335 20,30€
+510 417 5,00€
+510 522 84,70€
+446 40 Transactions Pro de 1 février 2030 à 28 février 2030";
+
+const HEADER: &str = "757 452 Relevé EUR
+420 43 Date
+420 125 Description
+420 335 Argent sortant
+420 417 Argent entrant
+420 535 Solde
+30 505 Page
+30 531 sur
+30 546 2";
+
+const DEBITS: &str = "30 526 1
+400 43 2 févr. 2030
+400 125 Atelier
+400 335 10,10€
+400 531 89,90€
+390 125 Carte
+375 43 2 févr. 2030
+375 125 Atelier
+375 335 10,10€
+375 531 79,80€
+365 125 Carte";
+
+const CREDIT: &str = "30 526 2
+400 43 3 févr. 2030
+400 125 Vente
+400 417 4,90€
+400 531 84,70€
+390 125 Frais: 0,10€
+390 417 5,00€";
+
+fn pdf(pages: &[&str]) -> Vec<u8> {
+    pdf_with_fonts(pages, 1)
+}
+
+fn pdf_with_fonts(pages: &[&str], count: usize) -> Vec<u8> {
+    let mut doc = Document::with_version("1.7");
+    let parent = doc.new_object_id();
+    let font = doc.add_object(dictionary! {
+        "Type" => "Font",
+        "Subtype" => "Type1",
+        "BaseFont" => "Helvetica",
+        "Encoding" => "WinAnsiEncoding"
+    });
+    let mut fonts = dictionary! {};
+    let mut kids = Vec::new();
+
+    for index in 1..=count {
+        fonts.set(format!("F{index}"), font);
+    }
+
+    for page in pages {
+        let mut content = String::new();
+
+        for line in page.lines() {
+            let (y, cell) = line.split_once(' ').unwrap();
+            let (x, text) = cell.split_once(' ').unwrap();
+
+            writeln!(content, "BT /F1 9 Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ET").unwrap();
+        }
+
+        let bytes = content.chars().map(|c| if c == '€' { 0x80 } else { c as u8 }).collect();
+        let stream = doc.add_object(Stream::new(dictionary! {}, bytes));
+        let id = doc.add_object(dictionary! {
+            "Type" => "Page",
+            "Parent" => parent,
+            "MediaBox" => vec![0.into(),0.into(),595.into(),842.into()],
+            "Resources" => dictionary!{"Font" => fonts.clone()},
+            "Contents" => stream
+        });
+
+        kids.push(Object::Reference(id));
+    }
+
+    doc.objects.insert(
+        parent,
+        dictionary! {"Type"=>"Pages","Count"=>kids.len() as i64,"Kids"=>kids}.into(),
+    );
+    let root = doc.add_object(dictionary! {"Type"=>"Catalog","Pages"=>parent});
+    let mut bytes = Vec::new();
+
+    doc.trailer.set("Root", root);
+    doc.save_to(&mut bytes).unwrap();
+
+    bytes
+}
+
+#[test]
+fn separates_sections_and_identical_payments() {
+    let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}");
+    let second = format!("{HEADER}\n{CREDIT}");
+    let bytes = pdf(&[&first, &second, &first, &second]);
+    let sections = Statement::read_revolut_pro(&bytes).unwrap();
+
+    assert_eq!(Statement::read_revolut_pro(&bytes).unwrap(), sections);
+    assert_eq!(sections.len(), 2);
+
+    let statement = &sections[0];
+    let movements = &statement.movements;
+
+    assert_eq!(statement.iban, "FR0000000000000000000000000");
+    assert_eq!(statement.currency, "EUR");
+    assert_eq!(statement.opening, Decimal::from(100));
+    assert_eq!(statement.closing, Decimal::new(8470, 2));
+    assert_eq!(movements.len(), 3);
+
+    for (index, movement) in movements[..2].iter().enumerate() {
+        assert_eq!(
+            movement.date,
+            Date::from_calendar_date(2030, Month::February, 2).unwrap()
+        );
+        assert_eq!(movement.amount, Decimal::new(-1010, 2));
+        assert_eq!(
+            movement.source,
+            Source {
+                page: 1,
+                row: index + 1
+            }
+        );
+        assert_eq!(movement.description, "Atelier\nCarte");
+    }
+
+    assert_eq!(movements[1].balance, Decimal::new(7980, 2));
+    assert_eq!(movements[2].amount, Decimal::new(490, 2));
+    assert_eq!(sections[1].movements[2].source, Source { page: 4, row: 1 });
+}
+
+#[test]
+fn rejects_the_whole_document() {
+    let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}");
+    let second = format!("{HEADER}\n{CREDIT}");
+    let source = Source { page: 1, row: 2 };
+
+    for (from, to, error) in [
+        ("375 335 10,10€", "375 335 10,1€", Error::Rejected(source)),
+        ("79,80€", "79,81€", Error::Balance(source)),
+        ("84,70€", "84,71€", Error::Totals { page: 1 }),
+        ("20,30€", "20,20€", Error::Totals { page: 1 }),
+        ("Relevé EUR", "Relevé USD", Error::Unsupported),
+        ("2 févr.", "31 févr.", Error::Rejected(Source { page: 1, row: 1 })),
+    ] {
+        assert_eq!(
+            Statement::read_revolut_pro(&pdf(&[&first.replace(from, to), &second])),
+            Err(error)
+        );
+    }
+
+    assert_eq!(
+        Statement::read_revolut_pro(&pdf(&[&first, &second, &first])),
+        Err(Error::Unsupported)
+    );
+    assert_eq!(
+        Statement::read_revolut_pro(&pdf_with_fonts(&[&first, &second], 9)),
+        Err(Error::Unsupported)
+    );
+    assert_eq!(Statement::read_revolut_pro(b"not a PDF"), Err(Error::Unsupported));
+}
