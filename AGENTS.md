@@ -31,7 +31,9 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 - Weigh each edge case by its likelihood and what it breaks. Handle the nominal path and the errors it can meet;
   for unlikely situations, such as edits from two tabs at once, guard only what could corrupt stored data and
   accept a display that catches up later.
-- Name and model each concept in its own terms. Before introducing an abstraction, identify the current rule it expresses. Check that its names, behavior and documentation still make sense if a different feature uses it. Keep details specific to a caller with that caller.
+- Name and model each concept in its own terms. Before introducing an abstraction, identify the current rule
+  it expresses. Check that its names, behavior and documentation still make sense if a different feature
+  uses it. Keep details specific to a caller with that caller.
 - Tests, example data, documentation, issues and pull requests use made-up names, such as the collection Orbit, the
   environment Lodge or the printer maker Bolt Lab: never a real brand or product, a product of the Acebau brand or a
   place where the maintainer lives.
