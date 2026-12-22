@@ -4,6 +4,7 @@ pub mod environments;
 pub mod filaments;
 pub mod files;
 pub mod health;
+pub mod invoices;
 pub mod machine_models;
 pub mod machines;
 pub mod materials;
@@ -39,6 +40,10 @@ impl Default for Routes {
         Self(
             OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
+                .routes(routes!(invoices::list_invoices, invoices::register_invoice))
+                .routes(routes!(invoices::get_invoice))
+                .routes(routes!(invoices::credit_invoice))
+                .routes(routes!(invoices::pay_invoice))
                 .routes(routes!(receipts::list_receipts, receipts::create_receipt))
                 .routes(routes!(receipts::get_receipt))
                 .routes(routes!(receipts::receipt_history))

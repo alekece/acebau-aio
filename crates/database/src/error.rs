@@ -11,7 +11,8 @@ use crate::{
     types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError, RatingError},
 };
 
-/// The SQLSTATE PostgreSQL reports when it undoes a transaction to break a deadlock.
+/// The SQLSTATE PostgreSQL reports when it undoes a transaction after a conflict.
+const SERIALIZATION_FAILURE: &str = "40001";
 const DEADLOCK_DETECTED: &str = "40P01";
 
 /// A database operation that failed.
@@ -34,10 +35,9 @@ pub enum Error {
     /// A write would change the unit of a material while offers or recipe lines count quantities in it.
     #[error("quantities are counted in the material's unit")]
     UnitInUse,
-    /// The work waited on another transaction that waited on it, and the database undid it to let the other one
-    /// finish; nothing it did is kept, so running it again may succeed.
+    /// The database rolled back conflicting work. Retrying may succeed.
     #[error("the work collided with another transaction and was undone")]
-    Deadlock,
+    TransactionConflict,
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),
@@ -129,15 +129,17 @@ impl Error {
     }
 }
 
-/// A failed query: [`Error::Deadlock`] when the database undid it to break a deadlock, the error of its domain for a
+/// A failed query: [`Error::TransactionConflict`] when the database undid it after a conflict, the error of its domain for a
 /// constraint violation a write is expected to make, a failed query otherwise.
 impl From<sqlx::Error> for Error {
     fn from(error: sqlx::Error) -> Self {
-        if error
-            .as_database_error()
-            .is_some_and(|database_error| database_error.code().as_deref() == Some(DEADLOCK_DETECTED))
-        {
-            return Self::Deadlock;
+        if error.as_database_error().is_some_and(|database_error| {
+            matches!(
+                database_error.code().as_deref(),
+                Some(DEADLOCK_DETECTED | SERIALIZATION_FAILURE)
+            )
+        }) {
+            return Self::TransactionConflict;
         }
 
         error
@@ -276,7 +278,7 @@ mod tests {
             .map(Error::from)
             .collect();
 
-        assert!(matches!(errors.as_slice(), [Error::Deadlock]), "{errors:?}");
+        assert!(matches!(errors.as_slice(), [Error::TransactionConflict]), "{errors:?}");
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

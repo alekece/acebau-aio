@@ -292,6 +292,75 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/invoices': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists invoices in due date order. */
+		get: operations['list_invoices'];
+		put?: never;
+		/** Records an externally issued invoice. */
+		post: operations['register_invoice'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/invoices/{invoice_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads an invoice and its current balance. */
+		get: operations['get_invoice'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/invoices/{invoice_id}/credits': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Reduces the balance without adding a receipt. */
+		post: operations['credit_invoice'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/invoices/{invoice_id}/payments': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Applies one receipt. Repeat a new payment with the same key and values to retrieve the current invoice. */
+		post: operations['pay_invoice'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/machine-models': {
 		parameters: {
 			query?: never;
@@ -1527,6 +1596,15 @@ export interface components {
 		CreateMaterialRequest: components['schemas']['NewMaterial'] & {
 			copy_offers_from?: components['schemas']['MaterialId'] | null;
 		};
+		/** @description A reduction of an invoice, in positive amounts. */
+		CreditNote: {
+			gross: components['schemas']['Positive_Price'];
+			/** Format: date */
+			issue_date: string;
+			net: components['schemas']['NonNegative_Price'];
+			reference: components['schemas']['NonBlank'];
+			vat: components['schemas']['NonNegative_Price'];
+		};
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in B.
@@ -1789,6 +1867,55 @@ export interface components {
 					product_variant_id: components['schemas']['ProductVariantId'];
 					product_version_id: components['schemas']['ProductVersionId'];
 			  };
+		/**
+		 * Format: int64
+		 * @description The identifier of an issued invoice.
+		 */
+		InvoiceId: number;
+		/** @description The description and amounts of one line as issued. */
+		InvoiceLine: {
+			description: components['schemas']['NonBlank'];
+			net: components['schemas']['NonNegative_Price'];
+			vat: components['schemas']['NonNegative_Price'];
+		};
+		/** @description A new collection with a stable key for retries, or a whole receipt already in the book. */
+		InvoicePayment:
+			| {
+					new: {
+						key: components['schemas']['NonBlank'];
+						receipt: components['schemas']['Receipt'];
+					};
+			  }
+			| {
+					existing: {
+						receipt_id: components['schemas']['ReceiptId'];
+					};
+			  };
+		InvoiceRecord: {
+			credit_notes: components['schemas']['CreditNote'][];
+			issued: components['schemas']['IssuedInvoice'];
+			original?: components['schemas']['FileId'] | null;
+			outstanding: string;
+			overdue: boolean;
+			receipt_ids: components['schemas']['ReceiptId'][];
+		} & {
+			id: components['schemas']['InvoiceId'];
+		};
+		/** @description An external invoice. Its lines must add up to its totals. */
+		IssuedInvoice: {
+			activity: components['schemas']['NonBlank'];
+			customer: components['schemas']['NonBlank'];
+			/** Format: date */
+			due_date: string;
+			gross: components['schemas']['Positive_Price'];
+			/** Format: date */
+			issue_date: string;
+			lines: components['schemas']['InvoiceLine'][];
+			net: components['schemas']['NonNegative_Price'];
+			reference: components['schemas']['NonBlank'];
+			source: components['schemas']['NonBlank'];
+			vat: components['schemas']['NonNegative_Price'];
+		};
 		/** @description An item, named to a person and placed under the items it belongs to. */
 		Item: {
 			/**
@@ -4356,6 +4483,244 @@ export interface operations {
 				content?: never;
 			};
 			/** @description The API cannot serve requests for now */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_invoices: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The invoices */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	register_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['IssuedInvoice'];
+			};
+		};
+		responses: {
+			/** @description The invoice */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'];
+				};
+			};
+			/** @description Malformed or inconsistent invoice, or duplicate source and reference */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The invoice */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'];
+				};
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	credit_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['CreditNote'];
+			};
+		};
+		responses: {
+			/** @description The invoice */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'];
+				};
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed, duplicate or inconsistent credit note */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	pay_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['InvoicePayment'];
+			};
+		};
+		responses: {
+			/** @description The invoice */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'];
+				};
+			};
+			/** @description Unknown invoice or receipt */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed or inconsistent payment, or key already used for a different payment */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -8305,7 +8670,16 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, the reason is blank or amounts do not balance */
+			/** @description Concurrent changes prevented the correction */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The body is malformed, the reason is blank, amounts do not balance or the correction conflicts with the invoice */
 			422: {
 				headers: {
 					[name: string]: unknown;

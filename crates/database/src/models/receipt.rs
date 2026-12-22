@@ -12,6 +12,7 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
     handle::AsRepository,
+    models::Invoice,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -153,9 +154,27 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
     }
 
     /// Preserves the old values and records the corrected collection. Fails with [Error::NotFound]
-    /// for an unknown collection or [Error::InvalidValue] when the amounts do not balance.
+    /// for an unknown collection or [Error::InvalidValue] when the amounts do not balance or conflict with its invoice.
     pub async fn correct(mut self, id: ReceiptId, correction: &ReceiptCorrection) -> Result<Record<Receipt>, Error> {
-        self.append(&correction.receipt, Some((id, &correction.reason))).await
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+
+        let record = transaction
+            .repository::<Receipt>()
+            .append(&correction.receipt, Some((id, &correction.reason)))
+            .await?;
+
+        let invoice_id = sqlx::query_scalar("SELECT invoice_id FROM invoice_payments WHERE receipt_id = $1")
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?;
+
+        if let Some(invoice_id) = invoice_id {
+            transaction.repository::<Invoice>().checked(invoice_id).await?;
+        }
+
+        transaction.commit().await?;
+
+        Ok(record)
     }
 
     async fn append(
