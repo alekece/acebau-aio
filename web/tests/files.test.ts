@@ -3,6 +3,8 @@ import type { Page } from '@playwright/test';
 import type { components } from '../src/lib/api/schema.js';
 import { created, upload } from './seed.js';
 import { expect, test } from './services.js';
+import { servicesStack } from './services-setup.js';
+import { inDatabase } from './stack.js';
 
 function rows(page: Page) {
 	return page
@@ -13,7 +15,7 @@ function rows(page: Page) {
 
 test('opens the file library from the sidebar and imports a file', async ({ page }) => {
 	await page.goto('/products');
-	await page.getByRole('link', { name: 'Bibliothèque de fichiers' }).click();
+	await page.getByRole('link', { name: 'Fichiers', exact: true }).click();
 
 	await expect(page).toHaveURL(/\/files$/);
 	const empty = page.getByText('Aucun fichier trouvé').locator('..');
@@ -95,6 +97,131 @@ test('filters by name, type, unused and duplicates, and sums all uploads', async
 	await page.getByPlaceholder('Rechercher…').fill('sans-résultat');
 	await expect(page.getByText('Aucun fichier trouvé')).toBeVisible();
 	await expect(page.getByText(/au total$/)).toBeVisible();
+});
+
+test('includes protected versions on request and keeps them out of workshop pickers', async ({
+	page,
+	api
+}, { workerIndex }) => {
+	const ordinary = 'preuve-atelier.jpg';
+	const protectedNames = ['preuve-finance-original.jpg', 'preuve-finance-revision.jpg'];
+	await upload(api, ordinary, 'a'.repeat(1_000));
+	await upload(api, 'preuve-notice.pdf', 'b'.repeat(1_000));
+	await upload(api, 'autre-photo.jpg', 'c'.repeat(1_000));
+	await upload(api, 'archive.pdf', 'f'.repeat(1_000));
+	await upload(api, 'z-guide.pdf', 'g'.repeat(1_000));
+	const original = await upload(api, protectedNames[0], 'd'.repeat(1_000));
+	const revision = await upload(api, protectedNames[1], 'e'.repeat(1_000));
+
+	// The Finance upload route is not available yet. Seed both versions in the worker's own database.
+	inDatabase(servicesStack, 'psql', [
+		`--dbname=acebau_test_${workerIndex}`,
+		'--set=ON_ERROR_STOP=1',
+		`--command=UPDATE files SET protected = true WHERE id IN (${original}, ${revision});
+			INSERT INTO financial_documents (file_id, purpose, record_id)
+			VALUES (${original}, 'filing_receipt', 1), (${revision}, 'filing_receipt', 1);`
+	]);
+
+	const environment = created(
+		await api.POST('/api/environments', {
+			body: { name: 'Atelier', electricity_price: '0.2', usage: '0.5', labour_rate: '20' }
+		})
+	);
+	const product = created(
+		await api.POST('/api/products', {
+			body: { category: { name: 'Lampe' }, collection: { name: 'Orbit' } }
+		})
+	);
+	const version = created(
+		await api.POST('/api/products/{product_id}/versions', {
+			params: { path: { product_id: product.id } },
+			body: { labour_time: '1800', environment_id: environment.id }
+		})
+	);
+	const variant = created(
+		await api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
+			params: { path: { product_id: product.id, product_version_id: version.id } },
+			body: { values: [] }
+		})
+	);
+
+	await page.goto('/products');
+	const footerLinks = page.locator('[data-sidebar="footer"]').getByRole('link');
+	await expect(footerLinks).toHaveText(['Fichiers', 'Paramètres']);
+	await footerLinks.first().click();
+	await expect(rows(page)).toHaveCount(5);
+	await expect(page.getByText(/7\sko au total/)).toBeVisible();
+
+	const filters = page.getByRole('button', { name: 'Filtres' });
+	const checkbox = page.getByRole('checkbox', { name: 'Afficher aussi les fichiers protégés' });
+	await filters.click();
+	await expect(checkbox).not.toBeChecked();
+	await checkbox.check();
+	await page.keyboard.press('Escape');
+	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
+	await page.getByRole('option', { name: '5 par page', exact: true }).click();
+	await page.getByRole('button', { name: 'Page suivante' }).click();
+	await expect(rows(page)).toHaveCount(2);
+	await filters.click();
+	await checkbox.uncheck();
+	await expect(rows(page)).toHaveCount(5);
+	await checkbox.check();
+	await expect(rows(page)).toHaveCount(5);
+	await checkbox.uncheck();
+	await page.keyboard.press('Escape');
+
+	await page.getByPlaceholder('Rechercher…').fill('preuve');
+	await filters.click();
+	await page.getByRole('combobox', { name: 'Type de fichier' }).click();
+	await page.getByRole('option', { name: 'Image', exact: true }).click();
+
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText(ordinary);
+	await checkbox.press('Space');
+	await expect(checkbox).toBeChecked();
+	await expect(page.getByText('3 fichiers', { exact: true })).toBeVisible();
+	await expect(rows(page)).toHaveCount(3);
+	await page.keyboard.press('Escape');
+
+	const protection = 'Ce fichier est conservé avec le document financier.';
+	for (const name of protectedNames) {
+		const row = rows(page).filter({ hasText: name });
+		await expect(row.getByRole('button', { name: 'Supprimer' })).toHaveCount(0);
+		await row.getByRole('button', { name: protection }).hover();
+		await expect(
+			page.locator('[data-slot=tooltip-content]', { hasText: protection })
+		).toBeVisible();
+	}
+
+	await page.setViewportSize({ width: 800, height: 900 });
+	const mobileRow = rows(page).filter({ hasText: protectedNames[0] });
+	await expect(mobileRow.getByRole('button', { name: protection })).toBeVisible();
+	await mobileRow.getByRole('button', { name: 'Actions' }).click();
+	await expect(page.getByRole('menu')).toBeVisible();
+	await expect(page.getByRole('menuitem', { name: 'Supprimer' })).toHaveCount(0);
+	await page.keyboard.press('Escape');
+
+	await filters.click();
+	await checkbox.uncheck();
+	await expect(rows(page)).toHaveCount(1);
+
+	// Visit both pickers after using the library with protection included.
+	await checkbox.check();
+	await page.goto(`/products/${product.id}`);
+	await page.getByRole('button', { name: 'Ajouter un fichier' }).click();
+	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	const pickerRows = picker.locator('tbody tr');
+	await picker.getByPlaceholder('Rechercher…').fill('preuve');
+	await picker.getByRole('combobox', { name: 'Type de fichier' }).click();
+	await page.getByRole('option', { name: 'Image', exact: true }).click();
+	await expect(pickerRows).toHaveCount(1);
+	await expect(pickerRows.first()).toContainText(ordinary);
+
+	await page.goto(`/products/${product.id}/versions/${version.id}/variants/${variant.id}`);
+	await page.getByRole('button', { name: 'Choisir une photo' }).click();
+	await picker.getByPlaceholder('Rechercher…').fill('preuve');
+	await expect(pickerRows).toHaveCount(1);
+	await expect(pickerRows.first()).toContainText(ordinary);
 });
 
 test('edits name and type on the file page and lists its uses', async ({ page, api }) => {

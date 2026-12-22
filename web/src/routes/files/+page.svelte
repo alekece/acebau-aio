@@ -16,6 +16,8 @@
 	import FileUses from '#lib/components/FileUses.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import { Skeleton } from '#lib/components/ui/skeleton/index.js';
@@ -59,6 +61,7 @@
 		}
 	];
 	let usage = $state('');
+	let showProtected = $state(false);
 	const usageFilter = $derived(
 		usageFilters.find((filter) => filter.key === usage) ?? usageFilters[0]
 	);
@@ -69,7 +72,12 @@
 	let useReads = 0;
 
 	const visible = $derived(
-		files.items.filter((file) => matchesFile(file, query, type) && usageFilter.matches(file))
+		files.items.filter(
+			(file) =>
+				(showProtected || !file.protected) &&
+				matchesFile(file, query, type) &&
+				usageFilter.matches(file)
+		)
 	);
 
 	const total = $derived(
@@ -94,6 +102,7 @@
 	function reset() {
 		type = '';
 		usage = '';
+		showProtected = false;
 	}
 
 	function reload() {
@@ -180,7 +189,7 @@
 				size: m.file_library_size(),
 				uses: m.file_library_usage()
 			}}
-			active={[type, usage].filter(Boolean).length}
+			active={[type, usage, showProtected].filter(Boolean).length}
 			onreset={reset}
 		>
 			<div class="grid gap-1.5 [&>button]:w-full">
@@ -208,6 +217,14 @@
 					</Select.Content>
 				</Select.Root>
 			</div>
+			<Field.Field orientation="horizontal">
+				<Checkbox
+					id="show-protected-files"
+					bind:checked={showProtected}
+					onCheckedChange={() => (view.page = 1)}
+				/>
+				<Field.Label for="show-protected-files">{m.file_library_show_protected()}</Field.Label>
+			</Field.Field>
 		</ListControls>
 		<div class="ml-auto">
 			<FileImportButton onimported={imported} />
@@ -225,6 +242,7 @@
 					warning={file.missing_content
 						? { label: m.file_library_missing(), onclick: () => open(file) }
 						: undefined}
+					deleteBlocked={file.protected ? m.file_library_protected() : undefined}
 					ondelete={() => askDelete(file)}
 				/>
 			{/snippet}
