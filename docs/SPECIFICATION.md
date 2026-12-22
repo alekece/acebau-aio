@@ -30,7 +30,7 @@ The first release is made of these screens, planned in this order, each one buil
 5. **Stock.** What is in stock of each material and filament, and its movements.
 6. **Finance.** The receipts and expenses books, issued invoices, bank reconciliation and monthly returns.
 
-The **File library** is shared by Components and Products.
+Atelier and Finance share one [file library](#file-library-screen).
 
 ## Interface
 
@@ -59,7 +59,7 @@ Every screen follows the same rules, so what is learnt on one works on the other
   deleted one, « Remplacer par… » names another item of its kind: they move to it, then the item is deleted with its
   parts; where a replacement is required, the deletion waits for one. A replacement its rules refuse, such as a
   material of another unit or one making two products alike, changes nothing, and the confirmation shows the
-  conflicting items in red with the reason. What links to an item never prevents its deletion.
+  conflicting items in red with the reason.
 - **Item pages.** The title shows the saved name, and the version when the item has versions, with a new version
   as the page's main action. Calculated figures sit in blocks under it, a detail such as a cost's split showing on
   hover. The rest is made of sections: a title, its actions on the right, then its content in a frame, fields or a
@@ -75,7 +75,7 @@ Every screen follows the same rules, so what is learnt on one works on the other
   are edited where they are. The table's last row adds one: it turns into the new row, whose first field takes the
   focus, and comes back under it. A new row stays apart, with its required fields marked, until it is confirmed or
   cancelled; removing a row asks first.
-- **Files.** Adding or changing a file opens one dialog, the library picker, which also imports a new file. A 3D
+- **Files.** Adding or changing an Atelier file opens the library picker, which also imports a new file. A 3D
   model shows as a card with the picture saved in its file. Clicking its picture opens the model in 3D, to rotate,
   zoom and pan. The card's actions download it or detach it. A block of files has its action at the right of its
   title: « Ajouter un fichier », or « Remplacer » once its single file is set.
@@ -365,28 +365,27 @@ its own page under it.
 
 ## File library screen
 
-One page, **Bibliothèque de fichiers**, in the main navigation. Files are shared by printed pieces, products and
-variants. An imported file stays in the library until explicitly deleted. Its contents are fixed at import.
-Changing a file on an entity links a different library file. Detaching a file or deleting a piece, version,
-product or variant leaves the file in the library.
+« Fichiers » opens **Bibliothèque de fichiers** from the main navigation, outside Atelier and directly above
+« Paramètres ». A file's contents are fixed at import. Changing a file on an Atelier item links a different
+library file. Detaching an Atelier file or deleting the item that uses it leaves the file in the library.
 
 ### Library
 
 - The table shows each file's thumbnail, full name with its extension, type, date added, size and number of entities
   using the file. The thumbnail shows the image or model preview when available, otherwise an icon.
   The total size below the list includes each upload, even when two files have the same contents.
-- Search matches the file name. The type filter uses the file's library type. « Non utilisés » shows
-  files with zero uses. « Doublons » shows every file whose contents match another file, even if the names
-  differ. The filters can be combined. The result count reflects the filters.
+- Search matches the file name. The type filter uses the file's library type. The domain filter starts with
+  Atelier selected and Finance unchecked. Selecting Finance includes financial originals and replacements in
+  search. « Non utilisés » shows files with zero uses. « Doublons » shows every file whose contents match another
+  file, even if the names differ. The filters can be combined. The result count reflects the filters.
 - Clicking a row opens the file's page, under the library in the breadcrumb. It shows the preview and the date
-  added and size, and edits the name and the type in place. A paginated table lists each piece version, product
-  version or variant using the file and what it uses it as, such as a product's 3D model.
+  added and size, and edits the name and the type in place. For an Atelier file, a paginated table lists each
+  piece version, product version or variant using it and what it uses it as, such as a product's 3D model.
 - « Importer un fichier » opens the computer's file picker and adds the chosen file to the library. Its type is
   « Modèle 3D », « Image » or « Fichier », from its format here and from the field it is imported for in the
   picker, and can be changed on its page. Reimporting the same contents creates another library entry.
-- A file without content shows a warning triangle beside the delete action. Its tooltip reads « Contenu manquant »,
-  and following it opens the file's page, whose preview is a grey placeholder. Such a file can only be deleted, from
-  the list: its content is never reloaded.
+- A file without content shows a warning triangle with the tooltip « Contenu manquant ». Following it opens the
+  file's page, whose preview is a grey placeholder.
 
 ### Picking a file
 
@@ -396,17 +395,20 @@ product or variant leaves the file in the library.
   type filter and « Importer un fichier » sit above it, on the right. Clicking a row checks it and « Sélectionner »
   links what is checked: one file for a model or a photo, any number for a product's files. An imported file shows
   first in the table, checked. A picked file keeps its type.
-- Only files with content compatible with the field appear. A printed piece version takes 3MF, an assembled
-  product model takes 3MF, STEP, STP or STL, and a variant photo takes an image. Attachments accept any format.
+- Atelier pickers show only Atelier files with content compatible with the field, regardless of the library's
+  domain filter. A printed piece version takes 3MF, an assembled product model takes 3MF, STEP, STP or STL, and a
+  variant photo takes an image. Attachments accept any format.
 - In the picker, only the table scrolls. The title, search, type filter, import and actions stay visible.
 
 ### Deleting files
 
-- Delete one file at a time from the right of its row.
-- Confirmation names the file and lists each entity losing a link, with what it used the file as.
-  Confirming removes the file and its links. All other data on the listed entities stays as it was.
-- Deletion removes the stored contents before removing the library entry. If deletion is interrupted after the
-  contents are removed, the entry appears with « Contenu manquant » and can be deleted again.
+- Delete one Atelier file at a time from its row. Confirmation names the file and lists each entity losing a
+  link, with what it used the file as. Confirming removes the file and its links. All other data on the listed
+  entities stays as it was. An Atelier file can still be deleted from the list when its content is missing,
+  including after an interrupted deletion.
+- For current and earlier financial documents, a lock replaces the delete action. Its tooltip explains that
+  the file is kept with the record. The server refuses deletion of these files before touching stored content,
+  even when content is missing.
 
 ### Acceptance
 
@@ -478,8 +480,13 @@ Products, Machines and Display.
 Finance follows money from the original documents through the books to the monthly returns. The owner adds or
 imports records on the relevant page. Imports use fixed rules without AI or mailbox access. The owner previews
 the result, checks possible duplicates and fills in missing or uncertain fields before confirming. An unsupported
-invoice or purchase document can be entered by hand. Each record keeps its original documents and tracks
-replacements. A failed upload is distinct from a missing document.
+invoice or purchase document can be entered by hand.
+
+Financial originals and their replacements stay in the shared file library. The owner can retrieve each version
+from its record under the purpose it serves. A successful replacement becomes current for that purpose and
+preserves the earlier versions and any other proofs on the record. A failed upload leaves the current document
+intact and is reported separately from a missing document. Sales invoices, purchase evidence, filing receipts
+and payment proofs accept PDF, JPEG and PNG. Bank statements accept PDF only.
 
 The first release excludes automatic bank connections, external reminders, time tracking and a profitability
 page. The books export to a spreadsheet. Bringing old books across is a one-off operation through MCP, with a
