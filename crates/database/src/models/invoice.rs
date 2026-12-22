@@ -52,13 +52,10 @@ impl IssuedInvoice {
             return Err(Error::InvalidValue("due date precedes issue".into()));
         }
 
-        let mut net = Exact::from(Price::from_euros(0));
-        let mut vat = Exact::from(Price::from_euros(0));
-
-        for line in &self.lines {
-            net = net + Exact::from(*line.net);
-            vat = vat + Exact::from(*line.vat);
-        }
+        let (net, vat) = self.lines.iter().fold(
+            (Exact::from(Price::from_euros(0)), Exact::from(Price::from_euros(0))),
+            |(net, vat), line| (net + Exact::from(*line.net), vat + Exact::from(*line.vat)),
+        );
 
         if net != Exact::from(*self.net) || vat != Exact::from(*self.vat) || net + vat != Exact::from(*self.gross) {
             return Err(Error::InvalidValue("invoice lines and totals disagree".into()));

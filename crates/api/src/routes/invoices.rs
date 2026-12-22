@@ -122,19 +122,19 @@ pub async fn pay_invoice(
     ),
 )]
 pub async fn upload_original(
-    State(library): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     State(mut database): State<Database>,
     Path(id): Path<InvoiceId>,
     upload: FileUpload,
 ) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
-    let file = library.receive(upload).await?;
+    let file = file_library.receive(upload).await?;
 
     let document = FinancialDocument {
         purpose: DocumentPurpose::SalesInvoice,
         record_id: id.0,
     };
 
-    let original = library.create(&mut database, file, None, Some(document)).await?;
+    let original = file_library.create(&mut database, file, None, Some(document)).await?;
 
     Ok((StatusCode::CREATED, Json(original)))
 }
