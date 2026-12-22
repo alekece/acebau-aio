@@ -2,7 +2,10 @@ use std::{fs, io, path::PathBuf};
 
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::{
+    fs::read_dir,
+    io::{AsyncReadExt, AsyncWriteExt},
+};
 
 use crate::{Error, StorageKey};
 
@@ -34,6 +37,13 @@ impl Storage {
         })?;
 
         Ok(Self { directory })
+    }
+
+    /// Fails with [Error::Io] if the directory holding the files is unavailable.
+    pub async fn check_access(&self) -> Result<(), Error> {
+        let _ = read_dir(&self.directory).await?;
+
+        Ok(())
     }
 
     /// Begins receiving content. Fails with [`Error::Io`] when the storage cannot be written.

@@ -148,6 +148,15 @@ impl FileLibrary {
         self.max_file_size
     }
 
+    /// The largest whole number of bytes accepted for one file.
+    pub fn json_file_limit(&self) -> usize {
+        self.max_file_size
+            .canonicalize()
+            .ok()
+            .and_then(|size| usize::try_from(size.value().trunc()).ok())
+            .unwrap_or(usize::MAX)
+    }
+
     /// Saves a new library file, optionally retaining it as a financial original.
     pub async fn create(
         &self,
@@ -354,6 +363,13 @@ impl FileLibrary {
         let missing_content = Self::content(&self.storage, &file).await?.is_none();
 
         Ok(FileDetail { file, missing_content })
+    }
+
+    /// Fails if the storage holding the files is unavailable.
+    pub async fn check_storage(&self) -> Result<(), ErrorResponse> {
+        self.storage.check_access().await?;
+
+        Ok(())
     }
 
     /// The stored content, absent when the file is missing. Fails when storage is unavailable.

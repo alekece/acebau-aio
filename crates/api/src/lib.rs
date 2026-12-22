@@ -5,6 +5,7 @@ mod book;
 mod buffered_body;
 mod config;
 mod cross_origin;
+mod download;
 mod error;
 mod evidence;
 mod file;

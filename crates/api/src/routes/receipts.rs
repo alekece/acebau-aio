@@ -122,6 +122,20 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_overlong_cell_exceeds_the_excel_limit(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut entry = receipt();
+
+        entry["customer"] = json!("a".repeat(32768));
+        app.create("/api/receipts", &entry).await;
+
+        assert_eq!(
+            app.get("/api/receipts/export").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn receipts_count_only_the_latest_values_by_collection_date(pool: PgPool) {
         let app = TestApp::new(pool);
         let created = app.create("/api/receipts", &receipt()).await;

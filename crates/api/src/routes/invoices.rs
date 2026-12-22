@@ -239,7 +239,7 @@ mod tests {
         assert_eq!(app.json("POST", &payments, &link).await.1, paid);
         assert_eq!(app.get("/api/receipts").await, book);
         assert_eq!(app.get("/api/receipts?search=f1").await, book);
-        app.assert_workbook("/api/receipts/export?search=f1", &[("E2", "F1")])
+        app.assert_workbook("/api/receipts/export?search=f1", &[("E2", "F1"), ("G2", "2020-03-03")])
             .await;
 
         let mut other = invoice();

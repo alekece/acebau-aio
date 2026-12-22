@@ -90,6 +90,10 @@ pub struct ReceiptFilter {
 
 impl ReceiptFilter {
     const SELECTION: &'static str = "FROM receipts
+        LEFT JOIN (
+            SELECT p.receipt_id, i.reference AS linked_reference, i.issue_date AS linked_issue_date
+            FROM invoice_payments p JOIN issued_invoices i ON i.id = p.invoice_id
+        ) linked ON linked.receipt_id = receipts.id
         WHERE ($1::date IS NULL OR collection_date >= $1)
           AND ($2::date IS NULL OR collection_date <= $2)
           AND ($3::text IS NULL OR activity = $3)
@@ -97,13 +101,9 @@ impl ReceiptFilter {
           AND ($5::text IS NULL OR origin = $5)
           AND ($6::text IS NULL OR nature = $6)
           AND ($7::text IS NULL OR strpos(lower(customer), lower($7)) > 0
-              OR strpos(lower(reference), lower($7)) > 0 OR strpos(lower(origin), lower($7)) > 0
-              OR strpos(lower(nature), lower($7)) > 0
-              OR (receipts.reference IS NULL AND EXISTS (
-                  SELECT 1 FROM invoice_payments p
-                  JOIN issued_invoices i ON i.id = p.invoice_id
-                  WHERE p.receipt_id = receipts.id AND strpos(lower(i.reference), lower($7)) > 0
-              )))";
+              OR strpos(lower(coalesce(reference, linked_reference)), lower($7)) > 0
+              OR strpos(lower(origin), lower($7)) > 0
+              OR strpos(lower(nature), lower($7)) > 0)";
 
     fn records<T: for<'r> FromRow<'r, PgRow>>(
         &self,
@@ -250,15 +250,16 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
         Ok(ReceiptBook { page, totals })
     }
 
-    /// The complete selection with its invoice and correction references and exact totals.
+    /// The complete selection with invoice references, issue dates, corrections and exact totals.
     /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
     pub async fn entries(self, filter: ReceiptFilter) -> Result<(Vec<BookEntry<Receipt>>, ReceiptTotals), Error> {
         let (page, totals) = self
             .selection(
                 filter,
                 PageQuery::All,
-                "*, coalesce(reference, (SELECT i.reference FROM invoice_payments p
-                JOIN issued_invoices i ON i.id = p.invoice_id WHERE p.receipt_id = receipts.id)) AS invoice_reference",
+                "id, entry_id, recorded_on, reason, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
+                 vat_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross,
+                 coalesce(reference, linked_reference) AS invoice_reference",
             )
             .await?;
 

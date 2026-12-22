@@ -65,12 +65,7 @@ where
     type Rejection = ErrorResponse;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
-        let max_bytes = FileLibrary::from_ref(state)
-            .max_file_size()
-            .canonicalize()
-            .ok()
-            .and_then(|size| usize::try_from(size.value().trunc()).ok())
-            .unwrap_or(usize::MAX);
+        let max_bytes = FileLibrary::from_ref(state).json_file_limit();
 
         // Allow space for the name and JSON framing in addition to the encoded bytes.
         let limit = base64::encoded_len(max_bytes, true)

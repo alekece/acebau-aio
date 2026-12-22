@@ -148,7 +148,10 @@ pub async fn upload_evidence(
 
 #[cfg(test)]
 mod tests {
-    use std::io::Read;
+    use std::{
+        fs::{read, read_dir, remove_dir_all, remove_file},
+        io::Read,
+    };
 
     use axum::{
         body::Body,
@@ -168,6 +171,45 @@ mod tests {
             "vat_status":"retained", "retained_vat":"5", "vat_box":"20", "original_month":"2025-12-01",
             "deduction_month":"2026-04-01","catch_up_reason":"Late evidence"
         })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn missing_current_proof_does_not_restore_an_old_one_or_hide_a_storage_outage(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let created = app.create("/api/purchases", &purchase()).await;
+        let path = format!("/api/purchases/{}/evidence", created["id"]);
+
+        for content in [b"%PDF-1.7 old", b"%PDF-1.7 new"] {
+            assert_eq!(
+                app.upload("POST", &path, "proof.pdf", content).await.0,
+                StatusCode::CREATED
+            );
+        }
+
+        for entry in read_dir(app.storage_dir()).unwrap() {
+            let file = entry.unwrap().path();
+
+            if read(&file).unwrap() == b"%PDF-1.7 new" {
+                remove_file(file).unwrap();
+            }
+        }
+
+        let mut archive = app.archive("/api/purchases/evidence", "application/zip").await;
+        let manifest: Value = from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+
+        assert_eq!(archive.len(), 1);
+        assert_eq!(
+            manifest,
+            json!({"missing":1, "purchases":[{"purchase_id":created["id"], "reference":"F-7", "file":null}]})
+        );
+
+        assert_eq!(read_dir(app.storage_dir()).unwrap().count(), 1);
+        remove_dir_all(app.storage_dir()).unwrap();
+
+        assert_eq!(
+            app.get("/api/purchases/evidence").await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -249,6 +291,7 @@ mod tests {
         let mut other = purchase();
 
         other["reference"] = json!("=1+1");
+        other["activity"] = json!("Commune");
 
         let missing = app.create("/api/purchases", &other).await;
 
@@ -263,6 +306,8 @@ mod tests {
             "/api/purchases/export?deduction_month=2026-04-01&limit=1",
             &[
                 ("E2", "=1+1"),
+                ("J1", "Activité (vide si commune)"),
+                ("J2", "Commune"),
                 ("A3", "1"),
                 ("B3", "2"),
                 ("D3", "Proof received"),

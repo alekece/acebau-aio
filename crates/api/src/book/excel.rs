@@ -1,15 +1,26 @@
-use rust_xlsxwriter::{Format, Workbook, XlsxError};
+use rust_xlsxwriter::{
+    Format, Workbook, XlsxError,
+    XlsxError::{MaxStringLengthExceeded, RowColumnLimitError},
+};
 
-use super::{Book, BookFormat};
+use super::{Book, BookError, BookFormat};
+
+impl From<XlsxError> for BookError {
+    fn from(error: XlsxError) -> Self {
+        match error {
+            MaxStringLengthExceeded | RowColumnLimitError => Self::FormatLimit,
+            _ => Self::Generation,
+        }
+    }
+}
 
 pub struct Excel;
 
 impl BookFormat for Excel {
-    type Error = XlsxError;
     const EXTENSION: &'static str = "xlsx";
     const MEDIA_TYPE: &'static str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-    fn encode(book: Book<impl ExactSizeIterator<Item = Vec<String>>>) -> Result<Vec<u8>, XlsxError> {
+    fn encode(book: Book<impl ExactSizeIterator<Item = Vec<String>>>) -> Result<Vec<u8>, BookError> {
         let mut workbook = Workbook::new();
         let sheet = workbook.add_worksheet();
         let bold = Format::new().set_bold();
@@ -26,6 +37,6 @@ impl BookFormat for Excel {
 
         sheet.write_row_with_format(total_row, 0, book.totals, &bold)?.autofit();
 
-        workbook.save_to_buffer()
+        Ok(workbook.save_to_buffer()?)
     }
 }

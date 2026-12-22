@@ -7691,7 +7691,7 @@
         "tags": [
           "purchases"
         ],
-        "summary": "Downloads the current proofs and a manifest listing and counting missing files.",
+        "summary": "Downloads the current proofs and a manifest listing and counting missing files.\nA storage failure after a binary download begins interrupts the stream.",
         "operationId": "export_evidence",
         "parameters": [
           {
@@ -7766,6 +7766,21 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The export exceeds the maximum file size for a JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
@@ -7780,7 +7795,7 @@
             }
           },
           "503": {
-            "description": "The database or storage cannot be reached",
+            "description": "Storage, the database or a download slot is unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -7872,11 +7887,26 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The export exceeds the maximum file size for a JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
           "422": {
-            "description": "Malformed filter",
+            "description": "Malformed filter or Excel row or text limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -8425,11 +8455,26 @@
                 "schema": {
                   "type": "string"
                 }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The export exceeds the maximum file size for a JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
               }
             }
           },
           "422": {
-            "description": "Malformed filter",
+            "description": "Malformed filter or Excel row or text limit exceeded",
             "content": {
               "application/json": {
                 "schema": {

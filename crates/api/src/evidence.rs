@@ -38,7 +38,7 @@ pub struct Evidence {
 }
 
 impl Evidence {
-    pub async fn selected(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
+    async fn selected(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
         let purchases = transaction.repository::<Purchase>().find(filter).await?;
 
@@ -56,16 +56,26 @@ impl Evidence {
         Ok(Self { purchases, files })
     }
 
-    pub fn archive(self, library: FileLibrary) -> Result<Body, ErrorResponse> {
+    pub async fn archive(
+        database: Database,
+        filter: PurchaseFilter,
+        library: FileLibrary,
+    ) -> Result<Body, ErrorResponse> {
         static DOWNLOADS: Semaphore = Semaphore::const_new(4);
 
         let permit = DOWNLOADS.try_acquire().map_err(|_| ErrorResponse::unavailable())?;
+        let evidence = Self::selected(database, filter).await?;
+
+        if !evidence.files.is_empty() {
+            library.check_storage().await?;
+        }
+
         let (reader, writer) = duplex(64 * 1024);
 
         let task = spawn_blocking(move || {
             let _permit = permit;
 
-            self.write_archive(library, SyncIoBridge::new(writer))
+            evidence.write_archive(library, SyncIoBridge::new(writer))
         });
 
         let completion = once(async move {
@@ -111,6 +121,12 @@ impl Evidence {
             }
 
             purchases.push(proof);
+        }
+
+        if !self.files.is_empty() {
+            runtime
+                .block_on(library.check_storage())
+                .map_err(|_| Error::other("storage unavailable"))?;
         }
 
         let manifest = Manifest {

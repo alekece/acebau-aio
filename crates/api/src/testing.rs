@@ -25,6 +25,10 @@ pub struct TestApp {
 impl TestApp {
     /// The API over the database of `pool`.
     pub fn new(pool: PgPool) -> Self {
+        Self::with_file_limit(pool, "1 KiB")
+    }
+
+    pub fn with_file_limit(pool: PgPool, limit: &str) -> Self {
         let storage_dir = TempDir::new().unwrap();
         let database = Database::from(pool);
 
@@ -32,7 +36,7 @@ impl TestApp {
             database.clone(),
             &FilesConfig {
                 storage_dir: storage_dir.path().to_owned(),
-                max_file_size: NonNegative::new("1 KiB".parse().unwrap()).unwrap(),
+                max_file_size: NonNegative::new(limit.parse().unwrap()).unwrap(),
             },
         )
         .unwrap();

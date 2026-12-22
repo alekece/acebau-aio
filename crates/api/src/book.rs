@@ -6,9 +6,18 @@ use std::fmt::Display;
 
 use acebau_database::{
     Identity,
-    models::{BookEntry, Purchase, PurchaseTotals, Receipt, ReceiptTotals, VatBox, VatStatus},
+    models::{
+        BookEntry, Purchase, PurchaseTotals, Receipt, ReceiptTotals,
+        VatBox::{Equipment, Other},
+        VatStatus::{Excluded, Pending, Retained},
+    },
 };
 pub use excel::Excel;
+
+pub enum BookError {
+    FormatLimit,
+    Generation,
+}
 
 /// A book in display order, with a final row of totals aligned with the amounts.
 pub struct Book<Rows> {
@@ -20,11 +29,10 @@ pub struct Book<Rows> {
 
 /// A downloadable representation that preserves every cell as literal text.
 pub trait BookFormat {
-    type Error;
     const EXTENSION: &'static str;
     const MEDIA_TYPE: &'static str;
 
-    fn encode(book: Book<impl ExactSizeIterator<Item = Vec<String>>>) -> Result<Vec<u8>, Self::Error>;
+    fn encode(book: Book<impl ExactSizeIterator<Item = Vec<String>>>) -> Result<Vec<u8>, BookError>;
 }
 
 pub trait Ledger: Identity + Sized
@@ -120,7 +128,7 @@ impl Ledger for Purchase {
         "Émission",
         "Fournisseur",
         "Catégorie",
-        "Activité",
+        "Activité (vide si commune)",
         "Paiement",
         "Part professionnelle",
         "Justification",
@@ -144,7 +152,7 @@ impl Ledger for Purchase {
             payment.issue_date.to_string(),
             payment.supplier.to_string(),
             payment.category.to_string(),
-            payment.activity.as_ref().map_or("Commune", |v| v.as_str()).to_owned(),
+            payment.activity.as_ref().map(ToString::to_string).unwrap_or_default(),
             payment.payment_method.to_string(),
             payment.professional_share.to_string(),
             payment
@@ -153,15 +161,15 @@ impl Ledger for Purchase {
                 .map(ToString::to_string)
                 .unwrap_or_default(),
             match payment.vat_status {
-                VatStatus::Pending => "En attente",
-                VatStatus::Excluded => "Exclue",
-                VatStatus::Retained => "Retenue",
+                Pending => "En attente",
+                Excluded => "Exclue",
+                Retained => "Retenue",
             }
             .to_owned(),
             match payment.vat_box {
                 None => "",
-                Some(VatBox::Equipment) => "19",
-                Some(VatBox::Other) => "20",
+                Some(Equipment) => "19",
+                Some(Other) => "20",
             }
             .to_owned(),
             payment.original_month.map(|d| d.to_string()).unwrap_or_default(),

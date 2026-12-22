@@ -1388,7 +1388,10 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Downloads the current proofs and a manifest listing and counting missing files. */
+		/**
+		 * Downloads the current proofs and a manifest listing and counting missing files.
+		 *     A storage failure after a binary download begins interrupts the stream.
+		 */
 		get: operations['export_evidence'];
 		put?: never;
 		post?: never;
@@ -9395,6 +9398,16 @@ export interface operations {
 				};
 				content: {
 					'application/zip': string;
+					'application/json': components['schemas']['JsonFile'];
+				};
+			};
+			/** @description The export exceeds the maximum file size for a JSON response */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
 			/** @description Malformed filter */
@@ -9406,7 +9419,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The database or storage cannot be reached */
+			/** @description Storage, the database or a download slot is unavailable */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -9445,9 +9458,19 @@ export interface operations {
 				};
 				content: {
 					'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': string;
+					'application/json': components['schemas']['JsonFile'];
 				};
 			};
-			/** @description Malformed filter */
+			/** @description The export exceeds the maximum file size for a JSON response */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed filter or Excel row or text limit exceeded */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -9798,9 +9821,19 @@ export interface operations {
 				};
 				content: {
 					'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': string;
+					'application/json': components['schemas']['JsonFile'];
 				};
 			};
-			/** @description Malformed filter */
+			/** @description The export exceeds the maximum file size for a JSON response */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed filter or Excel row or text limit exceeded */
 			422: {
 				headers: {
 					[name: string]: unknown;
