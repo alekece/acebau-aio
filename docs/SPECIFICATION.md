@@ -28,7 +28,7 @@ The first release is made of these screens, planned in this order, each one buil
 4. **Settings.** What every screen shares: the vocabularies and attributes with their codes, the SKU pattern, the cost
    shown and the target margins, the theme, language, page sizes and preferred units.
 5. **Stock.** What is in stock of each material and filament, and its movements.
-6. **Sales.** The receipts book, entered as it is at first, then linked to its invoices.
+6. **Finance.** The receipts and expenses books, issued invoices, bank reconciliation and monthly returns.
 
 The **File library** is shared by Components and Products.
 
@@ -473,6 +473,111 @@ Products, Machines and Display.
   belong to the browser.
 - Changing the SKU pattern or a code never changes an existing SKU.
 
+## Finance screens
+
+Finance follows money from the original documents through the books to the monthly returns. The owner adds or
+imports records on the relevant page. Imports use fixed rules without AI or mailbox access. The owner previews
+the result, checks possible duplicates and fills in missing or uncertain fields before confirming. An unsupported
+invoice or purchase document can be entered by hand. Each record keeps its original documents and tracks
+replacements. A failed upload is distinct from a missing document.
+
+The first release excludes automatic bank connections, external reminders, time tracking and a profitability
+page. The books export to a spreadsheet. Bringing old books across is a one-off operation through MCP, with a
+check of collection dates and totals, without a spreadsheet import screen.
+
+### Comptabilité
+
+**Vue d’ensemble** opens on all activities and all available months (« Depuis le début »). Six figures follow
+the selected period and activity. One monthly chart switches between collected turnover excluding VAT (CA HT),
+net income and the two payment series. The selected month survives changes of series or activity. Recent
+receipts open their entries in the book.
+
+- **CA HT** counts receipts by collection date. **À encaisser** opens the invoices behind the outstanding TTC.
+- **Revenu net** shows the monthly average and opens a breakdown with a ring chart of costs. From collected HT
+  it deducts professional purchases less recoverable VAT, social contributions, training and any final income
+  tax payment, each once. Shared purchases count once overall. Activity results flag unallocated costs. The
+  breakdown identifies provisional amounts and missing rates.
+- **TVA** and **Urssaf** show actual payments by debit date. For one activity these figures and the chart
+  instead show VAT collected before deductions and calculated Urssaf charges for the period, including training
+  and any final tax. Selecting all activities restores the payments.
+- **Cotisations / CA HT** divides social contributions by declared HT for filed periods only. Without a filing
+  there is no ratio. Opening it shows the selected activities by declaration period, with training and final
+  tax listed separately and excluded from the ratio.
+
+**À traiter** belongs only to this overview. It lists pending actions across activities, including in-app
+reminders at the start of the month. Overdue invoices, purchases missing evidence and unclassified movements
+open their filtered lists. Returns to prepare or pay open the relevant month and authority. Completed actions
+drop out. With nothing pending the overview says so.
+
+Both books start across all years. Search and live filters update the count and totals across all pages.
+The owner can choose columns, select across pages and add entries by hand. Corrections keep the old values,
+reason and date. Returning from a record preserves the filters.
+
+- **Livre de recettes** lists each collection by date, customer, origin, nature, activity, payment method,
+  invoice reference when available, HT, VAT and TTC. Its detail shows the lines and invoice or indicates that
+  none is attached. A standalone receipt creates no amount due.
+- **Livre des dépenses** records supplier, reference, category, dates, payment method, HT, VAT, other taxes
+  and TTC. An activity or shared cost is separate from the professional share and its supporting note. The
+  VAT review shows invoiced and retained VAT, status, box, original period, deduction month and reason for
+  catching up. Filter shared costs separately. A missing proof warning opens the attachment action. Filtering
+  by deduction month limits the evidence download to that selection. It lists and counts missing files.
+
+### Factures
+
+The list shows status, due date and outstanding TTC. Each invoice keeps its source, reference, customer,
+activity, lines, totals and issue date. The owner can zoom and print the read-only original, inspect payments
+and record a full or partial collection. Each collection appears once in the receipts book and reduces the
+balance. Linking an older invoice preserves existing collections. Credit notes refer to the original invoice.
+Issue, collection and VAT liability dates are distinct.
+
+### Banque
+
+Account summaries and searchable movements share one page. A statement preview shows the account, currency,
+dates, signed amounts, balance checks, rejected lines and possible overlaps. Distinct same-day payments can
+both be kept. The owner can inspect a movement, its statement and its linked document.
+
+The owner checks suggested matches and their reasons or chooses records manually. Ambiguous or partial
+matches need review and allocations must balance before confirmation. Matching an existing receipt, purchase
+or settlement never records it twice. Creating a purchase from a debit requires HT and VAT and a matching
+total. Ignoring or unlinking a movement keeps the bank line and allows a return to « À classer ». Account
+identities need confirmation before automatic classification. Transfers to savings reserves, personal
+withdrawals and owner contributions leave business income unchanged.
+
+### Déclarations
+
+The screen opens directly on one searchable table covering current and past returns. Each month has a TVA row
+and an Urssaf row, each with period, authority, status, filing date, payment date and declared amount. Filter by
+authority, year, month and status. Going back to the list restores the query, filters and page.
+
+Each row opens its own return. Each official field has one labelled company amount to copy without a currency
+symbol. Its detail breaks the figure down by activity and opens the source records read-only. Returning restores
+the same group, position and focus. Unresolved cases stay visible before the return is ready. An empty review
+list confirms that nothing needs checking.
+
+- **TVA** uses the CA3 for the period. A1 and 08 show HT bases, with VAT in the detail for 08. Boxes 19 and
+  20 show deductible VAT on equipment and other purchases respectively. Check eligibility dates and prior
+  periods. Zero VAT alone cannot decide between F2, E2 or another treatment. Omit totals calculated by the portal.
+- **Urssaf** groups collected HT by category and shows the receipts, effective rates, social contributions,
+  training and any final tax. It explains estimates, missing rates and differences from filed amounts.
+
+The owner records the filing date after filing on the official portal. The return keeps the declared figures
+and supporting lines. Later corrections show the difference while preserving that record. An amount due stays
+open until actual payment is confirmed. A zero balance creates no payment task. A VAT credit has its own
+follow-up and date. Filing and settlement each accept their own proof before or after confirmation. The owner
+can reopen or replace either proof.
+
+### Acceptance
+
+- Import an invoice issued on 3 March for 120 € TTC and due on 31 March. On 1 April it opens from overdue
+  invoices with the original and 120 € outstanding. The book has no receipt. Record collection on 4 April
+  and match the bank credit. The balance clears and the book shows one April receipt.
+- A purchase paid in December for 60 € TTC has 10 € of VAT retained for April in box 20. Open the missing
+  proof warning, attach the supplier invoice and download April evidence. The invoice is included, the
+  December payment date stays unchanged and the April return traces the 10 € to that purchase.
+- Record an April Urssaf return filed on 28 May with 85 € due and attach the filing receipt. Confirm the
+  2 June debit and attach payment proof. June shows the payment. Correct an April receipt and reopen the April
+  return. The difference appears alongside the unchanged filing and both proofs remain available.
+
 ## V2
 
 Kept for after the first release:
@@ -481,8 +586,7 @@ Kept for after the first release:
 - Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
   machine with its maintenance history and planning.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
-- Production, orders, resellers and finance, and the carriers and channels of sales.
-- Importing invoices from the invoicing tool, Indy, so that they make the entries of the receipts book.
+- Production, orders, resellers, carriers and sales channels.
 - Technical documents of materials and filaments (technical and safety data sheets, declarations of conformity),
   per brand for a material, gathered later into a product's technical file for EU compliance.
 - An item's activity, such as when a filament was bought again, how fast it is used and how much is in stock.
@@ -492,6 +596,6 @@ Kept for after the first release:
 
 - Several users, roles or accounts: the brand's owner is the only user.
 - An online shop or marketplace integrations: the application is a back office, not a sales channel.
-- Accounting or legal invoicing, which stay in their own tools.
+- Issuing invoices and filing returns in the first release. The owner uses external tools for both.
 - A mobile application.
 - Controlling the printers, such as sending them print jobs or reading their state.
