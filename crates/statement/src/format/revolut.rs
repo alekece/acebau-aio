@@ -189,20 +189,20 @@ impl RevolutProFrEur {
     }
 
     fn iban(layout: &Page) -> Result<String, Error> {
-        let mut labels = layout.lines().flat_map(|(_, cells)| {
-            cells
-                .iter()
-                .enumerate()
-                .filter(|(_, (x, text))| *x == 353 && text == "IBAN")
-                .map(move |(i, _)| (cells, i))
-        });
-        let (cells, index) = labels.next().ok_or(Unsupported)?;
+        let mut labels = layout
+            .lines()
+            .map(|(_, cells)| cells)
+            .filter(|cells| cells.iter().any(|(x, text)| *x == 353 && text == "IBAN"));
+        let cells = labels.next().ok_or(Unsupported)?;
 
         if labels.next().is_some() {
             return Err(Unsupported);
         }
 
-        let (_, value) = cells.get(index + 1).filter(|(x, _)| *x == 376).ok_or(Unsupported)?;
+        let value = match cells {
+            [(353, _), (376, value)] | [(40, _), (353, _), (376, value)] => value,
+            _ => return Err(Unsupported),
+        };
         let iban = value.replace(' ', "");
         let bytes = iban.as_bytes();
 
@@ -293,7 +293,9 @@ impl RevolutProFrEur {
 
         for (y, cells) in rows {
             if y <= 120 {
-                if cells.iter().any(|(x, _)| *x == 43) {
+                if cells.iter().any(|(x, text)| {
+                    matches!(x, 43 | 125 | 335 | 417) || ((480..=550).contains(x) && Self::money(text).is_some())
+                }) {
                     return Err(Unsupported);
                 }
 

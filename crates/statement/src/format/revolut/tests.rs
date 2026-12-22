@@ -201,6 +201,42 @@ fn rejects_the_whole_document() {
 }
 
 #[test]
+fn validates_iban_and_footer_cells() {
+    let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}");
+    let second = format!("{HEADER}\n{CREDIT}");
+    let addressed = first.replace(
+        "665 353 IBAN",
+        "665 40 Adresse fictive\n665 353 IBAN\n645 353 BIC\n645 376 BICFICTIF",
+    );
+
+    assert!(RevolutProFrEur::read(&pdf(&[&addressed, &second])).is_ok());
+
+    for extra in ["665 353 Autre", "665 376 Autre", "665 40 Autre", "665 125 Autre"] {
+        let invalid = addressed.replace("665 353 IBAN", &format!("{extra}\n665 353 IBAN"));
+
+        assert_eq!(
+            RevolutProFrEur::read(&pdf(&[&invalid, &second])),
+            Err(Error::Unsupported)
+        );
+    }
+
+    for extra in [
+        "90 43 Date",
+        "90 125 Texte",
+        "90 335 1,00€",
+        "90 417 1,00€",
+        "90 531 1,00€",
+    ] {
+        let invalid = first.replace("30 526 1", &format!("30 526 1\n{extra}"));
+
+        assert_eq!(
+            RevolutProFrEur::read(&pdf(&[&invalid, &second])),
+            Err(Error::Unsupported)
+        );
+    }
+}
+
+#[test]
 fn reads_both_accounts_in_a_french_euro_statement() {
     let bytes = include_bytes!("../../../tests/fixtures/revolut_pro_fr_eur.pdf");
     let statements = read_twice::<RevolutProFrEur>(bytes).unwrap();
