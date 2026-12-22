@@ -344,6 +344,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/invoices/{invoice_id}/originals': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Retains an invoice original or replacement. Earlier versions remain downloadable. */
+		post: operations['upload_original'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/invoices/{invoice_id}/payments': {
 		parameters: {
 			query?: never;
@@ -1894,7 +1911,8 @@ export interface components {
 		InvoiceRecord: {
 			credit_notes: components['schemas']['CreditNote'][];
 			issued: components['schemas']['IssuedInvoice'];
-			original?: components['schemas']['FileId'] | null;
+			/** @description Library files, current original first, followed by earlier versions. */
+			original_ids: components['schemas']['FileId'][];
 			outstanding: string;
 			overdue: boolean;
 			receipt_ids: components['schemas']['ReceiptId'][];
@@ -4658,6 +4676,70 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	upload_original: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['JsonFile'];
+				'multipart/form-data': components['schemas']['FileForm'];
+			};
+		};
+		responses: {
+			/** @description The new current file */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileRecord'];
+				};
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The upload exceeds the size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid upload or file other than PDF, JPEG or PNG */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;

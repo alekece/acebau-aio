@@ -2,13 +2,20 @@
 
 use acebau_database::{
     Connection, Database, Record,
-    models::{CreditNote, Invoice, InvoiceId, InvoicePayment, IssuedInvoice},
+    models::{CreditNote, DocumentPurpose, File, FinancialDocument, Invoice, InvoiceId, InvoicePayment, IssuedInvoice},
 };
 use axum::{extract::State, http::StatusCode};
 
-use crate::{json::Json, path::Path, response::ErrorResponse};
+use crate::{
+    file::{FileLibrary, FileUpload},
+    json::{Json, JsonFile},
+    multipart::FileForm,
+    path::Path,
+    response::ErrorResponse,
+};
 
 type InvoiceRecord = Record<Invoice>;
+type FileRecord = Record<File>;
 
 /// Lists invoices in due date order.
 #[utoipa::path(
@@ -101,9 +108,43 @@ pub async fn pay_invoice(
     Ok(Json(database.repository::<Invoice>().pay(id, body).await?))
 }
 
+/// Retains an invoice original or replacement. Earlier versions remain downloadable.
+#[utoipa::path(
+    post, path = "/api/invoices/{invoice_id}/originals", tag = "invoices",
+    params(("invoice_id" = InvoiceId, Path, description = "The invoice identifier")),
+    request_body(content((FileForm = "multipart/form-data"), (JsonFile = "application/json"))),
+    responses(
+        (status = CREATED, description = "The new current file", body = FileRecord),
+        (status = NOT_FOUND, description = "Unknown invoice", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid upload or file other than PDF, JPEG or PNG", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The upload exceeds the size limit", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn upload_original(
+    State(library): State<FileLibrary>,
+    State(mut database): State<Database>,
+    Path(id): Path<InvoiceId>,
+    upload: FileUpload,
+) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
+    let file = library.receive(upload).await?;
+
+    let document = FinancialDocument {
+        purpose: DocumentPurpose::SalesInvoice,
+        record_id: id.0,
+    };
+
+    let original = library.create(&mut database, file, None, Some(document)).await?;
+
+    Ok((StatusCode::CREATED, Json(original)))
+}
+
 #[cfg(test)]
 mod tests {
-    use axum::http::StatusCode;
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
@@ -286,5 +327,46 @@ mod tests {
 
         assert_eq!(statuses, [StatusCode::OK, StatusCode::UNPROCESSABLE_ENTITY]);
         assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 1);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invoice_originals_remain_downloadable_after_replacement(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let created = app.create("/api/invoices", &invoice()).await;
+        let uri = format!("/api/invoices/{}", created["id"]);
+        let originals = format!("{uri}/originals");
+
+        assert_eq!(created["original_ids"], json!([]));
+        assert_eq!(
+            app.upload("POST", "/api/invoices/999/originals", "invoice.pdf", b"%PDF-1.7")
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+
+        let mut ids = Vec::new();
+
+        for bytes in [b"%PDF-1.7 A", b"%PDF-1.7 B"] {
+            let (status, file) = app.upload("POST", &originals, "invoice.pdf", bytes).await;
+
+            assert_eq!(status, StatusCode::CREATED);
+            ids.insert(0, file["id"].clone());
+        }
+
+        assert_eq!(
+            app.upload("POST", &originals, "invalid.pdf", b"invalid").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get(&uri).await.1["original_ids"], json!(ids));
+
+        for (id, bytes) in ids.iter().zip([b"%PDF-1.7 B", b"%PDF-1.7 A"]) {
+            let file = format!("/api/files/{id}");
+
+            assert_eq!(app.delete(&file).await.0, StatusCode::CONFLICT);
+
+            let request = Request::get(format!("{file}/content")).body(Body::empty()).unwrap();
+
+            assert_eq!(app.send(request).await.2, bytes);
+        }
     }
 }

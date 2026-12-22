@@ -10,8 +10,8 @@ CREATE VIEW invoices AS
 SELECT i.*, payments.receipt_ids, credits.credit_notes, balance.gross::text AS outstanding,
        balance.gross > 0 AND i.due_date < current_date AS overdue,
        payments.matches AND balance.net >= 0 AND balance.vat >= 0 AS valid,
-       (SELECT file_id FROM financial_documents WHERE purpose = 'sales_invoice' AND record_id = i.id
-        ORDER BY file_id DESC LIMIT 1) AS original
+       ARRAY(SELECT file_id FROM financial_documents WHERE purpose = 'sales_invoice' AND record_id = i.id
+        ORDER BY file_id DESC) AS original_ids
 FROM issued_invoices i
 CROSS JOIN LATERAL (
     SELECT coalesce(array_agg(ROW(reference, issue_date, net, vat, gross)::credit_note ORDER BY issue_date, reference), '{}') AS credit_notes,

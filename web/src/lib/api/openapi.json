@@ -1766,6 +1766,93 @@
         }
       }
     },
+    "/api/invoices/{invoice_id}/originals": {
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Retains an invoice original or replacement. Earlier versions remain downloadable.",
+        "operationId": "upload_original",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonFile"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new current file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid upload or file other than PDF, JPEG or PNG",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invoices/{invoice_id}/payments": {
       "post": {
         "tags": [
@@ -9714,9 +9801,10 @@
         "allOf": [
           {
             "type": "object",
-            "description": "An invoice with its current supporting file, payments and exact unpaid amount in euros including VAT.",
+            "description": "An invoice with its supporting files, payments and exact unpaid amount in euros including VAT.",
             "required": [
               "issued",
+              "original_ids",
               "receipt_ids",
               "credit_notes",
               "outstanding",
@@ -9732,15 +9820,12 @@
               "issued": {
                 "$ref": "#/components/schemas/IssuedInvoice"
               },
-              "original": {
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/FileId"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
+              "original_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileId"
+                },
+                "description": "Library files, current original first, followed by earlier versions."
               },
               "outstanding": {
                 "type": "string"

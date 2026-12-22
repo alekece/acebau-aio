@@ -11,7 +11,6 @@ use crate::{
     types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError, RatingError},
 };
 
-/// The SQLSTATE PostgreSQL reports when it undoes a transaction after a conflict.
 const SERIALIZATION_FAILURE: &str = "40001";
 const DEADLOCK_DETECTED: &str = "40P01";
 

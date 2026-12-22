@@ -94,14 +94,15 @@ pub enum InvoicePayment {
     Existing { receipt_id: ReceiptId },
 }
 
-/// An invoice with its current supporting file, payments and exact unpaid amount in euros including VAT.
+/// An invoice with its supporting files, payments and exact unpaid amount in euros including VAT.
 #[derive(Debug, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Invoice {
     #[sqlx(flatten)]
     pub issued: IssuedInvoice,
-    pub original: Option<FileId>,
+    /// Library files, current original first, followed by earlier versions.
+    pub original_ids: Vec<FileId>,
     pub receipt_ids: Vec<ReceiptId>,
     pub credit_notes: Vec<CreditNote>,
     pub outstanding: String,
