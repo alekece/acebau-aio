@@ -4,6 +4,92 @@
  */
 
 export interface paths {
+	'/api/declarations': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists prepared and filed returns, newest month first. */
+		get: operations['list_declarations'];
+		put?: never;
+		/** Opens both returns for a month. Omit the period to open this year through today and past years with book entries, including empty months. */
+		post: operations['prepare_declarations'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/declarations/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Compares the filed lines with the current books. */
+		get: operations['get_declaration'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/declarations/{id}/filing': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records the filing and preserves the supporting lines. */
+		post: operations['file_declaration'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/declarations/{id}/proofs/{proof}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Keeps a new proof and preserves earlier versions, before or after confirmation. */
+		post: operations['upload_proof'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/declarations/{id}/settlement': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records a debit or VAT credit separately from filing. */
+		post: operations['settle_declaration'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/environments': {
 		parameters: {
 			query?: never;
@@ -1663,6 +1749,8 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** @enum {string} */
+		Authority: 'tva' | 'urssaf';
 		/**
 		 * @description The margin target requiring the higher public price before rounding.
 		 * @enum {string}
@@ -1714,6 +1802,54 @@ export interface components {
 		 * @example 0.5
 		 */
 		DataSize: string;
+		/** @description Filed lines remain unchanged when the books are corrected. */
+		DeclarationDetail: {
+			current: components['schemas']['SupportingLines'];
+			declaration: components['schemas']['DeclarationRecord'];
+			filed?: components['schemas']['SupportingLines'] | null;
+			sources_changed: boolean;
+		};
+		/**
+		 * Format: int64
+		 * @description One authority's return for one month.
+		 */
+		DeclarationId: number;
+		/** @description The first day of a month. Omit it for the current year and years with book entries. */
+		DeclarationMonth: {
+			/** Format: date */
+			period?: string | null;
+		};
+		DeclarationRecord: {
+			amount?: components['schemas']['Price'] | null;
+			authority: components['schemas']['Authority'];
+			/** Format: date */
+			credit_date?: string | null;
+			figures?: components['schemas']['DeclaredFigure'][] | null;
+			/** Format: date */
+			filing_date?: string | null;
+			filing_receipt_ids: components['schemas']['FileId'][];
+			/** Format: date */
+			payment_date?: string | null;
+			payment_proof_ids: components['schemas']['FileId'][];
+			/** Format: date */
+			period: string;
+			status: components['schemas']['DeclarationStatus'];
+		} & {
+			id: components['schemas']['DeclarationId'];
+		};
+		/** @enum {string} */
+		DeclarationStatus:
+			'preparing' | 'payment_due' | 'paid' | 'zero_due' | 'credit_pending' | 'credit_received';
+		/** @description A reported amount for a single official field. */
+		DeclaredFigure: {
+			amount: components['schemas']['Price'];
+			field: components['schemas']['NonBlank'];
+		};
+		/** @description A purchase as it stood when its VAT was claimed. */
+		Deduction: {
+			id: components['schemas']['PurchaseId'];
+			payment: components['schemas']['PaidPurchase'];
+		};
 		/** @description An item a deletion touches. */
 		DeletionImpact: {
 			/** @description What the deletion does to it. */
@@ -1970,6 +2106,13 @@ export interface components {
 					product_variant_id: components['schemas']['ProductVariantId'];
 					product_version_id: components['schemas']['ProductVersionId'];
 			  };
+		/** @description The figures submitted to the authority. A negative balance represents a VAT credit. */
+		Filing: {
+			amount: components['schemas']['Price'];
+			figures: components['schemas']['DeclaredFigure'][];
+			/** Format: date */
+			filing_date: string;
+		};
 		/**
 		 * Format: int64
 		 * @description The identifier of an issued invoice.
@@ -2942,6 +3085,8 @@ export interface components {
 		} & {
 			id: components['schemas']['ProductVersionId'];
 		};
+		/** @enum {string} */
+		Proof: 'filing_receipt' | 'payment_proof';
 		/** @description A page of the book, latest payments first, and totals across all its pages. */
 		PurchaseBook: {
 			page: components['schemas']['PurchaseRecordPage'];
@@ -3292,6 +3437,16 @@ export interface components {
 			table_rows_per_page?: components['schemas']['Positive_i32'];
 			vat_rate?: components['schemas']['Percentage'];
 		};
+		/** @description The actual debit or receipt of a VAT credit. */
+		Settlement:
+			| {
+					/** Format: date */
+					payment: string;
+			  }
+			| {
+					/** Format: date */
+					credit: string;
+			  };
 		/**
 		 * @description A solid colour written `#rrggbb`, or a gradient written `linear-gradient(to right, #rrggbb, #rrggbb)`.
 		 *     A gradient has two to four colours and runs `to right` or `to bottom right`. Input is trimmed and hexadecimal
@@ -3453,6 +3608,11 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/** @description Collections and deductions contributing to a return. */
+		SupportingLines: {
+			purchases: components['schemas']['Deduction'][];
+			receipts: components['schemas']['ReceiptRecord'][];
+		};
 		/**
 		 * @description The CA3 deduction box for equipment (19) or other purchases (20).
 		 * @enum {string}
@@ -3479,6 +3639,310 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	list_declarations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Both returns for each open month */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeclarationRecord'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	prepare_declarations: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['DeclarationMonth'];
+			};
+		};
+		responses: {
+			/** @description New and existing returns */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeclarationRecord'][];
+				};
+			};
+			/** @description Invalid first day of the month */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_declaration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The return and supporting lines */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeclarationDetail'];
+				};
+			};
+			/** @description Unknown return */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	file_declaration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Filing'];
+			};
+		};
+		responses: {
+			/** @description The updated return */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeclarationRecord'];
+				};
+			};
+			/** @description Unknown return */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description A concurrent change prevented confirmation */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed, early or duplicate filing, repeated field or Urssaf credit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	upload_proof: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly return */
+				id: components['schemas']['DeclarationId'];
+				/** @description What the file proves */
+				proof: components['schemas']['Proof'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['JsonFile'];
+				'multipart/form-data': components['schemas']['FileForm'];
+			};
+		};
+		responses: {
+			/** @description The current proof */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileRecord'];
+				};
+			};
+			/** @description Unknown return or purpose */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The upload exceeds the size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid upload or file other than PDF, JPEG or PNG */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	settle_declaration: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Settlement'];
+			};
+		};
+		responses: {
+			/** @description The updated return */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['DeclarationRecord'];
+				};
+			};
+			/** @description Unknown return */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description A concurrent change prevented confirmation */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed settlement, no corresponding open balance or date before filing */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_environments: {
 		parameters: {
 			query?: {

@@ -3,7 +3,7 @@
 use crate::{
     Connection, Error, Executor, Handle, Record,
     handle::AsRepository,
-    models::{File, Invoice, InvoiceId, Purchase, PurchaseId},
+    models::{Declaration, DeclarationId, File, Invoice, InvoiceId, Purchase, PurchaseId},
 };
 
 /// A supporting document for a financial record.
@@ -38,7 +38,7 @@ impl DocumentPurpose {
 
 impl<C: Connection> Handle<'_, C, File, AsRepository> {
     /// Retains a new library file for this purpose, preserving all earlier versions.
-    /// Fails with [Error::NotFound] for an unknown invoice or purchase and with [Error::InvalidValue]
+    /// Fails with [Error::NotFound] for an unknown invoice, purchase or return and with [Error::InvalidValue]
     /// for an invalid identifier or format.
     pub async fn insert_document(
         mut self,
@@ -63,6 +63,14 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
             transaction
                 .repository::<Purchase>()
                 .ensure_exists(PurchaseId(document.record_id))
+                .await?;
+        } else if matches!(
+            document.purpose,
+            DocumentPurpose::FilingReceipt | DocumentPurpose::PaymentProof
+        ) {
+            transaction
+                .repository::<Declaration>()
+                .ensure_exists(DeclarationId(document.record_id))
                 .await?;
         }
 

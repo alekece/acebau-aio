@@ -10,6 +10,404 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/declarations": {
+      "get": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Lists prepared and filed returns, newest month first.",
+        "operationId": "list_declarations",
+        "responses": {
+          "200": {
+            "description": "Both returns for each open month",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeclarationRecord"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Opens both returns for a month. Omit the period to open this year through today and past years with book entries, including empty months.",
+        "operationId": "prepare_declarations",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclarationMonth"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "New and existing returns",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeclarationRecord"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid first day of the month",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/declarations/{id}": {
+      "get": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Compares the filed lines with the current books.",
+        "operationId": "get_declaration",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The return and supporting lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclarationDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/declarations/{id}/filing": {
+      "post": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Records the filing and preserves the supporting lines.",
+        "operationId": "file_declaration",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Filing"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The updated return",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclarationRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A concurrent change prevented confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed, early or duplicate filing, repeated field or Urssaf credit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/declarations/{id}/proofs/{proof}": {
+      "post": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Keeps a new proof and preserves earlier versions, before or after confirmation.",
+        "operationId": "upload_proof",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          },
+          {
+            "name": "proof",
+            "in": "path",
+            "description": "What the file proves",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Proof"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonFile"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The current proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return or purpose",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid upload or file other than PDF, JPEG or PNG",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/declarations/{id}/settlement": {
+      "post": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Records a debit or VAT credit separately from filing.",
+        "operationId": "settle_declaration",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settlement"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The updated return",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeclarationRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A concurrent change prevented confirmation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed settlement, no corresponding open balance or date before filing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/environments": {
       "get": {
         "tags": [
@@ -9189,6 +9587,13 @@
   },
   "components": {
     "schemas": {
+      "Authority": {
+        "type": "string",
+        "enum": [
+          "tva",
+          "urssaf"
+        ]
+      },
       "BindingTarget": {
         "type": "string",
         "description": "The margin target requiring the higher public price before rounding.",
@@ -9329,6 +9734,188 @@
         "examples": [
           "0.5"
         ]
+      },
+      "DeclarationDetail": {
+        "type": "object",
+        "description": "Filed lines remain unchanged when the books are corrected.",
+        "required": [
+          "declaration",
+          "current",
+          "sources_changed"
+        ],
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/SupportingLines"
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/DeclarationRecord"
+          },
+          "filed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SupportingLines"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sources_changed": {
+            "type": "boolean"
+          }
+        }
+      },
+      "DeclarationId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "One authority's return for one month."
+      },
+      "DeclarationMonth": {
+        "type": "object",
+        "description": "The first day of a month. Omit it for the current year and years with book entries.",
+        "properties": {
+          "period": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "DeclarationRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A monthly return. Each proof lists its current file first and earlier versions newest first.",
+            "required": [
+              "period",
+              "authority",
+              "status",
+              "filing_receipt_ids",
+              "payment_proof_ids"
+            ],
+            "properties": {
+              "amount": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Price",
+                    "description": "Amount due, zero or a negative VAT credit. Absent before filing."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "authority": {
+                "$ref": "#/components/schemas/Authority"
+              },
+              "credit_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "figures": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/DeclaredFigure"
+                }
+              },
+              "filing_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "filing_receipt_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileId"
+                }
+              },
+              "payment_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "payment_proof_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileId"
+                }
+              },
+              "period": {
+                "type": "string",
+                "format": "date"
+              },
+              "status": {
+                "$ref": "#/components/schemas/DeclarationStatus"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/DeclarationId"
+              }
+            }
+          }
+        ]
+      },
+      "DeclarationStatus": {
+        "type": "string",
+        "enum": [
+          "preparing",
+          "payment_due",
+          "paid",
+          "zero_due",
+          "credit_pending",
+          "credit_received"
+        ]
+      },
+      "DeclaredFigure": {
+        "type": "object",
+        "description": "A reported amount for a single official field.",
+        "required": [
+          "field",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Price"
+          },
+          "field": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        }
+      },
+      "Deduction": {
+        "type": "object",
+        "description": "A purchase as it stood when its VAT was claimed.",
+        "required": [
+          "id",
+          "payment"
+        ],
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/PurchaseId"
+          },
+          "payment": {
+            "$ref": "#/components/schemas/PaidPurchase"
+          }
+        }
       },
       "DeletionImpact": {
         "type": "object",
@@ -10175,6 +10762,30 @@
           }
         ],
         "description": "One purpose for which a record holds a file."
+      },
+      "Filing": {
+        "type": "object",
+        "description": "The figures submitted to the authority. A negative balance represents a VAT credit.",
+        "required": [
+          "filing_date",
+          "amount",
+          "figures"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Price"
+          },
+          "figures": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclaredFigure"
+            }
+          },
+          "filing_date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
       },
       "InvoiceId": {
         "type": "integer",
@@ -13206,6 +13817,13 @@
           }
         ]
       },
+      "Proof": {
+        "type": "string",
+        "enum": [
+          "filing_receipt",
+          "payment_proof"
+        ]
+      },
       "PurchaseBook": {
         "type": "object",
         "description": "A page of the book, latest payments first, and totals across all its pages.",
@@ -14228,6 +14846,35 @@
         },
         "additionalProperties": false
       },
+      "Settlement": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "payment"
+            ],
+            "properties": {
+              "payment": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "credit"
+            ],
+            "properties": {
+              "credit": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        ],
+        "description": "The actual debit or receipt of a VAT credit."
+      },
       "Shade": {
         "type": "string",
         "description": "A solid colour written `#rrggbb`, or a gradient written `linear-gradient(to right, #rrggbb, #rrggbb)`.\nA gradient has two to four colours and runs `to right` or `to bottom right`. Input is trimmed and hexadecimal\ndigits are lowercased before storage."
@@ -14770,6 +15417,28 @@
             "type": "integer",
             "description": "How many values the whole list holds.",
             "minimum": 0
+          }
+        }
+      },
+      "SupportingLines": {
+        "type": "object",
+        "description": "Collections and deductions contributing to a return.",
+        "required": [
+          "receipts",
+          "purchases"
+        ],
+        "properties": {
+          "purchases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Deduction"
+            }
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptRecord"
+            }
           }
         }
       },
