@@ -347,7 +347,8 @@ test('creates a colour attribute, shades a value and deletes another', async ({ 
 	await attributeValue(page, 1).getByRole('button', { name: 'Retirer' }).click();
 	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
 
-	await expect(attributeValue(page, 1)).not.toContainText('Bleu ciel');
+	await expect(attributeValue(page, 1)).toHaveCount(0);
+	await expect(attributeValue(page, 0).getByLabel('Valeur', { exact: true })).toHaveValue('Café');
 	await expect
 		.poll(async () => (await entriesOf(api, colour.id)).map((entry) => entry.name))
 		.toEqual(['Café']);
