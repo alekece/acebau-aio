@@ -987,7 +987,7 @@
 						<Table.Row>
 							<SortableHead view={variantView} column="sku" label={m.variant_sku()} />
 							<SortableHead view={variantView} column="options" label={m.product_options()} />
-							<SortableHead view={variantView} column="state" label={m.state()} />
+							<Table.Head>{m.state()}</Table.Head>
 							<SortableHead
 								view={variantView}
 								column={showVat ? 'ttc' : 'price'}

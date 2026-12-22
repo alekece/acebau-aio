@@ -1369,6 +1369,19 @@ test('changes a variant state from the table and next to its SKU', async ({ page
 	});
 	await expect(variants.getByRole('row').last()).toContainText(sku);
 
+	const stateHeader = variants.getByRole('columnheader', { name: 'État' });
+	await expect(stateHeader).not.toHaveAttribute('aria-sort');
+	await expect(stateHeader.getByRole('button')).toHaveCount(0);
+	await variants.getByPlaceholder('Rechercher…').fill('Archivé');
+	await expect(variants.getByRole('row')).toHaveCount(2);
+	await expect(variants.getByRole('row').last()).toContainText(sku);
+	await variants.getByPlaceholder('Rechercher…').fill('');
+	const skuHeader = variants.getByRole('button', { name: 'SKU' });
+	await skuHeader.click();
+	await expect(variants.getByRole('row').last()).toContainText(sku);
+	await skuHeader.click();
+	await expect(variants.getByRole('row').last()).toContainText(sku);
+
 	await page.goto('/products');
 	const product = rows(page).first();
 	await expect(product.getByRole('cell').nth(5)).toHaveText('1');
