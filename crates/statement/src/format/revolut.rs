@@ -224,11 +224,17 @@ impl RevolutFormat {
 
         let mut rows = layout.lines();
 
-        let (_, summary) = rows
+        let mut summary_rows = rows.by_ref().take_while(|(_, cells)| {
+            !cells
+                .iter()
+                .any(|(x, text)| *x == 43 && (text == "Date" || Self::date(text).is_some()))
+        });
+
+        let (_, summary) = summary_rows
             .find(|(_, cells)| matches!(cells, [(40, label), ..] if label == "Résumé du solde"))
             .ok_or(Unsupported)?;
 
-        let (_, pro) = rows
+        let (_, pro) = summary_rows
             .find(|(_, cells)| matches!(cells, [(43, label), ..] if label == "Pro"))
             .ok_or(Unsupported)?;
 
@@ -243,7 +249,7 @@ impl RevolutFormat {
             return Err(Unsupported);
         };
 
-        let (_, total) = rows.next().ok_or(Unsupported)?;
+        let (_, total) = summary_rows.next().ok_or(Unsupported)?;
 
         if !matches!(total, [(43, label), ..] if label == "Total") || pro[1..] != total[1..] {
             return Err(Totals { page });
@@ -607,18 +613,29 @@ mod tests {
         let second = format!("{HEADER}\n{CREDIT}");
         let misplaced = "430 43 2 févr. 2030\n430 125 Atelier\n430 335 10,10€";
 
-        let extra_table = "490 43 Date
-490 125 Description
-490 335 Argent sortant
-490 417 Argent entrant
-490 535 Solde
-480 43 2 févr. 2030
-480 125 Atelier
-480 335 10,10€
-480 531 89,90€";
+        for (header, row) in [(630, 620), (570, 560), (490, 480)] {
+            let table = format!(
+                "{header} 43 Date
+{header} 125 Description
+{header} 335 Argent sortant
+{header} 417 Argent entrant
+{header} 535 Solde
+{row} 43 2 févr. 2030
+{row} 125 Atelier
+{row} 335 10,10€
+{row} 531 89,90€"
+            );
+
+            let duplicate = format!("{first}\n{table}");
+
+            assert_eq!(RevolutFormat::parse(&pdf(&[&duplicate, &second])), Err(Unsupported));
+        }
 
         for pages in [
-            [format!("{first}\n{extra_table}"), second.clone()],
+            [
+                format!("{first}\n680 43 2 févr. 2030\n680 125 Atelier\n680 335 10,10€"),
+                second.clone(),
+            ],
             [
                 format!("{first}\n587 346 De 1 janvier 2030 à 31 janvier 2030"),
                 second.clone(),
