@@ -353,6 +353,24 @@ mod tests {
         }
     }
 
+    #[test]
+    fn a_suggested_price_beyond_a_decimal_is_too_large() {
+        let settings = Settings {
+            direct_target_margin: Percentage::new(Scalar::from_number(dec!(0.5))).unwrap(),
+            ..Settings::default()
+        };
+
+        assert_eq!(
+            SuggestedPrice::new(
+                Exact::from(Price::from_euros(Decimal::MAX)),
+                ResellerDivider::DEFAULT,
+                &settings,
+                Some(Price::from_euros(1)),
+            ),
+            SuggestedPrice::TooLarge
+        );
+    }
+
     fn margin(price: Decimal, cost: Decimal, complete: bool, target: Decimal) -> Option<Margin> {
         Margin::new(
             Exact::from(Price::from_euros(price)),
