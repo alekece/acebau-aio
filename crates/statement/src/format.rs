@@ -1,6 +1,6 @@
 mod revolut;
 
-pub use revolut::RevolutProFrEur;
+pub use revolut::RevolutFormat;
 
 use crate::{Error, Statement};
 

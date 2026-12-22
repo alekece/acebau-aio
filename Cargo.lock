@@ -86,6 +86,7 @@ dependencies = [
 name = "acebau-statement"
 version = "0.1.0"
 dependencies = [
+ "derive_more",
  "lopdf",
  "rust_decimal",
  "thiserror",

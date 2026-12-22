@@ -3,14 +3,14 @@
 mod format;
 mod pdf;
 
-use std::fmt::{self, Display, Formatter};
-
+use derive_more::Display;
 use rust_decimal::Decimal;
+use thiserror::Error as ThisError;
 use time::Date;
 
-pub use crate::format::{RevolutProFrEur, StatementFormat};
+pub use crate::format::{RevolutFormat, StatementFormat};
 
-#[derive(Debug, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, PartialEq, Eq, ThisError)]
 pub enum Error {
     #[error("unsupported or incomplete bank statement")]
     Unsupported,
@@ -23,16 +23,11 @@ pub enum Error {
 }
 
 /// One-based physical page and transaction row on that page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Display)]
+#[display("page {page}, row {row}")]
 pub struct Source {
     pub page: usize,
     pub row: usize,
-}
-
-impl Display for Source {
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
-        write!(formatter, "page {}, row {}", self.page, self.row)
-    }
 }
 
 /// One change to the account balance, in the statement currency.

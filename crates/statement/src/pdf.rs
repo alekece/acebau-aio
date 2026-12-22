@@ -1,13 +1,13 @@
 use std::collections::BTreeMap;
 
-use lopdf::{Document, LoadOptions, ObjectId, content::Content};
+use lopdf::{Document, Error as PdfError, LoadOptions, ObjectId, content::Content};
 
 use crate::{Error, Error::Unsupported};
 
 const STREAM_LIMIT: usize = 1024 * 1024;
 
-impl From<lopdf::Error> for Error {
-    fn from(_: lopdf::Error) -> Self {
+impl From<PdfError> for Error {
+    fn from(_: PdfError) -> Self {
         Unsupported
     }
 }
