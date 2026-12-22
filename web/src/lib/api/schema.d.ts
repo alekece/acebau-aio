@@ -8135,7 +8135,7 @@ export interface operations {
 				origin?: components['schemas']['NonBlank'];
 				nature?: components['schemas']['NonBlank'];
 				/** @description Literal text in the customer, reference, origin or nature, ignoring case. */
-				search?: string;
+				search?: components['schemas']['NonBlank'];
 				/** @description The most values to read, at least 1; every value when left out. */
 				limit?: number;
 				/** @description How many values to skip before reading, 0 when left out; only with a limit. */

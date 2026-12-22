@@ -6783,7 +6783,7 @@
             "description": "Literal text in the customer, reference, origin or nature, ignoring case.",
             "required": false,
             "schema": {
-              "type": "string"
+              "$ref": "#/components/schemas/NonBlank"
             }
           },
           {

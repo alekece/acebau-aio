@@ -189,6 +189,15 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn receipt_search_rejects_nul(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (status, error) = app.get("/api/receipts?search=%00").await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invalid_receipts_and_corrections_leave_the_book_intact(pool: PgPool) {
         let app = TestApp::new(pool);
         let created = app.create("/api/receipts", &receipt()).await;

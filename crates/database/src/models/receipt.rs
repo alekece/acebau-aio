@@ -83,7 +83,7 @@ pub struct ReceiptFilter {
     pub origin: Option<NonBlank>,
     pub nature: Option<NonBlank>,
     /// Literal text in the customer, reference, origin or nature, ignoring case.
-    pub search: Option<String>,
+    pub search: Option<NonBlank>,
 }
 
 impl ReceiptFilter {
