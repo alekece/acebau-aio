@@ -1,10 +1,10 @@
-use acebau_statement::{Source, Statement};
+use acebau_statement::{Error, RevolutProFrEur, Source, Statement, StatementFormat};
 use rust_decimal::Decimal;
 
 #[test]
 fn reads_both_accounts_in_a_french_euro_statement() {
     let bytes = include_bytes!("fixtures/revolut_pro_fr_eur.pdf");
-    let statements = Statement::read_revolut_pro(bytes).unwrap();
+    let statements = read_twice::<RevolutProFrEur>(bytes).unwrap();
     let [first, second] = statements.as_slice() else {
         panic!("expected two accounts");
     };
@@ -20,4 +20,12 @@ fn reads_both_accounts_in_a_french_euro_statement() {
     assert_eq!(second.movements.len(), 4);
     assert_eq!(second.movements[0].source, Source { page: 3, row: 1 });
     assert_eq!(second.closing, Decimal::from(185));
+}
+
+fn read_twice<F: StatementFormat>(bytes: &[u8]) -> Result<Vec<Statement>, Error> {
+    let sections = F::read(bytes)?;
+
+    assert_eq!(sections, F::read(bytes)?);
+
+    Ok(sections)
 }
