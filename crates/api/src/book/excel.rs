@@ -5,6 +5,8 @@ use rust_xlsxwriter::{
 
 use super::{Book, BookError, BookFormat};
 
+pub struct Excel;
+
 impl From<XlsxError> for BookError {
     fn from(error: XlsxError) -> Self {
         match error {
@@ -13,8 +15,6 @@ impl From<XlsxError> for BookError {
         }
     }
 }
-
-pub struct Excel;
 
 impl BookFormat for Excel {
     const EXTENSION: &'static str = "xlsx";
