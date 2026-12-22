@@ -11,6 +11,7 @@ pub mod materials;
 pub mod offers;
 pub mod printed_pieces;
 pub mod products;
+pub mod purchases;
 pub mod receipts;
 pub mod referentials;
 pub mod settings;
@@ -44,6 +45,10 @@ impl Default for Routes {
                 .routes(routes!(invoices::get_invoice))
                 .routes(routes!(invoices::credit_invoice))
                 .routes(routes!(invoices::pay_invoice))
+                .routes(routes!(purchases::list_purchases, purchases::create_purchase))
+                .routes(routes!(purchases::get_purchase))
+                .routes(routes!(purchases::purchase_history))
+                .routes(routes!(purchases::correct_purchase))
                 .routes(routes!(receipts::list_receipts, receipts::create_receipt))
                 .routes(routes!(receipts::get_receipt))
                 .routes(routes!(receipts::receipt_history))
@@ -212,6 +217,7 @@ impl Default for Routes {
                     OpenApiRouter::new()
                         .routes(routes!(files::upload_file))
                         .routes(routes!(invoices::upload_original))
+                        .routes(routes!(purchases::upload_evidence))
                         // The form limits its own body, after the largest file the API receives.
                         .layer(DefaultBodyLimit::disable()),
                 ),

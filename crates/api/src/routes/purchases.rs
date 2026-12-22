@@ -1,0 +1,313 @@
+//! The purchases book and the history of each purchase.
+
+use acebau_database::{
+    Connection, Database, PageQuery, Record,
+    models::{
+        DocumentPurpose, File, FinancialDocument, PaidPurchase, Purchase, PurchaseBook, PurchaseCorrection,
+        PurchaseEntry, PurchaseFilter, PurchaseId,
+    },
+};
+use axum::{extract::State, http::StatusCode};
+
+use crate::{
+    file::{FileLibrary, FileUpload},
+    json::{Json, JsonFile},
+    multipart::FileForm,
+    path::Path,
+    query::Query,
+    response::ErrorResponse,
+};
+
+type PurchaseRecord = Record<Purchase>;
+type FileRecord = Record<File>;
+
+/// Lists purchases by descending payment date with totals over the whole selection.
+#[utoipa::path(
+    get, path = "/api/purchases", tag = "purchases",
+    params(PurchaseFilter, PageQuery),
+    responses(
+        (status = OK, description = "The selected purchases and their totals", body = PurchaseBook),
+        (status = UNPROCESSABLE_ENTITY, description = "A query parameter is malformed or an offset comes without a limit", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_purchases(
+    State(mut database): State<Database>,
+    Query(filter): Query<PurchaseFilter>,
+    Query(page): Query<PageQuery>,
+) -> Result<Json<PurchaseBook>, ErrorResponse> {
+    Ok(Json(database.repository::<Purchase>().book(filter, page).await?))
+}
+
+/// Records a supplier payment and its VAT review.
+#[utoipa::path(
+    post, path = "/api/purchases", tag = "purchases",
+    request_body = PaidPurchase,
+    responses(
+        (status = CREATED, description = "The purchase", body = PurchaseRecord),
+        (status = UNPROCESSABLE_ENTITY, description = "Malformed or duplicate supplier invoice, inconsistent amounts or invalid VAT review", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn create_purchase(
+    State(mut database): State<Database>,
+    Json(purchase): Json<PaidPurchase>,
+) -> Result<(StatusCode, Json<PurchaseRecord>), ErrorResponse> {
+    let record = database.repository::<Purchase>().record(&purchase).await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Reads the current values of a purchase.
+#[utoipa::path(
+    get, path = "/api/purchases/{purchase_id}", tag = "purchases",
+    params(("purchase_id" = PurchaseId, Path, description = "The purchase's identifier")),
+    responses(
+        (status = OK, description = "The current purchase", body = PurchaseRecord),
+        (status = NOT_FOUND, description = "No purchase has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_purchase(
+    State(mut database): State<Database>,
+    Path(id): Path<PurchaseId>,
+) -> Result<Json<PurchaseRecord>, ErrorResponse> {
+    Ok(Json(database.repository::<Purchase>().fetch_by_id(id).await?))
+}
+
+/// Reads the original purchase followed by each correction in recording order.
+#[utoipa::path(
+    get, path = "/api/purchases/{purchase_id}/history", tag = "purchases",
+    params(("purchase_id" = PurchaseId, Path, description = "The purchase's identifier")),
+    responses(
+        (status = OK, description = "The original and all corrections", body = Vec<PurchaseEntry>),
+        (status = NOT_FOUND, description = "No purchase has this identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn purchase_history(
+    State(mut database): State<Database>,
+    Path(id): Path<PurchaseId>,
+) -> Result<Json<Vec<PurchaseEntry>>, ErrorResponse> {
+    Ok(Json(database.repository::<Purchase>().history(id).await?))
+}
+
+/// Records a dated correction with all replacement values and a reason.
+#[utoipa::path(
+    post, path = "/api/purchases/{purchase_id}/corrections", tag = "purchases",
+    params(("purchase_id" = PurchaseId, Path, description = "The purchase's identifier")),
+    request_body = PurchaseCorrection,
+    responses(
+        (status = CREATED, description = "The corrected purchase", body = PurchaseRecord),
+        (status = NOT_FOUND, description = "No purchase has this identifier", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Malformed or duplicate supplier invoice, blank reason, inconsistent amounts or invalid VAT review", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented the correction", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn correct_purchase(
+    State(mut database): State<Database>,
+    Path(id): Path<PurchaseId>,
+    Json(correction): Json<PurchaseCorrection>,
+) -> Result<(StatusCode, Json<PurchaseRecord>), ErrorResponse> {
+    let record = database.repository::<Purchase>().correct(id, &correction).await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Retains purchase evidence or replacement. Earlier versions remain downloadable.
+#[utoipa::path(
+    post, path = "/api/purchases/{purchase_id}/evidence", tag = "purchases",
+    params(("purchase_id" = PurchaseId, Path, description = "The purchase identifier")),
+    request_body(content((FileForm = "multipart/form-data"), (JsonFile = "application/json"))),
+    responses(
+        (status = CREATED, description = "The new current file", body = FileRecord),
+        (status = NOT_FOUND, description = "Unknown purchase", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid upload or file other than PDF, JPEG or PNG", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The upload exceeds the size limit", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn upload_evidence(
+    State(file_library): State<FileLibrary>,
+    State(mut database): State<Database>,
+    Path(id): Path<PurchaseId>,
+    upload: FileUpload,
+) -> Result<(StatusCode, Json<FileRecord>), ErrorResponse> {
+    let file = file_library.receive(upload).await?;
+
+    let document = FinancialDocument {
+        purpose: DocumentPurpose::PurchaseEvidence,
+        record_id: id.0,
+    };
+
+    let original = file_library.create(&mut database, file, None, Some(document)).await?;
+
+    Ok((StatusCode::CREATED, Json(original)))
+}
+
+#[cfg(test)]
+mod tests {
+    use axum::{
+        body::Body,
+        http::{Request, StatusCode},
+    };
+    use serde_json::{Value, json};
+    use sqlx::PgPool;
+
+    use crate::testing::TestApp;
+
+    fn purchase() -> Value {
+        json!({
+            "supplier":"Lodge", "reference":"F-7", "issue_date":"2025-12-10", "payment_date":"2025-12-18",
+            "activity":null, "category":"Supplies", "payment_method":"Card",
+            "net":"49", "vat":"10", "other_taxes":"1", "gross":"60",
+            "professional_share":"0.5","supporting_note":"Shared workshop",
+            "vat_status":"retained", "retained_vat":"5", "vat_box":"20", "original_month":"2025-12-01",
+            "deduction_month":"2026-04-01","catch_up_reason":"Late evidence"
+        })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchases_count_spending_and_deductions_in_separate_months(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut pending = purchase();
+
+        pending["vat_status"] = json!("pending");
+        pending["retained_vat"] = json!("0");
+        pending["vat_box"] = Value::Null;
+        pending["deduction_month"] = Value::Null;
+        pending["catch_up_reason"] = Value::Null;
+
+        let created = app.create("/api/purchases", &pending).await;
+        let uri = format!("/api/purchases/{}", created["id"]);
+        let evidence = format!("{uri}/evidence");
+
+        assert_eq!(created["evidence_ids"], json!([]));
+        assert_eq!(
+            app.upload("POST", "/api/purchases/999/evidence", "proof.pdf", b"%PDF-1.7")
+                .await
+                .0,
+            StatusCode::NOT_FOUND
+        );
+
+        let (status, proof) = app.upload("POST", &evidence, "proof.pdf", b"%PDF-1.7 old").await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let corrected = app
+            .create(
+                &format!("{uri}/corrections"),
+                &json!({"reason":"Proof received","purchase":purchase()}),
+            )
+            .await;
+
+        assert_eq!(corrected["id"], created["id"]);
+        assert_eq!(corrected["evidence_ids"], json!([proof["id"]]));
+
+        let (_, replacement) = app.upload("POST", &evidence, "proof.pdf", b"%PDF-1.7 new").await;
+
+        let (_, history) = app.get(&format!("{uri}/history")).await;
+
+        assert_eq!(history[0]["evidence_id"], proof["id"]);
+        assert_eq!(history[1]["evidence_id"], replacement["id"]);
+        assert_eq!(history[0]["purchase"], pending);
+        assert_eq!(history[1]["purchase"], purchase());
+        assert_eq!(history[1]["reason"], "Proof received");
+        assert!(history[1]["recorded_on"].is_string());
+
+        assert_eq!(
+            app.upload("POST", &evidence, "bad.pdf", b"bad").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let (_, december) = app
+            .get("/api/purchases?from=2025-12-01&to=2025-12-31&shared=true")
+            .await;
+
+        assert_eq!(december["page"]["total"], 1);
+        assert_eq!(
+            december["totals"],
+            json!({"net":"49","vat":"10","other_taxes":"1","gross":"60","retained_vat":"5"})
+        );
+        assert_eq!(app.get("/api/purchases?from=2026-04-01").await.1["page"]["total"], 0);
+        assert_eq!(app.get("/api/purchases?shared=false").await.1["page"]["total"], 0);
+
+        let (_, april) = app.get("/api/purchases?deduction_month=2026-04-01").await;
+        let record = &april["page"]["records"][0];
+
+        assert_eq!(april["totals"]["retained_vat"], "5");
+        assert_eq!(record["payment"], purchase());
+        assert_eq!(record["evidence_ids"], json!([replacement["id"], proof["id"]]));
+        assert_eq!(
+            app.get("/api/purchases?deduction_month=2025-12-01").await.1["page"]["total"],
+            0
+        );
+
+        for (file, bytes) in [(proof, b"%PDF-1.7 old"), (replacement, b"%PDF-1.7 new")] {
+            let path = format!("/api/files/{}", file["id"]);
+
+            assert_eq!(app.delete(&path).await.0, StatusCode::CONFLICT);
+
+            let request = Request::get(format!("{path}/content")).body(Body::empty()).unwrap();
+
+            assert_eq!(app.send(request).await.2, bytes);
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchases_reject_inconsistent_amounts_and_reviews(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for (field, value) in [
+            ("gross", json!("59")),
+            ("professional_share", json!("1.01")),
+            ("retained_vat", json!("5.01")),
+            ("vat_status", json!("excluded")),
+            ("vat_box", Value::Null),
+            ("original_month", Value::Null),
+            ("deduction_month", json!("2025-11-01")),
+            ("deduction_month", json!("2026-04-02")),
+            ("catch_up_reason", Value::Null),
+        ] {
+            let mut invalid = purchase();
+
+            invalid[field] = value;
+
+            assert_eq!(
+                app.json("POST", "/api/purchases", &invalid).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "{field}"
+            );
+        }
+
+        app.create("/api/purchases", &purchase()).await;
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchases_keep_supplier_references_unique_through_corrections(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut other = purchase();
+
+        app.create("/api/purchases", &other).await;
+        other["supplier"] = json!(" lodge ");
+
+        assert_eq!(
+            app.json("POST", "/api/purchases", &other).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        other["supplier"] = json!("Orbit");
+
+        let second = app.create("/api/purchases", &other).await;
+        let uri = format!("/api/purchases/{}", second["id"]);
+        let duplicate = json!({"reason":"Supplier","purchase":purchase()});
+
+        assert_eq!(
+            app.json("POST", &format!("{uri}/corrections"), &duplicate).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get(&uri).await.1, second);
+        assert_eq!(app.get(&format!("{uri}/history")).await.1.as_array().unwrap().len(), 1);
+    }
+}

@@ -7113,6 +7113,457 @@
         }
       }
     },
+    "/api/purchases": {
+      "get": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Lists purchases by descending payment date with totals over the whole selection.",
+        "operationId": "list_purchases",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "shared",
+            "in": "query",
+            "description": "True for shared costs only, false for activity-specific costs only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deduction_month",
+            "in": "query",
+            "description": "First day of the deduction month, independent of payment dates.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The selected purchases and their totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseBook"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed or an offset comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Records a supplier payment and its VAT review.",
+        "operationId": "create_purchase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaidPurchase"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The purchase",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed or duplicate supplier invoice, inconsistent amounts or invalid VAT review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/{purchase_id}": {
+      "get": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Reads the current values of a purchase.",
+        "operationId": "get_purchase",
+        "parameters": [
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "description": "The purchase's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PurchaseId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current purchase",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No purchase has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/{purchase_id}/corrections": {
+      "post": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Records a dated correction with all replacement values and a reason.",
+        "operationId": "correct_purchase",
+        "parameters": [
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "description": "The purchase's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PurchaseId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The corrected purchase",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No purchase has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the correction",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed or duplicate supplier invoice, blank reason, inconsistent amounts or invalid VAT review",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/{purchase_id}/evidence": {
+      "post": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Retains purchase evidence or replacement. Earlier versions remain downloadable.",
+        "operationId": "upload_evidence",
+        "parameters": [
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "description": "The purchase identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PurchaseId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonFile"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/FileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new current file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown purchase",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid upload or file other than PDF, JPEG or PNG",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/{purchase_id}/history": {
+      "get": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Reads the original purchase followed by each correction in recording order.",
+        "operationId": "purchase_history",
+        "parameters": [
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "description": "The purchase's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PurchaseId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original and all corrections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PurchaseEntry"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No purchase has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/receipts": {
       "get": {
         "tags": [
@@ -11368,6 +11819,128 @@
         ],
         "description": "An offer with the price of one unit of its item, calculated each time it is read."
       },
+      "PaidPurchase": {
+        "type": "object",
+        "description": "A payment to a supplier. Gross includes VAT and other taxes.",
+        "required": [
+          "supplier",
+          "reference",
+          "issue_date",
+          "payment_date",
+          "category",
+          "payment_method",
+          "net",
+          "vat",
+          "other_taxes",
+          "gross",
+          "professional_share",
+          "vat_status",
+          "retained_vat"
+        ],
+        "properties": {
+          "activity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Absent for a cost shared across activities."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "catch_up_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Required only when deduction follows the original month."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "category": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "deduction_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "First day of the month selected for deduction."
+          },
+          "gross": {
+            "$ref": "#/components/schemas/Positive_Price"
+          },
+          "issue_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "net": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "original_month": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "First day of the original eligibility month."
+          },
+          "other_taxes": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "payment_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "professional_share": {
+            "$ref": "#/components/schemas/Percentage",
+            "description": "Fraction used professionally, from 0 to 1."
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "retained_vat": {
+            "$ref": "#/components/schemas/NonNegative_Price",
+            "description": "Zero unless retained, then at most the professional share of invoiced VAT."
+          },
+          "supplier": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "supporting_note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "vat_box": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VatBox"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vat_status": {
+            "$ref": "#/components/schemas/VatStatus"
+          }
+        }
+      },
       "Parent": {
         "type": "object",
         "description": "An item another item belongs to.",
@@ -12632,6 +13205,168 @@
             }
           }
         ]
+      },
+      "PurchaseBook": {
+        "type": "object",
+        "description": "A page of the book, latest payments first, and totals across all its pages.",
+        "required": [
+          "page",
+          "totals"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/PurchaseRecordPage"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PurchaseTotals"
+          }
+        }
+      },
+      "PurchaseCorrection": {
+        "type": "object",
+        "description": "A full replacement of the purchase's values and the reason for changing them.",
+        "required": [
+          "reason",
+          "purchase"
+        ],
+        "properties": {
+          "purchase": {
+            "$ref": "#/components/schemas/PaidPurchase"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        }
+      },
+      "PurchaseEntry": {
+        "type": "object",
+        "description": "A purchase as recorded on a given date. Only the original has no reason.",
+        "required": [
+          "recorded_on",
+          "purchase"
+        ],
+        "properties": {
+          "evidence_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "The proof current when this entry was superseded, or the current proof for the latest entry."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/PaidPurchase"
+          },
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recorded_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "PurchaseId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a purchase, unchanged by corrections."
+      },
+      "PurchaseRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A purchase and its library files, current proof first, followed by earlier versions.",
+            "required": [
+              "payment",
+              "evidence_ids"
+            ],
+            "properties": {
+              "evidence_ids": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FileId"
+                }
+              },
+              "payment": {
+                "$ref": "#/components/schemas/PaidPurchase"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/PurchaseId"
+              }
+            }
+          }
+        ]
+      },
+      "PurchaseRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
+      "PurchaseTotals": {
+        "type": "object",
+        "description": "Exact decimal amounts in euros across the whole selection, zero when empty.",
+        "required": [
+          "net",
+          "vat",
+          "gross",
+          "other_taxes",
+          "retained_vat"
+        ],
+        "properties": {
+          "gross": {
+            "type": "string"
+          },
+          "net": {
+            "type": "string"
+          },
+          "other_taxes": {
+            "type": "string"
+          },
+          "retained_vat": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
       },
       "Rating": {
         "type": "integer",
@@ -14037,6 +14772,23 @@
             "minimum": 0
           }
         }
+      },
+      "VatBox": {
+        "type": "string",
+        "description": "The CA3 deduction box for equipment (19) or other purchases (20).",
+        "enum": [
+          "19",
+          "20"
+        ]
+      },
+      "VatStatus": {
+        "type": "string",
+        "description": "Whether the purchase is awaiting review, excluded from deduction or partly or fully retained.",
+        "enum": [
+          "pending",
+          "excluded",
+          "retained"
+        ]
       },
       "WebAddress": {
         "type": "string",
