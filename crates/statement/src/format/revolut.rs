@@ -49,44 +49,24 @@ impl StatementFormat for RevolutProFrEur {
 
 impl RevolutProFrEur {
     fn reconcile(statement: &Statement, page: usize) -> Result<(), Error> {
-        let mut balance = statement.opening;
-        let mut incoming = Decimal::ZERO;
-        let mut outgoing = Decimal::ZERO;
+        let opening = RunningTotals {
+            balance: statement.opening,
+            incoming: Decimal::ZERO,
+            outgoing: Decimal::ZERO,
+        };
 
-        for movement in &statement.movements {
-            if movement.date < statement.start || movement.date > statement.end {
+        let totals = statement.movements.iter().try_fold(opening, |totals, movement| {
+            if !(statement.start..=statement.end).contains(&movement.date) {
                 return Err(Rejected(movement.source));
             }
 
-            balance += movement.amount;
-
-            if balance != movement.balance {
-                return Err(Balance(movement.source));
-            }
-
-            if movement.amount.is_sign_negative() {
-                outgoing -= movement.amount;
-            } else {
-                incoming += movement.amount;
-
-                // Credits are net of fees, but the summary counts the fee as an outflow.
-                for detail in movement.description.lines().skip(1) {
-                    if let Some(value) = detail.strip_prefix("Frais: ") {
-                        let fee = Self::money(value)
-                            .filter(|v| *v >= Decimal::ZERO)
-                            .ok_or(Rejected(movement.source))?;
-
-                        incoming += fee;
-                        outgoing += fee;
-                    }
-                }
-            }
-        }
+            totals.apply(movement)
+        })?;
 
         if statement.start > statement.end
-            || balance != statement.closing
-            || incoming != statement.incoming
-            || outgoing != statement.outgoing
+            || totals.balance != statement.closing
+            || totals.incoming != statement.incoming
+            || totals.outgoing != statement.outgoing
         {
             return Err(Totals { page });
         }
@@ -129,32 +109,34 @@ impl RevolutProFrEur {
         };
         let year = parts.next()?;
 
-        if year.len() != 4 || parts.next().is_some() {
+        if year.len() != 4 || !year.bytes().all(|digit| digit.is_ascii_digit()) || parts.next().is_some() {
             return None;
         }
 
         Date::from_calendar_date(year.parse().ok()?, month, day).ok()
     }
 
+    fn signed_amount(column: i32, value: &str) -> Option<Decimal> {
+        let amount = Self::money(value).filter(|amount| *amount > Decimal::ZERO)?;
+
+        match column {
+            335 => Some(-amount),
+            417 => Some(amount),
+            _ => None,
+        }
+    }
+
     fn movement(source: Source, cells: &[(i32, String)]) -> Option<Movement> {
         let [(43, date), (125, description), (column, amount), (480..=550, balance)] = cells else {
             return None;
         };
-        let amount = Self::money(amount)?;
-
-        if amount <= Decimal::ZERO {
-            return None;
-        }
 
         Some(Movement {
             source,
             date: Self::date(date)?,
             description: description.clone(),
-            amount: match column {
-                335 => -amount,
-                417 => amount,
-                _ => return None,
-            },
+            amount: Self::signed_amount(*column, amount)?,
+            fee: None,
             balance: Self::money(balance)?,
         })
     }
@@ -307,21 +289,81 @@ impl RevolutProFrEur {
                 row: movements.len() + 1,
             };
 
-            if let [(125, detail)] | [(125, detail), (335 | 417, _)] = cells {
-                let previous = movements.last_mut().ok_or(Rejected(source))?;
-                previous.description.push('\n');
-                previous.description.push_str(detail);
+            match cells {
+                [(125, detail), rest @ ..] => {
+                    let movement = movements.last_mut().ok_or(Rejected(source))?;
 
-                if let Some((_, converted)) = cells.get(1) {
-                    previous.description.push('\n');
-                    previous.description.push_str(converted);
+                    Self::append_detail(movement, detail, rest)?;
                 }
-            } else {
-                movements.push(Self::movement(source, cells).ok_or(Rejected(source))?);
+                _ => movements.push(Self::movement(source, cells).ok_or(Rejected(source))?),
             }
         }
 
         Ok(movements)
+    }
+    fn append_detail(movement: &mut Movement, detail: &str, rest: &[(i32, String)]) -> Result<(), Error> {
+        let rejected = || Rejected(movement.source);
+
+        if let Some(value) = detail.strip_prefix("Frais:") {
+            let [(column, gross)] = rest else {
+                return Err(rejected());
+            };
+
+            let fee = Self::money(value.trim_start()).ok_or_else(rejected)?;
+            let gross = Self::signed_amount(*column, gross).ok_or_else(rejected)?;
+
+            if movement.fee.is_some()
+                || fee < Decimal::ZERO
+                || gross.is_sign_negative() != movement.amount.is_sign_negative()
+                || gross - fee != movement.amount
+            {
+                return Err(rejected());
+            }
+
+            movement.fee = Some(fee);
+        } else {
+            movement.description.push('\n');
+            movement.description.push_str(detail);
+
+            match rest {
+                [] => {}
+                [(335 | 417, converted)] => {
+                    movement.description.push('\n');
+                    movement.description.push_str(converted);
+                }
+                _ => return Err(rejected()),
+            }
+        }
+
+        Ok(())
+    }
+}
+
+struct RunningTotals {
+    balance: Decimal,
+    incoming: Decimal,
+    outgoing: Decimal,
+}
+
+impl RunningTotals {
+    fn apply(mut self, movement: &Movement) -> Result<Self, Error> {
+        self.balance += movement.amount;
+
+        if self.balance != movement.balance {
+            return Err(Balance(movement.source));
+        }
+
+        if movement.amount.is_sign_negative() {
+            self.outgoing -= movement.amount;
+        } else {
+            // The summary counts the gross credit as income and its fee as an outflow.
+            let fee = movement.fee.unwrap_or_default();
+
+            self.incoming += movement.amount + fee;
+            self.outgoing += fee;
+        }
+
+        Ok(self)
     }
 }
 

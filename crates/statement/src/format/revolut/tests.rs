@@ -251,6 +251,8 @@ fn reads_both_accounts_in_a_french_euro_statement() {
     assert_eq!(first.incoming, Decimal::from(520));
     assert_eq!(first.closing, Decimal::from(542));
     assert_eq!(first.movements[3].amount, Decimal::new(7425, 2));
+    assert_eq!(first.movements[3].fee, Some(Decimal::new(75, 2)));
+    assert_eq!(first.movements[3].description, "Encaissement");
     assert_eq!(first.movements[7].source, Source { page: 2, row: 1 });
     assert_eq!(second.movements.len(), 4);
     assert_eq!(second.movements[0].source, Source { page: 3, row: 1 });
@@ -263,4 +265,46 @@ fn read_twice<F: StatementFormat>(bytes: &[u8]) -> Result<Vec<Statement>, Error>
     assert_eq!(sections, F::read(bytes)?);
 
     Ok(sections)
+}
+
+#[test]
+fn checks_fees_against_the_amount_before_fees_on_both_sides() {
+    let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}\n350 125 Frais: 0,10€\n350 335 10,00€");
+    let second = format!("{HEADER}\n{CREDIT}");
+    let statements = RevolutProFrEur::read(&pdf(&[&first, &second])).unwrap();
+
+    assert_eq!(statements[0].movements[1].amount, Decimal::new(-1010, 2));
+    assert_eq!(statements[0].movements[1].fee, Some(Decimal::new(10, 2)));
+    assert_eq!(statements[0].movements[2].amount, Decimal::new(490, 2));
+
+    let wrong_debit = first.replace("350 335 10,00€", "350 335 10,01€");
+
+    assert_eq!(
+        RevolutProFrEur::read(&pdf(&[&wrong_debit, &second])),
+        Err(Error::Rejected(Source { page: 1, row: 2 }))
+    );
+
+    for detail in [
+        "390 417 5,01€",
+        "390 335 5,00€",
+        "390 417 5,00€\n375 125 Frais: 0,10€\n375 417 5,00€",
+    ] {
+        let wrong_credit = second.replace("390 417 5,00€", detail);
+
+        assert_eq!(
+            RevolutProFrEur::read(&pdf(&[&first, &wrong_credit])),
+            Err(Error::Rejected(Source { page: 2, row: 1 }))
+        );
+    }
+}
+
+#[test]
+fn rejects_a_movement_outside_the_statement_period() {
+    let first = format!("{SUMMARY}\n{HEADER}\n{DEBITS}");
+    let second = format!("{HEADER}\n{CREDIT}").replace("3 févr. 2030", "1 mars 2030");
+
+    assert_eq!(
+        RevolutProFrEur::read(&pdf(&[&first, &second])),
+        Err(Error::Rejected(Source { page: 2, row: 1 }))
+    );
 }

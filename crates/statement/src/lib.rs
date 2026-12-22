@@ -3,6 +3,8 @@
 mod format;
 mod pdf;
 
+use std::fmt::{self, Display, Formatter};
+
 use rust_decimal::Decimal;
 use time::Date;
 
@@ -12,9 +14,9 @@ pub use crate::format::{RevolutProFrEur, StatementFormat};
 pub enum Error {
     #[error("unsupported or incomplete bank statement")]
     Unsupported,
-    #[error("rejected transaction at {0:?}")]
+    #[error("rejected transaction at {0}")]
     Rejected(Source),
-    #[error("inconsistent running balance at {0:?}")]
+    #[error("inconsistent running balance at {0}")]
     Balance(Source),
     #[error("inconsistent statement totals for the section starting on page {page}")]
     Totals { page: usize },
@@ -27,6 +29,13 @@ pub struct Source {
     pub row: usize,
 }
 
+impl Display for Source {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        write!(formatter, "page {}, row {}", self.page, self.row)
+    }
+}
+
+/// One change to the account balance, in the statement currency.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Movement {
     pub source: Source,
@@ -34,10 +43,14 @@ pub struct Movement {
     pub description: String,
     /// Credits are positive and debits negative.
     pub amount: Decimal,
+    /// Fee already included in the signed amount, when shown separately.
+    pub fee: Option<Decimal>,
+    /// Account balance immediately after the movement.
     pub balance: Decimal,
 }
 
-/// A separately paginated section of a statement file.
+/// A single account and period, with movements in statement order.
+/// Incoming and outgoing totals include fees as reported in the account summary.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Statement {
     pub iban: String,
