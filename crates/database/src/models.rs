@@ -7,6 +7,7 @@
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
 
 mod builtin_referential;
+mod declaration;
 mod environment;
 mod filament;
 mod file;
@@ -37,6 +38,10 @@ pub use crate::models::referential_entry::schema::ReferentialEntryRef as Referen
 pub use crate::models::{
     builtin_referential::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
+    },
+    declaration::{
+        Authority, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DeclarationStatus, DeclaredFigure,
+        Deduction, Filing, Settlement, SupportingLines,
     },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},

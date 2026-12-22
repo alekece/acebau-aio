@@ -1,5 +1,6 @@
 //! Every route of the API, one module per resource.
 
+pub mod declarations;
 pub mod environments;
 pub mod filaments;
 pub mod files;
@@ -41,6 +42,13 @@ impl Default for Routes {
         Self(
             OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
+                .routes(routes!(
+                    declarations::list_declarations,
+                    declarations::prepare_declarations
+                ))
+                .routes(routes!(declarations::get_declaration))
+                .routes(routes!(declarations::file_declaration))
+                .routes(routes!(declarations::settle_declaration))
                 .routes(routes!(invoices::list_invoices, invoices::register_invoice))
                 .routes(routes!(invoices::get_invoice))
                 .routes(routes!(invoices::credit_invoice))
@@ -216,6 +224,7 @@ impl Default for Routes {
                 .merge(
                     OpenApiRouter::new()
                         .routes(routes!(files::upload_file))
+                        .routes(routes!(declarations::upload_proof))
                         .routes(routes!(invoices::upload_original))
                         .routes(routes!(purchases::upload_evidence))
                         // The form limits its own body, after the largest file the API receives.

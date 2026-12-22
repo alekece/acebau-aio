@@ -583,15 +583,24 @@ mod tests {
             storage: Storage::open(app.storage_dir()).unwrap(),
             max_file_size: DataSize::from_bytes(1024),
         };
+
+        let returns = app
+            .json("POST", "/api/declarations", &json!({"period":"2025-04-01"}))
+            .await
+            .1;
+
         let filing = FinancialDocument {
             purpose: DocumentPurpose::FilingReceipt,
-            record_id: 1,
+            record_id: returns[0]["id"].as_i64().unwrap(),
         };
         let payment = FinancialDocument {
             purpose: DocumentPurpose::PaymentProof,
             ..filing
         };
-        let other_period = FinancialDocument { record_id: 2, ..filing };
+        let other_return = FinancialDocument {
+            record_id: returns[1]["id"].as_i64().unwrap(),
+            ..filing
+        };
 
         let mut proofs = Vec::new();
 
@@ -636,7 +645,7 @@ mod tests {
         for (document, expected) in [
             (filing, vec![proofs[2].0, proofs[0].0]),
             (payment, vec![proofs[1].0]),
-            (other_period, vec![]),
+            (other_return, vec![]),
         ] {
             let history = database.repository::<File>().document_history(document).await.unwrap();
 

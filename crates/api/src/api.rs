@@ -15,13 +15,17 @@ use tokio::{
 use url::Url;
 use utoipa::OpenApi;
 
-use crate::{ApiConfig, Error, file::FileLibrary, routes::Routes};
+use crate::{
+    ApiConfig, Error,
+    file::FileLibrary,
+    routes::{Routes, declarations::Proof},
+};
 
 /// The title and description of the OpenAPI document.
 #[derive(OpenApi)]
 #[openapi(
     info(title = "Acebau API", description = "Back office of the Acebau design brand."),
-    components(schemas(FileField))
+    components(schemas(FileField, Proof))
 )]
 pub(crate) struct ApiDoc;
 
