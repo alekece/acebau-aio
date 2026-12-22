@@ -13,8 +13,11 @@
 	const navigation = [
 		{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon },
 		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon },
-		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon },
-		{ href: resolve('/files'), label: m.file_library_title, icon: FolderOpenIcon }
+		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon }
+	];
+	const libraryAndSettings = [
+		{ href: resolve('/files'), label: m.nav_files, icon: FolderOpenIcon },
+		{ href: resolve('/settings'), label: m.nav_settings, icon: SettingsIcon }
 	];
 </script>
 
@@ -52,19 +55,21 @@
 
 	<Sidebar.Footer>
 		<Sidebar.Menu>
-			<Sidebar.MenuItem>
-				<Sidebar.MenuButton
-					isActive={page.url.pathname.startsWith(resolve('/settings'))}
-					tooltipContent={m.nav_settings()}
-				>
-					{#snippet child({ props })}
-						<a href={resolve('/settings')} {...props}>
-							<SettingsIcon />
-							<span>{m.nav_settings()}</span>
-						</a>
-					{/snippet}
-				</Sidebar.MenuButton>
-			</Sidebar.MenuItem>
+			{#each libraryAndSettings as item (item.href)}
+				<Sidebar.MenuItem>
+					<Sidebar.MenuButton
+						isActive={page.url.pathname.startsWith(item.href)}
+						tooltipContent={item.label()}
+					>
+						{#snippet child({ props })}
+							<a href={item.href} {...props}>
+								<item.icon />
+								<span>{item.label()}</span>
+							</a>
+						{/snippet}
+					</Sidebar.MenuButton>
+				</Sidebar.MenuItem>
+			{/each}
 		</Sidebar.Menu>
 
 		<Sidebar.Separator class="mx-0" />

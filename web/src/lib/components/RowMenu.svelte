@@ -2,6 +2,7 @@
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import DownloadIcon from '@lucide/svelte/icons/download';
 	import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+	import LockIcon from '@lucide/svelte/icons/lock';
 	import Trash2Icon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 
@@ -14,12 +15,15 @@
 		warning,
 		download,
 		onduplicate,
+		deleteBlocked,
 		ondelete
 	}: {
 		/** Something the item lacks, shown first; following it starts fixing it. */
 		warning?: { label: string; onclick: () => void };
 		download?: string;
 		onduplicate?: () => void;
+		/** Why the item is kept, shown in place of its delete action. */
+		deleteBlocked?: string;
 		ondelete: () => void;
 	} = $props();
 </script>
@@ -39,48 +43,56 @@
 			<CopyIcon />
 		</IconButton>
 	{/if}
-	<IconButton
-		label={m.delete()}
-		tone="destructive"
-		class="hidden lg:inline-flex"
-		onclick={ondelete}
-	>
-		<Trash2Icon />
-	</IconButton>
+	{#if deleteBlocked}
+		<IconButton label={deleteBlocked} class="cursor-default"><LockIcon /></IconButton>
+	{:else}
+		<IconButton
+			label={m.delete()}
+			tone="destructive"
+			class="hidden lg:inline-flex"
+			onclick={ondelete}
+		>
+			<Trash2Icon />
+		</IconButton>
+	{/if}
 
-	<DropdownMenu.Root>
-		<DropdownMenu.Trigger>
-			{#snippet child({ props })}
-				<Button
-					{...props}
-					variant="ghost"
-					size="icon-sm"
-					class="lg:hidden"
-					title={m.row_actions()}
-					aria-label={m.row_actions()}
-				>
-					<EllipsisIcon />
-				</Button>
-			{/snippet}
-		</DropdownMenu.Trigger>
-		<DropdownMenu.Content align="end" class="w-auto">
-			{#if download}
-				<DropdownMenu.Item>
-					{#snippet child({ props })}
-						<Button {...props} href={download} download="" variant="ghost" size="sm">
-							<DownloadIcon />{m.download()}
-						</Button>
-					{/snippet}
-				</DropdownMenu.Item>
-				<DropdownMenu.Separator />
-			{/if}
-			{#if onduplicate}
-				<DropdownMenu.Item onclick={onduplicate}><CopyIcon />{m.duplicate()}</DropdownMenu.Item>
-				<DropdownMenu.Separator />
-			{/if}
-			<DropdownMenu.Item variant="destructive" onclick={ondelete}>
-				<Trash2Icon />{m.delete()}
-			</DropdownMenu.Item>
-		</DropdownMenu.Content>
-	</DropdownMenu.Root>
+	{#if download || onduplicate || !deleteBlocked}
+		<DropdownMenu.Root>
+			<DropdownMenu.Trigger>
+				{#snippet child({ props })}
+					<Button
+						{...props}
+						variant="ghost"
+						size="icon-sm"
+						class="lg:hidden"
+						title={m.row_actions()}
+						aria-label={m.row_actions()}
+					>
+						<EllipsisIcon />
+					</Button>
+				{/snippet}
+			</DropdownMenu.Trigger>
+			<DropdownMenu.Content align="end" class="w-auto">
+				{#if download}
+					<DropdownMenu.Item>
+						{#snippet child({ props })}
+							<Button {...props} href={download} download="" variant="ghost" size="sm">
+								<DownloadIcon />{m.download()}
+							</Button>
+						{/snippet}
+					</DropdownMenu.Item>
+					{#if onduplicate || !deleteBlocked}<DropdownMenu.Separator />{/if}
+				{/if}
+				{#if onduplicate}
+					<DropdownMenu.Item onclick={onduplicate}><CopyIcon />{m.duplicate()}</DropdownMenu.Item>
+					{#if !deleteBlocked}<DropdownMenu.Separator />{/if}
+				{/if}
+				{#if !deleteBlocked}
+					<DropdownMenu.Item variant="destructive" onclick={ondelete}>
+						<Trash2Icon />{m.delete()}
+					</DropdownMenu.Item>
+				{/if}
+			</DropdownMenu.Content>
+		</DropdownMenu.Root>
+	{/if}
 </div>
