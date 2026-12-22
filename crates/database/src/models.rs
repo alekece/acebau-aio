@@ -24,6 +24,7 @@ mod product_variant;
 mod product_version;
 mod product_version_file;
 mod product_version_option;
+mod purchase;
 mod receipt;
 mod recipe_line;
 mod referential;
@@ -72,6 +73,10 @@ pub use crate::models::{
     product_version_option::{
         NewProductVersionOption, ProductVersionOption, ProductVersionOptionError, ProductVersionOptionFilter,
         ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptionsExt,
+    },
+    purchase::{
+        PaidPurchase, Purchase, PurchaseBook, PurchaseCorrection, PurchaseEntry, PurchaseFilter, PurchaseId,
+        PurchaseTotals, VatBox, VatStatus,
     },
     receipt::{Receipt, ReceiptBook, ReceiptCorrection, ReceiptEntry, ReceiptFilter, ReceiptId, ReceiptTotals},
     recipe_line::{

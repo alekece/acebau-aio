@@ -1277,6 +1277,92 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/purchases': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists purchases by descending payment date with totals over the whole selection. */
+		get: operations['list_purchases'];
+		put?: never;
+		/** Records a supplier payment and its VAT review. */
+		post: operations['create_purchase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/purchases/{purchase_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the current values of a purchase. */
+		get: operations['get_purchase'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/purchases/{purchase_id}/corrections': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records a dated correction with all replacement values and a reason. */
+		post: operations['correct_purchase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/purchases/{purchase_id}/evidence': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Retains purchase evidence or replacement. Earlier versions remain downloadable. */
+		post: operations['upload_evidence'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/purchases/{purchase_id}/history': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the original purchase followed by each correction in recording order. */
+		get: operations['purchase_history'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/receipts': {
 		parameters: {
 			query?: never;
@@ -2404,6 +2490,40 @@ export interface components {
 			material_id: components['schemas']['MaterialId'] | null;
 			unit_price: components['schemas']['Price'] | null;
 		};
+		/** @description A payment to a supplier. Gross includes VAT and other taxes. */
+		PaidPurchase: {
+			activity?: components['schemas']['NonBlank'] | null;
+			catch_up_reason?: components['schemas']['NonBlank'] | null;
+			category: components['schemas']['NonBlank'];
+			/**
+			 * Format: date
+			 * @description First day of the month selected for deduction.
+			 */
+			deduction_month?: string | null;
+			gross: components['schemas']['Positive_Price'];
+			/** Format: date */
+			issue_date: string;
+			net: components['schemas']['NonNegative_Price'];
+			/**
+			 * Format: date
+			 * @description First day of the original eligibility month.
+			 */
+			original_month?: string | null;
+			other_taxes: components['schemas']['NonNegative_Price'];
+			/** Format: date */
+			payment_date: string;
+			payment_method: components['schemas']['NonBlank'];
+			/** @description Fraction used professionally, from 0 to 1. */
+			professional_share: components['schemas']['Percentage'];
+			reference: components['schemas']['NonBlank'];
+			/** @description Zero unless retained, then at most the professional share of invoiced VAT. */
+			retained_vat: components['schemas']['NonNegative_Price'];
+			supplier: components['schemas']['NonBlank'];
+			supporting_note?: components['schemas']['NonBlank'] | null;
+			vat: components['schemas']['NonNegative_Price'];
+			vat_box?: components['schemas']['VatBox'] | null;
+			vat_status: components['schemas']['VatStatus'];
+		};
 		/** @description An item another item belongs to. */
 		Parent: {
 			/**
@@ -2821,6 +2941,50 @@ export interface components {
 			reseller_divider: components['schemas']['ResellerDivider'];
 		} & {
 			id: components['schemas']['ProductVersionId'];
+		};
+		/** @description A page of the book, latest payments first, and totals across all its pages. */
+		PurchaseBook: {
+			page: components['schemas']['PurchaseRecordPage'];
+			totals: components['schemas']['PurchaseTotals'];
+		};
+		/** @description A full replacement of the purchase's values and the reason for changing them. */
+		PurchaseCorrection: {
+			purchase: components['schemas']['PaidPurchase'];
+			reason: components['schemas']['NonBlank'];
+		};
+		/** @description A purchase as recorded on a given date. Only the original has no reason. */
+		PurchaseEntry: {
+			evidence_id?: components['schemas']['FileId'] | null;
+			purchase: components['schemas']['PaidPurchase'];
+			reason?: components['schemas']['NonBlank'] | null;
+			/** Format: date */
+			recorded_on: string;
+		};
+		/**
+		 * Format: int64
+		 * @description The identifier of a purchase, unchanged by corrections.
+		 */
+		PurchaseId: number;
+		PurchaseRecord: {
+			evidence_ids: components['schemas']['FileId'][];
+			payment: components['schemas']['PaidPurchase'];
+		} & {
+			id: components['schemas']['PurchaseId'];
+		};
+		PurchaseRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['PurchaseRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
+		/** @description Exact decimal amounts in euros across the whole selection, zero when empty. */
+		PurchaseTotals: {
+			gross: string;
+			net: string;
+			other_taxes: string;
+			retained_vat: string;
+			vat: string;
 		};
 		/**
 		 * Format: int32
@@ -3289,6 +3453,16 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/**
+		 * @description The CA3 deduction box for equipment (19) or other purchases (20).
+		 * @enum {string}
+		 */
+		VatBox: '19' | '20';
+		/**
+		 * @description Whether the purchase is awaiting review, excluded from deduction or partly or fully retained.
+		 * @enum {string}
+		 */
+		VatStatus: 'pending' | 'excluded' | 'retained';
 		/**
 		 * Format: uri
 		 * @description The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,
@@ -8564,6 +8738,311 @@ export interface operations {
 			};
 			/** @description The variant's values make no SKU, since an option of the version lacks its value */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_purchases: {
+		parameters: {
+			query?: {
+				/** @description Earliest payment date, inclusive. */
+				from?: string;
+				/** @description Latest payment date, inclusive. */
+				to?: string;
+				activity?: components['schemas']['NonBlank'];
+				payment_method?: components['schemas']['NonBlank'];
+				/** @description True for shared costs only, false for activity-specific costs only. */
+				shared?: boolean;
+				/** @description First day of the deduction month, independent of payment dates. */
+				deduction_month?: string;
+				category?: components['schemas']['NonBlank'];
+				/** @description The most values to read, at least 1; every value when left out. */
+				limit?: number;
+				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
+				offset?: number;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The selected purchases and their totals */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseBook'];
+				};
+			};
+			/** @description A query parameter is malformed or an offset comes without a limit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_purchase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PaidPurchase'];
+			};
+		};
+		responses: {
+			/** @description The purchase */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseRecord'];
+				};
+			};
+			/** @description Malformed or duplicate supplier invoice, inconsistent amounts or invalid VAT review */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_purchase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The purchase's identifier */
+				purchase_id: components['schemas']['PurchaseId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The current purchase */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseRecord'];
+				};
+			};
+			/** @description No purchase has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	correct_purchase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The purchase's identifier */
+				purchase_id: components['schemas']['PurchaseId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PurchaseCorrection'];
+			};
+		};
+		responses: {
+			/** @description The corrected purchase */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseRecord'];
+				};
+			};
+			/** @description No purchase has this identifier */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the correction */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed or duplicate supplier invoice, blank reason, inconsistent amounts or invalid VAT review */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	upload_evidence: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The purchase identifier */
+				purchase_id: components['schemas']['PurchaseId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['JsonFile'];
+				'multipart/form-data': components['schemas']['FileForm'];
+			};
+		};
+		responses: {
+			/** @description The new current file */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileRecord'];
+				};
+			};
+			/** @description Unknown purchase */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The upload exceeds the size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid upload or file other than PDF, JPEG or PNG */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	purchase_history: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The purchase's identifier */
+				purchase_id: components['schemas']['PurchaseId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The original and all corrections */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseEntry'][];
+				};
+			};
+			/** @description No purchase has this identifier */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};

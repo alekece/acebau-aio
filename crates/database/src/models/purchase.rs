@@ -1,0 +1,375 @@
+//! Purchases, their corrections and the purchases book.
+
+use acebau_unit::{Exact, Price};
+use sqlx::{
+    AssertSqlSafe, FromRow, Postgres,
+    postgres::{PgArguments, PgRow},
+    query::QueryAs,
+};
+use time::Date;
+
+use crate::{
+    Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
+    SqlCompat,
+    handle::AsRepository,
+    models::FileId,
+    types::{NonBlank, NonNegative, Percentage, Positive},
+};
+
+type PurchasePage = Page<Record<Purchase>>;
+
+/// The identifier of a purchase, unchanged by corrections.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PurchaseId(pub i64);
+
+/// Whether the purchase is awaiting review, excluded from deduction or partly or fully retained.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "vat_status", rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum VatStatus {
+    Pending,
+    Excluded,
+    Retained,
+}
+
+/// The CA3 deduction box for equipment (19) or other purchases (20).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "vat_box")]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum VatBox {
+    #[sqlx(rename = "19")]
+    #[cfg_attr(feature = "serde", serde(rename = "19"))]
+    Equipment,
+    #[sqlx(rename = "20")]
+    #[cfg_attr(feature = "serde", serde(rename = "20"))]
+    Other,
+}
+
+/// A payment to a supplier. Gross includes VAT and other taxes.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PaidPurchase {
+    pub supplier: NonBlank,
+    pub reference: NonBlank,
+    pub issue_date: Date,
+    pub payment_date: Date,
+    /// Absent for a cost shared across activities.
+    pub activity: Option<NonBlank>,
+    pub category: NonBlank,
+    pub payment_method: NonBlank,
+    pub net: NonNegative<Price>,
+    pub vat: NonNegative<Price>,
+    pub other_taxes: NonNegative<Price>,
+    pub gross: Positive<Price>,
+    /// Fraction used professionally, from 0 to 1.
+    pub professional_share: Percentage,
+    pub supporting_note: Option<NonBlank>,
+    pub vat_status: VatStatus,
+    /// Zero unless retained, then at most the professional share of invoiced VAT.
+    pub retained_vat: NonNegative<Price>,
+    pub vat_box: Option<VatBox>,
+    /// First day of the original eligibility month.
+    pub original_month: Option<Date>,
+    /// First day of the month selected for deduction.
+    pub deduction_month: Option<Date>,
+    /// Required only when deduction follows the original month.
+    pub catch_up_reason: Option<NonBlank>,
+}
+
+impl PaidPurchase {
+    fn validate(&self) -> Result<(), Error> {
+        if Exact::from(*self.net) + Exact::from(*self.vat) + Exact::from(*self.other_taxes) != Exact::from(*self.gross)
+        {
+            return Err(Error::InvalidValue(
+                "gross must equal net plus VAT and other taxes".into(),
+            ));
+        }
+
+        if Exact::from(*self.retained_vat) > Exact::from(*self.vat).scaled(self.professional_share.value()) {
+            return Err(Error::InvalidValue(
+                "retained VAT exceeds the professional share".into(),
+            ));
+        }
+
+        let retained = self.vat_status == VatStatus::Retained;
+
+        if retained != (*self.retained_vat > Price::from_euros(0))
+            || retained != self.vat_box.is_some()
+            || retained != self.deduction_month.is_some()
+        {
+            return Err(Error::InvalidValue("inconsistent VAT review".into()));
+        }
+
+        let catch_up = match (self.original_month, self.deduction_month) {
+            (None, None) => false,
+            (Some(original), None) if original.day() == 1 => false,
+            (Some(original), Some(deduction))
+                if original.day() == 1 && deduction.day() == 1 && original <= deduction =>
+            {
+                original < deduction
+            }
+            _ => return Err(Error::InvalidValue("invalid deduction period".into())),
+        };
+
+        if self.catch_up_reason.is_some() != catch_up {
+            return Err(Error::InvalidValue("a later deduction needs a catch-up reason".into()));
+        }
+
+        Ok(())
+    }
+}
+
+/// A purchase and its library files, current proof first, followed by earlier versions.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Purchase {
+    #[sqlx(flatten)]
+    pub payment: PaidPurchase,
+    pub evidence_ids: Vec<FileId>,
+}
+
+impl Identity for Purchase {
+    type Id = PurchaseId;
+    const TABLE: &'static str = "purchases";
+    const ORDER_BY: &'static str = "payment_date DESC, id DESC";
+}
+
+/// A full replacement of the purchase's values and the reason for changing them.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PurchaseCorrection {
+    pub reason: NonBlank,
+    pub purchase: PaidPurchase,
+}
+
+/// A purchase as recorded on a given date. Only the original has no reason.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PurchaseEntry {
+    pub recorded_on: Date,
+    /// The proof current when this entry was superseded, or the current proof for the latest entry.
+    pub evidence_id: Option<FileId>,
+    pub reason: Option<NonBlank>,
+    #[sqlx(flatten)]
+    pub purchase: PaidPurchase,
+}
+
+/// Limits on the current values of purchases, across all years by default.
+#[derive(Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
+pub struct PurchaseFilter {
+    /// Earliest payment date, inclusive.
+    pub from: Option<Date>,
+    /// Latest payment date, inclusive.
+    pub to: Option<Date>,
+    pub activity: Option<NonBlank>,
+    pub payment_method: Option<NonBlank>,
+    /// True for shared costs only, false for activity-specific costs only.
+    pub shared: Option<bool>,
+    /// First day of the deduction month, independent of payment dates.
+    pub deduction_month: Option<Date>,
+    pub category: Option<NonBlank>,
+}
+
+impl PurchaseFilter {
+    const SELECTION: &'static str = "FROM purchases
+        WHERE ($1::date IS NULL OR payment_date >= $1)
+          AND ($2::date IS NULL OR payment_date <= $2)
+          AND ($3::text IS NULL OR activity = $3)
+          AND ($4::text IS NULL OR payment_method = $4)
+          AND ($5::boolean IS NULL OR (activity IS NULL) = $5)
+          AND ($6::date IS NULL OR deduction_month = $6)
+          AND ($7::text IS NULL OR category = $7)";
+
+    fn records(&self, limit: Option<i64>, offset: usize) -> QueryAs<'_, Postgres, Record<Purchase>, PgArguments> {
+        self.query("*", &format!("ORDER BY {} LIMIT $8 OFFSET $9", Purchase::ORDER_BY))
+            .bind(limit)
+            .bind(offset.to_sql())
+    }
+
+    fn query<'a, T>(&'a self, columns: &'static str, order: &str) -> QueryAs<'a, Postgres, T, PgArguments>
+    where
+        T: for<'r> FromRow<'r, PgRow>,
+    {
+        sqlx::query_as(AssertSqlSafe(format!("SELECT {columns} {} {order}", Self::SELECTION)))
+            .bind(self.from)
+            .bind(self.to)
+            .bind(&self.activity)
+            .bind(&self.payment_method)
+            .bind(self.shared)
+            .bind(self.deduction_month)
+            .bind(&self.category)
+    }
+}
+
+/// Exact decimal amounts in euros across the whole selection, zero when empty.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PurchaseTotals {
+    pub net: String,
+    pub vat: String,
+    pub gross: String,
+    pub other_taxes: String,
+    pub retained_vat: String,
+}
+
+/// A page of the book, latest payments first, and totals across all its pages.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PurchaseBook {
+    pub page: PurchasePage,
+    pub totals: PurchaseTotals,
+}
+
+impl<C: Connection> ReadOnlyRepository<Purchase> for C {
+    type Filter = PurchaseFilter;
+
+    async fn find(&mut self, filter: PurchaseFilter) -> Result<Vec<Record<Purchase>>, Error> {
+        Ok(filter.records(None, 0).fetch_all(self.executor()).await?)
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
+    /// Records a payment. Fails with [Error::InvalidValue] for a duplicate supplier invoice,
+    /// inconsistent amounts or an invalid VAT review.
+    pub async fn record(mut self, purchase: &PaidPurchase) -> Result<Record<Purchase>, Error> {
+        self.append(purchase, None).await
+    }
+
+    /// Preserves the previous values and evidence. Has the same limits as recording a payment.
+    /// Fails with [Error::NotFound] for an unknown purchase.
+    pub async fn correct(mut self, id: PurchaseId, correction: &PurchaseCorrection) -> Result<Record<Purchase>, Error> {
+        self.append(&correction.purchase, Some((id, &correction.reason))).await
+    }
+
+    async fn append(
+        &mut self,
+        purchase: &PaidPurchase,
+        correction: Option<(PurchaseId, &NonBlank)>,
+    ) -> Result<Record<Purchase>, Error> {
+        purchase.validate()?;
+
+        let (original, reason) = correction.unzip();
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        if let Some(id) = original {
+            sqlx::query(
+                "UPDATE purchase_entries SET superseded = true,
+                previous_evidence_id = (SELECT evidence_ids[1] FROM purchases WHERE id = $1)
+             WHERE id = $1 AND NOT superseded RETURNING id",
+            )
+            .bind(id)
+            .fetch_optional(transaction.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+        }
+
+        let id = sqlx::query_scalar(
+            "INSERT INTO purchase_entries
+            (original_id,reason,supplier,reference,issue_date,payment_date,activity,category,payment_method,
+             net,vat,other_taxes,gross,professional_share,supporting_note,vat_status,retained_vat,vat_box,
+             original_month,deduction_month,catch_up_reason)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+            ON CONFLICT DO NOTHING RETURNING id",
+        )
+        .bind(original)
+        .bind(reason)
+        .bind(&purchase.supplier)
+        .bind(&purchase.reference)
+        .bind(purchase.issue_date)
+        .bind(purchase.payment_date)
+        .bind(&purchase.activity)
+        .bind(&purchase.category)
+        .bind(&purchase.payment_method)
+        .bind(purchase.net)
+        .bind(purchase.vat)
+        .bind(purchase.other_taxes)
+        .bind(purchase.gross)
+        .bind(purchase.professional_share)
+        .bind(&purchase.supporting_note)
+        .bind(purchase.vat_status)
+        .bind(purchase.retained_vat)
+        .bind(purchase.vat_box)
+        .bind(purchase.original_month)
+        .bind(purchase.deduction_month)
+        .bind(&purchase.catch_up_reason)
+        .fetch_optional(transaction.executor())
+        .await?
+        .ok_or_else(|| Error::InvalidValue("duplicate supplier invoice".into()))?;
+
+        let record = transaction.repository::<Purchase>().fetch_by_id(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// The original followed by every correction in recording order. Fails with [Error::NotFound]
+    /// for an unknown purchase.
+    pub async fn history(mut self, id: PurchaseId) -> Result<Vec<PurchaseEntry>, Error> {
+        let entries = sqlx::query_as(
+            "SELECT e.*, CASE WHEN e.superseded THEN e.previous_evidence_id ELSE p.evidence_ids[1] END AS evidence_id
+             FROM purchase_entries e JOIN purchases p USING (id) WHERE e.id = $1 ORDER BY e.entry_id",
+        )
+        .bind(id)
+        .fetch_all(self.executor())
+        .await?;
+
+        if entries.is_empty() {
+            return Err(Error::NotFound);
+        }
+
+        Ok(entries)
+    }
+
+    /// Reads the selected page and totals together. Fails with [Error::IsolationLevel] inside a
+    /// transaction weaker than repeatable read.
+    pub async fn book(mut self, filter: PurchaseFilter, page: PageQuery) -> Result<PurchaseBook, Error> {
+        let (limit, offset) = match page {
+            PageQuery::All => (None, 0),
+            PageQuery::Page { limit, offset } => (Some(limit.get().to_sql()), offset),
+        };
+
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        let (count, net, vat, gross, other_taxes, retained_vat) = filter
+            .query(
+                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
+                 coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(retained_vat),0)::text",
+                "",
+            )
+            .fetch_one(transaction.executor())
+            .await?;
+
+        let records = filter.records(limit, offset).fetch_all(transaction.executor()).await?;
+
+        transaction.commit().await?;
+
+        Ok(PurchaseBook {
+            page: Page::new(records, offset, usize::from_sql(count)?),
+            totals: PurchaseTotals {
+                net,
+                vat,
+                gross,
+                other_taxes,
+                retained_vat,
+            },
+        })
+    }
+}
