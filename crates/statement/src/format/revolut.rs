@@ -1,10 +1,10 @@
-use rust_decimal::Decimal;
+use acebau_unit::Decimal;
 use time::{Date, Month};
 
 use crate::{
     Error,
     Error::{Balance, Rejected, Totals, Unsupported},
-    Movement, Source, Statement, StatementFormat,
+    Movement, PdfOptions, Source, Statement, StatementFormat,
     pdf::{Page, Pdf},
 };
 
@@ -12,8 +12,10 @@ use crate::{
 pub struct RevolutFormat;
 
 impl StatementFormat for RevolutFormat {
-    fn read(bytes: &[u8]) -> Result<Vec<Statement>, Error> {
-        let pdf = Pdf::load(bytes)?;
+    type Options = PdfOptions;
+
+    fn read_with_options(bytes: &[u8], options: PdfOptions) -> Result<Vec<Statement>, Error> {
+        let pdf = Pdf::load(bytes, options)?;
         let mut pages = pdf.pages().enumerate();
         let mut statements = Vec::new();
 
@@ -371,15 +373,17 @@ impl RunningTotals {
 mod tests {
     use std::fmt::Write;
 
+    use acebau_unit::{DataSize, Decimal};
     use lopdf::{Document, Object, Stream, dictionary};
-    use rust_decimal::Decimal;
     use time::{Date, Month};
 
     use crate::{
         Error,
         Error::{Balance, Rejected, Totals, Unsupported},
-        RevolutFormat, Source, Statement, StatementFormat,
+        PdfOptions, RevolutFormat, Source, Statement, StatementFormat,
     };
+
+    const STATEMENT: &[u8] = include_bytes!("../../tests/fixtures/revolut_pro_fr_eur.pdf");
 
     const SUMMARY: &str = "665 353 IBAN
 665 376 FR7600000000000000000000000
@@ -600,9 +604,37 @@ mod tests {
     }
 
     #[test]
+    fn applies_file_and_page_limits_to_the_whole_statement() {
+        let defaults = PdfOptions::default();
+        let exact = PdfOptions {
+            max_file_size: DataSize::from_bytes(STATEMENT.len()),
+            max_pages: 3,
+        };
+
+        assert_eq!(defaults.max_file_size, DataSize::from_mebibytes(16));
+        assert_eq!(defaults.max_pages, 1_000);
+        assert_eq!(
+            RevolutFormat::read_with_options(STATEMENT, exact).unwrap(),
+            RevolutFormat::read(STATEMENT).unwrap()
+        );
+
+        for options in [
+            PdfOptions {
+                max_file_size: DataSize::from_bytes(STATEMENT.len() - 1),
+                ..defaults
+            },
+            PdfOptions {
+                max_pages: 2,
+                ..defaults
+            },
+        ] {
+            assert_eq!(RevolutFormat::read_with_options(STATEMENT, options), Err(Unsupported));
+        }
+    }
+
+    #[test]
     fn reads_both_accounts_in_a_french_euro_statement() {
-        let bytes = include_bytes!("../../tests/fixtures/revolut_pro_fr_eur.pdf");
-        let statements = read_twice::<RevolutFormat>(bytes).unwrap();
+        let statements = read_twice::<RevolutFormat>(STATEMENT).unwrap();
         let [first, second] = statements.as_slice() else {
             panic!("expected two accounts");
         };

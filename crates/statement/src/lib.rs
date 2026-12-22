@@ -1,26 +1,18 @@
 //! Local, all-or-nothing bank statement previews.
 
+mod error;
 mod format;
 mod pdf;
 
+use acebau_unit::Decimal;
 use derive_more::Display;
-use rust_decimal::Decimal;
-use thiserror::Error as ThisError;
 use time::Date;
 
-pub use crate::format::{RevolutFormat, StatementFormat};
-
-#[derive(Debug, PartialEq, Eq, ThisError)]
-pub enum Error {
-    #[error("unsupported or incomplete bank statement")]
-    Unsupported,
-    #[error("rejected transaction at {0}")]
-    Rejected(Source),
-    #[error("inconsistent running balance at {0}")]
-    Balance(Source),
-    #[error("inconsistent statement totals for the section starting on page {page}")]
-    Totals { page: usize },
-}
+pub use crate::{
+    error::Error,
+    format::{RevolutFormat, StatementFormat},
+    pdf::PdfOptions,
+};
 
 /// One-based physical page and transaction row on that page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Display)]

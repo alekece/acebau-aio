@@ -1,23 +1,42 @@
 use std::collections::BTreeMap;
 
-use lopdf::{Document, Error as PdfError, LoadOptions, ObjectId, content::Content};
+use acebau_unit::DataSize;
+use lopdf::{Document, LoadOptions, ObjectId, content::Content};
 
 use crate::{Error, Error::Unsupported};
 
-const STREAM_LIMIT: usize = 1024 * 1024;
+const MAX_DECOMPRESSED_BYTES: usize = 1024 * 1024;
+const MAX_PAGE_FONTS: usize = 8;
+const MAX_PAGE_TEXT_BYTES: usize = 32 * 1024;
 
-impl From<PdfError> for Error {
-    fn from(_: PdfError) -> Self {
-        Unsupported
+/// Limits for a single PDF, across all accounts in the statement.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PdfOptions {
+    /// Largest accepted file.
+    pub max_file_size: DataSize,
+    /// Maximum number of pages across all sections.
+    pub max_pages: usize,
+}
+
+/// Accepts files up to 16 MiB and 1,000 pages.
+impl Default for PdfOptions {
+    fn default() -> Self {
+        Self {
+            max_file_size: DataSize::from_mebibytes(16),
+            max_pages: 1_000,
+        }
     }
 }
 
 /// A PDF with individually positioned text runs.
-pub(crate) struct Pdf(Document);
+pub(crate) struct Pdf {
+    document: Document,
+    max_pages: usize,
+}
 
 impl Pdf {
-    pub(crate) fn load(bytes: &[u8]) -> Result<Self, Error> {
-        if bytes.len() > 16 * 1024 * 1024 {
+    pub(crate) fn load(bytes: &[u8], options: PdfOptions) -> Result<Self, Error> {
+        if DataSize::from_bytes(bytes.len()) > options.max_file_size {
             return Err(Unsupported);
         }
 
@@ -25,21 +44,24 @@ impl Pdf {
             bytes,
             LoadOptions {
                 strict: true,
-                max_decompressed_size: Some(STREAM_LIMIT),
+                max_decompressed_size: Some(MAX_DECOMPRESSED_BYTES),
                 ..Default::default()
             },
         )?;
 
-        Ok(Self(document))
+        Ok(Self {
+            document,
+            max_pages: options.max_pages,
+        })
     }
 
     pub(crate) fn pages(&self) -> impl Iterator<Item = Result<Page, Error>> {
-        self.0.page_iter().enumerate().map(|(index, id)| {
-            if index >= 1000 {
+        self.document.page_iter().enumerate().map(|(index, id)| {
+            if index >= self.max_pages {
                 return Err(Unsupported);
             }
 
-            Page::read(&self.0, id)
+            Page::read(&self.document, id)
         })
     }
 }
@@ -52,21 +74,24 @@ impl Page {
         let fonts = document.get_page_fonts(id)?;
 
         // Each alias can expand into a separate Unicode map, even for one shared font.
-        if fonts.len() > 8 {
+        if fonts.len() > MAX_PAGE_FONTS {
             return Err(Unsupported);
         }
 
         let mut encodings = BTreeMap::new();
 
         for (name, font) in fonts {
-            encodings.insert(name, font.get_font_encoding_with_limit(document, STREAM_LIMIT)?);
+            encodings.insert(
+                name,
+                font.get_font_encoding_with_limit(document, MAX_DECOMPRESSED_BYTES)?,
+            );
         }
 
-        let bytes = document.get_page_content_with_limit(id, STREAM_LIMIT)?;
+        let bytes = document.get_page_content_with_limit(id, MAX_DECOMPRESSED_BYTES)?;
         let mut page = Self::default();
         let mut font = None;
         let mut position = None;
-        let mut remaining = 32 * 1024usize;
+        let mut remaining = MAX_PAGE_TEXT_BYTES;
 
         for operation in Content::decode(&bytes)?.operations {
             match (operation.operator.as_str(), operation.operands.as_slice()) {
