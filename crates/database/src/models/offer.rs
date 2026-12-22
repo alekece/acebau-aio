@@ -764,6 +764,14 @@ mod tests {
             database.repository::<Offer>().replace(offers[1], offers[0]).await,
             Err(Error::Replacement(crate::ReplacementError::Unknown))
         ));
+        assert!(matches!(
+            database.repository::<Offer>().replace(offers[1], offers[1]).await,
+            Err(Error::Replacement(crate::ReplacementError::Unknown))
+        ));
+        assert!(matches!(
+            database.repository::<Offer>().replace(offers[0], offers[1]).await,
+            Err(Error::NotFound)
+        ));
         assert_eq!(
             database.repository::<Offer>().fetch_all().await.unwrap()[0].id,
             offers[1]
