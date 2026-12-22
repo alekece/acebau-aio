@@ -10,6 +10,7 @@ pub mod materials;
 pub mod offers;
 pub mod printed_pieces;
 pub mod products;
+pub mod receipts;
 pub mod referentials;
 pub mod settings;
 pub mod suppliers;
@@ -38,6 +39,10 @@ impl Default for Routes {
         Self(
             OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
+                .routes(routes!(receipts::list_receipts, receipts::create_receipt))
+                .routes(routes!(receipts::get_receipt))
+                .routes(routes!(receipts::receipt_history))
+                .routes(routes!(receipts::correct_receipt))
                 .routes(routes!(
                     environments::list_environments,
                     environments::create_environment

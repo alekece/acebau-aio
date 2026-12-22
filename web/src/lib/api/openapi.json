@@ -6717,6 +6717,358 @@
         }
       }
     },
+    "/api/receipts": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Lists collections by descending collection date with totals over the whole selection.",
+        "operationId": "list_receipts",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest collection date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest collection date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "nature",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the customer, reference, origin or nature, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most values to read, at least 1; every value when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many values to skip before reading, 0 when left out; only with a limit.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The selected receipts and their totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptBook"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed or an offset comes without a limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Records money received without creating an invoice or an outstanding balance.",
+        "operationId": "create_receipt",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Receipt"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed or amounts do not balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/{receipt_id}": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Reads the current values of a collection.",
+        "operationId": "get_receipt",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "description": "The collection's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The current collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No collection has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/{receipt_id}/corrections": {
+      "post": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Records a dated correction with all replacement values and a reason.",
+        "operationId": "correct_receipt",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "description": "The collection's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiptCorrection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The corrected collection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No collection has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The body is malformed, the reason is blank or amounts do not balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/{receipt_id}/history": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Reads the original collection followed by each correction in recording order.",
+        "operationId": "receipt_history",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "description": "The collection's identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original and all corrections",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReceiptEntry"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No collection has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/referentials": {
       "get": {
         "tags": [
@@ -10441,6 +10793,14 @@
           "0.5"
         ]
       },
+      "Positive_Price": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €.",
+        "examples": [
+          "0.5"
+        ]
+      },
       "Positive_Scalar": {
         "type": "string",
         "format": "decimal",
@@ -11650,6 +12010,268 @@
         "description": "A quality rating from 1 to 5 stars.",
         "maximum": 5,
         "minimum": 1
+      },
+      "Receipt": {
+        "type": "object",
+        "description": "Money received from a customer. The gross amount must equal net plus VAT.",
+        "required": [
+          "collection_date",
+          "customer",
+          "origin",
+          "nature",
+          "activity",
+          "payment_method",
+          "net",
+          "vat",
+          "gross"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "collection_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "customer": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "gross": {
+            "$ref": "#/components/schemas/Positive_Price"
+          },
+          "issue_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "nature": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "net": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "origin": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "reference": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "vat_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          }
+        }
+      },
+      "ReceiptBook": {
+        "type": "object",
+        "description": "A page of the book, newest collections first, and totals across all its pages.",
+        "required": [
+          "page",
+          "totals"
+        ],
+        "properties": {
+          "page": {
+            "$ref": "#/components/schemas/ReceiptRecordPage"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/ReceiptTotals"
+          }
+        }
+      },
+      "ReceiptCorrection": {
+        "type": "object",
+        "description": "A full replacement of the collection's values and the reason for changing them.",
+        "required": [
+          "reason",
+          "receipt"
+        ],
+        "properties": {
+          "reason": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          }
+        }
+      },
+      "ReceiptEntry": {
+        "type": "object",
+        "description": "A collection as recorded on a given date. Only the original has no reason.",
+        "required": [
+          "recorded_on",
+          "receipt"
+        ],
+        "properties": {
+          "reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipt": {
+            "$ref": "#/components/schemas/Receipt"
+          },
+          "recorded_on": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ReceiptId": {
+        "type": "integer",
+        "format": "int64",
+        "description": "The identifier of a collection, unchanged by corrections."
+      },
+      "ReceiptRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "Money received from a customer. The gross amount must equal net plus VAT.",
+            "required": [
+              "collection_date",
+              "customer",
+              "origin",
+              "nature",
+              "activity",
+              "payment_method",
+              "net",
+              "vat",
+              "gross"
+            ],
+            "properties": {
+              "activity": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "collection_date": {
+                "type": "string",
+                "format": "date"
+              },
+              "customer": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "gross": {
+                "$ref": "#/components/schemas/Positive_Price"
+              },
+              "issue_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "nature": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "net": {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              "origin": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "payment_method": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "reference": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "vat": {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              "vat_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/ReceiptId"
+              }
+            }
+          }
+        ]
+      },
+      "ReceiptRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
+      "ReceiptTotals": {
+        "type": "object",
+        "description": "Exact decimal amounts in euros across the whole selection, zero when empty.",
+        "required": [
+          "net",
+          "vat",
+          "gross"
+        ],
+        "properties": {
+          "gross": {
+            "type": "string"
+          },
+          "net": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
       },
       "RecipeCostPreview": {
         "oneOf": [
