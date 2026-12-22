@@ -154,7 +154,7 @@ mod tests {
         body::Body,
         http::{Request, StatusCode},
     };
-    use serde_json::{Value, json};
+    use serde_json::{Value, from_reader, json};
     use sqlx::PgPool;
 
     use crate::testing::TestApp;
@@ -249,7 +249,9 @@ mod tests {
         let mut other = purchase();
 
         other["reference"] = json!("=1+1");
+
         let missing = app.create("/api/purchases", &other).await;
+
         other["reference"] = json!("May");
         other["deduction_month"] = json!("2026-05-01");
         app.create("/api/purchases", &other).await;
@@ -282,7 +284,8 @@ mod tests {
                 "application/zip",
             )
             .await;
-        let manifest: Value = serde_json::from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+
+        let manifest: Value = from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
         let name = format!("{}-{}.pdf", created["id"], replacement["id"]);
         let mut current = Vec::new();
 

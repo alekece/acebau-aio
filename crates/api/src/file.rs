@@ -22,7 +22,7 @@ use axum::{
 };
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use time::OffsetDateTime;
-use tokio::io::AsyncReadExt;
+use tokio::{fs::File as FsFile, io::AsyncReadExt};
 use tokio_util::io::ReaderStream;
 use utoipa::{
     PartialSchema, ToSchema,
@@ -103,7 +103,7 @@ pub enum FileRepr {
 /// A file's content, downloaded with its name.
 pub struct FileContent {
     name: FileName,
-    content: tokio::fs::File,
+    content: FsFile,
 }
 
 /// A named file to download in the requested representation.
@@ -224,7 +224,7 @@ impl FileLibrary {
         Ok(())
     }
 
-    async fn content(storage: &Storage, file: &File) -> Result<Option<tokio::fs::File>, ErrorResponse> {
+    async fn content(storage: &Storage, file: &File) -> Result<Option<FsFile>, ErrorResponse> {
         match storage.read(&file.storage_key.parse()?).await {
             Ok(content) => Ok(Some(content)),
             Err(StorageError::NotFound(_)) => Ok(None),
@@ -357,12 +357,12 @@ impl FileLibrary {
     }
 
     /// The stored content, absent when the file is missing. Fails when storage is unavailable.
-    pub(crate) async fn stored_content(&self, file: &File) -> Result<Option<tokio::fs::File>, ErrorResponse> {
+    pub(crate) async fn stored_content(&self, file: &File) -> Result<Option<FsFile>, ErrorResponse> {
         Self::content(&self.storage, file).await
     }
 
     /// The file `id` with its content. Fails with not found when the file does not exist.
-    pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, tokio::fs::File), ErrorResponse> {
+    pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, FsFile), ErrorResponse> {
         let file = self.database.repository::<File>().fetch_by_id(id).await?;
 
         let content = self.stored_content(&file).await?.ok_or_else(ErrorResponse::not_found)?;
@@ -483,7 +483,7 @@ impl FileResponse {
     /// Prepares the file for download. For JSON, fails if the file exceeds the size limit or cannot be read.
     pub async fn from_file(
         name: FileName,
-        content: tokio::fs::File,
+        content: FsFile,
         repr: FileRepr,
         max_file_size: DataSize,
     ) -> Result<Self, ErrorResponse> {

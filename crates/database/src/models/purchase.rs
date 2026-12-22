@@ -1,6 +1,7 @@
 //! Purchases, their corrections and the purchases book.
 
 use acebau_unit::{Exact, Price};
+use derive_more::Display;
 use sqlx::{
     AssertSqlSafe, FromRow, Postgres,
     postgres::{PgArguments, PgRow},
@@ -19,7 +20,7 @@ use crate::{
 type PurchasePage = Page<Record<Purchase>>;
 
 /// The identifier of a purchase, unchanged by corrections.
-#[derive(derive_more::Display, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(Display, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]

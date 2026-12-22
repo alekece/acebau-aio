@@ -2,6 +2,7 @@
 
 use std::{
     collections::HashMap,
+    fmt::Display,
     io::{self, Write},
 };
 
@@ -13,15 +14,16 @@ use acebau_database::{
     },
 };
 use axum::{
-    body::Body,
+    body::{Body, Bytes},
     extract::State,
     http::header,
     response::{IntoResponse, Response},
 };
-use futures_util::{StreamExt, stream};
+use futures_util::{StreamExt, stream::once};
 use rust_xlsxwriter::{Format, Workbook, XlsxError};
 use serde::Serialize;
-use tokio::{runtime::Handle, sync::Semaphore, task::spawn_blocking};
+use serde_json::to_writer_pretty;
+use tokio::{io::duplex, runtime::Handle, sync::Semaphore, task::spawn_blocking};
 use tokio_util::io::{ReaderStream, SyncIoBridge};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
@@ -29,9 +31,116 @@ use crate::{file::FileLibrary, query::Query, response::ErrorResponse};
 
 const EXCEL: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
+#[derive(Serialize)]
+struct Manifest {
+    missing: usize,
+    purchases: Vec<Proof>,
+}
+
+#[derive(Serialize)]
+struct Proof {
+    purchase_id: i64,
+    reference: String,
+    file: Option<String>,
+}
+
+struct Evidence {
+    purchases: Vec<Record<Purchase>>,
+    files: HashMap<FileId, File>,
+}
+
+impl Evidence {
+    async fn selected(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+        let purchases = transaction.repository::<Purchase>().find(filter).await?;
+
+        let ids = purchases
+            .iter()
+            .filter_map(|p| p.evidence_ids.first().copied())
+            .collect::<Vec<_>>();
+
+        let records = transaction.repository::<File>().fetch_many(&ids).await?;
+
+        transaction.commit().await?;
+
+        let files = records.into_iter().map(|record| (record.id, record.data)).collect();
+
+        Ok(Self { purchases, files })
+    }
+
+    fn archive(self, library: FileLibrary) -> Result<Body, ErrorResponse> {
+        static DOWNLOADS: Semaphore = Semaphore::const_new(4);
+
+        let permit = DOWNLOADS.try_acquire().map_err(|_| ErrorResponse::unavailable())?;
+        let (reader, writer) = duplex(64 * 1024);
+
+        let task = spawn_blocking(move || {
+            let _permit = permit;
+
+            self.write_archive(library, SyncIoBridge::new(writer))
+        });
+
+        let completion = once(async move {
+            task.await.map_err(io::Error::other)??;
+
+            Ok(Bytes::new())
+        });
+
+        Ok(Body::from_stream(ReaderStream::new(reader).chain(completion)))
+    }
+
+    fn write_archive(self, library: FileLibrary, writer: impl Write) -> io::Result<()> {
+        let runtime = Handle::current();
+        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
+        let mut archive = ZipWriter::new_stream(writer);
+        let mut purchases = Vec::new();
+
+        for purchase in self.purchases {
+            let mut proof = Proof {
+                purchase_id: purchase.id.0,
+                reference: purchase.payment.reference.to_string(),
+                file: None,
+            };
+
+            if let Some(id) = purchase.evidence_ids.first()
+                && let Some(file) = self.files.get(id)
+                && let Some(content) = runtime
+                    .block_on(library.stored_content(file))
+                    .map_err(|_| io::Error::other("evidence unavailable"))?
+            {
+                let extension = file
+                    .extension
+                    .as_deref()
+                    .filter(|ext| matches!(*ext, "pdf" | "jpg" | "jpeg" | "png"))
+                    .unwrap_or("bin");
+
+                let name = format!("{}-{}.{extension}", purchase.id.0, id.0);
+                let mut source = runtime.block_on(content.into_std());
+
+                archive.start_file(&name, options)?;
+                io::copy(&mut source, &mut archive)?;
+                proof.file = Some(name);
+            }
+
+            purchases.push(proof);
+        }
+
+        let manifest = Manifest {
+            missing: purchases.iter().filter(|p| p.file.is_none()).count(),
+            purchases,
+        };
+
+        archive.start_file("manifest.json", options)?;
+        to_writer_pretty(&mut archive, &manifest)?;
+        archive.finish()?;
+
+        Ok(())
+    }
+}
+
 trait Ledger: Identity + Sized + 'static
 where
-    Self::Id: std::fmt::Display,
+    Self::Id: Display,
 {
     type Totals: Send + 'static;
     const ATTACHMENT: &'static str;
@@ -61,6 +170,7 @@ where
         let mut workbook = Workbook::new();
         let sheet = workbook.add_worksheet();
         let bold = Format::new().set_bold();
+
         let headings = ["ID", "Écriture", "Date de saisie", "Motif de correction", "Référence"]
             .into_iter()
             .chain(Self::COLUMNS.iter().copied());
@@ -216,110 +326,6 @@ impl Ledger for Purchase {
     }
 }
 
-#[derive(Serialize)]
-struct Manifest {
-    missing: usize,
-    purchases: Vec<Proof>,
-}
-
-#[derive(Serialize)]
-struct Proof {
-    purchase_id: i64,
-    reference: String,
-    file: Option<String>,
-}
-
-struct Evidence {
-    purchases: Vec<Record<Purchase>>,
-    files: HashMap<FileId, File>,
-}
-
-impl Evidence {
-    async fn selected(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
-        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-        let purchases = transaction.repository::<Purchase>().find(filter).await?;
-        let ids = purchases
-            .iter()
-            .filter_map(|p| p.evidence_ids.first().copied())
-            .collect::<Vec<_>>();
-        let records = transaction.repository::<File>().fetch_many(&ids).await?;
-
-        transaction.commit().await?;
-
-        let files = records.into_iter().map(|record| (record.id, record.data)).collect();
-
-        Ok(Self { purchases, files })
-    }
-
-    fn archive(self, library: FileLibrary) -> Result<Body, ErrorResponse> {
-        static DOWNLOADS: Semaphore = Semaphore::const_new(4);
-
-        let permit = DOWNLOADS.try_acquire().map_err(|_| ErrorResponse::unavailable())?;
-        let (reader, writer) = tokio::io::duplex(64 * 1024);
-
-        let task = spawn_blocking(move || {
-            let _permit = permit;
-
-            self.write_archive(library, SyncIoBridge::new(writer))
-        });
-
-        let completion = stream::once(async move {
-            task.await.map_err(io::Error::other)??;
-
-            Ok(axum::body::Bytes::new())
-        });
-
-        Ok(Body::from_stream(ReaderStream::new(reader).chain(completion)))
-    }
-
-    fn write_archive(self, library: FileLibrary, writer: impl Write) -> io::Result<()> {
-        let runtime = Handle::current();
-        let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
-        let mut archive = ZipWriter::new_stream(writer);
-        let mut purchases = Vec::new();
-
-        for purchase in self.purchases {
-            let mut proof = Proof {
-                purchase_id: purchase.id.0,
-                reference: purchase.payment.reference.to_string(),
-                file: None,
-            };
-
-            if let Some(id) = purchase.evidence_ids.first()
-                && let Some(file) = self.files.get(id)
-                && let Some(content) = runtime
-                    .block_on(library.stored_content(file))
-                    .map_err(|_| io::Error::other("evidence unavailable"))?
-            {
-                let extension = file
-                    .extension
-                    .as_deref()
-                    .filter(|ext| matches!(*ext, "pdf" | "jpg" | "jpeg" | "png"))
-                    .unwrap_or("bin");
-                let name = format!("{}-{}.{extension}", purchase.id.0, id.0);
-                let mut source = runtime.block_on(content.into_std());
-
-                archive.start_file(&name, options)?;
-                io::copy(&mut source, &mut archive)?;
-                proof.file = Some(name);
-            }
-
-            purchases.push(proof);
-        }
-
-        let manifest = Manifest {
-            missing: purchases.iter().filter(|p| p.file.is_none()).count(),
-            purchases,
-        };
-
-        archive.start_file("manifest.json", options)?;
-        serde_json::to_writer_pretty(&mut archive, &manifest)?;
-        archive.finish()?;
-
-        Ok(())
-    }
-}
-
 /// Downloads all matching collections with exact decimal amounts and totals.
 #[utoipa::path(
     get, path = "/api/receipts/export", tag = "receipts",
@@ -439,6 +445,7 @@ mod tests {
                     .skip(1)
                     .position(|item| item.starts_with(&format!("<t>{expected}</t>")))
                     .unwrap_or_else(|| panic!("{expected} absent from {strings}"));
+
                 let (_, rest) = sheet
                     .split_once(&format!("<c r=\"{cell}\""))
                     .unwrap_or_else(|| panic!("{cell} absent from {sheet}"));
