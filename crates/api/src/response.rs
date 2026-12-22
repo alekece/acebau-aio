@@ -69,6 +69,8 @@ pub enum ErrorCode {
     ConflictRetry,
     /// The file sent is larger than the API accepts.
     FileTooLarge,
+    /// A financial record retains the file, so it cannot be deleted.
+    ProtectedFile,
     /// The browser says a page of another origin sent this request, and the API refuses such requests when they
     /// change data.
     CrossOriginRequest,
@@ -135,6 +137,10 @@ impl ErrorResponse {
         }
 
         self
+    }
+
+    pub fn protected_file() -> Self {
+        Self::new(StatusCode::CONFLICT, ErrorCode::ProtectedFile)
     }
 
     pub fn not_found() -> Self {

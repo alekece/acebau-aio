@@ -233,7 +233,7 @@ export interface paths {
 		get: operations['get_file'];
 		put?: never;
 		post?: never;
-		/** Deletes a library file and detaches it from every entity using it. */
+		/** Deletes an Atelier file and detaches it from every entity using it. */
 		delete: operations['delete_file'];
 		options?: never;
 		head?: never;
@@ -1631,6 +1631,7 @@ export interface components {
 			| 'replacement_duplicates'
 			| 'conflict_retry'
 			| 'file_too_large'
+			| 'protected_file'
 			| 'cross_origin_request';
 		/** @description A failed request, as the client receives it. */
 		ErrorResponse: {
@@ -1696,8 +1697,15 @@ export interface components {
 		FileContent: string;
 		/** @description File metadata, including whether the content is still available. */
 		FileDetail: components['schemas']['FileRecord'] & {
+			domain: components['schemas']['FileDomain'];
 			missing_content: boolean;
+			protected: boolean;
 		};
+		/**
+		 * @description The library domain the file belongs to.
+		 * @enum {string}
+		 */
+		FileDomain: 'atelier' | 'finance';
 		/**
 		 * @description The role for which a library file is selected.
 		 * @enum {string}
@@ -1715,6 +1723,7 @@ export interface components {
 		FileId: number;
 		/** @description A file with the number of records that hold it. */
 		FileListing: components['schemas']['FileRecord'] & {
+			protected: boolean;
 			/**
 			 * Format: int64
 			 * @description A record that takes the file for more than one purpose counts once.
@@ -1826,6 +1835,7 @@ export interface components {
 		};
 		/** @description A library entry, including whether another available upload has the same contents. */
 		LibraryEntry: components['schemas']['FileListing'] & {
+			domain: components['schemas']['FileDomain'];
 			duplicate: boolean;
 			missing_content: boolean;
 		};
@@ -4008,7 +4018,7 @@ export interface operations {
 	list_files: {
 		parameters: {
 			query?: {
-				/** @description Limits the listing to available files whose format fits this field. */
+				/** @description Limits the listing to available Atelier files whose format fits this field. */
 				field?: components['schemas']['FileField'];
 			};
 			header?: never;
@@ -4163,6 +4173,15 @@ export interface operations {
 			};
 			/** @description No file has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description A financial record retains this file */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};

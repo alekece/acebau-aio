@@ -187,13 +187,23 @@ impl<C: Connection> Repository<File> for C {
 
 impl<C: Connection> Handle<'_, C, File, AsRepository> {
     /// Reads a file for a reference, preventing its deletion until the caller's transaction ends.
-    /// Fails with [`Error::ForeignKeyViolation`] when the file does not exist.
+    /// Fails with [`Error::ForeignKeyViolation`] when the file does not exist or is reserved for finance.
     pub async fn for_reference(mut self, id: FileId) -> Result<File, Error> {
-        sqlx::query_as("SELECT * FROM files WHERE id = $1 FOR KEY SHARE")
+        sqlx::query_as("SELECT * FROM files WHERE id = $1 AND NOT EXISTS (SELECT 1 FROM financial_documents WHERE file_id = $1) FOR KEY SHARE")
             .bind(id)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::ForeignKeyViolation)
+    }
+
+    /// Whether a financial record retains this file, including as a previous version.
+    pub async fn is_protected(mut self, id: FileId) -> Result<bool, Error> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM financial_documents WHERE file_id = $1)")
+                .bind(id)
+                .fetch_one(self.executor())
+                .await?,
+        )
     }
 
     /// Remembers the digest of a library file imported before content hashes were recorded.

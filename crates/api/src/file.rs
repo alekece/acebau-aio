@@ -4,10 +4,10 @@
 use std::{collections::HashMap, convert::Infallible};
 
 use acebau_database::{
-    Connection, Database, Error, Record,
+    Connection, Database, Error, IsolationLevel, Record,
     models::{
-        File, FileField, FileId, FilePatch, FileType, NewProductVersion, ProductVariant, ProductVariantFilter,
-        ProductVersion, ProductVersionFile, ProductVersionFileFilter,
+        File, FileField, FileId, FilePatch, FileType, FinancialDocument, NewProductVersion, ProductVariant,
+        ProductVariantFilter, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
     },
     types::FileName,
     views::FileListing,
@@ -76,6 +76,7 @@ pub struct ReceivedFile {
 pub struct LibraryEntry {
     #[serde(flatten)]
     listing: FileListing,
+    domain: FileDomain,
     missing_content: bool,
     duplicate: bool,
 }
@@ -85,7 +86,23 @@ pub struct LibraryEntry {
 pub struct FileDetail {
     #[serde(flatten)]
     file: FileRecord,
+    domain: FileDomain,
+    protected: bool,
     missing_content: bool,
+}
+
+/// The library domain the file belongs to.
+#[derive(serde::Serialize, utoipa::ToSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum FileDomain {
+    Atelier,
+    Finance,
+}
+
+impl FileDomain {
+    fn from_protection(protected: bool) -> Self {
+        if protected { Self::Finance } else { Self::Atelier }
+    }
 }
 
 /// The formats in which the API accepts file uploads.
@@ -148,11 +165,13 @@ impl FileLibrary {
         self.max_file_size
     }
 
-    /// Saves `file` as a new file.
+    /// Saves a new library file, optionally retaining it as a financial original.
     pub async fn create(
-        &mut self,
+        &self,
+        database: &mut impl Connection,
         file: ReceivedFile,
         file_type: Option<FileType>,
+        document: Option<FinancialDocument>,
     ) -> Result<Record<File>, ErrorResponse> {
         let key = StorageKey::generate();
         let extension = file.name.extension();
@@ -167,8 +186,17 @@ impl FileLibrary {
             storage_key: key.to_string(),
         };
 
-        let mut transaction = self.database.begin().await?;
-        let record = transaction.repository::<File>().insert(&new).await?;
+        let mut transaction = database.begin().await?;
+
+        let record = match document {
+            Some(document) => {
+                transaction
+                    .repository::<File>()
+                    .insert_document(document, &new, file.content.header())
+                    .await?
+            }
+            None => transaction.repository::<File>().insert(&new).await?,
+        };
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;
@@ -192,11 +220,15 @@ impl FileLibrary {
         Ok(record)
     }
 
-    /// Removes the content before its last library entry. A missing content does not prevent deletion.
+    /// Deletes an Atelier file even if its content is missing. Financial originals cannot be deleted.
     pub async fn delete(&mut self, id: FileId) -> Result<(), ErrorResponse> {
         let mut transaction = self.database.begin().await?;
         let owners = transaction.repository::<File>().content_owners(id).await?;
         let file = owners.iter().find(|file| file.id == id).ok_or(Error::NotFound)?;
+
+        if transaction.repository::<File>().is_protected(id).await? {
+            return Err(ErrorResponse::protected_file());
+        }
 
         if owners.len() == 1 {
             self.storage.delete(&file.storage_key.parse()?).await?;
@@ -317,6 +349,7 @@ impl FileLibrary {
             }
 
             entries.push(LibraryEntry {
+                domain: FileDomain::from_protection(listing.protected),
                 listing,
                 missing_content,
                 duplicate,
@@ -324,7 +357,9 @@ impl FileLibrary {
         }
 
         if let Some(field) = field {
-            entries.retain(|entry| !entry.missing_content && field.accepts(&entry.listing.file));
+            entries.retain(|entry| {
+                !entry.listing.protected && !entry.missing_content && field.accepts(&entry.listing.file)
+            });
         }
 
         Ok(entries)
@@ -332,10 +367,20 @@ impl FileLibrary {
 
     /// The file `id`. Fails with not found when it does not exist.
     pub async fn get(&mut self, id: FileId) -> Result<FileDetail, ErrorResponse> {
-        let file = self.database.repository::<File>().fetch_by_id(id).await?;
+        let mut transaction = self.database.begin_with(IsolationLevel::RepeatableRead).await?;
+        let file = transaction.repository::<File>().fetch_by_id(id).await?;
+        let protected = transaction.repository::<File>().is_protected(id).await?;
+
+        transaction.commit().await?;
+
         let missing_content = Self::content(&self.storage, &file).await?.is_none();
 
-        Ok(FileDetail { file, missing_content })
+        Ok(FileDetail {
+            file,
+            domain: FileDomain::from_protection(protected),
+            protected,
+            missing_content,
+        })
     }
 
     /// The file `id` with its content. Fails with not found when the file does not exist.
@@ -487,5 +532,134 @@ impl IntoResponse for FileResponse {
             .insert(header::VARY, HeaderValue::from_static("Accept"));
 
         response
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use acebau_database::models::DocumentPurpose;
+    use axum::http::{Request, StatusCode};
+    use serde_json::json;
+    use sqlx::PgPool;
+
+    use super::*;
+    use crate::testing::TestApp;
+
+    async fn receive(library: &FileLibrary, name: &str, bytes: &[u8]) -> ReceivedFile {
+        let file = JsonFile::empty(FileName::new(name).unwrap()).with_bytes(bytes);
+
+        library.receive(FileUpload::Json(file)).await.unwrap()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn financial_documents_keep_each_proof_and_its_history(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let mut database = Database::from(pool);
+        let library = FileLibrary {
+            database: database.clone(),
+            storage: Storage::open(app.storage_dir()).unwrap(),
+            max_file_size: DataSize::from_bytes(1024),
+        };
+        let filing = FinancialDocument {
+            purpose: DocumentPurpose::FilingReceipt,
+            record_id: 1,
+        };
+        let payment = FinancialDocument {
+            purpose: DocumentPurpose::PaymentProof,
+            ..filing
+        };
+        let other_period = FinancialDocument { record_id: 2, ..filing };
+
+        let mut proofs = Vec::new();
+
+        for (document, name, bytes) in [
+            (filing, "receipt.pdf", b"%PDF-1.7 original".as_slice()),
+            (payment, "payment.JPG", b"\xff\xd8\xff payment"),
+            (filing, "revision.png", b"\x89PNG\r\n\x1a\n revision"),
+        ] {
+            let upload = receive(&library, name, bytes).await;
+
+            let file = library
+                .create(&mut database, upload, None, Some(document))
+                .await
+                .unwrap();
+
+            proofs.push((file.id, bytes));
+        }
+
+        let invalid = receive(&library, "invalid.pdf", b"wrong format").await;
+
+        let error = library
+            .create(&mut database, invalid, None, Some(filing))
+            .await
+            .unwrap_err();
+
+        assert_eq!(error.into_response().status(), StatusCode::UNPROCESSABLE_ENTITY);
+
+        let upload = receive(&library, "retry.pdf", b"%PDF-1.7 retry").await;
+        let offline = app.storage_dir().with_extension("offline");
+
+        fs::rename(app.storage_dir(), &offline).unwrap();
+
+        let failure = library
+            .create(&mut database, upload, None, Some(filing))
+            .await
+            .unwrap_err();
+
+        fs::rename(&offline, app.storage_dir()).unwrap();
+
+        assert_eq!(failure.into_response().status(), StatusCode::SERVICE_UNAVAILABLE);
+
+        for (document, expected) in [
+            (filing, vec![proofs[2].0, proofs[0].0]),
+            (payment, vec![proofs[1].0]),
+            (other_period, vec![]),
+        ] {
+            let history = database.repository::<File>().document_history(document).await.unwrap();
+
+            assert_eq!(history.iter().map(|file| file.id).collect::<Vec<_>>(), expected);
+        }
+
+        let (_, entries) = app.get("/api/files").await;
+        let entries = entries.as_array().unwrap();
+
+        assert_eq!(entries.len(), 3);
+        assert!(
+            entries
+                .iter()
+                .all(|entry| entry["domain"] == "finance" && entry["protected"] == true && entry["uses"] == 1)
+        );
+        assert_eq!(app.get("/api/files?field=attachment").await.1, json!([]));
+        assert_eq!(app.get("/api/files?field=photo").await.1, json!([]));
+
+        let current = proofs[2].0;
+
+        for (id, bytes) in proofs {
+            let uri = format!("/api/files/{}", id.0);
+            let (_, detail) = app.get(&uri).await;
+
+            assert_eq!(detail["domain"], "finance");
+            assert_eq!(detail["protected"], true);
+            assert_eq!(
+                app.delete(&uri).await,
+                (StatusCode::CONFLICT, json!({"code":"protected_file"}))
+            );
+
+            let request = Request::get(format!("{uri}/content")).body(Body::empty()).unwrap();
+
+            assert_eq!(app.send(request).await.2, bytes);
+            assert!(database.repository::<File>().for_reference(id).await.is_err());
+            assert!(database.repository::<File>().delete(id).await.is_err());
+        }
+
+        let file = database.repository::<File>().fetch_by_id(current).await.unwrap();
+        let uri = format!("/api/files/{}", current.0);
+
+        fs::remove_file(app.storage_dir().join(&file.storage_key)).unwrap();
+        assert_eq!(app.get(&uri).await.1["missing_content"], true);
+        assert_eq!(app.delete(&uri).await.0, StatusCode::CONFLICT);
+        assert_eq!(app.get(&uri).await.1["protected"], true);
     }
 }
