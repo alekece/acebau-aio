@@ -1,25 +1,39 @@
 <script lang="ts">
-	import Big from 'big.js';
+	import TagIcon from '@lucide/svelte/icons/tag';
+	import StoreIcon from '@lucide/svelte/icons/store';
+	import HammerIcon from '@lucide/svelte/icons/hammer';
+	import PercentIcon from '@lucide/svelte/icons/percent';
+	import BadgePercentIcon from '@lucide/svelte/icons/badge-percent';
+	import VariantRange, { type Metric } from './VariantRange.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
+	import { display } from '#lib/display.svelte.js';
 	import {
 		publicPriceIncludingVat,
-		marginTarget,
 		type VersionFigures,
+		type ProductVariant,
 		type VariantFigures
 	} from './products.js';
 	import FigureValue from './FigureValue.svelte';
-	import SuggestedPriceFigure from './SuggestedPriceFigure.svelte';
 
-	let { figures }: { figures: VersionFigures | VariantFigures } = $props();
+	let {
+		figures,
+		variants = [],
+		highlighted = $bindable([]),
+		locate,
+		sort,
+		sorted
+	}: {
+		figures: VersionFigures | VariantFigures;
+		variants?: ProductVariant[];
+		highlighted?: number[];
+		locate?: (id: number) => void;
+		sort?: (metric: Metric) => void;
+		sorted?: string;
+	} = $props();
 	const euro = euros();
-	const exactEuro = new Intl.NumberFormat(getLocale(), {
-		style: 'currency',
-		currency: 'EUR',
-		maximumFractionDigits: 28
-	});
+	const active = $derived(new Map(variants.filter((v) => !v.archived).map((v) => [v.id, v.sku])));
 	const reseller = $derived(figures.reseller_price);
 	const resellerText = $derived.by(() => {
 		if (!reseller) return '—';
@@ -30,14 +44,33 @@
 			: `${lowest} – ${exactly(euro, reseller.highest)}`;
 	});
 	const cost = $derived(figures.manufacturing_cost);
-	const split = $derived(cost && 'total' in cost ? cost : null);
 </script>
 
-<div class="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
-	{#if 'active_variants' in figures}
-		<Figure label={m.product_variants()} value={String(figures.active_variants)} />
+{#snippet markers(metric: Metric, label: string)}
+	{#if 'variants' in figures && active.size > 1 && locate && sort}
+		<VariantRange
+			{metric}
+			{label}
+			{active}
+			figures={figures.variants}
+			bind:highlighted
+			{locate}
+			{sort}
+			selected={sorted === metric}
+		/>
 	{/if}
+{/snippet}
+
+<div
+	class={[
+		'grid gap-3 font-semibold tracking-tight sm:grid-cols-2',
+		'active_variants' in figures
+			? 'lg:grid-cols-3 xl:grid-cols-5 xl:text-base 2xl:text-lg'
+			: 'min-[380px]:grid-cols-2 lg:grid-cols-4 xl:text-lg'
+	]}
+>
 	<Figure
+		icon={TagIcon}
 		label={m.product_price()}
 		detail={reseller ? [{ label: m.product_reseller_price(), value: resellerText }] : []}
 	>
@@ -45,64 +78,30 @@
 			value={figures.price}
 			unpriced={'unpriced_variants' in figures ? figures.unpriced_variants : 0}
 		/>
-		{#if 'active_variants' in figures && figures.price}
-			<span class="text-xs text-muted-foreground tabular-nums">
-				{m.product_price_including_vat()}
-				{publicPriceIncludingVat(figures.price)}
-			</span>
-		{/if}
+		{@render markers('price', m.product_price())}
 	</Figure>
-	{#if 'suggested_price' in figures}
-		<SuggestedPriceFigure suggestion={figures.suggested_price} />
+	{#if 'active_variants' in figures}
+		<Figure icon={StoreIcon} label={m.product_price_including_vat()}>
+			<span class="tabular-nums">{publicPriceIncludingVat(figures.price)}</span>
+			{#if display.vat_rate !== undefined}{@render markers(
+					'ttc',
+					m.product_price_including_vat()
+				)}{/if}
+		</Figure>
 	{/if}
-	<Figure label={m.figure_cost()}>
+	<Figure icon={HammerIcon} label={m.figure_cost()}>
 		<FigureValue
 			value={cost && 'total' in cost ? cost.total : cost}
 			incomplete={!figures.complete}
 		/>
+		{@render markers('cost', m.figure_cost())}
 	</Figure>
-	<Figure label={m.variant_margin_direct()} hint={marginTarget('direct')}>
+	<Figure icon={PercentIcon} label={m.variant_margin_direct()}>
 		<FigureValue value={figures.direct_margin} incomplete={!figures.complete} />
+		{@render markers('direct', m.variant_margin_direct())}
 	</Figure>
-	<Figure label={m.variant_margin_reseller()} hint={marginTarget('reseller')}>
+	<Figure icon={BadgePercentIcon} label={m.variant_margin_reseller()}>
 		<FigureValue value={figures.reseller_margin} incomplete={!figures.complete} />
+		{@render markers('reseller', m.variant_margin_reseller())}
 	</Figure>
 </div>
-
-{#if split}
-	{@const parts = [
-		{ label: m.figure_printing(), amount: split.printing, color: 'bg-chart-5' },
-		{ label: m.components_tab_materials(), amount: split.materials, color: 'bg-chart-2' },
-		{ label: m.product_labour_cost(), amount: split.labour, color: 'bg-chart-4' },
-		{ label: m.recipe_packaging(), amount: split.packaging, color: 'bg-chart-1' }
-	]}
-	<section aria-label={m.figure_cost_breakdown()} class="space-y-3 rounded-lg border p-3">
-		<h2 class="text-sm font-medium">{m.figure_cost_breakdown()}</h2>
-		{#if new Big(split.total).gt(0)}
-			<div aria-hidden="true" class="flex h-2 overflow-hidden rounded-full bg-muted">
-				{#each parts as part (part.label)}
-					<div
-						class={part.color}
-						style:width={`${new Big(part.amount).times(100).div(split.total).toFixed()}%`}
-					></div>
-				{/each}
-			</div>
-		{/if}
-		<dl class="grid grid-cols-2 gap-3 md:grid-cols-4">
-			{#each parts as part (part.label)}
-				<div class="min-w-0">
-					<dt class="flex items-center gap-1.5 text-xs text-muted-foreground">
-						<span aria-hidden="true" class={['size-2 shrink-0 rounded-sm', part.color]}></span>
-						{part.label}
-					</dt>
-					<dd class="text-sm font-medium break-words tabular-nums">
-						{exactly(exactEuro, part.amount)}
-					</dd>
-				</div>
-			{/each}
-		</dl>
-		{#if !figures.complete}
-			<p class="text-xs text-muted-foreground">{m.figure_cost_missing_recipe_lines()}</p>
-		{/if}
-	</section>
-{/if}

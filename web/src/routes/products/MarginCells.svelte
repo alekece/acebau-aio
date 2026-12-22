@@ -6,14 +6,14 @@
 		$props();
 </script>
 
-<Table.Cell class={list ? 'hidden text-right xl:table-cell' : 'text-right'}>
+<Table.Cell class="text-right">
 	<FigureValue
 		value={figures?.direct_margin}
 		incomplete={figures?.complete === false}
 		lowestOnly={list}
 	/>
 </Table.Cell>
-<Table.Cell class={list ? 'hidden text-right xl:table-cell' : 'text-right'}>
+<Table.Cell class="text-right">
 	<FigureValue
 		value={figures?.reseller_margin}
 		incomplete={figures?.complete === false}

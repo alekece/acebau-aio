@@ -18,6 +18,7 @@
 	import RowLink from '#lib/components/RowLink.svelte';
 	import Hint from '#lib/components/Hint.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
+	import ListControls from '#lib/components/ListControls.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
@@ -76,13 +77,16 @@
 			name: product.name ?? ''
 		});
 
+	const optional = $derived({ collection: m.product_collection(), category: m.product_category() });
 	const view = new TableView(() => products.items, {
 		name: (product) => nameOf(product),
 		version: (product) => product.current_version?.number ?? 0,
 		collection: (product) => collectionOf(product),
 		category: (product) => categoryOf(product),
 		variants: (product) => product.figures?.active_variants ?? 0,
-		price: (product) => priceKey(product.figures?.price?.lowest)
+		price: (product) => priceKey(product.figures?.price?.lowest),
+		direct: (product) => priceKey(product.figures?.direct_margin?.lowest?.rate),
+		reseller: (product) => priceKey(product.figures?.reseller_margin?.lowest?.rate)
 	});
 
 	// Products whose variants show under them.
@@ -202,7 +206,12 @@
 		confirming = true;
 	}
 
-	let searchInput = $state<ReturnType<typeof SearchInput>>();
+	let searchInput = $state<{ clear: () => void }>();
+
+	function clear() {
+		view.resetFilters();
+		searchInput?.clear();
+	}
 </script>
 
 <svelte:head>
@@ -214,30 +223,43 @@
 	<h1 class="text-sm font-medium">{m.products_title()}</h1>
 </header>
 
-<div class="flex flex-col gap-4 p-6">
-	<div class="flex flex-wrap items-center justify-end gap-2">
+<div class="flex flex-col gap-4 p-4 md:p-6">
+	<div class="flex flex-wrap items-center gap-2">
 		<SearchInput bind:value={view.search} bind:this={searchInput} />
-		<Button onclick={() => startDialog(blank(), false)}><PlusIcon />{m.product_add()}</Button>
+		<ListControls {view} columns={optional} filters={optional} />
+		<Button class="ml-auto" onclick={() => startDialog(blank(), false)}>
+			<PlusIcon />{m.product_add()}
+		</Button>
 	</div>
 
 	<div class="rounded-lg border">
-		<Table.Root>
+		<Table.Root class="[&_td]:px-2.5 [&_th]:px-2.5">
 			<Table.Header>
 				<Table.Row>
 					<Table.Head class="w-12"><span class="sr-only">{m.product_variants()}</span></Table.Head>
 					<SortableHead {view} column="name" label={m.product_name()} />
-					<SortableHead {view} column="version" label={m.piece_version()} class="w-28" />
+					<SortableHead {view} column="version" label={m.piece_version()} />
 					<SortableHead {view} column="collection" label={m.product_collection()} />
 					<SortableHead {view} column="category" label={m.product_category()} />
-					<SortableHead {view} column="variants" label={m.product_variants()} class="w-28" end />
-					<SortableHead {view} column="price" label={m.product_price()} class="w-40" end />
-					<Table.Head class="hidden text-right xl:table-cell" hint={marginTarget('direct')}>
-						{m.variant_margin_direct()}
+					<SortableHead {view} column="variants" label={m.product_variants()} end />
+					<SortableHead {view} column="price" label={m.product_price()} end />
+					<SortableHead
+						{view}
+						column="direct"
+						label={m.variant_margin_direct()}
+						hint={marginTarget('direct')}
+						end
+					/>
+					<SortableHead
+						{view}
+						column="reseller"
+						label={m.variant_margin_reseller()}
+						hint={marginTarget('reseller')}
+						end
+					/>
+					<Table.Head class="row-actions text-right lg:w-24">
+						<span class="max-lg:sr-only">{m.row_actions()}</span>
 					</Table.Head>
-					<Table.Head class="hidden text-right xl:table-cell" hint={marginTarget('reseller')}>
-						{m.variant_margin_reseller()}
-					</Table.Head>
-					<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
@@ -246,6 +268,7 @@
 					{@const open = expanded.has(product.id)}
 					<Table.Row
 						class="cursor-pointer"
+						data-state={open ? 'selected' : undefined}
 						onclick={(event: MouseEvent) => isRowClick(event) && openProduct(product)}
 					>
 						<Table.Cell>
@@ -260,7 +283,9 @@
 							{/if}
 						</Table.Cell>
 						<Table.Cell>
-							<span class="inline-flex items-center gap-1.5">
+							<span
+								class="inline-flex max-w-72 min-w-32 items-center gap-1.5 wrap-anywhere whitespace-normal"
+							>
 								<RowLink href={productPage(product)}>{nameOf(product)}</RowLink>
 								{#if product.figures?.complete === false}<Hint
 										problem
@@ -273,8 +298,14 @@
 								<Badge variant="secondary">v{product.current_version.number}</Badge>
 							{/if}
 						</Table.Cell>
-						<Table.Cell>{collectionOf(product)}</Table.Cell>
-						<Table.Cell>{categoryOf(product)}</Table.Cell>
+						{#if !view.hidden.has('collection')}
+							<Table.Cell>
+								{collectionOf(product)}
+							</Table.Cell>
+						{/if}
+						{#if !view.hidden.has('category')}
+							<Table.Cell>{categoryOf(product)}</Table.Cell>
+						{/if}
 						<Table.Cell class="text-right tabular-nums">
 							{product.figures?.active_variants ?? 0}
 						</Table.Cell>
@@ -286,7 +317,7 @@
 							/>
 						</Table.Cell>
 						<MarginCells figures={product.figures} list />
-						<Table.Cell>
+						<Table.Cell class="row-actions">
 							<RowMenu
 								onduplicate={() => startDuplicating(product)}
 								ondelete={() => confirmDeletion(product)}
@@ -300,12 +331,12 @@
 								(item) => item.product_variant_id === variant.id
 							)}
 							<Table.Row
-								class="cursor-pointer"
+								class="cursor-pointer bg-muted/30"
 								onclick={(event: MouseEvent) => isRowClick(event) && goto(page)}
 							>
 								<Table.Cell></Table.Cell>
-								<Table.Cell colspan={4}>
-									<span class="flex items-center gap-3">
+								<Table.Cell colspan={5 - view.hidden.size}>
+									<span class="flex flex-wrap items-center gap-3 wrap-anywhere whitespace-normal">
 										<Thumbnail src={photoOf(variant)} alt={variant.sku} class="size-7" />
 										<span class="font-mono text-xs">
 											<RowLink href={page}>{variant.sku}</RowLink>
@@ -315,7 +346,6 @@
 										</span>
 									</span>
 								</Table.Cell>
-								<Table.Cell></Table.Cell>
 								<Table.Cell class="text-right tabular-nums">
 									<FigureValue value={figures?.price} />
 								</Table.Cell>
@@ -326,15 +356,16 @@
 					{/if}
 				{:else}
 					<EmptyRow
-						columns={10}
+						columns={10 - view.hidden.size}
+						filtered={Boolean(Object.keys(view.filters).length)}
 						icon={PackageIcon}
 						label={m.product_none()}
-						onclear={products.items.length ? searchInput?.clear : undefined}
+						onclear={products.items.length ? clear : undefined}
 					/>
 				{/each}
 			</Table.Body>
 		</Table.Root>
-		<TablePagination {view} />
+		<TablePagination {view} list="products" />
 	</div>
 </div>
 

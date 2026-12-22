@@ -220,7 +220,7 @@ function section(page: Page, title: string) {
 async function addModel(page: Page, content: ReturnType<typeof file>) {
 	await importAndPick(
 		page,
-		section(page, 'Modèle 3D').getByRole('button', { name: 'Ajouter un fichier' }),
+		section(page, 'Modèle 3D').getByRole('button', { name: 'Ajouter un modèle' }),
 		content
 	);
 }
@@ -292,6 +292,36 @@ test('lists products with their current version and no price before adding varia
 	await expect(page.getByRole('heading', { name: 'Lampe Orbit Mono' })).toBeVisible();
 	await expect(page.getByRole('combobox', { name: 'Version' })).toHaveText('v2');
 	await expect(page.locator('#product-divider')).toBeVisible();
+});
+
+test('filters by hidden columns and resets filters independently of search', async ({
+	page,
+	api
+}) => {
+	await seedProducts(api, [
+		{ category: 'Lampe', collection: 'Orbit', name: 'Mono' },
+		{ category: 'Lampe', collection: 'Vela' },
+		{ category: 'Table', collection: 'Orbit', name: 'Sol' }
+	]);
+	await page.goto('/products');
+	await expect(rows(page)).toHaveCount(3);
+	await page.getByRole('button', { name: 'Colonnes' }).click();
+	const collection = page.getByRole('menuitemcheckbox', { name: 'Collection' });
+	await expect(collection).toBeChecked();
+	await collection.click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('columnheader', { name: 'Collection' })).toHaveCount(0);
+	await page.getByRole('searchbox').fill('Lampe');
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await page.getByRole('combobox', { name: 'Collection' }).click();
+	await page.getByRole('option', { name: 'Orbit' }).click();
+	await expect(rows(page)).toHaveCount(1);
+	await expect(rows(page).first()).toContainText('Mono');
+	await expect(page.getByText('1 produit', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: 'Réinitialiser' }).click();
+	await expect(rows(page)).toHaveCount(2);
+	await page.keyboard.press('Escape');
+	await expect(page.getByRole('searchbox')).toHaveValue('Lampe');
 });
 
 test('a blank variant price stays unset and zero is a price', async ({ page, api }) => {
@@ -386,6 +416,9 @@ test('an unfinished public price blocks saving until it is corrected or cleared'
 	await expect(ht).toHaveValue('100');
 	await ht.press('End');
 	await ht.press('e');
+	await expect(ht).toHaveValue('100');
+	await ht.press('ControlOrMeta+a');
+	await ht.press('-');
 	await ht.press('Tab');
 	await expect(page.getByText('Saisissez un nombre ou videz le champ du prix.')).toBeVisible();
 	await page.locator('#variant-weight').fill('123');
@@ -408,6 +441,9 @@ test('an unfinished public price blocks saving until it is corrected or cleared'
 	await draftPrice.fill('100');
 	await draftPrice.press('End');
 	await draftPrice.press('e');
+	await expect(draftPrice).toHaveValue('100');
+	await draftPrice.press('ControlOrMeta+a');
+	await draftPrice.press('-');
 	await draftPrice.press('Tab');
 	await expect(create).toBeDisabled();
 	await draftPrice.press('Backspace');
@@ -586,7 +622,7 @@ test('edits the labour time and environment of the current version, its labour c
 	const labourCost = page.locator('#product-labour-cost');
 
 	await page.goto('/products/1');
-	await expect(page.getByRole('heading', { name: 'Prix et fabrication' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Informations et fabrication' })).toBeVisible();
 	await expect(labourCost).toHaveText(/^10,00\s€$/);
 
 	await page.locator('#product-labour-time').fill('45');
@@ -978,7 +1014,10 @@ async function addOption(page: Page, attribute: string, values: string[]) {
 	await choose(page, '#option-new-source', attribute);
 	await expect(page.locator('#option-new-name')).toHaveValue(attribute);
 	await pickValues(page, '#option-new-values', values);
-	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	await page
+		.getByRole('dialog', { name: 'Nouvelle option' })
+		.getByRole('button', { name: 'Créer', exact: true })
+		.click();
 	await expect(page.locator('#option-new-name')).toHaveCount(0);
 }
 
@@ -1032,6 +1071,21 @@ test('picks options from shared attributes, creating attributes and values on th
 	await expect(page.locator('#option-0-name')).toHaveValue('Taille');
 	await expect(page.locator('#option-0-values')).toHaveText('M · L');
 	await expect(page.locator('#option-1-values')).toHaveText('Café · Blé · Lin');
+
+	// Opening a searchable picker near the bottom must not move the page to the portal's initial position.
+	await page.setViewportSize({ width: 1280, height: 640 });
+	for (const selector of ['#product-category', '#option-0-values']) {
+		const trigger = page.locator(selector);
+		await trigger.evaluate((node) => node.scrollIntoView({ block: 'center' }));
+		const position = await page.evaluate(() => scrollY);
+		expect(position).toBeGreaterThan(0);
+		await trigger.click();
+		await expect(page.locator('[data-slot=command-input]')).toBeFocused();
+		expect(await page.evaluate(() => scrollY)).toBe(position);
+		await page.keyboard.press('Escape');
+		await expect(trigger).toBeFocused();
+		await expect(page.locator('[data-slot=command-input]')).toHaveCount(0);
+	}
 
 	await page.goto('/products/2');
 	await expect(page.getByRole('heading', { name: 'Applique Nuvo' })).toBeVisible();
@@ -1097,7 +1151,7 @@ test('an option confirmed while the model links stays once the save ends', async
 		if (route.request().method() === 'PATCH') await linked;
 		await route.fallback();
 	});
-	await section(page, 'Modèle 3D').getByRole('button', { name: 'Ajouter un fichier' }).click();
+	await section(page, 'Modèle 3D').getByRole('button', { name: 'Ajouter un modèle' }).click();
 	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
 	await picker.getByRole('row', { name: /nuvo\.3mf/ }).click();
 	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
@@ -1480,15 +1534,11 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 				recipePath
 			)
 		).manufacturing_cost!;
-	const exactEuro = new Intl.NumberFormat('fr', {
-		style: 'currency',
-		currency: 'EUR',
-		maximumFractionDigits: 28
-	});
+	const euro = new Intl.NumberFormat('fr', { style: 'currency', currency: 'EUR' });
 	async function expectAmounts(split: components['schemas']['CostSplit']) {
 		await expect(breakdown.getByRole('definition')).toHaveText(
 			[split.printing, split.materials, split.labour, split.packaging].map((amount) =>
-				exactEuro.format(amount as Intl.StringNumericLiteral)
+				euro.format(amount as Intl.StringNumericLiteral)
 			)
 		);
 	}
@@ -1504,13 +1554,9 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	const reseller = block('Marge revendeur');
 	await expect(reseller).toContainText('≤ 39,9 %');
 	await expect(reseller.locator('span.text-warning')).toHaveText('≤ 39,9 %');
-	await expect(reseller.getByRole('button')).toHaveCount(1);
-	await expect(labelHint('Marge revendeur').locator('svg.lucide-info')).toBeVisible();
-	await labelHint('Marge revendeur').hover();
-	await expect(tooltip).toHaveText('Objectif : 45 %');
+	await expect(labelHint('Marge revendeur')).toHaveCount(0);
 	await expect(block('Marge directe').locator('.text-warning')).toHaveCount(0);
-	await labelHint('Marge directe').hover();
-	await expect(tooltip).toHaveText('Objectif : 70 %');
+	await expect(labelHint('Marge directe')).toHaveCount(0);
 	await block('Prix HT').getByRole('button').hover();
 	await expect(tooltip).toContainText('54,55 €');
 	await page.getByRole('cell').getByRole('button', { name: 'Coût', exact: true }).hover();
@@ -1522,8 +1568,12 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 
 	await page.getByRole('link', { name: 'Lampe Nuvo' }).click();
 	await expect(block('Prix HT')).toContainText('120,00 € – 157,50 €');
-	await expect(block('Prix HT')).toContainText('Prix public TTC 144,00 € – 189,00 €');
-	await expect(block('Coût de fabrication').getByRole('button')).toHaveCount(0);
+	await expect(block('Prix public TTC')).toContainText('144,00 € – 189,00 €');
+	const point = block('Coût de fabrication').getByRole('button', { name: /NUV-LAM-M-CA/ });
+	await point.hover();
+	await expect(tooltip).toContainText('NUV-LAM-M-CA');
+	await point.click();
+	await expect(variantRow(page, 'NUV-LAM-M-CA').getByRole('link')).toBeFocused();
 	const incomplete = variantRow(page, 'NUV-LAM-M-CA');
 	await expect(incomplete).toContainText('≥ 32,76 €');
 	await incompleteHint(
@@ -1540,7 +1590,7 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	).toHaveCount(0);
 	await page
 		.getByRole('columnheader', { name: /Marge directe/ })
-		.getByRole('button')
+		.getByRole('button', { name: "Plus d'informations" })
 		.hover();
 	await expect(tooltip).toHaveText('Objectif : 70 %');
 	await variantRow(page, 'NUV-LAM-L-LI').getByRole('link', { name: 'NUV-LAM-L-LI' }).click();
@@ -1563,11 +1613,11 @@ test('shows API figures, explains incomplete costs and warns only for flagged ma
 	);
 	await page
 		.getByRole('columnheader', { name: /Marge revendeur/ })
-		.getByRole('button')
+		.getByRole('button', { name: "Plus d'informations" })
 		.hover();
 	await expect(tooltip).toHaveText('Objectif : 45 %');
 	await page.setViewportSize({ width: 800, height: 800 });
-	await expect(page.getByRole('columnheader', { name: 'Marge directe' })).toHaveCount(0);
+	await expect(page.getByRole('columnheader', { name: 'Marge directe' })).toBeVisible();
 
 	await page.emulateMedia({ colorScheme: 'dark' });
 	await page.goto('/settings?tab=products');
@@ -1618,7 +1668,10 @@ test('a negative margin uses the error colour, but zero below target only warns'
 	const negative = page.getByText('-25 %', { exact: true });
 	await expect(negative).toHaveClass(/text-destructive/);
 	await expect(negative).not.toHaveClass(/text-warning/);
-	const zero = page.getByText('0 %', { exact: true });
+	const zero = page
+		.getByText('Marge directe', { exact: true })
+		.locator('../..')
+		.getByText('0 %', { exact: true });
 	await expect(zero).toHaveClass(/text-warning/);
 	await expect(zero).not.toHaveClass(/text-destructive/);
 });
@@ -1701,9 +1754,13 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 	await expect(rows(page).first()).toContainText('1 sans prix');
 	expect(second.photo_file_id).toBe(first.photo_file_id);
 
-	// L Café becomes L Lin: its SKU stays, and the one its values make is free.
+	// L Blé is taken, while L Lin is still available.
 	await page.goto('/products/1/versions/2/variants/1');
-	await pickValue(page, page.locator('main'), 'Couleur', 'Lin');
+	await page.getByRole('combobox', { name: 'Couleur' }).click();
+	const taken = page.getByRole('option', { name: /Blé/ });
+	await expect(taken).toContainText('Utilisé');
+	await expect(taken).toBeDisabled();
+	await page.getByRole('option', { name: 'Lin', exact: true }).click();
 	await expect(page.getByRole('button', { name: 'Régénérer le SKU' })).toBeVisible();
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-CA' })).toBeVisible();
 
@@ -1719,7 +1776,7 @@ test('adds a variant and a copy, keeping their SKUs while their values change', 
 		)
 		.toBe(cafe.id);
 	await page.reload();
-	await expect(page.getByRole('combobox', { name: 'Couleur' })).toHaveText('Café');
+	await expect(page.getByRole('combobox', { name: 'Couleur' })).toHaveText('Couleur · Café');
 	await expect(page.getByRole('heading', { name: 'NUV-LAM-L-BL' })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Régénérer le SKU' })).toHaveCount(0);
 
@@ -1801,7 +1858,7 @@ test('lists, searches, sorts and deletes the variants of the current version', a
 		'NUV-LAM-M-CA'
 	]);
 
-	await variantRow(page, 'NUV-LAM-L-LI').getByRole('cell').nth(2).click();
+	await variantRow(page, 'NUV-LAM-L-LI').getByRole('cell', { name: 'L · Lin' }).click();
 	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/3$/);
 });
 
@@ -1934,9 +1991,15 @@ test('applies a suggested HT price explicitly in the variant editor and starting
 	const label = 'Prix suggéré HT';
 	const use = 'Utiliser le prix conseillé';
 	const suggestion = (scope: Locator) => scope.getByText(label, { exact: true }).locator('../..');
-	const figure = suggestion(page.locator('main'));
+	const hint = page.getByRole('button', { name: use });
+	const figure = page.locator('[data-slot="tooltip-content"]:visible:not([data-state="closed"])');
+	async function showSuggestion() {
+		await page.mouse.move(0, 0);
+		await hint.hover();
+	}
+	await showSuggestion();
 	await expect(figure).toContainText('Certains coûts de la recette sont manquants.');
-	await expect(page.getByRole('button', { name: use })).toHaveCount(0);
+	await expect(hint).toBeDisabled();
 	expect((await variantsOf(api, 1, 2))[0].price).toBeNull();
 
 	const supplier = created(await api.POST('/api/suppliers', { body: { name: 'Filéo' } }));
@@ -1947,37 +2010,39 @@ test('applies a suggested HT price explicitly in the variant editor and starting
 		})
 	);
 	await page.reload();
-	await expect(figure).toHaveText(/^Prix suggéré HT\s*73,33\s€ HT\s*$/);
-	const hint = figure.getByRole('button', { name: "Plus d'informations" });
-	await hint.hover();
-	const tooltip = page.locator('[data-slot="tooltip-content"]:visible:not([data-state="closed"])');
-	await expect(tooltip).toHaveText('La marge directe cible détermine ce prix.');
+	await showSuggestion();
+	await expect(figure).toContainText('73,33 € HT');
+	await expect(figure).toContainText('La marge directe cible détermine ce prix.');
 	await page.mouse.move(0, 0);
 	await hint.focus();
 	await page.keyboard.press('Tab');
 	await page.keyboard.press('Shift+Tab');
 	await expect(hint).toBeFocused();
-	await expect(tooltip).toHaveText('La marge directe cible détermine ce prix.');
+	await expect(figure).toContainText('La marge directe cible détermine ce prix.');
 	const price = page.locator('#variant-price');
 	const priceIncludingVat = page.locator('#variant-price-including-vat');
 	await page.getByRole('button', { name: use }).click();
 	await expect(price).toHaveValue('73.33');
 	await expect(priceIncludingVat).toHaveText('88,00 €');
+	await showSuggestion();
 	await expect(figure).toContainText('0,00 €');
 	expect((await variantsOf(api, 1, 2))[0].price).toBe('73.33');
 
 	await price.fill('65.83');
 	await price.blur();
-	await expect(figure).toHaveText(/^Prix suggéré HT\s*73,33\s€ HT\s*−7,50\s€\s*$/);
+	await showSuggestion();
+	await expect(figure).toContainText(/^Prix suggéré HT\s*73,33\s€ HT\s*−7,50\s€/);
 
 	const quantity = page.locator('[id^="line-"][id$="-quantity"]');
 	await quantity.fill('2');
 	await quantity.blur();
-	await expect(figure).toHaveText(/^Prix suggéré HT\s*113,33\s€ HT\s*−47,50\s€\s*$/);
+	await showSuggestion();
+	await expect(figure).toContainText(/^Prix suggéré HT\s*113,33\s€ HT\s*−47,50\s€/);
 	expect((await variantsOf(api, 1, 2))[0].price).toBe('65.83');
 	await page.getByRole('button', { name: use }).click();
 	await expect(price).toHaveValue('113.33');
 	await expect(priceIncludingVat).toHaveText('136,00 €');
+	await showSuggestion();
 	await expect(figure).toContainText('0,00 €');
 	expect((await variantsOf(api, 1, 2))[0].price).toBe('113.33');
 
@@ -2101,6 +2166,8 @@ test('saves the recipe through the API, grouped, and edits and removes its lines
 	await page.locator('[id^="line-"][id$="-quantity"]').nth(1).fill('200');
 	await page.locator('[id^="line-"][id$="-quantity"]').nth(1).blur();
 	await page.locator('[id^="line-"][id$="-filament"]').click();
+	await page.getByPlaceholder('Rechercher…').fill('pla ard');
+	await expect(page.getByRole('option')).toHaveCount(1);
 	await page.getByRole('option', { name: 'Ardoise', exact: true }).click();
 	await expect
 		.poll(async () => recipeOf(api, 1))
@@ -2418,10 +2485,12 @@ test('keeps variants close to the summary and the options editor compact at ever
 	await checkWidths();
 	await add.focus();
 	await add.press('Enter');
-	await expect(options.getByRole('table')).toBeVisible();
+	const dialog = page.getByRole('dialog', { name: 'Nouvelle option' });
+	await expect(dialog).toBeVisible();
 	await choose(page, '#option-new-source', 'Couleur');
 	await pickValues(page, '#option-new-values', ['Café']);
-	await page.getByRole('button', { name: 'Valider la ligne' }).click();
+	await dialog.getByRole('button', { name: 'Créer', exact: true }).click();
+	await expect(options.getByRole('table')).toBeVisible();
 	await expect(page.locator('#option-0-name')).toHaveValue('Couleur');
 
 	await page.emulateMedia({ colorScheme: 'dark' });
