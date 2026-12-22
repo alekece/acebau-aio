@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
+	import ClipboardListIcon from '@lucide/svelte/icons/clipboard-list';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import LampIcon from '@lucide/svelte/icons/lamp';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
@@ -15,7 +16,8 @@
 		{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon },
 		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon },
 		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon },
-		{ href: resolve('/accounting'), label: m.accounting, icon: BookOpenIcon }
+		{ href: resolve('/accounting'), label: m.accounting, icon: BookOpenIcon },
+		{ href: resolve('/declarations'), label: m.declarations, icon: ClipboardListIcon }
 	];
 	const libraryAndSettings = [
 		{ href: resolve('/files'), label: m.nav_files, icon: FolderOpenIcon },
