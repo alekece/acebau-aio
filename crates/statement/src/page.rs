@@ -74,7 +74,11 @@ impl Page {
             .map(|(_, text)| text.as_str());
         let total = footer.next().and_then(|v| v.parse().ok()).ok_or(Unsupported)?;
 
-        if total < expected
+        if (expected > 1
+            && self
+                .lines()
+                .any(|(_, cells)| cells.iter().any(|(x, text)| *x == 353 && text == "IBAN")))
+            || total < expected
             || footer.next() != Some("sur")
             || footer.next().and_then(|v| v.parse().ok()) != Some(expected)
             || footer.next() != Some("Page")
@@ -88,19 +92,52 @@ impl Page {
         Ok(total)
     }
 
-    pub(crate) fn summary(&self, page: usize) -> Result<Statement, Error> {
-        let iban = self
-            .lines()
-            .flat_map(|(_, cells)| cells.windows(2))
-            .find_map(|pair| match pair {
-                [(353, label), (376, value)] if label == "IBAN" => Some(value.replace(' ', "")),
-                _ => None,
-            })
-            .ok_or(Unsupported)?;
+    fn iban(&self) -> Result<String, Error> {
+        let mut labels = self.lines().flat_map(|(_, cells)| {
+            cells
+                .iter()
+                .enumerate()
+                .filter(|(_, (x, text))| *x == 353 && text == "IBAN")
+                .map(move |(i, _)| (cells, i))
+        });
+        let (cells, index) = labels.next().ok_or(Unsupported)?;
 
-        if !(15..=34).contains(&iban.len()) || !iban.bytes().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit()) {
+        if labels.next().is_some() {
             return Err(Unsupported);
         }
+
+        let (_, value) = cells.get(index + 1).filter(|(x, _)| *x == 376).ok_or(Unsupported)?;
+        let iban = value.replace(' ', "");
+        let bytes = iban.as_bytes();
+
+        if bytes.len() != 27
+            || &bytes[..2] != b"FR"
+            || !bytes[2..14].iter().all(u8::is_ascii_digit)
+            || !bytes[14..25]
+                .iter()
+                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+            || !bytes[25..].iter().all(u8::is_ascii_digit)
+        {
+            return Err(Unsupported);
+        }
+
+        let remainder = bytes[4..].iter().chain(&bytes[..4]).fold(0u32, |remainder, &b| {
+            if b.is_ascii_digit() {
+                (remainder * 10 + u32::from(b - b'0')) % 97
+            } else {
+                (remainder * 100 + u32::from(b - b'A' + 10)) % 97
+            }
+        });
+
+        if remainder != 1 {
+            return Err(Unsupported);
+        }
+
+        Ok(iban)
+    }
+
+    pub(crate) fn summary(&self, page: usize) -> Result<Statement, Error> {
+        let iban = self.iban()?;
 
         let mut rows = self.lines().map(|(_, cells)| cells);
         rows.find(|cells| matches!(cells, [(40, label), ..] if label == "Résumé du solde"))
@@ -158,7 +195,13 @@ impl Page {
             .ok_or(Unsupported)?;
         let mut movements: Vec<Movement> = Vec::new();
 
-        for (_, cells) in rows.take_while(|(y, _)| *y > 120) {
+        for (y, cells) in rows {
+            if y <= 120 {
+                if cells.iter().any(|(x, _)| *x == 43) {
+                    return Err(Unsupported);
+                }
+                continue;
+            }
             let source = Source {
                 page,
                 row: movements.len() + 1,

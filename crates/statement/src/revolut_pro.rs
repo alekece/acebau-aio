@@ -7,7 +7,7 @@ use time::{Date, Month};
 use crate::{Error, Source, Statement};
 
 const SUMMARY: &str = "665 353 IBAN
-665 376 FR0000000000000000000000000
+665 376 FR7600000000000000000000000
 587 40 Résumé du solde
 529 43 Pro
 529 253 100,00€
@@ -120,7 +120,7 @@ fn separates_sections_and_identical_payments() {
     let statement = &sections[0];
     let movements = &statement.movements;
 
-    assert_eq!(statement.iban, "FR0000000000000000000000000");
+    assert_eq!(statement.iban, "FR7600000000000000000000000");
     assert_eq!(statement.currency, "EUR");
     assert_eq!(statement.opening, Decimal::from(100));
     assert_eq!(statement.closing, Decimal::new(8470, 2));
@@ -159,6 +159,17 @@ fn rejects_the_whole_document() {
         ("84,70€", "84,71€", Error::Totals { page: 1 }),
         ("20,30€", "20,20€", Error::Totals { page: 1 }),
         ("Relevé EUR", "Relevé USD", Error::Unsupported),
+        (
+            "FR7600000000000000000000000",
+            "FR0000000000000000000000000",
+            Error::Unsupported,
+        ),
+        (
+            "665 353 IBAN",
+            "665 353 IBAN\n650 353 IBAN\n650 376 FR7600000000000000000000000",
+            Error::Unsupported,
+        ),
+        ("30 526 1", "30 526 1\n100 43 Date", Error::Unsupported),
         ("2 févr.", "31 févr.", Error::Rejected(Source { page: 1, row: 1 })),
     ] {
         assert_eq!(
@@ -166,6 +177,17 @@ fn rejects_the_whole_document() {
             Err(error)
         );
     }
+
+    let duplicate_iban = second.replace(
+        "30 526 2",
+        "30 526 2\n650 353 IBAN\n650 376 FR7600000000000000000000000",
+    );
+    assert_eq!(
+        Statement::read_revolut_pro(&pdf(&[&first, &duplicate_iban])),
+        Err(Error::Unsupported)
+    );
+    let description = second.replace("400 125 Vente", "400 125 IBAN");
+    assert!(Statement::read_revolut_pro(&pdf(&[&first, &description])).is_ok());
 
     assert_eq!(
         Statement::read_revolut_pro(&pdf(&[&first, &second, &first])),
