@@ -1,30 +1,29 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import type { Autosave } from '#lib/autosave.svelte.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
-	import { m } from '#lib/paraglide/messages.js';
 	import type { UrlTab } from '#lib/url-tab.svelte.js';
 
 	let {
 		title,
 		href,
 		tab,
-		children
+		autosave,
+		saveError
 	}: {
 		title: string;
 		/** The page's address, made with resolve(). */
 		href: string;
 		tab: UrlTab<string>;
-		/** Shown after the trail, such as the save status. */
-		children?: Snippet;
+		autosave?: Autosave;
+		saveError?: string;
 	} = $props();
 </script>
 
 <!-- A page with tabs shows the open one in its trail, as a page further down would. -->
-<header class="flex h-12 items-center gap-2 border-b px-4">
+<PageHeader {autosave} {saveError}>
 	<h1 class="sr-only">{title} — {tab.label}</h1>
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
 	<Breadcrumb.Root>
 		<Breadcrumb.List>
 			<Breadcrumb.Item>
@@ -45,5 +44,4 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
-	{@render children?.()}
-</header>
+</PageHeader>

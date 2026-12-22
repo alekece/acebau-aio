@@ -9,8 +9,8 @@
 	let { autosave }: { autosave: Autosave } = $props();
 </script>
 
-<!-- An icon beside the title; its label is read out, and a failure is explained by the page under the title. -->
-<span class="inline-flex size-5 items-center justify-center" role="status">
+<!-- An icon beside the title; its label is read out, and the header shows the failure reason. -->
+<span class="inline-flex size-5 shrink-0 items-center justify-center" role="status">
 	{#if autosave.status === 'saving'}
 		<LoaderIcon
 			class="size-4 text-muted-foreground motion-safe:animate-spin"

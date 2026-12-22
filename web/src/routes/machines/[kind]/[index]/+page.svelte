@@ -18,13 +18,12 @@
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
-	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
@@ -408,8 +407,7 @@
 	<title>{title} · {m.app_name()}</title>
 </svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+<PageHeader {autosave}>
 	<Breadcrumb.Root>
 		<Breadcrumb.List>
 			<Breadcrumb.Item>
@@ -429,8 +427,7 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
-	<SaveStatus {autosave} />
-</header>
+</PageHeader>
 
 <div class="flex flex-col gap-6 p-4 sm:p-6">
 	<div class="flex flex-col gap-1">
@@ -444,11 +441,7 @@
 				/>
 			{/if}
 		</div>
-		{#if autosave.status === 'failed'}
-			<p class="text-sm text-destructive">
-				{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
-			</p>
-		{:else if loadError}
+		{#if loadError}
 			<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
 		{/if}
 	</div>

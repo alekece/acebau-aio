@@ -37,7 +37,6 @@
 	import RowEditActions from '#lib/components/RowEditActions.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
-	import SaveStatus from '#lib/components/SaveStatus.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import StateSelect from '#lib/components/StateSelect.svelte';
@@ -53,7 +52,7 @@
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
+	import PageHeader from '#lib/components/PageHeader.svelte';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { editableRow } from '#lib/editable-row.js';
 	import type { Deletion } from '#lib/deletion.js';
@@ -919,8 +918,7 @@
 	<title>{title} · {m.app_name()}</title>
 </svelte:head>
 
-<header class="flex h-12 items-center gap-2 border-b px-4">
-	<Sidebar.Trigger class="-ml-1" aria-label={m.nav_toggle()} />
+<PageHeader {autosave}>
 	<Breadcrumb.Root>
 		<Breadcrumb.List>
 			<Breadcrumb.Item>
@@ -932,8 +930,7 @@
 			</Breadcrumb.Item>
 		</Breadcrumb.List>
 	</Breadcrumb.Root>
-	<SaveStatus {autosave} />
-</header>
+</PageHeader>
 
 {#if loadError}
 	<div class="p-6">
@@ -954,11 +951,6 @@
 					ondelete={askVersionDeletion}
 				/>
 			</div>
-			{#if autosave.status === 'failed'}
-				<p class="text-sm text-destructive">
-					{autosave.error ? ApiError.message(autosave.error) : m.autosave_failed_hint()}
-				</p>
-			{/if}
 		</div>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. -->

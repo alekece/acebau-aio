@@ -69,8 +69,8 @@ Every screen follows the same rules, so what is learnt on one works on the other
   section, such as the variants or a recipe, folds away from the chevron before its title. A description or a note
   stays in the card of the fields it describes. An empty table shows an icon and a short label.
 - **Saving.** A field saves when it is left or, for a choice, when it is picked; there is no save button. An icon
-  in the header, after the breadcrumb, shows the save in progress, then done, or failed with the reason under the
-  title. A success shows nothing more; an error always says why.
+  in the header, after the breadcrumb, shows the save in progress, then done, or failed. A success shows nothing
+  more; an error always says why.
 - **Tables edited in place.** In a page, the rows of a table, such as a piece's profiles or a material's offers,
   are edited where they are. The table's last row adds one: it turns into the new row, whose first field takes the
   focus, and comes back under it. A new row stays apart, with its required fields marked, until it is confirmed or
