@@ -7760,7 +7760,7 @@
           {
             "name": "language",
             "in": "query",
-            "description": "Language of the file name and labels. Defaults to English. Recorded values keep their original wording.",
+            "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
             "required": false,
             "schema": {
               "type": "string",
@@ -7894,7 +7894,7 @@
           {
             "name": "language",
             "in": "query",
-            "description": "Language of the file name and labels. Defaults to English. Recorded values keep their original wording.",
+            "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
             "required": false,
             "schema": {
               "type": "string",
@@ -8475,7 +8475,7 @@
           {
             "name": "language",
             "in": "query",
-            "description": "Language of the file name and labels. Defaults to English. Recorded values keep their original wording.",
+            "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
             "required": false,
             "schema": {
               "type": "string",

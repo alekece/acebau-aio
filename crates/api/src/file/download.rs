@@ -5,7 +5,7 @@ use std::error::Error;
 use acebau_database::types::FileName;
 use axum::{
     body::{Body, to_bytes},
-    http::header,
+    http::{HeaderValue, header},
     response::{IntoResponse, Response},
 };
 use http_body_util::LengthLimitError;
@@ -23,29 +23,35 @@ pub struct Download {
 
 impl Download {
     pub async fn file(self, filename: &str, media_type: &str, content: Body) -> Result<Response, ErrorResponse> {
-        if let Binary = self.repr {
+        let mut response = if let Binary = self.repr {
             let disposition = format!("attachment; filename={filename}");
 
-            return Ok((
+            (
                 [
                     (header::CONTENT_TYPE, media_type),
                     (header::CONTENT_DISPOSITION, &disposition),
                 ],
                 content,
             )
-                .into_response());
-        }
+                .into_response()
+        } else {
+            let bytes = to_bytes(content, self.limit).await.map_err(|error| {
+                if error.source().is_some_and(|source| source.is::<LengthLimitError>()) {
+                    ErrorResponse::file_too_large()
+                } else {
+                    ErrorResponse::unavailable()
+                }
+            })?;
 
-        let bytes = to_bytes(content, self.limit).await.map_err(|error| {
-            if error.source().is_some_and(|source| source.is::<LengthLimitError>()) {
-                ErrorResponse::file_too_large()
-            } else {
-                ErrorResponse::unavailable()
-            }
-        })?;
+            let name = FileName::new(filename).map_err(|_| ErrorResponse::unavailable())?;
 
-        let name = FileName::new(filename).map_err(|_| ErrorResponse::unavailable())?;
+            Json(JsonFile::empty(name).with_bytes(&bytes)).into_response()
+        };
 
-        Ok(Json(JsonFile::empty(name).with_bytes(&bytes)).into_response())
+        response
+            .headers_mut()
+            .insert(header::VARY, HeaderValue::from_static("Accept, Accept-Language"));
+
+        Ok(response)
     }
 }

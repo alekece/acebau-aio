@@ -9384,7 +9384,10 @@ export interface operations {
 				/** @description First day of the deduction month, independent of payment dates. */
 				deduction_month?: string;
 				category?: components['schemas']['NonBlank'];
-				/** @description Language of the file name and labels. Defaults to English. Recorded values keep their original wording. */
+				/**
+				 * @description Overrides the preferred language for labels and file names. Defaults to English when no supported
+				 *     language is requested. Recorded values keep their original wording.
+				 */
 				language?: 'en' | 'fr';
 			};
 			header?: never;
@@ -9446,7 +9449,10 @@ export interface operations {
 				/** @description First day of the deduction month, independent of payment dates. */
 				deduction_month?: string;
 				category?: components['schemas']['NonBlank'];
-				/** @description Language of the file name and labels. Defaults to English. Recorded values keep their original wording. */
+				/**
+				 * @description Overrides the preferred language for labels and file names. Defaults to English when no supported
+				 *     language is requested. Recorded values keep their original wording.
+				 */
 				language?: 'en' | 'fr';
 			};
 			header?: never;
@@ -9811,7 +9817,10 @@ export interface operations {
 				nature?: components['schemas']['NonBlank'];
 				/** @description Literal text in the customer, reference, origin or nature, ignoring case. */
 				search?: components['schemas']['NonBlank'];
-				/** @description Language of the file name and labels. Defaults to English. Recorded values keep their original wording. */
+				/**
+				 * @description Overrides the preferred language for labels and file names. Defaults to English when no supported
+				 *     language is requested. Recorded values keep their original wording.
+				 */
 				language?: 'en' | 'fr';
 			};
 			header?: never;

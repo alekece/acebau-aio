@@ -18,11 +18,7 @@ use excel::Excel;
 use tokio::task::spawn_blocking;
 
 use self::BookError::{FormatLimit, Generation};
-use crate::{
-    export::{ExportLanguage, ExportSlot},
-    file::Download,
-    response::ErrorResponse,
-};
+use crate::{export::ExportSlot, file::Download, language::Language, response::ErrorResponse};
 
 pub type ExportFormat = Excel;
 
@@ -53,16 +49,16 @@ where
     Self::Id: Display,
 {
     type Totals;
-    fn title(language: ExportLanguage) -> &'static str;
-    fn filename(language: ExportLanguage) -> &'static str;
-    fn columns(language: ExportLanguage) -> Vec<&'static str>;
-    fn cells(&self, language: ExportLanguage) -> Vec<String>;
+    fn title(language: Language) -> &'static str;
+    fn filename(language: Language) -> &'static str;
+    fn columns(language: Language) -> Vec<&'static str>;
+    fn cells(&self, language: Language) -> Vec<String>;
     fn totals(totals: Self::Totals) -> Vec<String>;
 
     fn book(
         entries: Vec<BookEntry<Self>>,
         totals: Self::Totals,
-        language: ExportLanguage,
+        language: Language,
     ) -> Book<impl ExactSizeIterator<Item = Vec<String>>> {
         let mut headings = vec![
             "ID",
@@ -134,15 +130,15 @@ impl<Rows: ExactSizeIterator<Item = Vec<String>> + Send + 'static> Book<Rows> {
 impl Ledger for Receipt {
     type Totals = ReceiptTotals;
 
-    fn title(language: ExportLanguage) -> &'static str {
+    fn title(language: Language) -> &'static str {
         language.text("Receipts", "Recettes")
     }
 
-    fn filename(language: ExportLanguage) -> &'static str {
+    fn filename(language: Language) -> &'static str {
         language.text("receipts", "recettes")
     }
 
-    fn columns(language: ExportLanguage) -> Vec<&'static str> {
+    fn columns(language: Language) -> Vec<&'static str> {
         vec![
             language.text("Collection date", "Encaissement"),
             language.text("Issue date", "Émission"),
@@ -158,7 +154,7 @@ impl Ledger for Receipt {
         ]
     }
 
-    fn cells(&self, _language: ExportLanguage) -> Vec<String> {
+    fn cells(&self, _language: Language) -> Vec<String> {
         vec![
             self.collection_date.to_string(),
             self.issue_date.map(|d| d.to_string()).unwrap_or_default(),
@@ -182,15 +178,15 @@ impl Ledger for Receipt {
 impl Ledger for Purchase {
     type Totals = PurchaseTotals;
 
-    fn title(language: ExportLanguage) -> &'static str {
+    fn title(language: Language) -> &'static str {
         language.text("Purchases", "Dépenses")
     }
 
-    fn filename(language: ExportLanguage) -> &'static str {
+    fn filename(language: Language) -> &'static str {
         language.text("purchases", "depenses")
     }
 
-    fn columns(language: ExportLanguage) -> Vec<&'static str> {
+    fn columns(language: Language) -> Vec<&'static str> {
         vec![
             language.text("Payment date", "Règlement"),
             language.text("Issue date", "Émission"),
@@ -213,7 +209,7 @@ impl Ledger for Purchase {
         ]
     }
 
-    fn cells(&self, language: ExportLanguage) -> Vec<String> {
+    fn cells(&self, language: Language) -> Vec<String> {
         let payment = &self.payment;
 
         vec![

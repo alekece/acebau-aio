@@ -1,4 +1,4 @@
-//! Language and capacity for exports.
+//! Capacity shared by exports.
 
 use std::{num::NonZeroU16, sync::Arc};
 
@@ -6,29 +6,9 @@ use axum::{
     extract::{FromRef, FromRequestParts},
     http::request::Parts,
 };
-use serde::Deserialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use utoipa::{IntoParams, ToSchema};
 
 use crate::response::ErrorResponse;
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, ToSchema)]
-pub enum ExportLanguage {
-    #[default]
-    #[serde(rename = "en")]
-    English,
-    #[serde(rename = "fr")]
-    French,
-}
-
-#[derive(Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct ExportOptions {
-    /// Language of the file name and labels. Defaults to English. Recorded values keep their original wording.
-    #[serde(default)]
-    #[param(inline, required = false)]
-    pub language: ExportLanguage,
-}
 
 /// The capacity shared by all exports from one API.
 #[derive(Clone)]
@@ -37,15 +17,6 @@ pub struct ExportSlots(Arc<Semaphore>);
 /// A reservation for one export. Requests fail when all places are taken.
 pub struct ExportSlot {
     _permit: OwnedSemaphorePermit,
-}
-
-impl ExportLanguage {
-    pub fn text(self, english: &'static str, french: &'static str) -> &'static str {
-        match self {
-            Self::English => english,
-            Self::French => french,
-        }
-    }
 }
 
 impl ExportSlots {

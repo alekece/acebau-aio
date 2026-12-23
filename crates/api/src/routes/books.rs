@@ -10,9 +10,10 @@ use axum::{extract::State, response::Response};
 use crate::{
     book::{ExportFormat, Ledger},
     evidence::Evidence,
-    export::{ExportOptions, ExportSlot},
+    export::ExportSlot,
     file::{FileLibrary, FileRepr},
     json::JsonFile,
+    language::{Language, LanguageQuery},
     query::Query,
     response::ErrorResponse,
 };
@@ -20,7 +21,7 @@ use crate::{
 /// Downloads all matching collections with exact decimal amounts and totals.
 #[utoipa::path(
     get, path = "/api/receipts/export", tag = "receipts",
-    params(ReceiptFilter, ExportOptions),
+    params(ReceiptFilter, LanguageQuery),
     responses(
         (status = OK, description = "Excel receipts book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
@@ -32,7 +33,7 @@ pub async fn export_receipts(
     State(mut database): State<Database>,
     State(library): State<FileLibrary>,
     Query(filter): Query<ReceiptFilter>,
-    Query(ExportOptions { language }): Query<ExportOptions>,
+    language: Language,
     repr: FileRepr,
     slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
@@ -46,7 +47,7 @@ pub async fn export_receipts(
 /// Downloads all matching purchases with exact decimal amounts and totals.
 #[utoipa::path(
     get, path = "/api/purchases/export", tag = "purchases",
-    params(PurchaseFilter, ExportOptions),
+    params(PurchaseFilter, LanguageQuery),
     responses(
         (status = OK, description = "Excel purchases book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
@@ -58,7 +59,7 @@ pub async fn export_purchases(
     State(mut database): State<Database>,
     State(library): State<FileLibrary>,
     Query(filter): Query<PurchaseFilter>,
-    Query(ExportOptions { language }): Query<ExportOptions>,
+    language: Language,
     repr: FileRepr,
     slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
@@ -73,7 +74,7 @@ pub async fn export_purchases(
 /// A storage failure after a binary download begins interrupts the stream.
 #[utoipa::path(
     get, path = "/api/purchases/evidence", tag = "purchases",
-    params(PurchaseFilter, ExportOptions),
+    params(PurchaseFilter, LanguageQuery),
     responses(
         (status = OK, description = "ZIP of current proofs and manifest.json", content((String = "application/zip"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
@@ -85,7 +86,7 @@ pub async fn export_evidence(
     State(database): State<Database>,
     State(library): State<FileLibrary>,
     Query(filter): Query<PurchaseFilter>,
-    Query(ExportOptions { language }): Query<ExportOptions>,
+    language: Language,
     repr: FileRepr,
     slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
@@ -222,6 +223,32 @@ mod tests {
         let (status, _) = app.get("/api/purchases/evidence?language=unknown").await;
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn explicit_language_overrides_the_preferred_language(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for (path, languages, filename) in [
+            ("/api/purchases/evidence", "fr-CA, en;q=0.8", "justificatifs.zip"),
+            ("/api/purchases/evidence", "fr;q=0.2, en", "evidence.zip"),
+            ("/api/purchases/evidence", "de, fr;q=0", "evidence.zip"),
+            ("/api/purchases/evidence?language=en", "fr", "evidence.zip"),
+        ] {
+            let request = Request::get(path)
+                .header(header::ACCEPT_LANGUAGE, languages)
+                .body(Body::empty())
+                .unwrap();
+
+            let (status, headers, _) = app.send(request).await;
+
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                headers[header::CONTENT_DISPOSITION],
+                format!("attachment; filename={filename}")
+            );
+            assert!(headers[header::VARY].to_str().unwrap().contains("Accept-Language"));
+        }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
