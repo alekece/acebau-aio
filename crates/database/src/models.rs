@@ -44,8 +44,9 @@ pub use crate::models::{
     },
     business_settings::{ActivityCategory, BusinessSettings, BusinessSettingsPatch, FiscalCategory, VatLiability},
     declaration::{
-        Authority, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DeclarationStatus, DeclaredFigure,
-        Deduction, Filing, Settlement, SupportingLines,
+        ActivityTurnover, Authority, CategoryTurnover, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
+        DeclarationStatus, DeclaredFigure, Deduction, Filing, MissingSetting, PreparedDeclarations, Settlement,
+        SupportingLines,
     },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},

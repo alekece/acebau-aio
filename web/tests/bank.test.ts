@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { components } from '../src/lib/api/schema.js';
-import { created, upload } from './seed.js';
+import { created, setBusinessDates, upload } from './seed.js';
 import { expect, test } from './services.js';
 
 const statement = readFileSync(
@@ -232,7 +232,10 @@ test('opens the purchase, its current proof and the settled return from a confir
 			}
 		})
 	);
-	const returns = created(await api.POST('/api/declarations', { body: { period: '2029-12-01' } }));
+	await setBusinessDates(api);
+	const { declarations: returns } = created(
+		await api.POST('/api/declarations', { body: { period: '2020-12-01' } })
+	);
 	const id = returns.find((row) => row.authority === 'urssaf')!.id;
 	const params = { path: { id } };
 	created(
@@ -289,7 +292,7 @@ test('opens the purchase, its current proof and the settled return from a confir
 	await search.fill('Urssaf');
 	await page.getByRole('button', { name: settlement.description }).click();
 	await page.getByRole('link', { name: 'Voir la déclaration' }).click();
-	await expect(page.getByRole('heading', { name: 'Urssaf · décembre 2029' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'Urssaf · décembre 2020' })).toBeVisible();
 });
 
 test('distinguishes a pending or failed request from an empty bank', async ({ page }) => {

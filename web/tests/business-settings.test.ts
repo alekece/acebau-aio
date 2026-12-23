@@ -106,7 +106,12 @@ for (const viewport of [
 			for (const activity of ['Conception', 'Impression', 'Formation']) {
 				await addActivity(api, activity);
 			}
-			const returns = created(
+			created(
+				await api.PATCH('/api/settings/business', {
+					body: { business_start: '2024-01-03', vat_liability: { from: '2025-03-15' } }
+				})
+			);
+			const { declarations: returns } = created(
 				await api.POST('/api/declarations', { body: { period: '2025-03-01' } })
 			);
 			const urssaf = returns.find((row) => row.authority === 'urssaf')!;
@@ -122,6 +127,14 @@ for (const viewport of [
 				})
 			);
 			const filed = created(await api.GET('/api/declarations/{id}', { params }));
+			expect(filed.sources_changed).toBe(false);
+			expect(filed.filed).toEqual(filed.current);
+			expect(filed.filed?.urssaf).toMatchObject([{ category: null, net: '300' }]);
+			created(
+				await api.PATCH('/api/settings/business', {
+					body: { business_start: null, vat_liability: null }
+				})
+			);
 			const readSettings = async () => created(await api.GET('/api/settings/business'));
 
 			const businessTab = page.getByRole('tab', { name: 'Entreprise' });
@@ -254,7 +267,20 @@ for (const viewport of [
 			await capture('saved-settings');
 			expect(await readSettings()).toEqual(saved);
 			expect(created(await api.GET('/api/settings'))).toEqual(pricing);
-			expect(created(await api.GET('/api/declarations/{id}', { params }))).toEqual(filed);
+			const revised = created(await api.GET('/api/declarations/{id}', { params }));
+			expect(revised.declaration).toEqual(filed.declaration);
+			expect(revised.filed).toEqual(filed.filed);
+			expect(revised.current.receipts).toEqual(filed.current.receipts);
+			expect(revised.current.purchases).toEqual(filed.current.purchases);
+			expect(revised.sources_changed).toBe(true);
+			expect(revised.current.urssaf).toMatchObject([
+				{
+					category: 'bic_services',
+					net: '200',
+					activities: [{ activity: 'Conception' }, { activity: 'Impression' }]
+				},
+				{ category: null, net: '100', activities: [{ activity: 'Formation' }] }
+			]);
 		});
 	});
 }

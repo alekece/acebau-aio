@@ -75,7 +75,7 @@ pub async fn update_business_settings(
 #[cfg(test)]
 mod tests {
     use axum::http::StatusCode;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use sqlx::PgPool;
 
     use crate::testing::TestApp;
@@ -262,7 +262,7 @@ mod tests {
             app.create("/api/receipts", &receipt).await;
         }
 
-        let patch = json!({"activities":[
+        let patch = json!({"business_start":"2025-04-04","activities":[
             {"activity":"Printing","category":"bic_services"},
             {"activity":"Design","category":"bic_services"}
         ]});
@@ -283,7 +283,7 @@ mod tests {
             .json("POST", "/api/declarations", &json!({"period":"2025-04-01"}))
             .await;
 
-        let declaration = format!("/api/declarations/{}", returns[1]["id"]);
+        let declaration = format!("/api/declarations/{}", returns["declarations"][0]["id"]);
         let filing = json!({"filing_date":"2025-05-10","amount":"45","figures":[{"field":"Services","amount":"300"}]});
 
         app.create(&format!("{declaration}/filing"), &filing).await;
@@ -315,7 +315,22 @@ mod tests {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
         assert_eq!(error["code"], "invalid_input");
         assert_eq!(app.get(uri).await.1, changed);
-        assert_eq!(app.get(&declaration).await.1, filed);
+
+        let revised = app.get(&declaration).await.1;
+
+        assert_eq!(filed["sources_changed"], false);
+        assert_eq!(filed["filed"], filed["current"]);
+        assert_eq!(revised["declaration"], filed["declaration"]);
+        assert_eq!(revised["filed"], filed["filed"]);
+        assert_eq!(revised["current"]["receipts"], filed["current"]["receipts"]);
+        assert_eq!(revised["current"]["purchases"], filed["current"]["purchases"]);
+        assert_eq!(revised["sources_changed"], true);
+        assert_eq!(revised["filed"]["urssaf"][0]["category"], "bic_services");
+        assert_eq!(revised["filed"]["urssaf"][0]["net"], "300");
+        assert_eq!(revised["current"]["urssaf"][0]["category"], "bic_goods");
+        assert_eq!(revised["current"]["urssaf"][0]["net"], "200");
+        assert_eq!(revised["current"]["urssaf"][1]["category"], "bnc_services");
+        assert_eq!(revised["current"]["urssaf"][2]["category"], Value::Null);
         assert_eq!(app.get("/api/settings").await.1, pricing);
         assert_eq!(app.get(&variant).await.1["price"], "120");
     }

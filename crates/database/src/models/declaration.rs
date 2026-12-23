@@ -9,7 +9,10 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     handle::AsRepository,
-    models::{FileId, PaidPurchase, PurchaseId, Receipt},
+    models::{
+        ActivityCategory, BusinessSettings, FileId, FiscalCategory, PaidPurchase, PurchaseId, Receipt, ReceiptId,
+        VatLiability,
+    },
     types::NonBlank,
 };
 
@@ -49,12 +52,71 @@ pub enum DeclarationStatus {
     CreditReceived,
 }
 
-/// The first day of a month. Omit it for the current year and years with book entries.
+/// The first day of the current or an earlier month. Omit it for the current month.
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct DeclarationMonth {
     pub period: Option<Date>,
+}
+
+impl DeclarationMonth {
+    fn obligations(&self, current: Date, settings: &BusinessSettings) -> Result<MonthlyObligations, Error> {
+        let period = self.period.unwrap_or(current);
+
+        if period.day() != 1 || period.year() < 1 || period > current {
+            return Err(Error::InvalidValue(
+                "expected the first day of the current or a past month".into(),
+            ));
+        }
+
+        let started = |date: Date| (date.year(), date.month()) <= (period.year(), period.month());
+        let mut obligations = MonthlyObligations {
+            period,
+            authorities: Vec::new(),
+            missing_settings: Vec::new(),
+        };
+
+        match settings.business_start {
+            Some(start) if !started(start) => return Ok(obligations),
+            Some(_) => obligations.authorities.push(Authority::Urssaf),
+            None => obligations.missing_settings.push(MissingSetting::BusinessStart),
+        }
+
+        match settings.vat_liability {
+            Some(VatLiability::From(date)) if settings.business_start.is_some() && started(date) => {
+                obligations.authorities.push(Authority::Tva);
+            }
+            Some(_) => {}
+            None => obligations.missing_settings.push(MissingSetting::VatLiability),
+        }
+
+        Ok(obligations)
+    }
+}
+
+struct MonthlyObligations {
+    period: Date,
+    authorities: Vec<Authority>,
+    missing_settings: Vec<MissingSetting>,
+}
+
+/// An unknown business setting that can affect which returns are due.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum MissingSetting {
+    BusinessStart,
+    VatLiability,
+}
+
+/// Returns after preparation, including any retained from before a change of dates.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PreparedDeclarations {
+    pub declarations: Vec<DeclarationRecord>,
+    pub missing_settings: Vec<MissingSetting>,
 }
 
 /// A reported amount for a single official field.
@@ -133,6 +195,28 @@ pub struct Deduction {
     pub payment: PaidPurchase,
 }
 
+/// Exact turnover in euros excluding VAT collected for one activity, with its supporting receipts.
+#[derive(Debug, sqlx::Type)]
+#[sqlx(type_name = "activity_turnover")]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ActivityTurnover {
+    pub activity: NonBlank,
+    pub net: String,
+    pub receipt_ids: Vec<ReceiptId>,
+}
+
+/// Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct CategoryTurnover {
+    #[cfg_attr(feature = "utoipa", schema(required))]
+    pub category: Option<FiscalCategory>,
+    pub net: String,
+    pub activities: Vec<ActivityTurnover>,
+}
+
 /// Collections and deductions contributing to a return.
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -140,16 +224,25 @@ pub struct Deduction {
 pub struct SupportingLines {
     pub receipts: Vec<ReceiptRecord>,
     pub purchases: Vec<Deduction>,
+    /// Empty without collections. Absent for TVA and filings made before categories were recorded.
+    pub urssaf: Option<Vec<CategoryTurnover>>,
 }
 
-#[derive(Debug, FromRow, PartialEq, Eq)]
+#[derive(Debug, FromRow)]
 struct Entries {
     receipt_entries: Vec<i64>,
     purchase_entries: Vec<i64>,
+    activity_categories: Option<Vec<ActivityCategory>>,
 }
 
 impl Entries {
-    async fn lines(&self, connection: &mut impl Connection) -> Result<SupportingLines, Error> {
+    fn changed_since(&self, filed: &Self) -> bool {
+        self.receipt_entries != filed.receipt_entries
+            || self.purchase_entries != filed.purchase_entries
+            || (filed.activity_categories.is_some() && self.activity_categories != filed.activity_categories)
+    }
+
+    async fn lines(self, connection: &mut impl Connection) -> Result<SupportingLines, Error> {
         let receipts = sqlx::query_as("SELECT * FROM receipt_entries WHERE entry_id = ANY($1) ORDER BY id")
             .bind(&self.receipt_entries)
             .fetch_all(connection.executor())
@@ -160,7 +253,32 @@ impl Entries {
             .fetch_all(connection.executor())
             .await?;
 
-        Ok(SupportingLines { receipts, purchases })
+        let urssaf = match self.activity_categories {
+            Some(categories) => Some(
+                sqlx::query_as(
+                    "SELECT category, sum(net)::text AS net,
+                            array_agg(ROW(activity, net::text, receipt_ids)::activity_turnover ORDER BY activity) AS activities
+                     FROM (
+                         SELECT activity, sum(net) AS net, array_agg(id ORDER BY id) AS receipt_ids
+                         FROM receipt_entries WHERE entry_id = ANY($1)
+                         GROUP BY activity
+                     ) collections
+                     LEFT JOIN unnest($2::activity_categories[]) USING (activity)
+                     GROUP BY category ORDER BY category",
+                )
+                .bind(&self.receipt_entries)
+                .bind(categories)
+                .fetch_all(connection.executor())
+                .await?,
+            ),
+            None => None,
+        };
+
+        Ok(SupportingLines {
+            receipts,
+            purchases,
+            urssaf,
+        })
     }
 }
 
@@ -176,41 +294,36 @@ pub struct DeclarationDetail {
 }
 
 impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
-    /// Opens both returns without changing existing ones. Fails with [Error::InvalidValue]
-    /// unless the period starts on the first day of the month.
-    pub async fn prepare(mut self, month: DeclarationMonth) -> Result<Vec<DeclarationRecord>, Error> {
-        if month.period.is_some_and(|date| date.day() != 1 || date.year() < 1) {
-            return Err(Error::InvalidValue("expected the first day of the month".into()));
-        }
+    /// Prepares applicable returns without changing existing ones. Lists all returns when
+    /// the period is omitted, otherwise only that month's. Fails with [Error::InvalidValue]
+    /// unless the period is the first day of the current or an earlier month from year one.
+    pub async fn prepare(mut self, month: DeclarationMonth) -> Result<PreparedDeclarations, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
 
-        let mut transaction = self.begin().await?;
+        let current: Date = sqlx::query_scalar("SELECT date_trunc('month', current_date)::date")
+            .fetch_one(transaction.executor())
+            .await?;
+
+        let settings = transaction.singleton::<BusinessSettings>().fetch().await?;
+        let obligations = month.obligations(current, &settings)?;
 
         sqlx::query(
-            "WITH dates(day) AS (
-                SELECT current_date
-                UNION ALL SELECT unnest(ARRAY[collection_date, vat_date]) FROM receipts
-                UNION ALL SELECT unnest(ARRAY[payment_date, deduction_month]) FROM purchases
-            ), years AS (
-                SELECT DISTINCT date_trunc('year', day::timestamp) AS start
-                FROM dates WHERE $1::date IS NULL AND day BETWEEN date '0001-01-01' AND current_date
-            ), months AS (
-                SELECT generate_series(start, least(start + interval '11 months', current_date), interval '1 month') AS period
-                FROM years
-                UNION ALL SELECT $1 WHERE $1 IS NOT NULL
-            )
-            INSERT INTO monthly_returns (period, authority)
-            SELECT period, unnest(enum_range(NULL::authority)) FROM months ORDER BY 1, 2
-            ON CONFLICT DO NOTHING",
+            "INSERT INTO monthly_returns (period, authority)
+             SELECT $1, unnest($2::authority[]) ON CONFLICT (period, authority) DO NOTHING",
         )
-        .bind(month.period)
+        .bind(obligations.period)
+        .bind(obligations.authorities)
         .execute(transaction.executor())
         .await?;
 
-        let records = transaction.repository::<Declaration>().find(month.period).await?;
+        let declarations = transaction.repository::<Declaration>().find(month.period).await?;
 
         transaction.commit().await?;
 
-        Ok(records)
+        Ok(PreparedDeclarations {
+            declarations,
+            missing_settings: obligations.missing_settings,
+        })
     }
 
     /// Preserves the declared amounts and supporting lines. Fails with [Error::NotFound] for an
@@ -231,7 +344,8 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
 
         sqlx::query(
             "UPDATE monthly_returns r SET filing_date = $2, amount = $3, figures = $4,
-                     receipt_entries = s.receipt_entries, purchase_entries = s.purchase_entries
+                     receipt_entries = s.receipt_entries, purchase_entries = s.purchase_entries,
+                     activity_categories = s.activity_categories
                      FROM declaration_sources s WHERE r.id = $1 AND s.id = r.id",
         )
         .bind(id)
@@ -294,7 +408,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
                 .fetch_optional(transaction.executor())
                 .await?;
 
-        let sources_changed = filed.as_ref().is_some_and(|entries| entries != &current);
+        let sources_changed = filed.as_ref().is_some_and(|entries| current.changed_since(entries));
 
         let filed = match filed {
             Some(entries) => Some(entries.lines(&mut transaction).await?),
@@ -311,5 +425,40 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
             current,
             sources_changed,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use time::{Date, Month};
+
+    use super::{Authority, BusinessSettings, DeclarationMonth, MissingSetting, VatLiability};
+
+    #[test]
+    fn declarations_need_a_business_start_even_with_a_known_vat_date() {
+        let current = Date::from_calendar_date(2025, Month::January, 1).unwrap();
+        let month = DeclarationMonth { period: None };
+        let settings = BusinessSettings {
+            vat_liability: Some(VatLiability::From(current)),
+            ..Default::default()
+        };
+
+        let unknown = month.obligations(current, &settings).unwrap();
+
+        assert!(unknown.authorities.is_empty());
+        assert!(matches!(
+            unknown.missing_settings.as_slice(),
+            [MissingSetting::BusinessStart]
+        ));
+
+        let settings = BusinessSettings {
+            business_start: Some(Date::from_calendar_date(2025, Month::January, 31).unwrap()),
+            ..settings
+        };
+
+        let known = month.obligations(current, &settings).unwrap();
+
+        assert_eq!(known.authorities, [Authority::Urssaf, Authority::Tva]);
+        assert!(known.missing_settings.is_empty());
     }
 }

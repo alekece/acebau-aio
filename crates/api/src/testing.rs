@@ -24,6 +24,12 @@ pub struct TestApp {
 }
 
 impl TestApp {
+    pub async fn set_business_dates(&self, dates: Value) {
+        let (status, saved) = self.json("PATCH", "/api/settings/business", &dates).await;
+
+        assert_eq!(status, StatusCode::OK, "{saved}");
+    }
+
     /// The API over the database of `pool`.
     pub fn new(pool: PgPool) -> Self {
         Self::with_file_limit(pool, "1 KiB")

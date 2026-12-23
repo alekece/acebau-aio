@@ -136,7 +136,11 @@ export interface paths {
 		/** Lists prepared and filed returns, newest month first. */
 		get: operations['list_declarations'];
 		put?: never;
-		/** Opens both returns for a month. Omit the period to open this year through today and past years with book entries, including empty months. */
+		/**
+		 * Prepares applicable returns for one month, including months without activity.
+		 *     Omit the period to prepare the current month and list all retained returns.
+		 *     An explicit period lists only that month's returns.
+		 */
 		post: operations['prepare_declarations'];
 		delete?: never;
 		options?: never;
@@ -2008,6 +2012,12 @@ export interface components {
 			activity: components['schemas']['NonBlank'];
 			category: components['schemas']['FiscalCategory'] | null;
 		};
+		/** @description Exact turnover in euros excluding VAT collected for one activity, with its supporting receipts. */
+		ActivityTurnover: {
+			activity: components['schemas']['NonBlank'];
+			net: string;
+			receipt_ids: components['schemas']['ReceiptId'][];
+		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
 		/** @description One confirmed statement account and currency, including accounts with no movements. */
@@ -2125,6 +2135,12 @@ export interface components {
 			business_start?: string | null;
 			vat_liability?: components['schemas']['VatLiability'] | null;
 		};
+		/** @description Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review. */
+		CategoryTurnover: {
+			activities: components['schemas']['ActivityTurnover'][];
+			category: components['schemas']['FiscalCategory'] | null;
+			net: string;
+		};
 		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -2182,7 +2198,7 @@ export interface components {
 		 * @description One authority's return for one month.
 		 */
 		DeclarationId: number;
-		/** @description The first day of a month. Omit it for the current year and years with book entries. */
+		/** @description The first day of the current or an earlier month. Omit it for the current month. */
 		DeclarationMonth: {
 			/** Format: date */
 			period?: string | null;
@@ -2823,6 +2839,11 @@ export interface components {
 			| 'piece_without_profile'
 			| 'no_machine_can_print'
 			| 'too_large';
+		/**
+		 * @description An unknown business setting that can affect which returns are due.
+		 * @enum {string}
+		 */
+		MissingSetting: 'business_start' | 'vat_liability';
 		/** @description One change to the account balance, in the statement currency. */
 		Movement: {
 			/** @description Credits are positive and debits negative. */
@@ -3198,6 +3219,11 @@ export interface components {
 		 * @enum {string}
 		 */
 		PreferredPowerUnit: 'W' | 'kW';
+		/** @description Returns after preparation, including any retained from before a change of dates. */
+		PreparedDeclarations: {
+			declarations: components['schemas']['DeclarationRecord'][];
+			missing_settings: components['schemas']['MissingSetting'][];
+		};
 		Preview:
 			| (components['schemas']['StatementPreview'] & {
 					/** @enum {string} */
@@ -4161,6 +4187,8 @@ export interface components {
 		SupportingLines: {
 			purchases: components['schemas']['Deduction'][];
 			receipts: components['schemas']['ReceiptRecord'][];
+			/** @description Empty without collections. Absent for TVA and filings made before categories were recorded. */
+			urssaf?: components['schemas']['CategoryTurnover'][] | null;
 		};
 		/**
 		 * @description The CA3 deduction box for equipment (19) or other purchases (20).
@@ -4549,7 +4577,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Both returns for each open month */
+			/** @description All prepared and filed returns */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -4582,16 +4610,25 @@ export interface operations {
 			};
 		};
 		responses: {
-			/** @description New and existing returns */
+			/** @description Returns and any unknown settings affecting preparation */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['DeclarationRecord'][];
+					'application/json': components['schemas']['PreparedDeclarations'];
 				};
 			};
-			/** @description Invalid first day of the month */
+			/** @description A concurrent change prevented preparation */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Expected the first day of the current or a past month */
 			422: {
 				headers: {
 					[name: string]: unknown;
