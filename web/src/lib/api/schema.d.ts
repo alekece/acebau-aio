@@ -510,7 +510,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Previews an Indy invoice PDF without saving the file or recording an invoice or payment. */
+		/** Previews a supported invoice PDF without saving the file or recording an invoice or payment. */
 		post: operations['preview_invoice'];
 		delete?: never;
 		options?: never;
@@ -2393,6 +2393,17 @@ export interface components {
 			/** Format: date */
 			filing_date: string;
 		};
+		/** @description Merchandise VAT and shipping charges shown separately on the invoice. */
+		InvoiceBreakdown: {
+			/** @description Total including VAT repeated at the top of the invoice. */
+			header_total: string;
+			merchandise_vat: string;
+			merchandise_vat_rate: string;
+			shipping_net: string;
+			shipping_vat: string;
+			/** @description VAT rate on shipping, e.g. 0.2 for 20 %. */
+			shipping_vat_rate: string;
+		};
 		/** @description A reviewed sales invoice and its PDF, JPEG or PNG original. */
 		InvoiceConfirmation: {
 			file: components['schemas']['JsonFile'];
@@ -2450,7 +2461,7 @@ export interface components {
 		 * @description The application that issued the invoice.
 		 * @enum {string}
 		 */
-		InvoiceSource: 'Indy';
+		InvoiceSource: 'Indy' | 'Shopify';
 		/** @description An external invoice. Its lines must add up to its totals. */
 		IssuedInvoice: {
 			activity: components['schemas']['NonBlank'];
@@ -3152,6 +3163,7 @@ export interface components {
 		 *     Neither an issue date nor a due date indicates a collection.
 		 */
 		PrintedInvoice: {
+			breakdown?: components['schemas']['InvoiceBreakdown'] | null;
 			customer?: string | null;
 			/** @description Signed adjustment excluding VAT, when printed. */
 			discount?: string | null;
@@ -3160,12 +3172,17 @@ export interface components {
 			/** Format: date */
 			issued?: string | null;
 			lines: components['schemas']['PrintedInvoiceLine'][];
-			/** @description After the discount, excluding VAT. */
+			/** @description Invoice amount after discounts, including shipping and excluding VAT. */
 			net: string;
 			reference?: string | null;
 			source: components['schemas']['InvoiceSource'];
-			/** @description Sum before the invoice-level discount, excluding VAT. */
+			/** @description Merchandise after line discounts, before any invoice-level discount, excluding VAT. */
 			subtotal: string;
+			/**
+			 * Format: date
+			 * @description Date of supply, when stated separately.
+			 */
+			supplied?: string | null;
 			/** @description Total including VAT. */
 			total: string;
 			vat: string;
@@ -3173,6 +3190,8 @@ export interface components {
 		/** @description One printed line before any invoice-level discount, excluding VAT. */
 		PrintedInvoiceLine: {
 			description: string;
+			/** @description Signed adjustment to the printed line total, excluding VAT. */
+			discount?: string | null;
 			quantity: string;
 			total: string;
 			unit_price: string;

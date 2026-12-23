@@ -2458,7 +2458,7 @@
         "tags": [
           "invoices"
         ],
-        "summary": "Previews an Indy invoice PDF without saving the file or recording an invoice or payment.",
+        "summary": "Previews a supported invoice PDF without saving the file or recording an invoice or payment.",
         "operationId": "preview_invoice",
         "requestBody": {
           "content": {
@@ -12108,6 +12108,40 @@
           }
         }
       },
+      "InvoiceBreakdown": {
+        "type": "object",
+        "description": "Merchandise VAT and shipping charges shown separately on the invoice.",
+        "required": [
+          "header_total",
+          "merchandise_vat",
+          "merchandise_vat_rate",
+          "shipping_net",
+          "shipping_vat",
+          "shipping_vat_rate"
+        ],
+        "properties": {
+          "header_total": {
+            "type": "string",
+            "description": "Total including VAT repeated at the top of the invoice."
+          },
+          "merchandise_vat": {
+            "type": "string"
+          },
+          "merchandise_vat_rate": {
+            "type": "string"
+          },
+          "shipping_net": {
+            "type": "string"
+          },
+          "shipping_vat": {
+            "type": "string"
+          },
+          "shipping_vat_rate": {
+            "type": "string",
+            "description": "VAT rate on shipping, e.g. 0.2 for 20 %."
+          }
+        }
+      },
       "InvoiceConfirmation": {
         "type": "object",
         "description": "A reviewed sales invoice and its PDF, JPEG or PNG original.",
@@ -12300,7 +12334,8 @@
         "type": "string",
         "description": "The application that issued the invoice.",
         "enum": [
-          "Indy"
+          "Indy",
+          "Shopify"
         ]
       },
       "IssuedInvoice": {
@@ -14334,6 +14369,17 @@
           "total"
         ],
         "properties": {
+          "breakdown": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceBreakdown",
+                "description": "Printed amounts when shipping is listed separately."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "customer": {
             "type": [
               "string",
@@ -14369,7 +14415,7 @@
           },
           "net": {
             "type": "string",
-            "description": "After the discount, excluding VAT."
+            "description": "Invoice amount after discounts, including shipping and excluding VAT."
           },
           "reference": {
             "type": [
@@ -14382,7 +14428,15 @@
           },
           "subtotal": {
             "type": "string",
-            "description": "Sum before the invoice-level discount, excluding VAT."
+            "description": "Merchandise after line discounts, before any invoice-level discount, excluding VAT."
+          },
+          "supplied": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Date of supply, when stated separately."
           },
           "total": {
             "type": "string",
@@ -14406,6 +14460,13 @@
         "properties": {
           "description": {
             "type": "string"
+          },
+          "discount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed adjustment to the printed line total, excluding VAT."
           },
           "quantity": {
             "type": "string"
