@@ -14,6 +14,7 @@
 	--success: oklch(0.6 0.13 155);
 	--success-foreground: oklch(0.985 0 0);
 	--warning: oklch(0.72 0.15 75);
+	--info: oklch(0.43 0.08 240);
 	--destructive-foreground: oklch(0.985 0 0);
 
 	/* The veil behind dialogs. */
@@ -33,6 +34,7 @@
 	--success: oklch(0.72 0.14 155);
 	--success-foreground: oklch(0.18 0 0);
 	--warning: oklch(0.8 0.14 80);
+	--info: oklch(0.76 0.09 240);
 	--destructive-foreground: oklch(0.985 0 0);
 	--overlay: oklch(0 0 0 / 40%);
 	--model: oklch(0.78 0.02 60);
@@ -133,6 +135,7 @@
 	--color-swatch-ink-dark: var(--swatch-ink-dark);
 	--color-swatch-ink-light: var(--swatch-ink-light);
 	--color-warning: var(--warning);
+	--color-info: var(--info);
 	--color-accent-foreground: var(--accent-foreground);
 	--color-accent: var(--accent);
 	--color-muted-foreground: var(--muted-foreground);

@@ -68,6 +68,12 @@
 	}
 </script>
 
+{#snippet statusBadge(status: (typeof statuses)[keyof typeof statuses])}
+	<Badge variant={status.variant} class="rounded-md border-none text-xs font-normal">
+		{status.label()}
+	</Badge>
+{/snippet}
+
 <svelte:head><title>{m.bank()} · {m.app_name()}</title></svelte:head>
 <PageHeader><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
 <div class="flex min-w-0 flex-col gap-6 p-4 md:p-6 md:pt-12">
@@ -168,12 +174,7 @@
 										{row.match.label || '—'}
 									</Table.Cell>
 									<Table.Cell class="max-xl:hidden">
-										<Badge
-											variant={status.variant}
-											class="rounded-md border-none text-xs font-normal"
-										>
-											{status.label()}
-										</Badge>
+										{@render statusBadge(status)}
 									</Table.Cell>
 									<Table.Cell
 										class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums"
@@ -181,7 +182,7 @@
 										{amount(row)}
 										<div class="mt-1 text-xs font-normal xl:hidden">
 											{row.match.label}
-											<div>{status.label()}</div>
+											<div class="mt-1">{@render statusBadge(status)}</div>
 										</div>
 									</Table.Cell>
 									<Table.Cell class="max-xl:hidden"></Table.Cell>

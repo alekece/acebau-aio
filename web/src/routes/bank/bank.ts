@@ -25,7 +25,7 @@ export function amount(row: Movement) {
 }
 
 export const statuses = {
-	unclassified: { label: m.bank_unclassified, variant: 'secondary' },
+	unclassified: { label: m.bank_unclassified, variant: 'info' },
 	classified: { label: m.bank_classified, variant: 'success' },
 	ignored: { label: m.bank_ignored, variant: 'muted' }
 } as const;
