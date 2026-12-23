@@ -7,7 +7,8 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { fields, keys, money, valueOfReceipt, type Receipt, type RecordRow } from './receipts.js';
+	import { money } from './book.js';
+	import { fields, keys, valueOfReceipt, type Receipt, type RecordRow } from './receipts.js';
 	import Original from './Original.svelte';
 
 	let {
