@@ -9,8 +9,8 @@ use std::{collections::HashMap, convert::Infallible};
 use acebau_database::{
     Connection, Database, Error, Record,
     models::{
-        File, FileField, FileId, FilePatch, FileType, FinancialDocument, NewProductVersion, ProductVariant,
-        ProductVariantFilter, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
+        File, FileField, FileId, FilePatch, FileType, FinancialDocument, Invoice, IssuedInvoice, NewProductVersion,
+        ProductVariant, ProductVariantFilter, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
     },
     types::FileName,
     views::FileListing,
@@ -235,6 +235,28 @@ impl FileLibrary {
             }
             None => transaction.repository::<File>().insert(&new).await?,
         };
+
+        self.storage.keep(file.content, &key).await?;
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Retains a reviewed invoice and its original together. Fails if either is invalid or already recorded,
+    /// or if the original cannot be saved.
+    pub async fn confirm_invoice(
+        &mut self,
+        invoice: &IssuedInvoice,
+        file: ReceivedFile,
+    ) -> Result<Record<Invoice>, ErrorResponse> {
+        let key = StorageKey::generate();
+        let metadata = file.metadata(&key, None);
+        let mut transaction = self.database.begin().await?;
+
+        let record = transaction
+            .repository::<Invoice>()
+            .confirm(invoice, metadata, file.content.header())
+            .await?;
 
         self.storage.keep(file.content, &key).await?;
         transaction.commit().await?;

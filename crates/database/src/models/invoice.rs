@@ -7,7 +7,7 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     handle::AsRepository,
-    models::{FileId, Receipt, ReceiptId},
+    models::{DocumentPurpose, File, FileId, FinancialDocument, Receipt, ReceiptId},
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -128,11 +128,78 @@ impl<C: Connection> Handle<'_, C, Invoice, AsRepository> {
     /// Records an issued invoice. Fails with [Error::InvalidValue] for a duplicate reference at its source,
     /// inconsistent totals or a due date before issue.
     pub async fn register(mut self, issued: &IssuedInvoice) -> Result<Record<Invoice>, Error> {
-        issued.validate()?;
+        let mut transaction = self.begin().await?;
+        let id = transaction.repository::<Invoice>().insert_issued(issued).await?;
+        let record = transaction.repository::<Invoice>().fetch_by_id(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Records a reviewed invoice with its original, without recording a collection.
+    /// Fails with [Error::InvalidValue] for an invalid invoice or document, a duplicate source and
+    /// reference, content already retained as a sales invoice (including earlier versions), or when
+    /// the latest originals cannot be checked for duplicates.
+    pub async fn confirm(
+        mut self,
+        issued: &IssuedInvoice,
+        file: File,
+        header: &[u8],
+    ) -> Result<Record<Invoice>, Error> {
+        let hash = file
+            .content_hash
+            .as_deref()
+            .ok_or_else(|| Error::InvalidValue("missing invoice digest".into()))?;
 
         let mut transaction = self.begin().await?;
 
-        let id = sqlx::query_scalar(
+        if transaction.isolation_level() != IsolationLevel::ReadCommitted {
+            return Err(Error::InvalidValue(
+                "invoice confirmation requires read committed".into(),
+            ));
+        }
+
+        // Wait for a concurrent confirmation of these bytes before reading the committed history.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(encode($1, 'hex'), 0))")
+            .bind(hash)
+            .execute(transaction.executor())
+            .await?;
+
+        let duplicate: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT FROM financial_documents JOIN files ON files.id = file_id
+             WHERE purpose = 'sales_invoice' AND content_hash = $1)",
+        )
+        .bind(hash)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        if duplicate {
+            return Err(Error::InvalidValue("duplicate invoice original".into()));
+        }
+
+        let id = transaction.repository::<Invoice>().insert_issued(issued).await?;
+        let document = FinancialDocument {
+            purpose: DocumentPurpose::SalesInvoice,
+            record_id: id.0,
+        };
+
+        transaction
+            .repository::<File>()
+            .insert_document(document, file, header)
+            .await?;
+
+        let record = transaction.repository::<Invoice>().fetch_by_id(id).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    async fn insert_issued(mut self, issued: &IssuedInvoice) -> Result<InvoiceId, Error> {
+        issued.validate()?;
+
+        sqlx::query_scalar(
             "INSERT INTO issued_invoices
             (source, reference, customer, activity, issue_date, due_date, lines, net, vat, gross)
             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) ON CONFLICT DO NOTHING RETURNING id",
@@ -147,15 +214,9 @@ impl<C: Connection> Handle<'_, C, Invoice, AsRepository> {
         .bind(issued.net)
         .bind(issued.vat)
         .bind(issued.gross)
-        .fetch_optional(transaction.executor())
+        .fetch_optional(self.executor())
         .await?
-        .ok_or_else(|| Error::InvalidValue("duplicate invoice".into()))?;
-
-        let record = transaction.repository::<Invoice>().fetch_by_id(id).await?;
-
-        transaction.commit().await?;
-
-        Ok(record)
+        .ok_or_else(|| Error::InvalidValue("duplicate invoice".into()))
     }
 
     pub(super) async fn checked(self, id: InvoiceId) -> Result<Record<Invoice>, Error> {
