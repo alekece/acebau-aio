@@ -7,7 +7,8 @@
 //! rows must sort before the two survivors. Choose values whose natural order differs from insertion order.
 //!
 //! Call `assert_expanded_repository_contract` for every expanded representation, `assert_view_contract`
-//! for every view, `assert_singleton_contract` for every singleton, `assert_deletion_impact_contract` for every
+//! for every view, `assert_summary_contract` for every view with a summary,
+//! `assert_singleton_contract` for every singleton, `assert_deletion_impact_contract` for every
 //! repository that lists its deletion impact, and `assert_replacement_contract` for every repository that implements
 //! `replace`. To audit omissions, compare these calls against
 //! `rg '^impl.*(Repository|View|Singleton)<|fn (deletion_impact|replace)\b' crates/database/src/{models,views}`.
@@ -20,7 +21,7 @@ use time::OffsetDateTime;
 use crate::{
     Connection, Database, DeletionImpact, Effect, Entity, Error, Executor, Expandable, Expanded, Identity,
     IsolationLevel, Item, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError,
-    Repository, Singleton, Transaction, Validated, View,
+    Repository, Singleton, SummarizedView, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
         NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferential, NewReferentialEntry, Offer,
@@ -300,6 +301,37 @@ pub(crate) async fn assert_view_contract<T: Eq + Debug, F: Clone>(
 
     assert_eq!(transaction.view::<T>().fetch_all().await.unwrap(), all);
     assert_eq!(transaction.view::<T>().find(filter).await.unwrap(), filtered);
+}
+
+pub(crate) async fn assert_summary_contract<T: Eq + Debug, F: Clone, S: Eq + Debug>(
+    database: &mut Database,
+    filter: F,
+    expected_rows: &[T],
+    expected: S,
+) where
+    Database: SummarizedView<T, Filter = F, Summary = S>,
+    for<'a> Transaction<'a>: SummarizedView<T, Filter = F, Summary = S>,
+{
+    let rows = database.view::<T>().find(filter.clone()).await.unwrap();
+    let selection = database.view::<T>().find_with_summary(filter.clone()).await.unwrap();
+
+    assert_eq!(rows, expected_rows);
+    assert_eq!(selection.rows, rows);
+    assert_eq!(selection.summary, expected);
+
+    let mut snapshot = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+    let nested = snapshot.view::<T>().find_with_summary(filter.clone()).await.unwrap();
+
+    assert_eq!(nested, selection);
+
+    snapshot.commit().await.unwrap();
+
+    let mut transaction = database.begin().await.unwrap();
+
+    assert!(matches!(
+        transaction.view::<T>().find_with_summary(filter).await,
+        Err(Error::IsolationLevel { .. })
+    ));
 }
 
 pub(crate) async fn assert_singleton_contract<T: Default + Debug + Eq, P>(

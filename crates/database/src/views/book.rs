@@ -3,8 +3,7 @@ use sqlx::FromRow;
 use time::Date;
 
 use crate::{
-    Connection, Error, Handle, Identity, IsolationLevel, Record, View,
-    handle::AsView,
+    Connection, Error, Identity, Record, SummarizedView, View,
     models::{Purchase, PurchaseFilter, PurchaseTotals, Receipt, ReceiptFilter, ReceiptTotals},
     types::NonBlank,
 };
@@ -30,20 +29,13 @@ impl<C: Connection> View<BookEntry<Receipt>> for C {
     }
 }
 
-impl<C: Connection> Handle<'_, C, BookEntry<Receipt>, AsView> {
-    /// The complete selection with invoice references, issue dates, corrections and exact totals.
-    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
-    pub async fn with_totals(
-        mut self,
-        filter: ReceiptFilter,
-    ) -> Result<(Vec<BookEntry<Receipt>>, ReceiptTotals), Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-        let (_, totals) = filter.summary(&mut transaction).await?;
-        let entries = transaction.view::<BookEntry<Receipt>>().find(filter).await?;
+impl<C: Connection> SummarizedView<BookEntry<Receipt>> for C {
+    type Summary = ReceiptTotals;
 
-        transaction.commit().await?;
+    async fn summarize(&mut self, filter: &Self::Filter) -> Result<Self::Summary, Error> {
+        let (_, totals) = filter.summary(self).await?;
 
-        Ok((entries, totals))
+        Ok(totals)
     }
 }
 
@@ -55,20 +47,13 @@ impl<C: Connection> View<BookEntry<Purchase>> for C {
     }
 }
 
-impl<C: Connection> Handle<'_, C, BookEntry<Purchase>, AsView> {
-    /// The complete selection with its invoice and correction references and exact totals.
-    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
-    pub async fn with_totals(
-        mut self,
-        filter: PurchaseFilter,
-    ) -> Result<(Vec<BookEntry<Purchase>>, PurchaseTotals), Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-        let (_, totals) = filter.summary(&mut transaction).await?;
-        let entries = transaction.view::<BookEntry<Purchase>>().find(filter).await?;
+impl<C: Connection> SummarizedView<BookEntry<Purchase>> for C {
+    type Summary = PurchaseTotals;
 
-        transaction.commit().await?;
+    async fn summarize(&mut self, filter: &Self::Filter) -> Result<Self::Summary, Error> {
+        let (_, totals) = filter.summary(self).await?;
 
-        Ok((entries, totals))
+        Ok(totals)
     }
 }
 
@@ -81,7 +66,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_view_contract, name},
+        testing::{assert_summary_contract, assert_view_contract, name},
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -90,6 +75,7 @@ mod tests {
             "INSERT INTO receipt_entries
              (collection_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross)
              VALUES ('2026-03-01', 'Alice', 'R1', 'Shop', 'Sale', 'Print', 'Card', 10, 2, 12),
+                    ('2026-02-28', 'Chris', 'R3', 'Shop', 'Sale', 'Print', 'Card', 10.05, 2.01, 12.06),
                     ('2026-03-02', 'Bob', 'R2', 'Shop', 'Sale', 'Design', 'Card', 20, 4, 24)
              RETURNING *, reference AS invoice_reference",
         )
@@ -107,10 +93,32 @@ mod tests {
 
         assert_view_contract(&mut database, &entries, filter.clone(), &entries[1..]).await;
 
-        let (selected, totals) = database.view::<BookEntry<Receipt>>().with_totals(filter).await.unwrap();
+        assert_summary_contract(
+            &mut database,
+            filter,
+            &entries[1..],
+            ReceiptTotals {
+                net: "20.05".into(),
+                vat: "4.01".into(),
+                gross: "24.06".into(),
+            },
+        )
+        .await;
 
-        assert_eq!(selected, entries[1..]);
-        assert_eq!(totals.gross, "12");
+        assert_summary_contract::<BookEntry<Receipt>, _, _>(
+            &mut database,
+            ReceiptFilter {
+                from: Some(Date::MAX),
+                ..Default::default()
+            },
+            &[],
+            ReceiptTotals {
+                net: "0".into(),
+                vat: "0".into(),
+                gross: "0".into(),
+            },
+        )
+        .await;
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -120,6 +128,7 @@ mod tests {
              (supplier, reference, issue_date, payment_date, activity, category, payment_method,
               net, vat, other_taxes, gross, professional_share, vat_status, retained_vat)
              VALUES ('Paper', 'P1', '2026-03-01', '2026-03-01', 'Print', 'Paper', 'Card', 10, 2, 0, 12, 1, 'pending', 0),
+                    ('Pen', 'P3', '2026-03-01', '2026-03-03', NULL, 'Pen', 'Card', 10, 2, 0, 12, 1, 'pending', 0),
                     ('Ink', 'P2', '2026-03-01', '2026-03-02', NULL, 'Ink', 'Card', 20, 4, 0, 24, 1, 'pending', 0)
              RETURNING *, reference AS invoice_reference, ARRAY[]::bigint[] AS evidence_ids",
         )
@@ -135,15 +144,37 @@ mod tests {
             ..Default::default()
         };
 
-        assert_view_contract(&mut database, &entries, filter.clone(), &entries[..1]).await;
+        assert_view_contract(&mut database, &entries, filter.clone(), &entries[..2]).await;
 
-        let (selected, totals) = database
-            .view::<BookEntry<Purchase>>()
-            .with_totals(filter)
-            .await
-            .unwrap();
+        assert_summary_contract(
+            &mut database,
+            filter,
+            &entries[..2],
+            PurchaseTotals {
+                net: "30".into(),
+                vat: "6".into(),
+                gross: "36".into(),
+                other_taxes: "0".into(),
+                retained_vat: "0".into(),
+            },
+        )
+        .await;
 
-        assert_eq!(selected, entries[..1]);
-        assert_eq!(totals.gross, "24");
+        assert_summary_contract::<BookEntry<Purchase>, _, _>(
+            &mut database,
+            PurchaseFilter {
+                from: Some(Date::MAX),
+                ..Default::default()
+            },
+            &[],
+            PurchaseTotals {
+                net: "0".into(),
+                vat: "0".into(),
+                gross: "0".into(),
+                other_taxes: "0".into(),
+                retained_vat: "0".into(),
+            },
+        )
+        .await;
     }
 }

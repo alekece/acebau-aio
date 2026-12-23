@@ -5,7 +5,7 @@ mod xlsx;
 use std::fmt::Display;
 
 use acebau_database::{
-    Identity,
+    Identity, Selection,
     models::{
         Purchase, PurchaseTotals, Receipt, ReceiptTotals,
         VatBox::{Equipment, Other},
@@ -84,8 +84,7 @@ impl Ledger {
     /// The matching entries in their original order, followed by their totals.
     pub fn book<E: Identity>(
         self,
-        entries: Vec<BookEntry<E>>,
-        totals: <Self as BookLayout<E>>::Totals,
+        selection: Selection<BookEntry<E>, <Self as BookLayout<E>>::Totals>,
     ) -> Book<impl ExactSizeIterator<Item = Vec<String>>>
     where
         Self: BookLayout<E>,
@@ -93,7 +92,7 @@ impl Ledger {
     {
         let name = self.title();
         let filename = self.filename();
-        let amounts = self.totals(totals);
+        let amounts = self.totals(selection.summary);
 
         let mut headings = vec![
             "ID",
@@ -105,7 +104,7 @@ impl Ledger {
 
         headings.extend(self.columns());
 
-        let rows = entries.into_iter().map(move |entry| {
+        let rows = selection.rows.into_iter().map(move |entry| {
             let metadata = [
                 entry.record.id.to_string(),
                 entry.entry_id.to_string(),

@@ -250,7 +250,7 @@ impl PurchaseFilter {
 }
 
 /// Exact decimal amounts in euros across the whole selection, zero when empty.
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PurchaseTotals {
