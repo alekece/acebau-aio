@@ -1,13 +1,20 @@
 <script lang="ts">
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { categories, type Classify, type Transaction } from './bank.js';
+	import { categories, canPurchase, type Classify, type Transaction } from './bank.js';
 
-	let { row, save, disabled }: { row: Transaction; save: Classify; disabled: boolean } = $props();
+	let {
+		row,
+		create,
+		save,
+		disabled
+	}: { row: Transaction; create: (row: Transaction) => void; save: Classify; disabled: boolean } =
+		$props();
 	const ignored = $derived(row.match.status === 'ignored');
 	const personal = $derived(row.amount.startsWith('-') ? 'owner_withdrawal' : 'owner_contribution');
 	function choose(value: string) {
-		if (value === 'unclassified') save(row, value);
+		if (value === 'purchase') create(row);
+		else if (value === 'unclassified') save(row, value);
 		else if (value === 'reserve_transfer' || value === personal) save(row, { category: value });
 		else save(row, row.choices[Number(value)].link);
 	}
@@ -35,6 +42,11 @@
 		{#if row.classification === 'unclassified'}
 			<Select.Item value="reserve_transfer" label={categories.reserve_transfer()} />
 			<Select.Item value={personal} label={categories[personal]()} />
+		{/if}
+		{#if canPurchase(row)}
+			<Select.Item value="purchase" label={m.bank_purchase_create()}>
+				+ {m.bank_purchase_create()}
+			</Select.Item>
 		{/if}
 	</Select.Content>
 </Select.Root>

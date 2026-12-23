@@ -12,6 +12,8 @@
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import type { Movement } from '../bank/bank.js';
+	import { money } from './book.js';
 	import PurchaseDetail from './PurchaseDetail.svelte';
 	import {
 		amounts,
@@ -25,20 +27,28 @@
 
 	let {
 		row,
+		debit,
 		onsaved,
 		onclose
-	}: { row?: PurchaseRow; onsaved: (row: PurchaseRow) => void; onclose: () => void } = $props();
+	}: {
+		row?: PurchaseRow;
+		debit?: Movement;
+		onsaved: (row: PurchaseRow) => void;
+		onclose: () => void;
+	} = $props();
 
 	let uploading = $state(false);
 	const initial = untrack(() => row?.payment);
+	const source = untrack(() => debit);
+	const target = $derived(debit && money(debit.amount.slice(1)));
 	let values = $state<Purchase>(
 		initial
 			? { ...initial }
 			: {
-					supplier: '',
+					supplier: source?.description.replace(/\s+/g, ' ') ?? '',
 					reference: '',
 					issue_date: '',
-					payment_date: '',
+					payment_date: source?.booked_on ?? '',
 					payment_method: '',
 					activity: '',
 					category: '',
@@ -87,10 +97,20 @@
 							body: { purchase, reason }
 						})
 					)
-				: await ApiError.unwrap(api.POST('/api/purchases', { body: purchase }));
+				: debit
+					? await ApiError.unwrap(
+							api.POST('/api/bank-movements/{movement_id}/purchase', {
+								params: { path: { movement_id: debit.id } },
+								body: purchase
+							})
+						)
+					: await ApiError.unwrap(api.POST('/api/purchases', { body: purchase }));
 			onsaved(result);
 		} catch (e) {
-			error = ApiError.message(e);
+			error =
+				target && e instanceof ApiError && e.code === 'invalid_input'
+					? m.bank_purchase_invalid({ amount: target })
+					: ApiError.message(e);
 			saving = false;
 		}
 	}
@@ -110,7 +130,7 @@
 		</InputGroup.Root>
 	</Field.Field>
 {/snippet}
-{#if row}
+{#if row || debit}
 	{@render form()}
 {:else}
 	<Dialog.Root
@@ -129,6 +149,13 @@
 {/if}
 {#snippet form()}
 	<form onsubmit={save} class="grid min-w-0 gap-4">
+		{#if debit}
+			<div class="flex flex-wrap items-center justify-between gap-2">
+				<h1 class="text-xl font-semibold">{m.purchase_add()}</h1>
+				{@render actions()}
+			</div>
+			{@render failure()}
+		{/if}
 		<div class="grid min-w-0 gap-6 md:grid-cols-2">
 			<div class="grid min-w-0 content-start gap-4">
 				<h2 class="font-semibold">{m.section_information()}</h2>
@@ -159,6 +186,11 @@
 				</div>
 				<h2 class="mt-3 font-semibold">{m.purchase_amounts()}</h2>
 				<div class="grid min-w-0 gap-3 rounded-lg border p-4 sm:grid-cols-2">
+					{#if target}
+						<p class="col-span-full flex flex-wrap justify-between gap-2">
+							{m.bank_debit_target()} <strong>{target}</strong>
+						</p>
+					{/if}
 					{#each amounts as key (key)}{@render amount(key)}{/each}
 				</div>
 			</div>
@@ -240,14 +272,22 @@
 				{/if}
 			</div>
 		</div>
-		{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-		<div class="flex flex-wrap justify-end gap-2">
-			<Button variant="outline" type="button" disabled={saving || uploading} onclick={onclose}>
-				{m.cancel()}
-			</Button>
-			<Button type="submit" disabled={saving || uploading}>
-				{row ? m.purchase_correct() : m.save()}
-			</Button>
-		</div>
+		{#if !debit}
+			{@render failure()}
+			{@render actions()}
+		{/if}
 	</form>
 {/snippet}
+
+{#snippet actions()}
+	<div class="flex flex-wrap justify-end gap-2">
+		<Button variant="outline" type="button" disabled={saving || uploading} onclick={onclose}>
+			{m.cancel()}
+		</Button>
+		<Button type="submit" disabled={saving || uploading}>
+			{row ? m.purchase_correct() : m.save()}
+		</Button>
+	</div>
+{/snippet}
+
+{#snippet failure()}{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}{/snippet}
