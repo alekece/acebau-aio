@@ -1,0 +1,154 @@
+import { created } from './seed.js';
+import { expect, test } from './services.js';
+
+for (const viewport of [
+	{ width: 1440, height: 900 },
+	{ width: 390, height: 844 }
+]) {
+	test.describe(`business settings at ${viewport.width} × ${viewport.height}`, () => {
+		test.use({ viewport, locale: 'fr-FR' });
+
+		test('saves business dates and fiscal categories without changing pricing or a filing', async ({
+			api,
+			page
+		}, testInfo) => {
+			const capture = async (name: string) => {
+				if (process.env.PLAYWRIGHT_EVIDENCE) {
+					await page.screenshot({
+						path: testInfo.outputPath(`${name}.png`),
+						animations: 'disabled'
+					});
+				}
+			};
+
+			const pricing = created(await api.PATCH('/api/settings', { body: { vat_rate: '0.17' } }));
+			for (const activity of ['Conception', 'Impression', 'Formation']) {
+				created(
+					await api.POST('/api/receipts', {
+						body: {
+							collection_date: '2025-03-19',
+							customer: 'Lodge',
+							origin: 'Boutique',
+							activity,
+							nature: 'Commande',
+							payment_method: 'Carte',
+							net: '100',
+							vat: '20',
+							gross: '120'
+						}
+					})
+				);
+			}
+			const returns = created(
+				await api.POST('/api/declarations', { body: { period: '2025-03-01' } })
+			);
+			const urssaf = returns.find((row) => row.authority === 'urssaf')!;
+			const params = { path: { id: urssaf.id } };
+			created(
+				await api.POST('/api/declarations/{id}/filing', {
+					params,
+					body: {
+						filing_date: '2025-04-15',
+						amount: '45',
+						figures: [{ field: 'Services', amount: '300' }]
+					}
+				})
+			);
+			const filed = created(await api.GET('/api/declarations/{id}', { params }));
+			const readSettings = async () => created(await api.GET('/api/settings/business'));
+
+			const businessTab = page.getByRole('tab', { name: 'Entreprise' });
+			const creation = page.getByLabel('Date de création', { exact: true });
+			const vatStart = page.getByLabel('Début d’assujettissement à la TVA', { exact: true });
+			const exempt = page.getByRole('checkbox', { name: 'Non-assujettissement à la TVA confirmé' });
+			const category = (activity: string) => page.getByRole('combobox', { name: activity });
+			const bicServices = 'Prestations de services (BIC)';
+
+			await page.goto('/settings');
+			const referentials = page.getByRole('tab', { name: 'Référentiels', selected: true });
+			await expect(referentials).toBeVisible();
+			await referentials.press('End');
+			await expect(businessTab).toBeFocused();
+			await expect(businessTab).toHaveAttribute('aria-selected', 'true');
+			await expect(businessTab).toBeInViewport();
+			await expect(creation).toHaveAccessibleDescription('Date inconnue');
+			await expect(vatStart).toHaveAccessibleDescription('Date inconnue');
+			await expect(exempt).not.toBeChecked();
+			await capture('unknown-dates');
+
+			await creation.fill('2024-01-03');
+			await creation.press('Tab');
+			await exempt.press('Space');
+			await expect.poll(async () => (await readSettings()).vat_liability).toBe('exempt');
+			await page.reload();
+			await expect(creation).toHaveValue('2024-01-03');
+			await expect(businessTab).toBeInViewport({ ratio: 1 });
+			await expect(vatStart).toBeDisabled();
+			await expect(exempt).toBeChecked();
+			await capture('confirmed-exemption');
+
+			await exempt.press('Space');
+			await expect(vatStart).toBeEnabled();
+			await vatStart.fill('2025-03-15');
+			await vatStart.press('Tab');
+			const chooseServices = async (activity: string) => {
+				await category(activity).click();
+				await page
+					.locator('[role="listbox"][data-state="open"]')
+					.getByRole('option', { name: bicServices, exact: true })
+					.click();
+			};
+			await chooseServices('Conception');
+			await chooseServices('Impression');
+			await chooseServices('Impression');
+			await category('Conception').press('Enter');
+			await category('Conception').press('Escape');
+			await expect(category('Conception')).toHaveText(bicServices);
+			const saved = {
+				business_start: '2024-01-03',
+				vat_liability: { from: '2025-03-15' },
+				activities: [
+					{ activity: 'Conception', category: 'bic_services' },
+					{ activity: 'Formation', category: null },
+					{ activity: 'Impression', category: 'bic_services' }
+				]
+			};
+			await expect.poll(readSettings).toEqual(saved);
+
+			const invoices = page.getByRole('link', { name: 'Factures', exact: true });
+			if (viewport.width === 390)
+				await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
+			await invoices.click();
+			await expect(page).toHaveURL(/\/invoices$/);
+			await page.goBack();
+			await expect(businessTab).toHaveAttribute('aria-selected', 'true');
+			await expect(businessTab).toBeInViewport({ ratio: 1 });
+			await expect(vatStart).toHaveValue('2025-03-15');
+			await expect(category('Conception')).toHaveText(bicServices);
+			await expect(category('Formation')).toHaveText('Non attribuée');
+			await expect(category('Impression')).toHaveText(bicServices);
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+
+			const rejected = page.waitForResponse(
+				(response) =>
+					response.url().endsWith('/api/settings/business') &&
+					response.request().method() === 'PATCH'
+			);
+			await vatStart.fill('10000-03-15');
+			await vatStart.press('Tab');
+			const response = await rejected;
+			expect(await response.json()).toMatchObject({ code: 'invalid_input' });
+			await expect(page.getByRole('alert')).toContainText('Une valeur est manquante ou invalide');
+			await capture('rejected-date');
+			await page.reload();
+			await expect(vatStart).toHaveValue('2025-03-15');
+			await expect(category('Conception')).toHaveText(bicServices);
+			await expect(category('Formation')).toHaveText('Non attribuée');
+			await expect(category('Impression')).toHaveText(bicServices);
+			await capture('saved-settings');
+			expect(await readSettings()).toEqual(saved);
+			expect(created(await api.GET('/api/settings'))).toEqual(pricing);
+			expect(created(await api.GET('/api/declarations/{id}', { params }))).toEqual(filed);
+		});
+	});
+}
