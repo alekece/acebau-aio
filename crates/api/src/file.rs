@@ -1,6 +1,8 @@
 //! Files, such as the 3MF models of printed pieces: their metadata in the database and their content in the
 //! storage.
 
+mod download;
+
 use std::{collections::HashMap, convert::Infallible};
 
 use acebau_database::{
@@ -20,9 +22,10 @@ use axum::{
     http::{HeaderValue, header, request::Parts},
     response::{IntoResponse, Response},
 };
+pub use download::Download;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use time::OffsetDateTime;
-use tokio::io::AsyncReadExt;
+use tokio::{fs::File as FsFile, io::AsyncReadExt};
 use tokio_util::io::ReaderStream;
 use utoipa::{
     PartialSchema, ToSchema,
@@ -103,13 +106,29 @@ pub enum FileRepr {
 /// A file's content, downloaded with its name.
 pub struct FileContent {
     name: FileName,
-    content: tokio::fs::File,
+    content: FsFile,
 }
 
 /// A named file to download in the requested representation.
 pub enum FileResponse {
     Binary(FileContent),
     Json(JsonFile),
+}
+
+pub(crate) trait StorageExt {
+    /// The file's content, absent when missing. Fails if the file cannot be opened
+    /// or its storage key is invalid.
+    async fn content(&self, file: &File) -> Result<Option<FsFile>, ErrorResponse>;
+}
+
+impl StorageExt for Storage {
+    async fn content(&self, file: &File) -> Result<Option<FsFile>, ErrorResponse> {
+        match self.read(&file.storage_key.parse()?).await {
+            Ok(content) => Ok(Some(content)),
+            Err(StorageError::NotFound(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
 }
 
 impl FileLibrary {
@@ -146,6 +165,23 @@ impl FileLibrary {
     /// The largest file accepted by the API.
     pub fn max_file_size(&self) -> DataSize {
         self.max_file_size
+    }
+
+    /// The largest whole number of bytes accepted for one file.
+    pub fn file_limit(&self) -> usize {
+        self.max_file_size
+            .canonicalize()
+            .ok()
+            .and_then(|size| usize::try_from(size.value().trunc()).ok())
+            .unwrap_or(usize::MAX)
+    }
+
+    /// Prepares a download in the requested representation.
+    pub fn download(&self, repr: FileRepr) -> Download {
+        Download {
+            repr,
+            limit: self.file_limit(),
+        }
     }
 
     /// Saves a new library file, optionally retaining it as a financial original.
@@ -193,7 +229,7 @@ impl FileLibrary {
         let mut transaction = self.database.begin().await?;
         let file = transaction.repository::<File>().lock(id).await?;
 
-        if Self::content(&self.storage, &file).await?.is_none() {
+        if self.storage.content(&file).await?.is_none() {
             return Err(ErrorResponse::not_found());
         }
 
@@ -222,14 +258,6 @@ impl FileLibrary {
         transaction.commit().await?;
 
         Ok(())
-    }
-
-    async fn content(storage: &Storage, file: &File) -> Result<Option<tokio::fs::File>, ErrorResponse> {
-        match storage.read(&file.storage_key.parse()?).await {
-            Ok(content) => Ok(Some(content)),
-            Err(StorageError::NotFound(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
     }
 
     /// Checks that a newly selected file has content compatible with its field.
@@ -293,7 +321,7 @@ impl FileLibrary {
 
     /// An inherited or selected reference is valid only while its content is available.
     async fn require_content(&self, file: &File) -> Result<(), ErrorResponse> {
-        if Self::content(&self.storage, file).await?.is_none() {
+        if self.storage.content(file).await?.is_none() {
             return Err(ErrorResponse::unknown_reference());
         }
 
@@ -307,7 +335,7 @@ impl FileLibrary {
         let mut hashes = HashMap::<Vec<u8>, usize>::new();
 
         for mut listing in listings {
-            let content = Self::content(&self.storage, &listing.file).await?;
+            let content = self.storage.content(&listing.file).await?;
             let missing_content = content.is_none();
             let mut duplicate = false;
 
@@ -351,16 +379,23 @@ impl FileLibrary {
     /// The file `id`. Fails with not found when it does not exist.
     pub async fn get(&mut self, id: FileId) -> Result<FileDetail, ErrorResponse> {
         let file = self.database.repository::<File>().fetch_by_id(id).await?;
-        let missing_content = Self::content(&self.storage, &file).await?.is_none();
+        let missing_content = self.storage.content(&file).await?.is_none();
 
         Ok(FileDetail { file, missing_content })
     }
 
+    /// Where the library keeps its file contents.
+    pub fn into_storage(self) -> Storage {
+        self.storage
+    }
+
     /// The file `id` with its content. Fails with not found when the file does not exist.
-    pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, tokio::fs::File), ErrorResponse> {
+    pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, FsFile), ErrorResponse> {
         let file = self.database.repository::<File>().fetch_by_id(id).await?;
 
-        let content = Self::content(&self.storage, &file)
+        let content = self
+            .storage
+            .content(&file)
             .await?
             .ok_or_else(ErrorResponse::not_found)?;
 
@@ -480,7 +515,7 @@ impl FileResponse {
     /// Prepares the file for download. For JSON, fails if the file exceeds the size limit or cannot be read.
     pub async fn from_file(
         name: FileName,
-        content: tokio::fs::File,
+        content: FsFile,
         repr: FileRepr,
         max_file_size: DataSize,
     ) -> Result<Self, ErrorResponse> {

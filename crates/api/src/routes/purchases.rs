@@ -148,11 +148,16 @@ pub async fn upload_evidence(
 
 #[cfg(test)]
 mod tests {
+    use std::{
+        fs::{read, read_dir, remove_dir_all, remove_file},
+        io::Read,
+    };
+
     use axum::{
         body::Body,
         http::{Request, StatusCode},
     };
-    use serde_json::{Value, json};
+    use serde_json::{Value, from_reader, json};
     use sqlx::PgPool;
 
     use crate::testing::TestApp;
@@ -166,6 +171,45 @@ mod tests {
             "vat_status":"retained", "retained_vat":"5", "vat_box":"20", "original_month":"2025-12-01",
             "deduction_month":"2026-04-01","catch_up_reason":"Late evidence"
         })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn missing_current_proof_does_not_restore_an_old_one_or_hide_a_storage_outage(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let created = app.create("/api/purchases", &purchase()).await;
+        let path = format!("/api/purchases/{}/evidence", created["id"]);
+
+        for content in [b"%PDF-1.7 old", b"%PDF-1.7 new"] {
+            assert_eq!(
+                app.upload("POST", &path, "proof.pdf", content).await.0,
+                StatusCode::CREATED
+            );
+        }
+
+        for entry in read_dir(app.storage_dir()).unwrap() {
+            let file = entry.unwrap().path();
+
+            if read(&file).unwrap() == b"%PDF-1.7 new" {
+                remove_file(file).unwrap();
+            }
+        }
+
+        let mut archive = app.archive("/api/purchases/evidence", "application/zip").await;
+        let manifest: Value = from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+
+        assert_eq!(archive.len(), 1);
+        assert_eq!(
+            manifest,
+            json!({"missing":1, "purchases":[{"purchase_id":created["id"], "reference":"F-7", "file":null}]})
+        );
+
+        assert_eq!(read_dir(app.storage_dir()).unwrap().count(), 1);
+        remove_dir_all(app.storage_dir()).unwrap();
+
+        assert_eq!(
+            app.get("/api/purchases/evidence").await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -243,6 +287,76 @@ mod tests {
             app.get("/api/purchases?deduction_month=2025-12-01").await.1["page"]["total"],
             0
         );
+
+        let mut other = purchase();
+
+        other["reference"] = json!("=1+1");
+        other["activity"] = json!("Commune");
+
+        let missing = app.create("/api/purchases", &other).await;
+
+        other["reference"] = json!("May");
+        other["deduction_month"] = json!("2026-05-01");
+        app.create("/api/purchases", &other).await;
+
+        let (_, page) = app.get("/api/purchases?deduction_month=2026-04-01&limit=1").await;
+
+        assert_eq!(page["page"]["next"], 1);
+        app.assert_workbook(
+            "/api/purchases/export?deduction_month=2026-04-01&limit=1",
+            &[
+                ("E2", "=1+1"),
+                ("J1", "Activity (blank if shared)"),
+                ("J2", "Commune"),
+                ("A3", "1"),
+                ("B3", "2"),
+                ("D3", "Proof received"),
+                ("E3", "F-7"),
+                ("F3", "2025-12-18"),
+                ("N3", "Retained"),
+                ("Q3", "2026-04-01"),
+                ("S4", "98"),
+                ("T4", "20"),
+                ("U4", "2"),
+                ("V4", "120"),
+                ("W4", "10"),
+            ],
+        )
+        .await;
+
+        app.assert_workbook(
+            "/api/purchases/export?deduction_month=2026-04-01&language=fr",
+            &[
+                ("J1", "Activité (vide si commune)"),
+                ("D3", "Proof received"),
+                ("N3", "Retenue"),
+                ("W4", "10"),
+            ],
+        )
+        .await;
+
+        let mut archive = app
+            .archive(
+                "/api/purchases/evidence?deduction_month=2026-04-01&limit=1",
+                "application/zip",
+            )
+            .await;
+
+        let manifest: Value = from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+        let name = format!("{}-{}.pdf", created["id"], replacement["id"]);
+        let mut current = Vec::new();
+
+        archive.by_name(&name).unwrap().read_to_end(&mut current).unwrap();
+        assert_eq!(current, b"%PDF-1.7 new");
+        assert_eq!(archive.len(), 2);
+        assert_eq!(
+            manifest,
+            json!({"missing":1,"purchases":[
+                {"purchase_id":missing["id"],"reference":"=1+1","file":null},
+                {"purchase_id":created["id"],"reference":"F-7","file":name}
+            ]})
+        );
+        assert_eq!(app.get(&format!("{uri}/history")).await.1, history);
 
         for (file, bytes) in [(proof, b"%PDF-1.7 old"), (replacement, b"%PDF-1.7 new")] {
             let path = format!("/api/files/{}", file["id"]);

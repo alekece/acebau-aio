@@ -3,6 +3,7 @@
 //! suppliers with their items, what product variants cost to make, what they sell for and the margins they leave, and
 //! what their SKUs are made from.
 
+mod book;
 mod filament_brand;
 mod filament_colour;
 mod file_listing;
@@ -16,6 +17,7 @@ mod supplier_offer;
 
 use crate::Error;
 pub use crate::views::{
+    book::BookEntry,
     filament_brand::FilamentBrand,
     filament_colour::FilamentColour,
     file_listing::{FileListing, FileUse, FileUseFilter},

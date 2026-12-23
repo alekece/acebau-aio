@@ -1,6 +1,7 @@
 //! Collections, their corrections and the receipts book.
 
 use acebau_unit::{Exact, Price};
+use derive_more::Display;
 use sqlx::{
     AssertSqlSafe, FromRow, Postgres,
     postgres::{PgArguments, PgRow},
@@ -14,12 +15,13 @@ use crate::{
     handle::AsRepository,
     models::Invoice,
     types::{NonBlank, NonNegative, Positive},
+    views::BookEntry,
 };
 
 type ReceiptPage = Page<Record<Receipt>>;
 
 /// The identifier of a collection, unchanged by corrections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(Display, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -71,7 +73,7 @@ pub struct ReceiptEntry {
 }
 
 /// Limits on the current values of collections, across all years by default.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct ReceiptFilter {
@@ -89,6 +91,10 @@ pub struct ReceiptFilter {
 
 impl ReceiptFilter {
     const SELECTION: &'static str = "FROM receipts
+        LEFT JOIN (
+            SELECT p.receipt_id, i.reference AS linked_reference, i.issue_date AS linked_issue_date
+            FROM invoice_payments p JOIN issued_invoices i ON i.id = p.invoice_id
+        ) linked ON linked.receipt_id = receipts.id
         WHERE ($1::date IS NULL OR collection_date >= $1)
           AND ($2::date IS NULL OR collection_date <= $2)
           AND ($3::text IS NULL OR activity = $3)
@@ -96,16 +102,40 @@ impl ReceiptFilter {
           AND ($5::text IS NULL OR origin = $5)
           AND ($6::text IS NULL OR nature = $6)
           AND ($7::text IS NULL OR strpos(lower(customer), lower($7)) > 0
-              OR strpos(lower(reference), lower($7)) > 0 OR strpos(lower(origin), lower($7)) > 0
-              OR strpos(lower(nature), lower($7)) > 0
-              OR (receipts.reference IS NULL AND EXISTS (
-                  SELECT 1 FROM invoice_payments p
-                  JOIN issued_invoices i ON i.id = p.invoice_id
-                  WHERE p.receipt_id = receipts.id AND strpos(lower(i.reference), lower($7)) > 0
-              )))";
+              OR strpos(lower(coalesce(reference, linked_reference)), lower($7)) > 0
+              OR strpos(lower(origin), lower($7)) > 0
+              OR strpos(lower(nature), lower($7)) > 0)";
 
-    fn records(&self, limit: Option<i64>, offset: usize) -> QueryAs<'_, Postgres, Record<Receipt>, PgArguments> {
-        self.query("*", &format!("ORDER BY {} LIMIT $8 OFFSET $9", Receipt::ORDER_BY))
+    pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Receipt>, PgArguments> {
+        self.records(
+            "id, entry_id, recorded_on, reason, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
+                 vat_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross,
+                 coalesce(reference, linked_reference) AS invoice_reference",
+            None,
+            0,
+        )
+    }
+
+    pub(crate) async fn summary(&self, connection: &mut impl Connection) -> Result<(usize, ReceiptTotals), Error> {
+        let (count, net, vat, gross) = self
+            .query(
+                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
+                 coalesce(sum(gross),0)::text",
+                "",
+            )
+            .fetch_one(connection.executor())
+            .await?;
+
+        Ok((usize::from_sql(count)?, ReceiptTotals { net, vat, gross }))
+    }
+
+    fn records<T: for<'r> FromRow<'r, PgRow>>(
+        &self,
+        columns: &'static str,
+        limit: Option<i64>,
+        offset: usize,
+    ) -> QueryAs<'_, Postgres, T, PgArguments> {
+        self.query(columns, &format!("ORDER BY {} LIMIT $8 OFFSET $9", Receipt::ORDER_BY))
             .bind(limit)
             .bind(offset.to_sql())
     }
@@ -148,7 +178,7 @@ impl<C: Connection> ReadOnlyRepository<Receipt> for C {
     type Filter = ReceiptFilter;
 
     async fn find(&mut self, filter: ReceiptFilter) -> Result<Vec<Record<Receipt>>, Error> {
-        Ok(filter.records(None, 0).fetch_all(self.executor()).await?)
+        Ok(filter.records("*", None, 0).fetch_all(self.executor()).await?)
     }
 }
 
@@ -245,23 +275,18 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
         };
 
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let (count, totals) = filter.summary(&mut transaction).await?;
 
-        let (count, net, vat, gross) = filter
-            .query(
-                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
-                 coalesce(sum(gross),0)::text",
-                "",
-            )
-            .fetch_one(transaction.executor())
+        let records = filter
+            .records("*", limit, offset)
+            .fetch_all(transaction.executor())
             .await?;
-
-        let records = filter.records(limit, offset).fetch_all(transaction.executor()).await?;
 
         transaction.commit().await?;
 
         Ok(ReceiptBook {
-            page: Page::new(records, offset, usize::from_sql(count)?),
-            totals: ReceiptTotals { net, vat, gross },
+            page: Page::new(records, offset, count),
+            totals,
         })
     }
 }

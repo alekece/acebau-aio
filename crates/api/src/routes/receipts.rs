@@ -122,6 +122,20 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn an_overlong_cell_exceeds_the_excel_limit(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut entry = receipt();
+
+        entry["customer"] = json!("a".repeat(32768));
+        app.create("/api/receipts", &entry).await;
+
+        assert_eq!(
+            app.get("/api/receipts/export").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn receipts_count_only_the_latest_values_by_collection_date(pool: PgPool) {
         let app = TestApp::new(pool);
         let created = app.create("/api/receipts", &receipt()).await;
@@ -176,6 +190,35 @@ mod tests {
             assert_eq!(book["page"]["next"], if offset == 0 { json!(1) } else { Value::Null });
             assert_eq!(book["totals"], json!({"net":"20.05","vat":"4.01","gross":"24.06"}));
         }
+
+        let mut outside = receipt();
+
+        outside["customer"] = json!("Outside");
+        outside["collection_date"] = json!("2026-03-01");
+        app.create("/api/receipts", &outside).await;
+        app.assert_workbook(
+            "/api/receipts/export?from=2026-02-01&to=2026-02-28&limit=1&offset=1",
+            &[
+                ("D1", "Correction reason"),
+                ("F1", "Collection date"),
+                ("E2", "ABC-123"),
+                ("L2", "Consulting"),
+                ("A3", "1"),
+                ("B3", "2"),
+                ("D3", "Transcription"),
+                ("F3", "2026-02-04"),
+                ("P3", "12.06"),
+                ("N4", "20.05"),
+                ("O4", "4.01"),
+                ("P4", "24.06"),
+            ],
+        )
+        .await;
+        app.assert_workbook(
+            "/api/receipts/export?from=2026-02-01&to=2026-02-28&language=fr",
+            &[("F1", "Encaissement"), ("E2", "ABC-123"), ("P4", "24.06")],
+        )
+        .await;
 
         let (_, book) = app
             .get("/api/receipts?activity=Design&search=mart&payment_method=Card&origin=Store&nature=Sale")
@@ -249,6 +292,14 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{book}");
         assert_eq!(book["totals"]["gross"], "80000000000000000000000000000");
+        app.assert_workbook(
+            "/api/receipts/export",
+            &[
+                ("P2", "40000000000000000000000000000"),
+                ("P4", "80000000000000000000000000000"),
+            ],
+        )
+        .await;
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

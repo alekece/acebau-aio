@@ -7686,6 +7686,274 @@
         }
       }
     },
+    "/api/purchases/evidence": {
+      "get": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Downloads the current proofs and a manifest listing and counting missing files.\nA storage failure after a binary download begins interrupts the stream.",
+        "operationId": "export_evidence",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "shared",
+            "in": "query",
+            "description": "True for shared costs only, false for activity-specific costs only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deduction_month",
+            "in": "query",
+            "description": "First day of the deduction month, independent of payment dates.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "fr"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ZIP of current proofs and manifest.json",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The export exceeds the maximum file size for a JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter or language",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many exports are in progress or supporting documents cannot be retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/export": {
+      "get": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Downloads all matching purchases with exact decimal amounts and totals.",
+        "operationId": "export_purchases",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "shared",
+            "in": "query",
+            "description": "True for shared costs only, false for activity-specific costs only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deduction_month",
+            "in": "query",
+            "description": "First day of the deduction month, independent of payment dates.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "fr"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "XLSX purchases book",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The export exceeds the maximum file size for a JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter or language, or XLSX row or text limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many exports are in progress or the book cannot be prepared",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/purchases/{purchase_id}": {
       "get": {
         "tags": [
@@ -8124,6 +8392,138 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/export": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Downloads all matching collections with exact decimal amounts and totals.",
+        "operationId": "export_receipts",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest collection date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest collection date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "origin",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "nature",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the customer, reference, origin or nature, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "fr"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "XLSX receipts book",
+            "content": {
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The export exceeds the maximum file size for a JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter or language, or XLSX row or text limit exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many exports are in progress or the book cannot be prepared",
             "content": {
               "application/json": {
                 "schema": {

@@ -1,6 +1,6 @@
 //! The harness route tests send requests through.
 
-use std::path::Path;
+use std::{num::NonZeroU16, path::Path};
 
 use acebau_database::{Database, types::NonNegative};
 use axum::{
@@ -14,17 +14,22 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{FilesConfig, api::ApiState, file::FileLibrary, routes::Routes};
+use crate::{FilesConfig, api::ApiState, export::ExportSlots, file::FileLibrary, routes::Routes};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
     router: Router,
     storage_dir: TempDir,
+    pub exports: ExportSlots,
 }
 
 impl TestApp {
     /// The API over the database of `pool`.
     pub fn new(pool: PgPool) -> Self {
+        Self::with_file_limit(pool, "1 KiB")
+    }
+
+    pub fn with_file_limit(pool: PgPool, limit: &str) -> Self {
         let storage_dir = TempDir::new().unwrap();
         let database = Database::from(pool);
 
@@ -32,14 +37,21 @@ impl TestApp {
             database.clone(),
             &FilesConfig {
                 storage_dir: storage_dir.path().to_owned(),
-                max_file_size: NonNegative::new("1 KiB".parse().unwrap()).unwrap(),
+                max_file_size: NonNegative::new(limit.parse().unwrap()).unwrap(),
             },
         )
         .unwrap();
 
+        let exports = ExportSlots::new(NonZeroU16::MIN);
+
         Self {
-            router: Routes::default().into_router(ApiState { database, file_library }),
+            router: Routes::default().into_router(ApiState {
+                database,
+                file_library,
+                exports: exports.clone(),
+            }),
             storage_dir,
+            exports,
         }
     }
 

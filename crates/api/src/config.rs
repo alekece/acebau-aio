@@ -1,4 +1,4 @@
-use std::{net::IpAddr, path::PathBuf};
+use std::{net::IpAddr, num::NonZeroU16, path::PathBuf};
 
 use acebau_database::{
     Apply, DatabaseOptions,
@@ -36,6 +36,10 @@ pub struct ApiConfig {
 
     #[command(flatten)]
     pub files: FilesConfig,
+
+    /// The most exports prepared at once, including books and supporting documents.
+    #[arg(long, env = "ACEBAU_MAX_EXPORTS", default_value = "4")]
+    pub max_exports: NonZeroU16,
 
     /// The overhead rate the shared settings start from, at least 0, such as `0.3` for 30 % more. Used only while no
     /// setting has been set; the settings change through the API.
@@ -166,6 +170,16 @@ mod tests {
         ] {
             assert!(TestApiConfig::parse(&invalid).is_err(), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn the_export_limit_must_be_positive() {
+        let defaults = TestApiConfig::parse(&[]).unwrap();
+        let config = TestApiConfig::parse(&["--max-exports", "2"]).unwrap();
+
+        assert_eq!(defaults.max_exports.get(), 4);
+        assert_eq!(config.max_exports.get(), 2);
+        assert!(TestApiConfig::parse(&["--max-exports", "0"]).is_err());
     }
 
     #[test]

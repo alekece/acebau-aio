@@ -1,6 +1,7 @@
 //! Purchases, their corrections and the purchases book.
 
 use acebau_unit::{Exact, Price};
+use derive_more::Display;
 use sqlx::{
     AssertSqlSafe, FromRow, Postgres,
     postgres::{PgArguments, PgRow},
@@ -14,12 +15,13 @@ use crate::{
     handle::AsRepository,
     models::FileId,
     types::{NonBlank, NonNegative, Percentage, Positive},
+    views::BookEntry,
 };
 
 type PurchasePage = Page<Record<Purchase>>;
 
 /// The identifier of a purchase, unchanged by corrections.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[derive(Display, Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
 #[sqlx(transparent)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -55,7 +57,7 @@ pub enum VatBox {
 }
 
 /// A payment to a supplier. Gross includes VAT and other taxes.
-#[derive(Debug, FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PaidPurchase {
@@ -130,7 +132,7 @@ impl PaidPurchase {
 }
 
 /// A purchase and its library files, current proof first, followed by earlier versions.
-#[derive(Debug, FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Purchase {
@@ -168,7 +170,7 @@ pub struct PurchaseEntry {
 }
 
 /// Limits on the current values of purchases, across all years by default.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct PurchaseFilter {
@@ -195,8 +197,39 @@ impl PurchaseFilter {
           AND ($6::date IS NULL OR deduction_month = $6)
           AND ($7::text IS NULL OR category = $7)";
 
-    fn records(&self, limit: Option<i64>, offset: usize) -> QueryAs<'_, Postgres, Record<Purchase>, PgArguments> {
-        self.query("*", &format!("ORDER BY {} LIMIT $8 OFFSET $9", Purchase::ORDER_BY))
+    pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Purchase>, PgArguments> {
+        self.records("*, reference AS invoice_reference", None, 0)
+    }
+
+    pub(crate) async fn summary(&self, connection: &mut impl Connection) -> Result<(usize, PurchaseTotals), Error> {
+        let (count, net, vat, gross, other_taxes, retained_vat) = self
+            .query(
+                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
+                 coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(retained_vat),0)::text",
+                "",
+            )
+            .fetch_one(connection.executor())
+            .await?;
+
+        Ok((
+            usize::from_sql(count)?,
+            PurchaseTotals {
+                net,
+                vat,
+                gross,
+                other_taxes,
+                retained_vat,
+            },
+        ))
+    }
+
+    fn records<T: for<'r> FromRow<'r, PgRow>>(
+        &self,
+        columns: &'static str,
+        limit: Option<i64>,
+        offset: usize,
+    ) -> QueryAs<'_, Postgres, T, PgArguments> {
+        self.query(columns, &format!("ORDER BY {} LIMIT $8 OFFSET $9", Purchase::ORDER_BY))
             .bind(limit)
             .bind(offset.to_sql())
     }
@@ -241,7 +274,7 @@ impl<C: Connection> ReadOnlyRepository<Purchase> for C {
     type Filter = PurchaseFilter;
 
     async fn find(&mut self, filter: PurchaseFilter) -> Result<Vec<Record<Purchase>>, Error> {
-        Ok(filter.records(None, 0).fetch_all(self.executor()).await?)
+        Ok(filter.records("*", None, 0).fetch_all(self.executor()).await?)
     }
 }
 
@@ -347,29 +380,18 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         };
 
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let (count, totals) = filter.summary(&mut transaction).await?;
 
-        let (count, net, vat, gross, other_taxes, retained_vat) = filter
-            .query(
-                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
-                 coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(retained_vat),0)::text",
-                "",
-            )
-            .fetch_one(transaction.executor())
+        let records = filter
+            .records("*", limit, offset)
+            .fetch_all(transaction.executor())
             .await?;
-
-        let records = filter.records(limit, offset).fetch_all(transaction.executor()).await?;
 
         transaction.commit().await?;
 
         Ok(PurchaseBook {
-            page: Page::new(records, offset, usize::from_sql(count)?),
-            totals: PurchaseTotals {
-                net,
-                vat,
-                gross,
-                other_taxes,
-                retained_vat,
-            },
+            page: Page::new(records, offset, count),
+            totals,
         })
     }
 }
