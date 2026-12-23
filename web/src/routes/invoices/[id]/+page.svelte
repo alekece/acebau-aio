@@ -8,6 +8,8 @@
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import * as Field from '#lib/components/ui/field/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { bookDate, money } from '../../accounting/book.js';
 	import InvoiceLines from '../../accounting/InvoiceLines.svelte';
@@ -23,6 +25,8 @@
 	let fromList = $state(false);
 	snapshot({ capture: () => fromList, restore: (value: boolean) => (fromList = value) });
 	afterNavigate(({ from, type }) => {
+		choices = undefined;
+		editing = false;
 		if (type !== 'enter' && type !== 'popstate') fromList = from?.route.id === '/invoices';
 	});
 	function back(event: MouseEvent) {
@@ -30,6 +34,39 @@
 			event.preventDefault();
 			history.back();
 		}
+	}
+	async function available({ issued }: Invoice) {
+		const [book, invoices] = await Promise.all([
+			ApiError.unwrap(
+				api.GET('/api/receipts', {
+					params: { query: { search: issued.customer, activity: issued.activity } }
+				})
+			),
+			ApiError.unwrap(api.GET('/api/invoices'))
+		]);
+		const allocated = new Set(invoices.flatMap((invoice) => invoice.receipt_ids));
+		return book.page.records.filter(
+			(entry) =>
+				!allocated.has(entry.id) &&
+				entry.customer === issued.customer &&
+				(!entry.reference || entry.reference === issued.reference) &&
+				(!entry.issue_date || entry.issue_date === issued.issue_date)
+		);
+	}
+	let editing = $state(false);
+	let discard = $state(false);
+	let choices = $state<ReturnType<typeof available>>();
+	function link(invoice: Invoice, receipt_id: number) {
+		void autosave.save(async () => {
+			row = await ApiError.unwrap(
+				api.POST('/api/invoices/{invoice_id}/payments', {
+					params: { path: { invoice_id: invoice.id } },
+					body: { existing: { receipt_id } }
+				})
+			);
+			choices = undefined;
+			editing = false;
+		});
 	}
 	async function historyOf(invoice?: Invoice) {
 		if (!invoice?.receipt_ids.length) return [];
@@ -60,6 +97,7 @@
 
 	const autosave = new Autosave(async () => {
 		if (!row || !form) return;
+		choices = undefined;
 		const retry = pending;
 		const key = retry ?? crypto.randomUUID();
 		remember(key);
@@ -70,6 +108,7 @@
 					body: { new: { key, receipt: form.receipt() } }
 				})
 			);
+			editing = false;
 			remember(null);
 		} catch (e) {
 			if (!retry && e instanceof ApiError && e.code === 'invalid_input') remember(null);
@@ -96,6 +135,7 @@
 	</Breadcrumb.Root>
 </PageHeader>
 {#if row}
+	{@const invoice = row}
 	{@const issued = row.issued}
 	{@const state = status(row)}
 	<div
@@ -142,10 +182,66 @@
 					{:else}<p class="text-muted-foreground">{m.receipt_empty()}</p>
 					{/each}
 				{:catch e}<p role="alert">{ApiError.message(e)}</p>{/await}
+				{#if !settled(row) && !pending}
+					<Button
+						variant="outline"
+						size="sm"
+						aria-expanded={!!choices}
+						disabled={autosave.status === 'saving'}
+						onclick={() => {
+							discard = false;
+							choices = choices ? undefined : available(invoice);
+						}}
+					>
+						{m.invoice_existing()}
+					</Button>
+					{#if choices}
+						{#await choices}
+							<p>{m.action_pending()}</p>
+						{:then entries}
+							{#if editing && entries.length}
+								<Field.Field orientation="horizontal">
+									<Checkbox id="discard-payment" bind:checked={discard} />
+									<Field.Label for="discard-payment">{m.invoice_discard_draft()}</Field.Label>
+								</Field.Field>
+							{/if}
+							{#each entries as entry (entry.id)}
+								<div class="flex items-center justify-between gap-3 rounded-lg border p-3">
+									<div class="wrap-anywhere">
+										<p class="font-medium tabular-nums">
+											{bookDate(entry.collection_date)} · {money(entry.gross)}
+										</p>
+										<p class="text-muted-foreground">
+											#{entry.id} · {entry.payment_method} · {entry.origin} · {entry.nature}{entry.reference
+												? ' · ' + entry.reference
+												: ''}
+										</p>
+									</div>
+									<Button
+										size="sm"
+										disabled={autosave.status === 'saving' || (editing && !discard)}
+										aria-label={m.invoice_link() + ' ' + entry.payment_method + ' #' + entry.id}
+										onclick={() => link(invoice, entry.id)}
+									>
+										{m.invoice_link()}
+									</Button>
+								</div>
+							{:else}<p class="text-muted-foreground">{m.invoice_no_receipts()}</p>
+							{/each}
+						{:catch e}<p role="alert">{ApiError.message(e)}</p>{/await}
+					{/if}
+				{/if}
 			</section>
 			{#if !settled(row)}
 				{#key row.receipt_ids}
-					<form class="grid gap-4 border-t pt-4" onsubmit={pay}>
+					<form
+						class="grid gap-4 border-t pt-4"
+						onsubmit={pay}
+						oninput={() => {
+							editing = true;
+							discard = false;
+						}}
+					>
 						<h2 class="font-semibold">{m.invoice_payment()}</h2>
 						{#if pending && autosave.status !== 'saving'}
 							<div class="space-y-2 rounded-lg border p-3">

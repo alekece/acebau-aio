@@ -181,3 +181,74 @@ test('filters overdue invoices, pages through them and returns to the same selec
 	await expect(page.getByRole('searchbox')).toHaveValue('atelier');
 	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
 });
+
+test('links two earlier receipts without changing the book or reusing allocated payments', async ({
+	page,
+	api
+}) => {
+	const receipt = {
+		customer: 'Atelier',
+		activity: 'Design',
+		collection_date: '2020-04-04',
+		origin: 'Boutique',
+		nature: 'Vente',
+		payment_method: 'Carte',
+		net: '10',
+		vat: '2',
+		gross: '12'
+	};
+	const first = created(await api.POST('/api/receipts', { body: receipt }));
+	const second = created(
+		await api.POST('/api/receipts', { body: { ...receipt, payment_method: 'Virement' } })
+	);
+	for (const extra of [{ activity: 'Studio' }, { customer: 'Atelier bis' }, { reference: 'F-1' }]) {
+		created(await api.POST('/api/receipts', { body: { ...receipt, ...extra } }));
+	}
+	const book = created(await api.GET('/api/receipts'));
+	const issued = {
+		source: 'Orbit',
+		reference: 'F-2',
+		customer: 'Atelier',
+		activity: 'Design',
+		issue_date: '2020-03-03',
+		due_date: '2099-03-31',
+		net: '20',
+		vat: '4',
+		gross: '24',
+		lines: [{ description: 'Cadre', net: '20', vat: '4' }]
+	};
+	const invoice = created(await api.POST('/api/invoices', { body: issued }));
+	await page.goto('/invoices');
+	await page.getByRole('link', { name: /F-2/ }).click();
+	const existing = page.getByRole('button', { name: 'Associer un encaissement existant' });
+	const links = page.getByRole('button', { name: /^Associer .*#/ });
+	await page.getByLabel('Origine').fill('Brouillon');
+	await existing.press('Enter');
+	await expect(links).toHaveCount(2);
+	await expect(links.first()).toBeDisabled();
+	await expect(page.getByLabel('Origine')).toHaveValue('Brouillon');
+	await page.getByRole('checkbox', { name: /Abandonner/ }).check();
+	await expect(page.getByText('04/04/2020 · 12,00 €')).toHaveCount(2);
+	await page.getByRole('button', { name: 'Associer Carte' }).click();
+	await expect(page.getByText('Partiellement encaissée')).toBeVisible();
+	await expect(page.getByText('04/04/2020 · Carte')).toBeVisible();
+	await expect(page.getByLabel('TTC')).toHaveValue('12');
+	await page.setViewportSize({ width: 390, height: 844 });
+	await existing.click();
+	await expect(links).toHaveCount(1);
+	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
+	await links.click();
+	await expect(page.getByText('Soldée')).toBeVisible();
+	await expect(existing).toHaveCount(0);
+	await page.reload();
+	await expect(page.getByText('04/04/2020 · Virement')).toBeVisible();
+	expect(created(await api.GET('/api/invoices'))).toMatchObject([
+		{ id: invoice.id, receipt_ids: [first.id, second.id], outstanding: '0' }
+	]);
+	created(await api.POST('/api/invoices', { body: { ...issued, reference: 'F-3' } }));
+	await page.goto('/invoices');
+	await page.getByRole('link', { name: /F-3/ }).click();
+	await existing.click();
+	await expect(page.getByText('Aucun encaissement disponible pour cette facture.')).toBeVisible();
+	expect(created(await api.GET('/api/receipts'))).toEqual(book);
+});
