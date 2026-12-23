@@ -252,3 +252,60 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	await expect(page.getByText('Aucun encaissement disponible pour cette facture.')).toBeVisible();
 	expect(created(await api.GET('/api/receipts'))).toEqual(book);
 });
+
+test('keeps a draft when an existing receipt exceeds the invoice balance', async ({
+	api,
+	page
+}) => {
+	const receipt = {
+		customer: 'Atelier',
+		activity: 'Design',
+		collection_date: '2020-04-04',
+		origin: 'Boutique',
+		nature: 'Vente',
+		payment_method: 'Carte',
+		net: '125',
+		vat: '25',
+		gross: '150'
+	};
+	const oversized = created(await api.POST('/api/receipts', { body: receipt }));
+	const valid = created(
+		await api.POST('/api/receipts', {
+			body: { ...receipt, payment_method: 'Virement', net: '100', vat: '20', gross: '120' }
+		})
+	);
+	const invoice = created(
+		await api.POST('/api/invoices', {
+			body: {
+				source: 'Orbit',
+				reference: 'F-4',
+				customer: 'Atelier',
+				activity: 'Design',
+				issue_date: '2020-03-03',
+				due_date: '2020-03-31',
+				net: '100',
+				vat: '20',
+				gross: '120',
+				lines: [{ description: 'Cadre', net: '100', vat: '20' }]
+			}
+		})
+	);
+	const book = created(await api.GET('/api/receipts'));
+	await page.goto('/invoices');
+	await page.getByRole('link', { name: /F-4/ }).click();
+	await page.getByLabel('Origine').fill('Brouillon');
+	await page.getByRole('button', { name: 'Associer un encaissement existant' }).click();
+	await page.getByRole('checkbox', { name: /Abandonner/ }).check();
+	await page.getByRole('button', { name: 'Associer Carte #' + oversized.id }).click();
+	await expect(page.getByRole('alert')).toContainText('invalide');
+	await expect(page.getByLabel('Origine')).toHaveValue('Brouillon');
+	expect(created(await api.GET('/api/invoices'))).toMatchObject([
+		{ id: invoice.id, outstanding: '120', receipt_ids: [] }
+	]);
+	await page.getByRole('button', { name: 'Associer Virement #' + valid.id }).click();
+	await expect(page.getByText('Soldée')).toBeVisible();
+	expect(created(await api.GET('/api/invoices'))).toMatchObject([
+		{ id: invoice.id, outstanding: '0', receipt_ids: [valid.id] }
+	]);
+	expect(created(await api.GET('/api/receipts'))).toEqual(book);
+});
