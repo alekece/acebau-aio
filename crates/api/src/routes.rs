@@ -56,6 +56,7 @@ impl Default for Routes {
                     declarations::prepare_declarations
                 ))
                 .routes(routes!(declarations::get_declaration))
+                .routes(routes!(declarations::get_declaration_sales))
                 .routes(routes!(declarations::file_declaration))
                 .routes(routes!(declarations::settle_declaration))
                 .routes(routes!(invoices::list_invoices, invoices::register_invoice))

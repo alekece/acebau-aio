@@ -811,6 +811,58 @@
         }
       }
     },
+    "/api/declarations/{id}/sales": {
+      "get": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Prepares the current CA3 sales fields and sales still to check.",
+        "operationId": "get_declaration_sales",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly TVA return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sales fields, VAT due and unresolved sales",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ca3Sales"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return or another authority",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/declarations/{id}/settlement": {
       "post": {
         "tags": [
@@ -11688,6 +11740,191 @@
         },
         "additionalProperties": false
       },
+      "Ca3Activity": {
+        "type": "object",
+        "description": "Exact amounts for one activity before fiscal rounding.",
+        "required": [
+          "activity",
+          "net",
+          "vat",
+          "lines"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3Line"
+            }
+          },
+          "net": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
+      },
+      "Ca3Line": {
+        "type": "object",
+        "description": "One tax point, in exact euros. The receipt identifies a collection or advance.\nThe balance belongs to the sale itself.",
+        "required": [
+          "source",
+          "tax_date",
+          "net",
+          "vat"
+        ],
+        "properties": {
+          "net": {
+            "type": "string"
+          },
+          "receipt_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/SaleSource"
+          },
+          "tax_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
+      },
+      "Ca3Sales": {
+        "type": "object",
+        "description": "Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside\nthe verified form years. Resolve the review list before relying on the total.",
+        "required": [
+          "period",
+          "fields",
+          "vat_due",
+          "review"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3SalesField"
+            }
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "review": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedSale"
+            }
+          },
+          "vat_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Ca3SalesBox": {
+        "type": "string",
+        "enum": [
+          "A1",
+          "08",
+          "E2",
+          "F2"
+        ]
+      },
+      "Ca3SalesField": {
+        "type": "object",
+        "description": "The company's HT base in whole euros. Only 08 has a corresponding VAT charge.",
+        "required": [
+          "field",
+          "amount",
+          "activities"
+        ],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3Activity"
+            }
+          },
+          "amount": {
+            "type": "string"
+          },
+          "field": {
+            "$ref": "#/components/schemas/Ca3SalesBox"
+          },
+          "vat": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Ca3SalesIssue": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "facts"
+            ],
+            "properties": {
+              "facts": {
+                "$ref": "#/components/schemas/SaleReview"
+              }
+            }
+          },
+          {
+            "type": "string",
+            "enum": [
+              "credit_note"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "unconfirmed_rate"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "conflicting_date"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "missing_invoice_date"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "before_liability"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "unsupported_period"
+            ]
+          }
+        ]
+      },
       "CategoryTurnover": {
         "type": "object",
         "description": "Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review.",
@@ -18445,6 +18682,21 @@
               "$ref": "#/components/schemas/CategoryTurnover"
             },
             "description": "Empty without collections. Absent for TVA and filings made before categories were recorded."
+          }
+        }
+      },
+      "UnresolvedSale": {
+        "type": "object",
+        "required": [
+          "source",
+          "issue"
+        ],
+        "properties": {
+          "issue": {
+            "$ref": "#/components/schemas/Ca3SalesIssue"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SaleSource"
           }
         }
       },

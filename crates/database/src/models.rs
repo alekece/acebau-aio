@@ -9,6 +9,7 @@
 mod bank_movement;
 mod builtin_referential;
 mod business_settings;
+mod ca3;
 mod declaration;
 mod environment;
 mod filament;
@@ -44,6 +45,7 @@ pub use crate::models::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
     business_settings::{ActivityCategory, BusinessSettings, BusinessSettingsPatch, FiscalCategory, VatLiability},
+    ca3::{Ca3Activity, Ca3Line, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, UnresolvedSale},
     declaration::{
         ActivityTurnover, Authority, CategoryTurnover, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
         DeclarationStatus, DeclaredFigure, Deduction, Filing, MissingSetting, PreparedDeclarations, Settlement,
