@@ -495,6 +495,32 @@ test('waits for filament kinds and choices when those requests arrive late', asy
 	await page.keyboard.press('Escape');
 });
 
+test('opens no filament dialog once another tab shows', async ({ page, api }) => {
+	await seedFilaments(api, [cafe]);
+
+	let release = () => {};
+	const held = new Promise<void>((resolve) => (release = resolve));
+
+	await page.route('**/api/filaments/colours', async (route) => {
+		await held;
+		await route.continue();
+	});
+
+	await page.goto(LIST);
+	await page.getByRole('button', { name: 'Nouveau filament' }).click();
+	await page.getByRole('tab', { name: 'Fournisseurs', exact: true }).click();
+	await page.getByRole('button', { name: 'Nouveau fournisseur' }).click();
+
+	const supplierDialog = page.getByRole('dialog', { name: 'Nouveau fournisseur' });
+	const colours = page.waitForResponse('**/api/filaments/colours');
+
+	await expect(supplierDialog).toBeVisible();
+	release();
+	await colours;
+	await expect(supplierDialog).toBeVisible();
+	await expect(page.getByRole('dialog', { name: 'Nouveau filament' })).toBeHidden();
+});
+
 test('duplicates a filament with or without its supplier offers', async ({ page, api }) => {
 	await seedFilaments(api, [cafe], ['Boutique Nord']);
 	created(

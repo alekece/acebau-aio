@@ -288,14 +288,14 @@
 		return kindName(filament) || '—';
 	}
 
-	/** Loads what a filament's fields pick from, then opens the dialog with `form`. */
+	/** Loads what a filament's fields pick from, then opens the dialog with `form` if the filaments tab still shows. */
 	async function openFilamentDialog(form: FilamentForm, source?: number) {
 		const opening = ++filamentDialog;
 
 		try {
 			const choices = await listFilamentChoices(listFilamentKinds());
 
-			if (opening !== filamentDialog) return;
+			if (opening !== filamentDialog || tab.current !== 'filaments') return;
 
 			filamentChoices = choices;
 			filamentConflict = undefined;
