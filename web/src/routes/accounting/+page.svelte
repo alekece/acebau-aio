@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { snapshot } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -8,6 +9,7 @@
 	import Receipts from './Receipts.svelte';
 
 	const tab = new UrlTab({ receipts: m.receipts, purchases: m.purchases });
+	snapshot({ capture: () => tab.current, restore: (current) => (tab.current = current) });
 </script>
 
 <TabbedHeader title={m.accounting()} href={resolve('/accounting')} {tab} />

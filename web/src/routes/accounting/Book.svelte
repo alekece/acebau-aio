@@ -31,7 +31,9 @@
 		onclear,
 		onopen,
 		onadd,
-		selectLabel
+		selectLabel,
+		selected = new SvelteSet<number>(),
+		columnClass
 	}: {
 		list: 'receipts' | 'purchases';
 		view: TableView<Row>;
@@ -50,9 +52,11 @@
 		onopen: (row: Row) => void;
 		onadd: () => void;
 		selectLabel: (row: Row) => string;
+		selected?: SvelteSet<number>;
+		columnClass?: (key: Key, header: boolean) => string;
 	} = $props();
-	const selected = new SvelteSet<number>();
-	const count = $derived(view.matching.filter((r) => selected.has(r.id)).length);
+	const scope = $derived(list === 'receipts' ? view.matching : view.rows);
+	const count = $derived(scope.filter((r) => selected.has(r.id)).length);
 </script>
 
 <div class="flex flex-wrap items-center gap-2">
@@ -65,7 +69,7 @@
 	>
 		{@render filtersInput()}
 	</ListControls>
-	{#if count}<Button variant="secondary" onclick={() => selected.clear()}>
+	{#if list === 'receipts' && count}<Button variant="secondary" onclick={() => selected.clear()}>
 			{m.receipt_selected({ count })} ×
 		</Button>{/if}
 	<Button class="ml-auto" onclick={onadd}>
@@ -76,24 +80,37 @@
 {#if error}<p role="alert">{error}</p>
 {:else if detail}
 	<div class="min-w-0 rounded-lg border">
-		<Table.Root>
+		<Table.Root
+			class={list === 'purchases'
+				? 'max-md:[&_td]:h-auto max-md:[&_th]:pt-2 max-md:[&_tr]:flex max-md:[&_tr]:items-center'
+				: ''}
+		>
 			<Table.Header>
 				<Table.Row>
 					<Table.Head>
 						<Checkbox
-							aria-label={list === 'receipts' ? m.receipt_all() : m.purchase_all()}
-							disabled={!view.matching.length}
-							checked={count > 0 && count === view.matching.length}
-							indeterminate={count > 0 && count < view.matching.length}
+							class={list === 'purchases'
+								? 'aria-[checked=mixed]:bg-primary aria-[checked=mixed]:text-primary-foreground'
+								: ''}
+							aria-label={list === 'receipts' ? m.receipt_all() : m.purchase_page()}
+							disabled={!scope.length}
+							checked={count > 0 && count === scope.length}
+							indeterminate={count > 0 && count < scope.length}
 							onCheckedChange={(checked) => {
-								for (const r of view.matching)
+								for (const r of scope)
 									if (checked) selected.add(r.id);
 									else selected.delete(r.id);
 							}}
 						/>
 					</Table.Head>
 					{#each columns as key (key)}
-						<SortableHead {view} column={key} label={fields[key]()} end={isAmount(key)} />
+						<SortableHead
+							class={columnClass?.(key, true)}
+							{view}
+							column={key}
+							label={fields[key]()}
+							end={isAmount(key)}
+						/>
 					{/each}
 				</Table.Row>
 			</Table.Header>
@@ -101,6 +118,7 @@
 				{#each view.rows as row (row.id)}
 					<Table.Row
 						class="cursor-pointer"
+						data-state={list === 'purchases' && selected.has(row.id) ? 'selected' : undefined}
 						onclick={(e: MouseEvent) => {
 							if (isRowClick(e)) onopen(row);
 						}}
@@ -115,8 +133,10 @@
 						</Table.Cell>
 						{#each columns as key (key)}
 							{#if !view.hidden.has(key)}
-								<Table.Cell class={isAmount(key) ? 'text-right tabular-nums' : ''}>
-									{#if key === primary}<Button
+								<Table.Cell
+									class={[isAmount(key) && 'text-right tabular-nums', columnClass?.(key, false)]}
+								>
+									{#if list === 'receipts' && key === primary}<Button
 											variant="link"
 											class="h-auto p-0"
 											onclick={() => onopen(row)}
