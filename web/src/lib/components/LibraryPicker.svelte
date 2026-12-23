@@ -84,10 +84,16 @@
 
 	const selection = $derived(candidates.filter((file) => chosen.includes(file.id)));
 
+	/** Lists the library again; on failure, shows why and resolves to `false`. */
 	function reload() {
-		return files.load().catch((error: unknown) => {
-			toast.error(ApiError.message(error));
-		});
+		return files.load().then(
+			() => true,
+			(error: unknown) => {
+				toast.error(ApiError.message(error));
+
+				return false;
+			}
+		);
 	}
 
 	$effect(() => {
@@ -109,10 +115,14 @@
 		else chosen = multiple ? [...chosen, file.id] : [file.id];
 	}
 
-	/** Shows the imported file first in the table, checked, when it fits the field. */
+	/** Shows the imported file first in the table, checked, or says it joined the library without fitting the field. */
 	async function imported(file: FileRecord) {
-		await reload();
-		if (!files.items.some((item) => item.id === file.id)) return;
+		if (!(await reload())) return;
+		if (!files.items.some((item) => item.id === file.id)) {
+			toast.warning(m.file_library_misfit({ name: file.name }));
+
+			return;
+		}
 
 		importedIds = [file.id, ...importedIds.filter((id) => id !== file.id)];
 		query = '';

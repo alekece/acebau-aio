@@ -548,12 +548,24 @@ test('picker filters by format, search and type, pins imports first, and support
 	});
 	await expect(pickerRows.first()).toContainText('zzz-model.stl');
 	await expect(picker.getByRole('checkbox', { name: 'Sélectionner zzz-model.stl' })).toBeChecked();
+
+	// A file that does not fit the field joins the library and says so, leaving the table unchanged.
+	const misfit = page.waitForEvent('filechooser');
+
+	await picker.getByRole('button', { name: 'Importer un fichier' }).click();
+	await (
+		await misfit
+	).setFiles({ name: 'notice.pdf', mimeType: 'application/pdf', buffer: Buffer.from('pdf') });
+	await expect(
+		page.getByText('notice.pdf a été ajouté à la bibliothèque mais ne convient pas à ce champ.')
+	).toBeVisible();
+	await expect(pickerRows).toHaveCount(3);
 	await picker.getByRole('button', { name: 'Sélectionner', exact: true }).click();
 	await expect(modelSection).toContainText('zzz-model.stl');
 
 	// Product files picker supports type filter and selecting several files at once.
 	await filesSection.getByRole('button', { name: 'Ajouter un fichier' }).click();
-	await expect(pickerRows).toHaveCount(5);
+	await expect(pickerRows).toHaveCount(6);
 	await picker.getByRole('combobox', { name: 'Type de fichier' }).click();
 	await page.getByRole('option', { name: 'Image' }).click();
 	await expect(pickerRows).toHaveCount(1);
@@ -570,7 +582,7 @@ test('picker filters by format, search and type, pins imports first, and support
 
 	// Already-attached files are excluded when reopening the picker.
 	await filesSection.getByRole('button', { name: 'Ajouter un fichier' }).click();
-	await expect(pickerRows).toHaveCount(3);
+	await expect(pickerRows).toHaveCount(4);
 	await expect(picker).not.toContainText('gamma.png');
 	await expect(picker).not.toContainText('delta.pdf');
 });
