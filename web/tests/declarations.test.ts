@@ -1,4 +1,4 @@
-import { created } from './seed.js';
+import { created, setBusinessDates } from './seed.js';
 import { expect, test } from './services.js';
 
 const desktop = { width: 1440, height: 900 };
@@ -37,7 +37,13 @@ test('finds both returns for a month and restores the list when returning', asyn
 			}
 		})
 	);
-	const returns = created(await api.POST('/api/declarations', { body: { period: '2020-04-01' } }));
+	await setBusinessDates(api);
+	for (const month of ['07', '08', '09', '10', '11', '12']) {
+		created(await api.POST('/api/declarations', { body: { period: `2020-${month}-01` } }));
+	}
+	const { declarations: returns } = created(
+		await api.POST('/api/declarations', { body: { period: '2020-04-01' } })
+	);
 	const urssaf = returns.find((row) => row.authority === 'urssaf')!;
 	const params = { path: { id: urssaf.id } };
 	created(

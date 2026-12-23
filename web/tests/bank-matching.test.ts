@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { created, type Client } from './seed.js';
+import { created, setBusinessDates, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 const file = {
@@ -66,8 +66,9 @@ for (const viewport of [
 				}
 			})
 		);
-		const returns = created(
-			await api.POST('/api/declarations', { body: { period: '2029-12-01' } })
+		await setBusinessDates(api);
+		const { declarations: returns } = created(
+			await api.POST('/api/declarations', { body: { period: '2020-12-01' } })
 		);
 		const params = { path: { id: returns.find((row) => row.authority === 'urssaf')!.id } };
 		created(

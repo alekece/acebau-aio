@@ -497,7 +497,7 @@
         "operationId": "list_declarations",
         "responses": {
           "200": {
-            "description": "Both returns for each open month",
+            "description": "All prepared and filed returns",
             "content": {
               "application/json": {
                 "schema": {
@@ -525,7 +525,7 @@
         "tags": [
           "declarations"
         ],
-        "summary": "Opens both returns for a month. Omit the period to open this year through today and past years with book entries, including empty months.",
+        "summary": "Prepares applicable returns for one month, including months without activity.\nOmit the period to prepare the current month and list all retained returns.\nAn explicit period lists only that month's returns.",
         "operationId": "prepare_declarations",
         "requestBody": {
           "content": {
@@ -539,20 +539,27 @@
         },
         "responses": {
           "200": {
-            "description": "New and existing returns",
+            "description": "Returns and any unknown settings affecting preparation",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/DeclarationRecord"
-                  }
+                  "$ref": "#/components/schemas/PreparedDeclarations"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A concurrent change prevented preparation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
                 }
               }
             }
           },
           "422": {
-            "description": "Invalid first day of the month",
+            "description": "Expected the first day of the current or a past month",
             "content": {
               "application/json": {
                 "schema": {
@@ -11568,7 +11575,7 @@
       },
       "DeclarationMonth": {
         "type": "object",
-        "description": "The first day of a month. Omit it for the current year and years with book entries.",
+        "description": "The first day of the current or an earlier month. Omit it for the current month.",
         "properties": {
           "period": {
             "type": [
@@ -13628,6 +13635,14 @@
           "too_large"
         ]
       },
+      "MissingSetting": {
+        "type": "string",
+        "description": "An unknown business setting that can affect which returns are due.",
+        "enum": [
+          "business_start",
+          "vat_liability"
+        ]
+      },
       "Movement": {
         "type": "object",
         "description": "One change to the account balance, in the statement currency.",
@@ -14734,6 +14749,28 @@
           "W",
           "kW"
         ]
+      },
+      "PreparedDeclarations": {
+        "type": "object",
+        "description": "Returns after preparation, including any retained from before a change of dates.",
+        "required": [
+          "declarations",
+          "missing_settings"
+        ],
+        "properties": {
+          "declarations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeclarationRecord"
+            }
+          },
+          "missing_settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            }
+          }
+        }
       },
       "Preview": {
         "oneOf": [

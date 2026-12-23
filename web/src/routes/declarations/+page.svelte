@@ -57,8 +57,8 @@
 		const controller = new AbortController();
 		const signal = controller.signal;
 		ApiError.unwrap(api.POST('/api/declarations', { body: {}, signal })).then(
-			(rows) => {
-				if (!signal.aborted) records = rows;
+			({ declarations }) => {
+				if (!signal.aborted) records = declarations;
 			},
 			(reason: unknown) => {
 				if (!signal.aborted) error = ApiError.message(reason);
