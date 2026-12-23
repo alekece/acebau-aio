@@ -2,21 +2,43 @@
 
 use acebau_database::{
     Connection, Database,
-    models::{Purchase, PurchaseFilter, Receipt, ReceiptFilter},
+    models::{Purchase, PurchaseFilter, PurchaseId, Receipt, ReceiptFilter},
     views::BookEntry,
 };
 use axum::{extract::State, response::Response};
+use serde::{Deserialize, Deserializer, de::Error};
+use utoipa::ToSchema;
 
 use crate::{
     book::{ExportFormat, Ledger},
     evidence::Evidence,
     export::ExportSlot,
     file::{FileLibrary, FileRepr},
-    json::JsonFile,
+    json::{Json, JsonFile},
     language::{Language, LanguageQuery},
     query::Query,
     response::ErrorResponse,
 };
+
+/// Identifiers of purchases selected for an evidence download.
+#[derive(Deserialize, ToSchema)]
+pub struct PurchaseSelection {
+    #[serde(deserialize_with = "PurchaseSelection::nonempty_ids")]
+    #[schema(min_items = 1)]
+    purchase_ids: Vec<PurchaseId>,
+}
+
+impl PurchaseSelection {
+    fn nonempty_ids<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Vec<PurchaseId>, D::Error> {
+        let ids = Vec::deserialize(deserializer)?;
+
+        if ids.is_empty() {
+            return Err(D::Error::custom("at least one purchase identifier is required"));
+        }
+
+        Ok(ids)
+    }
+}
 
 /// Downloads all matching collections with exact decimal amounts and totals.
 #[utoipa::path(
@@ -92,12 +114,43 @@ pub async fn export_evidence(
     repr: FileRepr,
     slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
-    let download = file_library.download(repr);
-    let evidence = Evidence::from_database(database, filter).await?;
-    let archive = evidence.stream_archive(file_library.into_storage(), slot).await?;
-    let filename = language.text("evidence.zip", "justificatifs.zip");
+    Evidence::from_database(database, filter)
+        .await?
+        .download(file_library, repr, language, slot)
+        .await
+}
 
-    download.file(filename, "application/zip", archive).await
+/// Downloads current proofs for the requested purchases that match the filters and a manifest
+/// listing and counting missing files. A storage failure after a binary download begins interrupts the stream.
+#[utoipa::path(
+    post, path = "/api/purchases/evidence", tag = "purchases",
+    params(PurchaseFilter, LanguageQuery),
+    request_body = PurchaseSelection,
+    responses(
+        (status = OK, description = "ZIP of current proofs and manifest.json", content((String = "application/zip"), (JsonFile = "application/json"))),
+        (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter, language or purchase selection", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Too many exports are in progress or supporting documents cannot be retrieved", body = ErrorResponse),
+    ),
+)]
+pub async fn export_selected_evidence(
+    State(database): State<Database>,
+    State(file_library): State<FileLibrary>,
+    Query(filter): Query<PurchaseFilter>,
+    language: Language,
+    repr: FileRepr,
+    slot: ExportSlot,
+    Json(selection): Json<PurchaseSelection>,
+) -> Result<Response, ErrorResponse> {
+    let filter = PurchaseFilter {
+        ids: Some(selection.purchase_ids),
+        ..filter
+    };
+
+    Evidence::from_database(database, filter)
+        .await?
+        .download(file_library, repr, language, slot)
+        .await
 }
 
 #[cfg(test)]
@@ -120,6 +173,11 @@ mod tests {
     impl TestApp {
         pub async fn archive(&self, path: &str, media_type: &str) -> ZipArchive<Cursor<Vec<u8>>> {
             let request = Request::get(path).body(Body::empty()).unwrap();
+
+            self.download_archive(request, media_type).await
+        }
+
+        pub async fn download_archive(&self, request: Request<Body>, media_type: &str) -> ZipArchive<Cursor<Vec<u8>>> {
             let (status, headers, bytes) = self.send(request).await;
 
             assert_eq!(status, StatusCode::OK);

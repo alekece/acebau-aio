@@ -10,7 +10,10 @@ use acebau_database::{
     models::{File, FileId, Purchase, PurchaseFilter},
 };
 use acebau_storage::Storage;
-use axum::body::{Body, Bytes};
+use axum::{
+    body::{Body, Bytes},
+    response::Response,
+};
 use futures_util::{StreamExt, stream::once};
 use serde::Serialize;
 use serde_json::to_writer_pretty;
@@ -18,7 +21,12 @@ use tokio::{io::duplex, runtime::Handle, task::spawn_blocking};
 use tokio_util::io::{ReaderStream, SyncIoBridge};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-use crate::{export::ExportSlot, file::StorageExt, response::ErrorResponse};
+use crate::{
+    export::ExportSlot,
+    file::{FileLibrary, FileRepr, StorageExt},
+    language::Language,
+    response::ErrorResponse,
+};
 
 #[derive(Serialize)]
 struct Manifest {
@@ -59,9 +67,23 @@ impl Evidence {
         Ok(Self { purchases, files })
     }
 
-    /// Streams the proofs and a list of missing files. Inaccessible storage prevents
-    /// the download from starting or interrupts it if it has already started.
-    pub async fn stream_archive(self, storage: Storage, slot: ExportSlot) -> Result<Body, ErrorResponse> {
+    /// Downloads a ZIP with current proofs and a manifest listing and counting missing files.
+    /// Inaccessible storage prevents the download from starting or interrupts an active binary download.
+    pub async fn download(
+        self,
+        file_library: FileLibrary,
+        repr: FileRepr,
+        language: Language,
+        slot: ExportSlot,
+    ) -> Result<Response, ErrorResponse> {
+        let download = file_library.download(repr);
+        let archive = self.stream_archive(file_library.into_storage(), slot).await?;
+        let filename = language.text("evidence.zip", "justificatifs.zip");
+
+        download.file(filename, "application/zip", archive).await
+    }
+
+    async fn stream_archive(self, storage: Storage, slot: ExportSlot) -> Result<Body, ErrorResponse> {
         if !self.files.is_empty() {
             storage.check_access().await?;
         }
