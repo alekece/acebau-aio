@@ -1,7 +1,7 @@
 //! Previewing and confirming a complete bank statement.
 
 use acebau_database::{Database, models::FileId, views::bank::StatementPreview};
-use acebau_statement::{Error as StatementError, Source};
+use acebau_financial::statement::{Error as StatementError, Source};
 use axum::extract::{FromRef, FromRequest, Request, State};
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -103,7 +103,7 @@ mod tests {
     use crate::testing::TestApp;
 
     const DAY: &[u8] = include_bytes!("../../tests/fixtures/debits.pdf");
-    const MONTH: &[u8] = include_bytes!("../../../statement/tests/fixtures/revolut_pro_fr_eur.pdf");
+    const MONTH: &[u8] = include_bytes!("../../../financial/tests/fixtures/revolut_pro_fr_eur.pdf");
     const PREVIEW: &str = "/api/bank-statements/preview";
     const CONFIRM: &str = "/api/bank-statements";
 

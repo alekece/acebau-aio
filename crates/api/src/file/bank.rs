@@ -5,7 +5,10 @@ use acebau_database::{
     models::{DocumentPurpose, FileId},
     views::bank::{BankImport, ConfirmedStatement},
 };
-use acebau_statement::{Error as StatementError, Pdf, RevolutFormat};
+use acebau_financial::{
+    pdf::Pdf,
+    statement::{Error as StatementError, RevolutFormat},
+};
 use acebau_storage::StorageKey;
 use tokio::task::spawn_blocking;
 

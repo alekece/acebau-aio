@@ -7,7 +7,7 @@ name = "acebau-api"
 version = "0.1.0"
 dependencies = [
  "acebau-database",
- "acebau-statement",
+ "acebau-financial",
  "acebau-storage",
  "acebau-unit",
  "axum",
@@ -46,7 +46,7 @@ dependencies = [
 name = "acebau-database"
 version = "0.1.0"
 dependencies = [
- "acebau-statement",
+ "acebau-financial",
  "acebau-unit",
  "deranged",
  "derive-where",
@@ -62,6 +62,19 @@ dependencies = [
  "time",
  "tokio",
  "url",
+ "utoipa",
+]
+
+[[package]]
+name = "acebau-financial"
+version = "0.1.0"
+dependencies = [
+ "acebau-unit",
+ "derive_more",
+ "lopdf",
+ "serde",
+ "thiserror",
+ "time",
  "utoipa",
 ]
 
@@ -84,19 +97,6 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "url",
-]
-
-[[package]]
-name = "acebau-statement"
-version = "0.1.0"
-dependencies = [
- "acebau-unit",
- "derive_more",
- "lopdf",
- "serde",
- "thiserror",
- "time",
- "utoipa",
 ]
 
 [[package]]

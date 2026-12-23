@@ -1,11 +1,11 @@
+mod error;
 mod revolut;
 
 use acebau_unit::Decimal;
 use derive_more::Display;
+pub use error::Error;
 pub use revolut::RevolutFormat;
 use time::Date;
-
-use crate::Error;
 
 /// One-based physical page and transaction row on that page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Display)]
