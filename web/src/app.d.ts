@@ -10,6 +10,7 @@ declare global {
 		// interface PageData {}
 		interface PageState {
 			bankDebit?: number;
+			declarationReceipt?: { id: number; filed: boolean };
 		}
 		// interface Platform {}
 	}

@@ -310,3 +310,219 @@ test('keeps filed history visible when preparation fails or needs business setti
 	await filed.getByRole('link').click();
 	await expect(page.getByRole('heading', { name: 'Urssaf · avril 2020' })).toBeVisible();
 });
+
+test('reviews collected Urssaf turnover, preserves the filing and replaces each proof independently', async ({
+	api,
+	page,
+	context
+}, testInfo) => {
+	await setBusinessDates(api);
+	const collection = {
+		activity: 'Atelier',
+		customer: 'Lodge',
+		collection_date: '2020-04-04',
+		nature: 'Lampe',
+		origin: 'Site',
+		payment_method: 'Carte',
+		net: '100',
+		vat: '20',
+		gross: '120'
+	};
+	const original = created(await api.POST('/api/receipts', { body: collection }));
+	created(
+		await api.POST('/api/receipts', {
+			body: {
+				...collection,
+				customer: 'Orbit',
+				activity: 'Boutique',
+				net: '200',
+				vat: '40',
+				gross: '240'
+			}
+		})
+	);
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: {
+				activities: [
+					{ activity: 'Atelier', category: 'bic_goods' },
+					{ activity: 'Boutique', category: 'bic_goods' }
+				]
+			}
+		})
+	);
+	created(await api.POST('/api/declarations', { body: { period: '2020-04-01' } }));
+	await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+	await page.goto('/declarations');
+	const search = page.getByRole('searchbox');
+	await search.fill('avril 2020');
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await page.getByRole('combobox', { name: 'Organisme' }).click();
+	await page.getByRole('option', { name: 'Urssaf' }).click();
+	await page.keyboard.press('Escape');
+	const april = page.getByRole('link', { name: /avril 2020 · Urssaf/ });
+	await april.click();
+	const category = page.getByRole('button', { name: 'Ventes de marchandises', exact: true });
+	await expect(page.getByRole('button', { name: /Copier le montant/ })).toHaveCount(3);
+	await expect(page.getByText('Aucune recette à vérifier.')).toBeVisible();
+	await capture(page, testInfo, 'turnover');
+	await category.click();
+	await expect(page.getByRole('table').getByText('Atelier')).toBeVisible();
+	await expect(page.getByText('Boutique')).toBeVisible();
+	await capture(page, testInfo, 'activities');
+	const dialog = page.getByRole('dialog');
+	for (const [customer, amount] of [
+		['Lodge', '100'],
+		['Orbit', '200']
+	]) {
+		const receipt = page.getByRole('button', { name: new RegExp(customer) });
+		if (customer === 'Lodge') await receipt.click();
+		else {
+			await page.setViewportSize(narrow);
+			await receipt.focus();
+			await page.keyboard.press('Enter');
+		}
+		await expect(dialog).toContainText(customer);
+		await expect(dialog).toContainText(amount + ',00');
+		await expect(dialog.getByRole('textbox')).toHaveCount(0);
+		await expect(dialog.getByRole('button', { name: 'Corriger la recette' })).toHaveCount(0);
+		await capture(page, testInfo, 'source-' + customer);
+		await page.goBack();
+		await expect(receipt).toBeFocused();
+		await expect(category).toHaveAttribute('aria-expanded', 'true');
+	}
+	await page.getByRole('button', { name: /Copier le montant · Ventes/ }).click();
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('300');
+	await page.goBack();
+	await expect(search).toHaveValue('avril 2020');
+	await expect(page.getByText('1 déclaration', { exact: true })).toBeVisible();
+	await april.click();
+	await page.setViewportSize(desktop);
+
+	const proofs = page.getByRole('button', { name: 'Justificatifs', exact: true });
+	const attach = async (proof: string, name: string) => {
+		await dialog
+			.getByRole('region', { name: proof })
+			.getByLabel(new RegExp(proof))
+			.setInputFiles({
+				name,
+				mimeType: 'image/png',
+				buffer: Buffer.from(
+					'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+					'base64'
+				)
+			});
+		await expect(dialog.getByText(name)).toBeVisible();
+	};
+	const close = async () => {
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+	};
+	await page.getByRole('button', { name: 'Joindre un document' }).click();
+	await attach('Justificatif de dépôt', 'depot.png');
+	await close();
+	const file = page.getByRole('button', { name: 'Enregistrer le dépôt' });
+	await file.click();
+	await dialog.getByLabel('Date de dépôt').fill('2020-05-28');
+	await expect(dialog.getByLabel('Ventes de marchandises')).toHaveValue('300');
+	await dialog.getByLabel('Montant dû').fill('85');
+	await dialog.getByLabel('Cotisations sociales').first().fill('80,00');
+	await dialog.getByLabel('Formation professionnelle').first().fill('5');
+	await dialog.getByLabel('Versement libératoire').first().fill('0');
+	await dialog.getByText('Montants indiqués par activité').click();
+	await dialog
+		.getByRole('group', { name: 'Atelier' })
+		.getByLabel('Cotisations sociales')
+		.fill('30');
+	await capture(page, testInfo, 'filing');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await expect(page.getByText('À payer', { exact: true })).toBeVisible();
+	await expect(page.getByText('28/05/2020')).toBeVisible();
+	await expect(page.getByText('Non renseigné')).toHaveCount(2);
+	await expect(page.getByText(/30,00\s*€/)).toBeVisible();
+	await capture(page, testInfo, 'payment-due');
+	await page.getByRole('button', { name: 'Confirmer le paiement' }).click();
+	await expect(dialog).toContainText(/85,00\s*€/);
+	await dialog.getByLabel('Date du prélèvement').fill('2020-06-02');
+	await dialog.getByRole('button', { name: 'Confirmer le paiement' }).click();
+	await expect(page.getByText('Payée', { exact: true })).toBeVisible();
+	await proofs.click();
+	await attach('Justificatif de paiement', 'paiement.png');
+	await attach('Justificatif de dépôt', 'nouveau-depot.png');
+	await expect(dialog.getByText('paiement.png', { exact: true })).toBeVisible();
+	await attach('Justificatif de paiement', 'nouveau-paiement.png');
+	await close();
+
+	created(
+		await api.POST('/api/receipts/{receipt_id}/corrections', {
+			params: { path: { receipt_id: original.id } },
+			body: { reason: 'Ajustement', receipt: { ...collection, net: '110', gross: '130' } }
+		})
+	);
+	await page.reload();
+	await expect(page.getByText(/données ont changé/)).toBeVisible();
+	await expect(page.getByText('02/06/2020')).toBeVisible();
+	await expect(page.getByText('28/05/2020')).toBeVisible();
+	await expect(page.getByRole('table').first()).toContainText(/310\s*€/);
+	await expect(page.getByRole('table').last()).toContainText(/300,00\s*€/);
+	await expect(page.getByText(/80,00\s*€/)).toBeVisible();
+	await capture(page, testInfo, 'corrected');
+	await category.last().click();
+	await page.getByRole('button', { name: /Lodge/ }).click();
+	await expect(dialog).toContainText(/100,00\s*€/);
+	await page.goBack();
+	await proofs.click();
+	for (const kind of ['dépôt', 'paiement']) {
+		const region = dialog.getByRole('region', { name: 'Justificatif de ' + kind });
+		await expect(region).toContainText(
+			kind === 'dépôt' ? 'nouveau-depot.png' : 'nouveau-paiement.png'
+		);
+		await region.getByRole('button', { name: 'Aperçu' }).click();
+		await expect(region.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+		await capture(page, testInfo, 'proof-' + kind);
+	}
+});
+
+test('keeps unassigned receipts visible and records a quiet month without inventing charges or a payment', async ({
+	api,
+	page
+}, testInfo) => {
+	await setBusinessDates(api);
+	created(
+		await api.POST('/api/receipts', {
+			body: {
+				activity: 'Studio',
+				customer: 'Orbit',
+				collection_date: '2020-04-04',
+				nature: 'Plan',
+				origin: 'Site',
+				payment_method: 'Carte',
+				net: '120',
+				vat: '0',
+				gross: '120'
+			}
+		})
+	);
+	for (const month of ['04', '05'])
+		created(await api.POST('/api/declarations', { body: { period: `2020-${month}-01` } }));
+	await page.setViewportSize(narrow);
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /avril 2020 · Urssaf/ }).click();
+	await expect(page.getByText(/Activités sans catégorie fiscale/)).toBeVisible();
+	await expect(page.getByRole('button', { name: /Orbit/ })).toContainText(/120,00\s*€/);
+	await capture(page, testInfo, 'unassigned');
+	await page.goBack();
+	await page.getByRole('link', { name: /mai 2020 · Urssaf/ }).click();
+	await expect(page.getByRole('table').getByText(/^0\s*€$/)).toHaveCount(3);
+	await page.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Date de dépôt').fill('2020-06-15');
+	await dialog.getByLabel('Montant dû').fill('0');
+	await dialog.getByLabel('Cotisations sociales').fill('0');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await expect(page.getByText('Aucun montant dû')).toBeVisible();
+	await expect(page.getByText('Non renseigné')).toHaveCount(2);
+	await expect(page.getByRole('button', { name: 'Confirmer le paiement' })).toHaveCount(0);
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(narrow.width);
+	await capture(page, testInfo, 'zero');
+});
