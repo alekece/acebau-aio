@@ -50,25 +50,27 @@
 	}
 </script>
 
-<DropdownMenu.Root>
-	<DropdownMenu.Trigger>
-		{#snippet child({ props })}
-			<Button {...props} variant="outline" aria-label={m.list_columns()} title={m.list_columns()}>
-				<Columns3Icon /><span class="max-sm:sr-only">{m.list_columns()}</span>
-			</Button>
-		{/snippet}
-	</DropdownMenu.Trigger>
-	<DropdownMenu.Content align="start" class="w-max max-w-[calc(100vw-1rem)]">
-		{#each Object.entries(columns) as [key, label] (key)}
-			<DropdownMenu.CheckboxItem
-				checked={!view.hidden.has(key)}
-				onCheckedChange={(checked: boolean) => show(key, checked)}
-			>
-				{label}
-			</DropdownMenu.CheckboxItem>
-		{/each}
-	</DropdownMenu.Content>
-</DropdownMenu.Root>
+{#if Object.keys(columns).length}
+	<DropdownMenu.Root>
+		<DropdownMenu.Trigger>
+			{#snippet child({ props })}
+				<Button {...props} variant="outline" aria-label={m.list_columns()} title={m.list_columns()}>
+					<Columns3Icon /><span class="max-sm:sr-only">{m.list_columns()}</span>
+				</Button>
+			{/snippet}
+		</DropdownMenu.Trigger>
+		<DropdownMenu.Content align="start" class="w-max max-w-[calc(100vw-1rem)]">
+			{#each Object.entries(columns) as [key, label] (key)}
+				<DropdownMenu.CheckboxItem
+					checked={!view.hidden.has(key)}
+					onCheckedChange={(checked: boolean) => show(key, checked)}
+				>
+					{label}
+				</DropdownMenu.CheckboxItem>
+			{/each}
+		</DropdownMenu.Content>
+	</DropdownMenu.Root>
+{/if}
 
 {#if children || Object.keys(filters).length}
 	<Popover.Root>

@@ -6,6 +6,7 @@
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import LampIcon from '@lucide/svelte/icons/lamp';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
+	import WalletIcon from '@lucide/svelte/icons/wallet';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 
 	import { resolve } from '$app/paths';
@@ -21,6 +22,7 @@
 	const finance = [
 		{ href: resolve('/accounting'), label: m.accounting, icon: BookOpenIcon },
 		{ href: resolve('/invoices'), label: m.invoices, icon: FileTextIcon },
+		{ href: resolve('/bank'), label: m.bank, icon: WalletIcon },
 		{ href: resolve('/declarations'), label: m.declarations, icon: ClipboardListIcon }
 	];
 	const libraryAndSettings = [

@@ -6,7 +6,10 @@
 	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	let { value = $bindable('') }: { value?: string } = $props();
+	let {
+		value = $bindable(''),
+		placeholder = m.search()
+	}: { value?: string; placeholder?: string } = $props();
 	let input = $state<HTMLInputElement | null>(null);
 
 	/** Clears the search and returns focus to the field. */
@@ -22,7 +25,7 @@
 	<InputGroup.Input
 		type="search"
 		class="[&::-webkit-search-cancel-button]:appearance-none"
-		placeholder={m.search()}
+		{placeholder}
 		aria-label={m.search()}
 		bind:ref={input}
 		bind:value
