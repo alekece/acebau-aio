@@ -418,9 +418,6 @@ library file. Detaching a file or deleting the item that uses it leaves the file
 
 ## Settings screen
 
-One page, **Settings**, opened from the bottom of the sidebar, with four tabs: Referentials (Référentiels),
-Products, Machines and Display.
-
 ### Referentials
 
 - Vocabularies and attributes are both **referentials**: lists whose entries, kept in the order they were added,
@@ -468,6 +465,12 @@ Products, Machines and Display.
 - The preferred unit of lengths, masses, powers and durations: the unit a field opens in, another one still being
   available in the field.
 
+### Entreprise
+
+- The business start date, the VAT liability start date and one fiscal category per activity.
+- The VAT liability start date is separate from the VAT rate for public selling prices. An unknown start date
+  and a confirmed VAT exemption are distinct.
+
 ### Acceptance
 
 - The API stores every setting and applies it for the web app and the MCP server alike; the theme and the language
@@ -502,10 +505,10 @@ receipts open their entries in the book.
 - **Revenu net** shows the monthly average and opens a breakdown with a ring chart of costs. From collected HT
   it deducts professional purchases less recoverable VAT, social contributions, training and any final income
   tax payment, each once. Shared purchases count once overall. Activity results flag unallocated costs. The
-  breakdown identifies provisional amounts and missing rates.
+  charges come from the Urssaf filings. The breakdown flags unfiled periods and missing amounts.
 - **TVA** and **Urssaf** show actual payments by debit date. For one activity these figures and the chart
-  instead show VAT collected before deductions and calculated Urssaf charges for the period, including training
-  and any final tax. Selecting all activities restores the payments.
+  show VAT collected before deductions and Urssaf charges attributable to the activity from the filings for the
+  period. Selecting all activities restores the payments.
 - **Cotisations / CA HT** divides social contributions by declared HT for filed periods only. Without a filing
   there is no ratio. Opening it shows the selected activities by declaration period, with training and final
   tax listed separately and excluded from the ratio.
@@ -551,9 +554,14 @@ withdrawals and owner contributions leave business income unchanged.
 
 ### Déclarations
 
-The screen opens directly on one searchable table covering current and past returns. Each month has a TVA row
-and an Urssaf row, each with period, authority, status, filing date, payment date and declared amount. Filter by
-authority, year, month and status. Going back to the list restores the query, filters and page.
+The screen opens directly on one searchable table covering current and past returns. Each row shows the period,
+authority, status, filing date, payment date and declared amount. Filter by authority, year, month and status.
+Going back to the list restores the query, filters and page.
+
+Only the current month is prepared automatically, once per applicable obligation, even when the amount is zero.
+Urssaf starts with the month the business began and TVA with the month VAT liability began. Unknown dates that
+affect preparation need review. Earlier returns remain in the list. The owner can add an applicable earlier
+month on demand. Adding it again opens the existing return for that month and authority.
 
 Each row opens its own return. Each official field has one labelled company amount to copy without a currency
 symbol. Its detail breaks the figure down by activity and opens the source records read-only. Returning restores
@@ -561,16 +569,28 @@ the same group, position and focus. Unresolved cases stay visible before the ret
 list confirms that nothing needs checking.
 
 - **TVA** uses the CA3 for the period. A1 and 08 show HT bases, with VAT in the detail for 08. Boxes 19 and
-  20 show deductible VAT on equipment and other purchases respectively. Check eligibility dates and prior
-  periods. Zero VAT alone cannot decide between F2, E2 or another treatment. Omit totals calculated by the portal.
-- **Urssaf** groups collected HT by category and shows the receipts, effective rates, social contributions,
-  training and any final tax. It explains estimates, missing rates and differences from filed amounts.
+  20 show deductible VAT on equipment and other purchases respectively. Check eligibility dates and prior periods.
+  The separate estimate shows VAT due on sales, deductible VAT from the purchase register, applicable credit
+  and the estimated amount due or credit. Omit totals calculated by the portal from the copy list.
+- **Urssaf** prepares one amount to declare per fiscal category, based on turnover collected in the month
+  excluding VAT. Each amount shows its activities and receipts. Receipts from unassigned activities stay visible
+  for review.
+
+Sales known to predate VAT liability stay in the books and out of CA3, even if collected later. They need no
+zero-VAT reason. From the start date, a sale without VAT needs a reason on its invoice or standalone receipt.
+The owner can complete the reason during CA3 review. Source previews stay read-only and originals are preserved.
+Zero VAT, unreadable VAT or a foreign address alone cannot establish a CA3 box. Sales with missing dates or
+unresolved treatment stay visible for review and out of any box whose treatment is unconfirmed.
 
 The owner records the filing date after filing on the official portal. The return keeps the declared figures
-and supporting lines. Later corrections show the difference while preserving that record. An amount due stays
-open until actual payment is confirmed. A zero balance creates no payment task. A VAT credit has its own
-follow-up and date. Filing and settlement each accept their own proof before or after confirmation. The owner
-can reopen or replace either proof.
+and supporting lines, along with the information used to prepare the filing. The return shows differences after
+changes to the books or business settings while preserving the original filing. For Urssaf, the owner records
+the reported amounts for social contributions, training and any final income tax. The breakdown distinguishes
+missing amounts from reported zeros.
+
+The amount paid and its date are recorded separately. An amount due stays open until payment is confirmed.
+A zero balance creates no payment task. A VAT credit has its own follow-up and date. Filing and settlement
+each accept their own proof before or after confirmation. The owner can reopen or replace either proof.
 
 ### Acceptance
 
@@ -580,9 +600,16 @@ can reopen or replace either proof.
 - A purchase paid in December for 60 € TTC has 10 € of VAT retained for April in box 20. Open the missing
   proof warning, attach the supplier invoice and download April evidence. The invoice is included, the
   December payment date stays unchanged and the April return traces the 10 € to that purchase.
-- Record an April Urssaf return filed on 28 May with 85 € due and attach the filing receipt. Confirm the
-  2 June debit and attach payment proof. June shows the payment. Correct an April receipt and reopen the April
-  return. The difference appears alongside the unchanged filing and both proofs remain available.
+- Open a quiet current month after the business starts and before VAT liability begins. A zero Urssaf return
+  appears automatically. Add an applicable earlier Urssaf month twice and open the same return both times.
+- Collect a sale made before VAT liability began and leave it in the receipts book, outside the CA3 and its VAT
+  review. Complete the missing VAT reason for a later sale during review. The return traces the treatment to
+  the invoice or standalone receipt and preserves the original.
+- Collect 100 € HT and 200 € HT in April from two activities in the same fiscal category. Urssaf prepares one
+  amount of 300 € with both receipts. Record an April return filed on 28 May with 85 € of reported charges and
+  attach the filing receipt. The charges count in April. Confirm the 2 June debit and attach payment proof.
+  June shows the payment. Correct an April receipt and reopen the April return. The difference appears alongside
+  the unchanged filing and both proofs remain available.
 
 ## V2
 
