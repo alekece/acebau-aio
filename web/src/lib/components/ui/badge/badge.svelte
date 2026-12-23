@@ -11,6 +11,7 @@
 					'border-destructive/25 bg-destructive/10 [a]:hover:bg-destructive/20 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 text-destructive dark:bg-destructive/20',
 				outline: 'border-border text-foreground [a]:hover:bg-muted [a]:hover:text-muted-foreground',
 				success: 'border-success/25 bg-success/10 text-success',
+				info: 'border-info/25 bg-info/10 text-info',
 				warning:
 					'border-warning/30 bg-warning/15 text-[color-mix(in_oklab,var(--warning),var(--foreground)_35%)]',
 				muted: 'border-border bg-muted text-muted-foreground',

@@ -19,6 +19,8 @@ for (const viewport of [
 			await openMenu();
 			const sidebar = page.locator('[data-sidebar="menu-button"]');
 			const invoices = sidebar.filter({ hasText: 'Factures' });
+			const bank = sidebar.filter({ hasText: 'Banque' });
+			const declarations = sidebar.filter({ hasText: 'Déclarations' });
 			const files = sidebar.filter({ hasText: 'Fichiers' });
 			const color = (link: typeof invoices, part: 'label' | 'icon' | 'background') =>
 				link.evaluate((element, part) => {
@@ -47,6 +49,18 @@ for (const viewport of [
 				});
 			await invoices.focus();
 			await page.keyboard.press('Tab');
+			await expect(bank).toBeFocused();
+			await page.keyboard.press('Enter');
+			await expect(page).toHaveURL(/\/bank/);
+			if (viewport.width === 390 && !(await bank.isVisible())) await openMenu();
+			await expect(bank).toHaveAttribute('data-active', 'true');
+			await expect(invoices).toHaveAttribute('data-active', 'false');
+			expect(await color(bank, 'background')).toBe(tint);
+			for (const part of ['label', 'icon'] as const)
+				expect(await color(bank, part)).toBe(foreground);
+			await bank.focus();
+			await page.keyboard.press('Tab');
+			await expect(declarations).toBeFocused();
 			await page.keyboard.press('Tab');
 			await expect(files).toBeFocused();
 			expect(await files.evaluate((element) => getComputedStyle(element).boxShadow)).not.toBe(
@@ -57,6 +71,7 @@ for (const viewport of [
 			if (viewport.width === 390 && !(await files.isVisible())) await openMenu();
 			await expect(files).toHaveAttribute('data-active', 'true');
 			await expect(invoices).toHaveAttribute('data-active', 'false');
+			await expect(bank).toHaveAttribute('data-active', 'false');
 			expect(await color(files, 'background')).toBe(tint);
 			for (const part of ['label', 'icon'] as const)
 				expect(await color(files, part)).toBe(foreground);
