@@ -112,12 +112,20 @@ test('retains April VAT on a shared December payment and keeps the original proo
 		.locator('input[type=file]')
 		.setInputFiles({ ...proof, name: 'remplacement.pdf', buffer: await page.pdf() });
 	await expect(download).not.toHaveAttribute('href', original!);
+	const replacement = await download.getAttribute('href');
+	const correction = page.locator('details').filter({ hasText: 'Montant corrigé' });
+	await correction.locator('summary').click();
+	await expect(correction.getByRole('link', { name: 'Justificatif', exact: true })).toHaveAttribute(
+		'href',
+		replacement!
+	);
 	await page.getByText('Justificatifs précédents').click();
 	await expect(page.getByRole('link', { name: 'Version 1' })).toHaveAttribute('href', original!);
 	await expect(page.getByText(/\d{4}-\d{2}-\d{2} · Montant corrigé/)).toBeVisible();
-	await page.getByText(/Saisie initiale/).click();
+	const initial = page.locator('details').filter({ hasText: 'Saisie initiale' });
+	await initial.locator('summary').click();
 	await expect(page.getByText('60,00 €')).toBeVisible();
-	await expect(page.getByRole('link', { name: 'Justificatif', exact: true })).toHaveAttribute(
+	await expect(initial.getByRole('link', { name: 'Justificatif', exact: true })).toHaveAttribute(
 		'href',
 		original!
 	);

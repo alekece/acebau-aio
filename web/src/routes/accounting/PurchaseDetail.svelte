@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { untrack } from 'svelte';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import FileIcon from '@lucide/svelte/icons/file-text';
 	import DownloadIcon from '@lucide/svelte/icons/download';
@@ -35,9 +36,10 @@
 	let preview = $state(false);
 	const file = $derived(evidence ? getFile(evidence) : undefined);
 	const path = $derived({ purchase_id: row.id });
-	const history = $derived(
-		ApiError.unwrap(api.GET('/api/purchases/{purchase_id}/history', { params: { path } }))
-	);
+	function loadHistory() {
+		return ApiError.unwrap(api.GET('/api/purchases/{purchase_id}/history', { params: { path } }));
+	}
+	let history = $state(untrack(loadHistory));
 
 	let error = $state('');
 	async function upload(event: Event & { currentTarget: HTMLInputElement }) {
@@ -51,6 +53,7 @@
 				api.POST('/api/purchases/{purchase_id}/evidence', { params: { path }, ...fileUpload(file) })
 			);
 			versions = [proof.id, ...versions];
+			history = loadHistory();
 		} catch (e) {
 			error = ApiError.message(e);
 		} finally {
