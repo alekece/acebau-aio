@@ -25,6 +25,8 @@
 	"receipts": "Receipts book",
 	"receipts_one": "{count} receipt",
 	"receipts_other": "{count} receipts",
+	"receipt_collected": "Collection",
+	"receipt_method": "Payment",
 	"receipt_add": "Add receipt",
 	"receipt_correct": "Correct receipt",
 	"receipt_reason": "Reason for correction",

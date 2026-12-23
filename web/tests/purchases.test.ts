@@ -97,7 +97,7 @@ for (const viewport of [
 
 			await page.goto('/accounting');
 			await expectBook('receipts');
-			await expect(page.getByRole('button', { name: 'Camille Martin', exact: true })).toBeVisible();
+			await expect(page.getByRole('link', { name: 'Camille Martin', exact: true })).toBeVisible();
 			await capture('receipts');
 
 			await receipts.press('ArrowRight');

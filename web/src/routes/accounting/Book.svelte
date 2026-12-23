@@ -2,7 +2,7 @@
 	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import type { Snippet } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
+	import type { SvelteSet } from 'svelte/reactivity';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ListControls from '#lib/components/ListControls.svelte';
 	import SortableHead from '#lib/components/SortableHead.svelte';
@@ -32,7 +32,7 @@
 		onopen,
 		onadd,
 		selectLabel,
-		selected = new SvelteSet<number>(),
+		selected,
 		columnClass
 	}: {
 		list: 'receipts' | 'purchases';
@@ -52,7 +52,7 @@
 		onopen: (row: Row) => void;
 		onadd: () => void;
 		selectLabel: (row: Row) => string;
-		selected?: SvelteSet<number>;
+		selected: SvelteSet<number>;
 		columnClass?: (key: Key, header: boolean) => string;
 	} = $props();
 	const scope = $derived(list === 'receipts' ? view.matching : view.rows);
@@ -136,14 +136,7 @@
 								<Table.Cell
 									class={[isAmount(key) && 'text-right tabular-nums', columnClass?.(key, false)]}
 								>
-									{#if list === 'receipts' && key === primary}<Button
-											variant="link"
-											class="h-auto p-0"
-											onclick={() => onopen(row)}
-										>
-											{@render cell(row, key)}
-										</Button>
-									{:else}{@render cell(row, key)}{/if}
+									{@render cell(row, key)}
 								</Table.Cell>
 							{/if}
 						{/each}
