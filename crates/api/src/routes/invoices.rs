@@ -12,7 +12,7 @@ use axum::{
     extract::{FromRef, FromRequest, Request, State},
     http::StatusCode,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tokio::task::spawn_blocking;
 use utoipa::ToSchema;
 
@@ -29,6 +29,25 @@ type FileRecord = Record<File>;
 
 /// An invoice upload within the size limits for uploads and previews.
 pub(super) struct InvoicePdf(Vec<u8>);
+
+/// A reviewed sales invoice and its PDF, JPEG or PNG original.
+#[derive(Deserialize, ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct InvoiceConfirmation {
+    invoice: IssuedInvoice,
+    file: JsonFile,
+}
+
+impl<S: Send + Sync> FromRequest<S> for InvoiceConfirmation
+where
+    FileLibrary: FromRef<S>,
+{
+    type Rejection = ErrorResponse;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
+        JsonFile::read(request, FileLibrary::from_ref(state).file_limit()).await
+    }
+}
 
 /// Printed invoice details or a prompt to enter an unreadable or unsupported invoice by hand.
 #[derive(Serialize, ToSchema)]
@@ -125,6 +144,27 @@ pub async fn register_invoice(
 )]
 pub(super) async fn preview_invoice(file: InvoicePdf) -> Result<Json<InvoicePreview>, ErrorResponse> {
     Ok(Json(file.preview().await?))
+}
+
+/// Confirms a reviewed sales invoice with its original. The full balance remains due.
+#[utoipa::path(
+    post, path = "/api/invoices/confirm", tag = "invoices",
+    request_body = InvoiceConfirmation,
+    responses(
+        (status = CREATED, description = "The invoice with its original", body = InvoiceRecord),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid invoice or original, duplicate source and reference, or file already kept as a sales invoice", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The upload exceeds the size limit", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn confirm_invoice(
+    State(mut library): State<FileLibrary>,
+    body: InvoiceConfirmation,
+) -> Result<(StatusCode, Json<InvoiceRecord>), ErrorResponse> {
+    let file = library.receive(FileUpload::Json(body.file)).await?;
+    let invoice = library.confirm_invoice(&body.invoice, file).await?;
+
+    Ok((StatusCode::CREATED, Json(invoice)))
 }
 
 /// Reads an invoice and its current balance.
@@ -231,6 +271,7 @@ mod tests {
 
     use crate::{json::JsonFile, testing::TestApp};
 
+    const CONFIRM: &str = "/api/invoices/confirm";
     const PREVIEW: &str = "/api/invoices/preview";
     const INDY_ROWS: &str = r"140 Atelier Mauve|505 Boutique Étoile
 60 Facture F-203105-42
@@ -308,6 +349,12 @@ mod tests {
             "issue_date":"2020-03-03","due_date":"2020-03-31",
             "lines":[{"description":"Frame","net":"70","vat":"14"},{"description":"Base","net":"30","vat":"6"}],
             "net":"100","vat":"20","gross":"120"})
+    }
+
+    fn confirmation(name: &str, bytes: &[u8]) -> Value {
+        let file = JsonFile::empty(FileName::new(name).unwrap()).with_bytes(bytes);
+
+        json!({"file": file, "invoice": invoice()})
     }
 
     fn receipt(date: &str, net: &str, vat: &str, gross: &str) -> Value {
@@ -524,6 +571,17 @@ mod tests {
 
             assert_eq!(app.send(request).await.2, bytes);
         }
+
+        let mut body = confirmation("renamed.pdf", b"%PDF-1.7 A");
+
+        body["invoice"]["reference"] = json!("F2");
+
+        assert_eq!(
+            app.json("POST", CONFIRM, &body).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get("/api/invoices").await.1.as_array().unwrap().len(), 1);
+        assert_eq!(app.storage_dir().read_dir().unwrap().count(), 2);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -587,5 +645,123 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(preview(&app, &[0; 1025]).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn confirmation_retains_the_original_and_reviewed_amounts_without_payment(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "4 KiB");
+        let pdf = indy_pdf(INDY_ROWS);
+        let mut body = confirmation("invoice.pdf", pdf.as_bytes());
+
+        body["invoice"] = json!({
+            "source":"Indy", "reference":"F-203105-42", "customer":"Boutique Étoile", "activity":"Design",
+            "issue_date":"2031-05-07", "due_date":"2031-05-31",
+            "lines":[{"description":"Vase after discount","net":"35","vat":"7"}],
+            "net":"35","vat":"7","gross":"42"
+        });
+
+        let created = app.create(CONFIRM, &body).await;
+        let file = &created["original_ids"][0];
+
+        let request = Request::get(format!("/api/files/{file}/content"))
+            .body(Body::empty())
+            .unwrap();
+
+        assert_eq!(created["issued"], body["invoice"]);
+        assert_eq!(created["outstanding"], "42");
+        assert_eq!(created["receipt_ids"], json!([]));
+        assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 0);
+        assert_eq!(app.send(request).await.2, pdf.as_bytes());
+        assert_eq!(app.delete(&format!("/api/files/{file}")).await.0, StatusCode::CONFLICT);
+        assert_eq!(
+            app.json("POST", CONFIRM, &body).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        body["file"] = json!(JsonFile::empty(FileName::new("other.pdf").unwrap()).with_bytes(b"%PDF-1.7 other"));
+
+        assert_eq!(
+            app.json("POST", CONFIRM, &body).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get("/api/invoices").await.1, json!([created]));
+        assert_eq!(app.get("/api/files").await.1.as_array().unwrap().len(), 1);
+        assert_eq!(app.storage_dir().read_dir().unwrap().count(), 1);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn concurrent_confirmations_of_a_renamed_scan_keep_only_one_invoice(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let scan = b"\xff\xd8\xff scan";
+        let first = confirmation("scan.jpg", scan);
+        let mut second = confirmation("copy.jpeg", scan);
+
+        second["invoice"]["source"] = json!("Nova");
+        second["invoice"]["reference"] = json!("F2");
+        app.upload_file("unrelated.jpg", scan).await;
+
+        let (a, b) = tokio::join!(app.json("POST", CONFIRM, &first), app.json("POST", CONFIRM, &second));
+        let mut statuses = [a.0, b.0];
+
+        statuses.sort();
+
+        assert_eq!(statuses, [StatusCode::CREATED, StatusCode::UNPROCESSABLE_ENTITY]);
+
+        let invoices = app.get("/api/invoices").await.1;
+
+        assert_eq!(invoices.as_array().unwrap().len(), 1);
+        assert_eq!(invoices[0]["outstanding"], "120");
+        assert_eq!(app.get("/api/files").await.1.as_array().unwrap().len(), 2);
+        assert_eq!(app.storage_dir().read_dir().unwrap().count(), 2);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invalid_confirmations_leave_neither_invoice_nor_file(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let valid = confirmation("scan.png", b"\x89PNG\r\n\x1a\n scan");
+        let mut inconsistent = valid.clone();
+
+        inconsistent["invoice"]["gross"] = json!("119");
+
+        for body in [
+            inconsistent,
+            confirmation("wrong.png", b"%PDF-1.7"),
+            confirmation("scan.pdf", b"invalid"),
+        ] {
+            assert_eq!(
+                app.json("POST", CONFIRM, &body).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+
+        let oversized = confirmation("scan.png", &[0; 1025]);
+
+        assert_eq!(
+            app.json("POST", CONFIRM, &oversized).await.0,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(app.get("/api/invoices").await.1, json!([]));
+        assert_eq!(app.get("/api/files").await.1, json!([]));
+        assert_eq!(app.storage_dir().read_dir().unwrap().count(), 0);
+        assert_eq!(app.create(CONFIRM, &valid).await["issued"], invoice());
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_failed_document_link_rolls_back_the_invoice_and_file(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let body = confirmation("invoice.pdf", b"%PDF-1.7");
+
+        sqlx::query("ALTER TABLE financial_documents ADD CHECK (purpose <> 'sales_invoice')")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            app.json("POST", CONFIRM, &body).await.0,
+            StatusCode::SERVICE_UNAVAILABLE
+        );
+        assert_eq!(app.get("/api/invoices").await.1, json!([]));
+        assert_eq!(app.get("/api/files").await.1, json!([]));
+        assert_eq!(app.storage_dir().read_dir().unwrap().count(), 0);
     }
 }

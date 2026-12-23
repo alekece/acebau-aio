@@ -2392,6 +2392,67 @@
         }
       }
     },
+    "/api/invoices/confirm": {
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Confirms a reviewed sales invoice with its original. The full balance remains due.",
+        "operationId": "confirm_invoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The invoice with its original",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceRecord"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid invoice or original, duplicate source and reference, or file already kept as a sales invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invoices/preview": {
       "post": {
         "tags": [
@@ -11981,6 +12042,23 @@
             "format": "date"
           }
         }
+      },
+      "InvoiceConfirmation": {
+        "type": "object",
+        "description": "A reviewed sales invoice and its PDF, JPEG or PNG original.",
+        "required": [
+          "invoice",
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/JsonFile"
+          },
+          "invoice": {
+            "$ref": "#/components/schemas/IssuedInvoice"
+          }
+        },
+        "additionalProperties": false
       },
       "InvoiceId": {
         "type": "integer",

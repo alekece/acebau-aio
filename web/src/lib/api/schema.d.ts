@@ -484,6 +484,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/invoices/confirm': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Confirms a reviewed sales invoice with its original. The full balance remains due. */
+		post: operations['confirm_invoice'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/invoices/preview': {
 		parameters: {
 			query?: never;
@@ -2358,6 +2375,11 @@ export interface components {
 			figures: components['schemas']['DeclaredFigure'][];
 			/** Format: date */
 			filing_date: string;
+		};
+		/** @description A reviewed sales invoice and its PDF, JPEG or PNG original. */
+		InvoiceConfirmation: {
+			file: components['schemas']['JsonFile'];
+			invoice: components['schemas']['IssuedInvoice'];
 		};
 		/**
 		 * Format: int64
@@ -5834,6 +5856,57 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	confirm_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['InvoiceConfirmation'];
+			};
+		};
+		responses: {
+			/** @description The invoice with its original */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'];
+				};
+			};
+			/** @description The upload exceeds the size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid invoice or original, duplicate source and reference, or file already kept as a sales invoice */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
