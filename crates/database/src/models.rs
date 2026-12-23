@@ -49,7 +49,7 @@ pub use crate::models::{
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},
     file::{File, FileField, FileId, FilePatch, FileType},
     financial_document::{DocumentPurpose, FinancialDocument},
-    invoice::{CreditNote, Invoice, InvoiceId, InvoiceLine, InvoicePayment, IssuedInvoice},
+    invoice::{CreditNote, Invoice, InvoiceId, InvoiceLine, InvoicePayment, InvoiceReceipt, IssuedInvoice},
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},

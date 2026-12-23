@@ -2457,6 +2457,12 @@ export interface components {
 					/** @enum {string} */
 					status: 'manual_entry';
 			  };
+		/** @description A linked receipt's identity and current collection date. */
+		InvoiceReceipt: {
+			/** Format: date */
+			collection_date: string;
+			receipt_id: components['schemas']['ReceiptId'];
+		};
 		InvoiceRecord: {
 			credit_notes: components['schemas']['CreditNote'][];
 			issued: components['schemas']['IssuedInvoice'];
@@ -2465,6 +2471,8 @@ export interface components {
 			outstanding: string;
 			overdue: boolean;
 			receipt_ids: components['schemas']['ReceiptId'][];
+			/** @description Linked receipts in collection date and receipt ID order. Empty when there are no linked receipts. */
+			receipts: components['schemas']['InvoiceReceipt'][];
 		} & {
 			id: components['schemas']['InvoiceId'];
 		};

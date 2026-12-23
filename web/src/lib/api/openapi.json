@@ -12493,6 +12493,23 @@
         ],
         "description": "Printed invoice details or a prompt to enter an unreadable or unsupported invoice by hand."
       },
+      "InvoiceReceipt": {
+        "type": "object",
+        "description": "A linked receipt's identity and current collection date.",
+        "required": [
+          "receipt_id",
+          "collection_date"
+        ],
+        "properties": {
+          "collection_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "receipt_id": {
+            "$ref": "#/components/schemas/ReceiptId"
+          }
+        }
+      },
       "InvoiceRecord": {
         "allOf": [
           {
@@ -12502,6 +12519,7 @@
               "issued",
               "original_ids",
               "receipt_ids",
+              "receipts",
               "credit_notes",
               "outstanding",
               "overdue"
@@ -12534,6 +12552,13 @@
                 "items": {
                   "$ref": "#/components/schemas/ReceiptId"
                 }
+              },
+              "receipts": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/InvoiceReceipt"
+                },
+                "description": "Linked receipts in collection date and receipt ID order. Empty when there are no linked receipts."
               }
             }
           },
