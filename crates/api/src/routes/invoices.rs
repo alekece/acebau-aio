@@ -4,8 +4,9 @@ use acebau_database::{
     Connection, Database, Record,
     models::{
         CreditNote, DocumentPurpose, File, FinancialDocument, Invoice, InvoiceId, InvoicePayment, IssuedInvoice,
-        Receipt,
+        ProductId, Receipt,
     },
+    views::ProductCandidate,
 };
 use acebau_financial::{invoice::Invoice as PrintedInvoice, pdf::Pdf};
 use axum::{
@@ -55,30 +56,41 @@ where
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum InvoicePreview {
     Parsed {
-        invoice: PrintedInvoice,
+        invoice: Box<PrintedInvoice>,
         /// Whether the printed amounts add up.
         totals_agree: bool,
+        /// One product ID per printed line, in order. A null means the line needs manual review.
+        product_suggestions: Vec<Option<ProductId>>,
     },
     ManualEntry,
 }
 
 impl InvoicePdf {
-    async fn preview(self) -> Result<InvoicePreview, ErrorResponse> {
-        spawn_blocking(move || {
-            match Pdf::load_with_options(&self.0, PrintedInvoice::pdf_options())
+    async fn preview(self, database: &mut Database) -> Result<InvoicePreview, ErrorResponse> {
+        let invoice = spawn_blocking(move || {
+            Pdf::load_with_options(&self.0, PrintedInvoice::pdf_options())
                 .ok()
                 .as_ref()
                 .and_then(PrintedInvoice::from_pdf)
-            {
-                Some(invoice) => InvoicePreview::Parsed {
-                    totals_agree: invoice.totals_agree(),
-                    invoice,
-                },
-                None => InvoicePreview::ManualEntry,
-            }
         })
         .await
-        .map_err(|_| ErrorResponse::unavailable())
+        .map_err(|_| ErrorResponse::unavailable())?;
+
+        let Some(invoice) = invoice else {
+            return Ok(InvoicePreview::ManualEntry);
+        };
+
+        let products = database.view::<ProductCandidate>().fetch_all().await?;
+
+        Ok(InvoicePreview::Parsed {
+            totals_agree: invoice.totals_agree(),
+            product_suggestions: invoice
+                .lines
+                .iter()
+                .map(|line| ProductCandidate::suggest(&products, line))
+                .collect(),
+            invoice: Box::new(invoice),
+        })
     }
 }
 
@@ -147,8 +159,11 @@ pub async fn register_invoice(
         (status = SERVICE_UNAVAILABLE, description = "The preview could not be completed", body = ErrorResponse),
     ),
 )]
-pub(super) async fn preview_invoice(file: InvoicePdf) -> Result<Json<InvoicePreview>, ErrorResponse> {
-    Ok(Json(file.preview().await?))
+pub(super) async fn preview_invoice(
+    State(mut database): State<Database>,
+    file: InvoicePdf,
+) -> Result<Json<InvoicePreview>, ErrorResponse> {
+    Ok(Json(file.preview(&mut database).await?))
 }
 
 /// Confirms a reviewed sales invoice with its original. The full balance remains due.
@@ -750,12 +765,12 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
-            json!({"status":"parsed", "totals_agree":true, "invoice":{
+            json!({"status":"parsed", "totals_agree":true, "product_suggestions":[null,null], "invoice":{
                 "source":"Ankorstore", "reference":"FR2032XY-901", "customer":"Boutique Azur",
                 "issued":"2032-02-04", "due":"2032-03-04",
                 "lines":[
-                    {"description":"Vase","quantity":"2","unit_price":"8.00","vat_rate":"0.20","total":"16.00"},
-                    {"description":"Tasse","quantity":"1","unit_price":"4.00","vat_rate":"0.20","total":"4.00"}
+                    {"description":"Vase","sku":"VAS","quantity":"2","unit_price":"8.00","vat_rate":"0.20","total":"16.00"},
+                    {"description":"Tasse","sku":"TAS","quantity":"1","unit_price":"4.00","vat_rate":"0.20","total":"4.00"}
                 ],
                 "subtotal":"20.00", "discount":null, "net":"23.00", "vat":"4.60", "total":"27.60",
                 "breakdown":{"merchandise_vat":"4.00","shipping_net":"3.00","shipping_vat":"0.60"}
@@ -892,7 +907,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
-            json!({"status":"parsed", "totals_agree":true, "invoice":{
+            json!({"status":"parsed", "totals_agree":true, "product_suggestions":[null,null], "invoice":{
                 "source":"Shopify", "reference":"INV-FR-902", "customer":"Boutique Azur",
                 "issued":"2032-02-04", "supplied":"2032-02-06", "due":null,
                 "lines":[
@@ -1014,7 +1029,7 @@ mod tests {
         assert_eq!(status, StatusCode::OK, "{body}");
         assert_eq!(
             body,
-            json!({"status":"parsed", "totals_agree":true, "invoice":{
+            json!({"status":"parsed", "totals_agree":true, "product_suggestions":[null], "invoice":{
                 "source":"Indy", "reference":"F-203105-42", "customer":"Boutique Étoile",
                 "issued":"2031-05-07", "due":"2031-05-31",
                 "lines":[{"description":"Vase","quantity":"3","unit_price":"12.3456","vat_rate":"0.20","total":"37.04"}],
@@ -1047,7 +1062,18 @@ mod tests {
         );
         let unknown = indy_pdf(&INDY_ROWS.replace("Libellé", "Produit"));
 
-        for document in [scan.as_bytes(), unknown.as_bytes(), b"%PDF-1.7 invalid"] {
+        let supplier = invoice_pdf(
+            "40 Fournitures Lyre\n40 Facture fournisseur 241\n40 Total TTC 12,00 €",
+            "Print",
+            1,
+        );
+
+        for document in [
+            scan.as_bytes(),
+            unknown.as_bytes(),
+            supplier.as_bytes(),
+            b"%PDF-1.7 invalid",
+        ] {
             assert_eq!(
                 preview(&app, document).await,
                 (StatusCode::OK, json!({"status":"manual_entry"}))
@@ -1070,6 +1096,91 @@ mod tests {
 
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
         assert_eq!(preview(&app, &[0; 1025]).await.0, StatusCode::PAYLOAD_TOO_LARGE);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invoice_preview_suggests_only_unique_full_product_names(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "12 KiB");
+        let (_, [desk, _, _]) = app.create_variant("Desk").await;
+        let indy = indy_pdf(&INDY_ROWS.replace("Vase", "Lamp Orbit Desk"));
+
+        let shopify = invoice_pdf(
+            &SHOPIFY_ROWS.replace("Tasse", "Lamp Orbit Desk").replace("Vase", "Desk"),
+            "Chrome",
+            12,
+        );
+
+        let (_, body) = preview(&app, indy.as_bytes()).await;
+
+        assert_eq!(body["product_suggestions"], json!([desk["id"]]), "{body}");
+
+        let (_, body) = preview(&app, shopify.as_bytes()).await;
+
+        assert_eq!(body["product_suggestions"], json!([null, desk["id"]]), "{body}");
+
+        app.create(
+            "/api/products",
+            &json!({"category":{"name":"Lamp Orbit"}, "collection":{"name":"Desk"}}),
+        )
+        .await;
+
+        let (_, ambiguous) = preview(&app, shopify.as_bytes()).await;
+
+        assert_eq!(ambiguous["product_suggestions"], json!([null, null]));
+        assert_eq!(ambiguous["invoice"], body["invoice"]);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invoice_preview_requires_an_unambiguous_printed_sku(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "12 KiB");
+
+        app.json(
+            "PATCH",
+            "/api/settings",
+            &json!({"sku_pattern":"{collection}-{category}"}),
+        )
+        .await;
+
+        let (_, [desk, _, variant]) = app.create_variant("Desk").await;
+        let sku = variant["sku"].as_str().unwrap();
+        let items = ANKORSTORE_ITEMS.replace("VAS", sku).replace("Tasse", "Lamp Orbit Desk");
+
+        let rows = format!(
+            "{ANKORSTORE_HEADER}\n{items}
+370 Montant total HT|530 20,00 €
+370 Montant total TVA|530 4,00 €
+370 Montant total TTC|530 24,00 €
+{ANKORSTORE_FOOTER}"
+        );
+
+        let document = |rows: &str| pdf(&invoice_content(rows, TextLayout::OffsetArray), "Print", 1);
+        let (_, body) = preview(&app, document(&rows).as_bytes()).await;
+
+        assert_eq!(body["product_suggestions"], json!([desk["id"], null]), "{body}");
+        assert_eq!(body["invoice"]["lines"][0]["sku"], sku);
+        assert_eq!(body["invoice"]["lines"][0]["description"], "Vase");
+
+        app.create(
+            "/api/products",
+            &json!({"category":{"name":"Lamp"}, "collection":{"name":"Orbit"}, "name":"Floor"}),
+        )
+        .await;
+
+        let conflict = rows.replace("Vase", "Lamp Orbit Floor");
+        let (_, body) = preview(&app, document(&conflict).as_bytes()).await;
+
+        assert_eq!(body["product_suggestions"], json!([null, null]));
+
+        let (_, [_, _, other]) = app.create_variant("Wall").await;
+
+        assert_eq!(other["sku"], sku);
+
+        let (_, ambiguous) = preview(&app, document(&rows).as_bytes()).await;
+
+        assert_eq!(ambiguous["product_suggestions"], json!([null, null]));
+        assert_eq!(app.get("/api/invoices").await.1, json!([]));
+        assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 0);
+        assert_eq!(app.get("/api/files").await.1, json!([]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -1119,6 +1230,12 @@ mod tests {
         let app = TestApp::new(pool);
         let scan = b"\xff\xd8\xff scan";
         let first = confirmation("scan.jpg", scan);
+
+        assert_eq!(
+            app.json("POST", PREVIEW, &first["file"]).await,
+            (StatusCode::OK, json!({"status":"manual_entry"}))
+        );
+
         let mut second = confirmation("copy.jpeg", scan);
 
         second["invoice"]["source"] = json!("Nova");

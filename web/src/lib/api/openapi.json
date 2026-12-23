@@ -12443,11 +12443,26 @@
             "required": [
               "invoice",
               "totals_agree",
+              "product_suggestions",
               "status"
             ],
             "properties": {
               "invoice": {
                 "$ref": "#/components/schemas/PrintedInvoice"
+              },
+              "product_suggestions": {
+                "type": "array",
+                "items": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/ProductId"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "description": "One product ID per printed line, in order. A null means the line needs manual review."
               },
               "status": {
                 "type": "string",
@@ -14696,6 +14711,13 @@
           },
           "quantity": {
             "type": "string"
+          },
+          "sku": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The SKU as printed, when present."
           },
           "total": {
             "type": "string"

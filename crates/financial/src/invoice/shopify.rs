@@ -73,6 +73,7 @@ impl InvoiceFormat for ShopifyFormat {
             };
 
             lines.push(Line {
+                sku: None,
                 description: description.1.printed_text(),
                 quantity: quantity.1.number(0..=0)?,
                 unit_price: price.1.money()?,

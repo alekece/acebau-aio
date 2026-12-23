@@ -112,6 +112,9 @@ pub struct Shipping {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(as = PrintedInvoiceLine))]
 pub struct Line {
     pub description: String,
+    /// The SKU as printed, when present.
+    #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+    pub sku: Option<String>,
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub quantity: Decimal,
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]

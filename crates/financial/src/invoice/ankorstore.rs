@@ -180,12 +180,13 @@ impl Line {
             return None;
         };
 
-        if !origin.1.starts_with("Origine: ") || !sku.1.starts_with("SKU: ") {
+        if !origin.1.starts_with("Origine: ") {
             return None;
         }
 
         let line = Self {
             description: description.1.clone(),
+            sku: Some(sku.1.strip_prefix("SKU: ")?.to_owned()),
             quantity: quantity.1.number(0..=0)?,
             unit_price: price.1.money()?,
             vat_rate: tax.1.strip_prefix("TVA: ")?.vat_rate()?,

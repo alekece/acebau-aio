@@ -11,6 +11,7 @@ mod filament_colour;
 mod file_listing;
 mod machine_model_print_profile;
 mod offer_price;
+mod product_candidate;
 mod product_variant_cost;
 mod product_variant_figures;
 mod product_version_figures;
@@ -26,6 +27,7 @@ pub use crate::views::{
     file_listing::{FileListing, FileUse, FileUseFilter},
     machine_model_print_profile::{MachineModelPrintProfile, MachineModelPrintProfileFilter},
     offer_price::{OfferPrice, OfferPriceFilter},
+    product_candidate::ProductCandidate,
     product_variant_cost::{
         CostSplit, ManufacturingCost, MissingCost, ProductVariantCost, ProductVariantCostFilter, RecipeCostPreview,
         RecipeLineCost,
