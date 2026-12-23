@@ -11028,6 +11028,29 @@
         },
         "additionalProperties": false
       },
+      "ActivityTurnover": {
+        "type": "object",
+        "description": "Exact turnover in euros excluding VAT collected for one activity, with its supporting receipts.",
+        "required": [
+          "activity",
+          "net",
+          "receipt_ids"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "net": {
+            "type": "string"
+          },
+          "receipt_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          }
+        }
+      },
       "Authority": {
         "type": "string",
         "enum": [
@@ -11400,6 +11423,36 @@
           }
         },
         "additionalProperties": false
+      },
+      "CategoryTurnover": {
+        "type": "object",
+        "description": "Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review.",
+        "required": [
+          "category",
+          "net",
+          "activities"
+        ],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityTurnover"
+            }
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FiscalCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "net": {
+            "type": "string"
+          }
+        }
       },
       "Code": {
         "type": "string",
@@ -17887,6 +17940,16 @@
             "items": {
               "$ref": "#/components/schemas/ReceiptRecord"
             }
+          },
+          "urssaf": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/CategoryTurnover"
+            },
+            "description": "Empty without collections. Absent for TVA and filings made before categories were recorded."
           }
         }
       },

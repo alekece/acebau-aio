@@ -9,7 +9,10 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     handle::AsRepository,
-    models::{BusinessSettings, FileId, PaidPurchase, PurchaseId, Receipt, VatLiability},
+    models::{
+        ActivityCategory, BusinessSettings, FileId, FiscalCategory, PaidPurchase, PurchaseId, Receipt, ReceiptId,
+        VatLiability,
+    },
     types::NonBlank,
 };
 
@@ -192,6 +195,28 @@ pub struct Deduction {
     pub payment: PaidPurchase,
 }
 
+/// Exact turnover in euros excluding VAT collected for one activity, with its supporting receipts.
+#[derive(Debug, sqlx::Type)]
+#[sqlx(type_name = "activity_turnover")]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ActivityTurnover {
+    pub activity: NonBlank,
+    pub net: String,
+    pub receipt_ids: Vec<ReceiptId>,
+}
+
+/// Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct CategoryTurnover {
+    #[cfg_attr(feature = "utoipa", schema(required))]
+    pub category: Option<FiscalCategory>,
+    pub net: String,
+    pub activities: Vec<ActivityTurnover>,
+}
+
 /// Collections and deductions contributing to a return.
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
@@ -199,16 +224,25 @@ pub struct Deduction {
 pub struct SupportingLines {
     pub receipts: Vec<ReceiptRecord>,
     pub purchases: Vec<Deduction>,
+    /// Empty without collections. Absent for TVA and filings made before categories were recorded.
+    pub urssaf: Option<Vec<CategoryTurnover>>,
 }
 
-#[derive(Debug, FromRow, PartialEq, Eq)]
+#[derive(Debug, FromRow)]
 struct Entries {
     receipt_entries: Vec<i64>,
     purchase_entries: Vec<i64>,
+    activity_categories: Option<Vec<ActivityCategory>>,
 }
 
 impl Entries {
-    async fn lines(&self, connection: &mut impl Connection) -> Result<SupportingLines, Error> {
+    fn changed_since(&self, filed: &Self) -> bool {
+        self.receipt_entries != filed.receipt_entries
+            || self.purchase_entries != filed.purchase_entries
+            || (filed.activity_categories.is_some() && self.activity_categories != filed.activity_categories)
+    }
+
+    async fn lines(self, connection: &mut impl Connection) -> Result<SupportingLines, Error> {
         let receipts = sqlx::query_as("SELECT * FROM receipt_entries WHERE entry_id = ANY($1) ORDER BY id")
             .bind(&self.receipt_entries)
             .fetch_all(connection.executor())
@@ -219,7 +253,32 @@ impl Entries {
             .fetch_all(connection.executor())
             .await?;
 
-        Ok(SupportingLines { receipts, purchases })
+        let urssaf = match self.activity_categories {
+            Some(categories) => Some(
+                sqlx::query_as(
+                    "SELECT category, sum(net)::text AS net,
+                            array_agg(ROW(activity, net::text, receipt_ids)::activity_turnover ORDER BY activity) AS activities
+                     FROM (
+                         SELECT activity, sum(net) AS net, array_agg(id ORDER BY id) AS receipt_ids
+                         FROM receipt_entries WHERE entry_id = ANY($1)
+                         GROUP BY activity
+                     ) collections
+                     LEFT JOIN unnest($2::activity_categories[]) USING (activity)
+                     GROUP BY category ORDER BY category",
+                )
+                .bind(&self.receipt_entries)
+                .bind(categories)
+                .fetch_all(connection.executor())
+                .await?,
+            ),
+            None => None,
+        };
+
+        Ok(SupportingLines {
+            receipts,
+            purchases,
+            urssaf,
+        })
     }
 }
 
@@ -285,7 +344,8 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
 
         sqlx::query(
             "UPDATE monthly_returns r SET filing_date = $2, amount = $3, figures = $4,
-                     receipt_entries = s.receipt_entries, purchase_entries = s.purchase_entries
+                     receipt_entries = s.receipt_entries, purchase_entries = s.purchase_entries,
+                     activity_categories = s.activity_categories
                      FROM declaration_sources s WHERE r.id = $1 AND s.id = r.id",
         )
         .bind(id)
@@ -348,7 +408,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
                 .fetch_optional(transaction.executor())
                 .await?;
 
-        let sources_changed = filed.as_ref().is_some_and(|entries| entries != &current);
+        let sources_changed = filed.as_ref().is_some_and(|entries| current.changed_since(entries));
 
         let filed = match filed {
             Some(entries) => Some(entries.lines(&mut transaction).await?),

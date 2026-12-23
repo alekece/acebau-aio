@@ -176,6 +176,120 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn declarations_group_urssaf_by_collection_month_and_fiscal_category(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let settings = json!({
+            "business_start":"2025-03-04","vat_liability":{"from":"2025-04-01"},
+            "activities":[
+                {"activity":"Clocks","category":"bic_goods"},
+                {"activity":"Lamps","category":"bic_goods"},
+                {"activity":"Design","category":"bnc_services"}
+            ]
+        });
+
+        assert_eq!(
+            app.json("PATCH", "/api/settings/business", &settings).await.0,
+            StatusCode::OK
+        );
+
+        let mut receipt = json!({
+            "issue_date":"2025-03-03","collection_date":"2025-04-04","vat_date":"2025-05-01",
+            "customer":"Lodge","origin":"Store","nature":"Work","payment_method":"Card","vat":"20"
+        });
+        let mut ids = Vec::new();
+
+        for (activity, net, gross) in [
+            ("Clocks", "100", "120"),
+            ("Lamps", "200", "220"),
+            ("Design", "10.005", "30.005"),
+            ("Design", "15.006", "35.006"),
+            ("Delivery", "40", "60"),
+        ] {
+            receipt["activity"] = json!(activity);
+            receipt["net"] = json!(net);
+            receipt["gross"] = json!(gross);
+
+            ids.push(app.create("/api/receipts", &receipt).await["id"].clone());
+        }
+
+        let may = prepare(&app, json!({"period":"2025-05-01"})).await;
+        let quiet = format!("/api/declarations/{}", may["declarations"][1]["id"]);
+
+        assert_eq!(app.get(&quiet).await.1["current"]["urssaf"], json!([]));
+
+        let april = prepare(&app, json!({"period":"2025-04-01"})).await;
+        let tva = format!("/api/declarations/{}", april["declarations"][0]["id"]);
+        let urssaf = format!("/api/declarations/{}", april["declarations"][1]["id"]);
+        let prepared = app.get(&urssaf).await.1;
+
+        assert_eq!(app.get(&tva).await.1["current"]["urssaf"], Value::Null);
+        assert_eq!(
+            prepared["current"]["urssaf"],
+            json!([
+                {"category":"bic_goods","net":"300","activities":[
+                    {"activity":"Clocks","net":"100","receipt_ids":[ids[0]]},
+                    {"activity":"Lamps","net":"200","receipt_ids":[ids[1]]}
+                ]},
+                {"category":"bnc_services","net":"25.011","activities":[
+                    {"activity":"Design","net":"25.011","receipt_ids":[ids[2],ids[3]]}
+                ]},
+                {"category":null,"net":"40","activities":[
+                    {"activity":"Delivery","net":"40","receipt_ids":[ids[4]]}
+                ]}
+            ])
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn urssaf_turnover_matches_the_book_beyond_a_single_amount(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let receipt = json!({
+            "collection_date":"2025-04-04","customer":"Lodge","origin":"Store","nature":"Work",
+            "activity":"Design","payment_method":"Card","vat":"0",
+            "net":"40000000000000000000000000000","gross":"40000000000000000000000000000"
+        });
+        let settings = json!({
+            "business_start":"2025-04-01","activities":[{"activity":"Design","category":"bnc_services"}]
+        });
+
+        app.create("/api/receipts", &receipt).await;
+        app.create("/api/receipts", &receipt).await;
+        assert_eq!(
+            app.json("PATCH", "/api/settings/business", &settings).await.0,
+            StatusCode::OK
+        );
+
+        let april = prepare(&app, json!({"period":"2025-04-01"})).await;
+        let urssaf = format!("/api/declarations/{}", april["declarations"][0]["id"]);
+        let detail = app.get(&urssaf).await.1;
+        let book = app.get("/api/receipts").await.1;
+        let category = &detail["current"]["urssaf"][0];
+
+        assert_eq!(book["totals"]["net"], "80000000000000000000000000000");
+        assert_eq!(category["net"], book["totals"]["net"]);
+        assert_eq!(category["activities"][0]["net"], book["totals"]["net"]);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn urssaf_filings_without_recorded_categories_keep_the_breakdown_unknown(pool: PgPool) {
+        let id: i64 = sqlx::query_scalar(
+            "INSERT INTO monthly_returns
+                (authority, period, filing_date, amount, figures, receipt_entries, purchase_entries)
+             VALUES ('urssaf', '2025-03-01', '2025-04-04', 0, '{}', '{}', '{}') RETURNING id",
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+
+        let app = TestApp::new(pool);
+        let detail = app.get(&format!("/api/declarations/{id}")).await.1;
+
+        assert_eq!(detail["current"]["urssaf"], json!([]));
+        assert_eq!(detail["filed"]["urssaf"], Value::Null);
+        assert_eq!(detail["sources_changed"], false);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn declarations_prepare_only_the_current_or_requested_month(pool: PgPool) {
         let current: String = sqlx::query_scalar("SELECT to_char(current_date, 'YYYY-MM-01')")
             .fetch_one(&pool)
@@ -297,8 +411,15 @@ mod tests {
 
         let entry = app.create("/api/receipts", &receipt).await;
 
-        app.set_business_dates(json!({"business_start":"2020-04-01","vat_liability":{"from":"2020-04-01"}}))
-            .await;
+        let settings = json!({
+            "business_start":"2020-04-01","vat_liability":{"from":"2020-04-01"},
+            "activities":[{"activity":"Orbit","category":"bic_goods"}]
+        });
+
+        assert_eq!(
+            app.json("PATCH", "/api/settings/business", &settings).await.0,
+            StatusCode::OK
+        );
 
         let april = &prepare(&app, json!({"period":"2020-04-01"})).await["declarations"];
         let all = prepare(&app, json!({})).await;
@@ -376,6 +497,7 @@ mod tests {
 
         assert_eq!(before["sources_changed"], false);
         assert_eq!(before["filed"]["receipts"], json!([entry]));
+        assert_eq!(before["filed"]["urssaf"][0]["net"], "500");
         assert_eq!(before["declaration"]["amount"], "85");
         assert_eq!(before["declaration"]["figures"], filing["figures"]);
 
@@ -399,6 +521,7 @@ mod tests {
         assert_eq!(after["filed"], before["filed"]);
         assert_eq!(after["declaration"], before["declaration"]);
         assert_eq!(after["current"]["receipts"][0]["net"], "510");
+        assert_eq!(after["current"]["urssaf"][0]["net"], "510");
         assert_eq!(after["declaration"]["payment_proof_ids"], json!([debit["id"]]));
         assert_eq!(app.get(&tva).await.1["declaration"], vat);
 
