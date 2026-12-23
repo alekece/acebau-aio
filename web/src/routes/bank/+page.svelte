@@ -1,9 +1,13 @@
 <script lang="ts">
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import EyeIcon from '@lucide/svelte/icons/eye';
 	import WalletIcon from '@lucide/svelte/icons/wallet';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { onMount } from 'svelte';
 	import { ApiError } from '#lib/api/errors.js';
+	import { Autosave } from '#lib/autosave.svelte.js';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import ListControls from '#lib/components/ListControls.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -18,24 +22,52 @@
 	import BookFilter from '../accounting/BookFilter.svelte';
 	import { bookDate } from '../accounting/book.js';
 	import type { Snapshot } from './$types';
-	import { loadBank, amount, account, statuses, type Bank, type Transaction } from './bank.js';
+	import {
+		classify,
+		type Classification,
+		loadBank,
+		amount,
+		account,
+		statuses,
+		type Bank,
+		type Transaction
+	} from './bank.js';
+	import MatchSelector from './MatchSelector.svelte';
 	import TransactionDetail from './TransactionDetail.svelte';
 
+	const autosave = new Autosave(() => Promise.resolve());
 	let bank = $state.raw<Bank>();
 	let error = $state('');
 	let selected = $state<number>();
-	const view = new TableView<Transaction>(() => bank?.rows ?? [], {
+	let dismissed = $state<number[]>([]);
+	const rows = $derived(
+		bank?.rows.map((row) =>
+			row.suggestion && dismissed.includes(row.id)
+				? { ...row, suggestion: undefined, match: { status: 'unclassified', label: '' } as const }
+				: row
+		) ?? []
+	);
+	const view: TableView<Transaction> = new TableView(() => rows, {
 		description: (row) => row.description,
 		match: {
 			key: (row) => row.match.label,
-			text: (row) => [row.match.label, row.match.invoice?.issued.reference ?? '']
+			text: (row) =>
+				[row.match, ...row.choices.map((choice) => choice.details)].flatMap((match) => [
+					match.label,
+					match.invoice?.issued.reference ?? ''
+				])
 		},
 		account: { key: account, text: () => '', filter: account },
-		status: { key: (row) => row.match.status, text: () => '', filter: (row) => row.match.status }
+		status: {
+			key: (row) => row.match.status,
+			text: () => '',
+			filter: (row) =>
+				view.filters.status === 'unclassified' && row.suggestion ? 'unclassified' : row.match.status
+		}
 	});
 	view.perPage = 10;
+	const controller = new AbortController();
 	onMount(() => {
-		const controller = new AbortController();
 		loadBank(controller.signal).then(
 			(result) => (bank = result),
 			(reason) => (error = ApiError.message(reason))
@@ -49,6 +81,7 @@
 			filters: $state.snapshot(view.filters),
 			page: view.page,
 			perPage: view.perPage,
+			dismissed: $state.snapshot(dismissed),
 			selected
 		};
 	}
@@ -60,11 +93,33 @@
 			view.perPage = state.perPage;
 			view.page = state.page;
 			selected = state.selected;
+			dismissed = state.dismissed;
 		}
 	};
 
 	function statusLabel(status: string) {
+		if (status === 'suggestion') return m.bank_suggestions();
 		return statuses[status as keyof typeof statuses].label();
+	}
+
+	const saving = $derived(autosave.status === 'saving');
+	function save(row: Transaction, link: Classification) {
+		if (saving) return;
+		selected = undefined;
+		void autosave.save(async () => {
+			if (link === 'unclassified' && row.suggestion) {
+				dismissed.push(row.id);
+				return;
+			}
+			await classify(row.id, link);
+			if (link === 'unclassified' && row.match.status !== 'ignored' && !dismissed.includes(row.id))
+				dismissed.push(row.id);
+			try {
+				bank = await loadBank(controller.signal);
+			} catch (reason) {
+				error = ApiError.message(reason);
+			}
+		});
 	}
 </script>
 
@@ -75,7 +130,7 @@
 {/snippet}
 
 <svelte:head><title>{m.bank()} · {m.app_name()}</title></svelte:head>
-<PageHeader><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
+<PageHeader {autosave}><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
 <div class="flex min-w-0 flex-col gap-6 p-4 md:p-6 md:pt-12">
 	{#if error}<p role="alert">{error}</p>
 	{:else if bank}
@@ -132,15 +187,17 @@
 				{/each}
 			</div>
 			<div class="rounded-lg border">
-				<Table.Root class="table-fixed">
+				<Table.Root
+					class="table-fixed max-xl:block [&_tbody]:max-xl:block [&_td]:max-xl:h-auto [&_thead]:max-xl:hidden"
+				>
 					<Table.Header>
 						<Table.Row class="bg-muted/50">
 							<Table.Head class="w-[14%] max-xl:hidden">{m.bank_date()}</Table.Head>
 							<Table.Head>{m.bank_description()}</Table.Head>
-							<Table.Head class="w-[23%] max-xl:hidden">{m.bank_match()}</Table.Head>
+							<Table.Head class="w-[24%] max-xl:hidden">{m.bank_match()}</Table.Head>
 							<Table.Head class="w-[14%] max-xl:hidden">{m.bank_status()}</Table.Head>
 							<Table.Head class="w-[41%] text-right xl:w-[15%]">{m.bank_amount()}</Table.Head>
-							<Table.Head class="w-22 text-right max-xl:hidden">{m.row_actions()}</Table.Head>
+							<Table.Head class="w-24 text-right max-xl:hidden">{m.row_actions()}</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -151,13 +208,13 @@
 								onOpenChange={(open) => (selected = open ? row.id : undefined)}
 							>
 								<Table.Row
-									class="cursor-pointer"
+									class="cursor-pointer max-xl:grid max-xl:grid-cols-[minmax(0,1fr)_auto] max-xl:items-center"
 									onclick={(event: MouseEvent) => {
 										if (isRowClick(event)) selected = row.id;
 									}}
 								>
 									<Table.Cell class="max-xl:hidden">{bookDate(row.booked_on)}</Table.Cell>
-									<Table.Cell class="py-2.5 wrap-anywhere whitespace-normal">
+									<Table.Cell class="min-w-0 py-2.5 wrap-anywhere whitespace-normal">
 										<span class="block text-xs xl:hidden">{bookDate(row.booked_on)}</span>
 										<Dialog.Trigger id={`transaction-${row.id}`}>
 											{#snippet child({ props })}<Button
@@ -170,24 +227,59 @@
 										</Dialog.Trigger>
 										<div class="text-xs text-muted-foreground">{account(row)}</div>
 									</Table.Cell>
-									<Table.Cell class="wrap-anywhere whitespace-normal max-xl:hidden">
-										{row.match.label || '—'}
+									<Table.Cell
+										data-row-click-ignore
+										class="min-w-0 max-xl:col-start-1 max-xl:row-start-2 max-xl:pt-0"
+									>
+										<MatchSelector {row} {save} disabled={saving} />
 									</Table.Cell>
 									<Table.Cell class="max-xl:hidden">
 										{@render statusBadge(status)}
 									</Table.Cell>
 									<Table.Cell
-										class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums"
+										class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums max-xl:col-start-2 max-xl:row-start-1 max-xl:max-w-36"
 									>
 										{amount(row)}
 										<div class="mt-1 text-xs font-normal xl:hidden">
-											{row.match.label}
-											<div class="mt-1">{@render statusBadge(status)}</div>
+											{@render statusBadge(status)}
 										</div>
 									</Table.Cell>
-									<Table.Cell class="max-xl:hidden"></Table.Cell>
+									<Table.Cell data-row-click-ignore class="max-xl:pt-0">
+										<div class="flex justify-end gap-0.5">
+											{#if row.match.status === 'ignored'}
+												<IconButton
+													class="text-foreground"
+													label={m.bank_restore()}
+													disabled={saving}
+													onclick={() => save(row, 'unclassified')}
+												>
+													<EyeIcon />
+												</IconButton>
+											{:else if row.classification === 'unclassified'}
+												{#if row.suggestion}
+													{@const suggestion = row.suggestion}
+													<IconButton
+														class="text-foreground"
+														label={m.bank_confirm()}
+														disabled={saving}
+														onclick={() => save(row, suggestion.link)}
+													>
+														<CheckIcon />
+													</IconButton>
+												{/if}
+												<IconButton
+													class="text-foreground"
+													label={m.bank_ignore()}
+													disabled={saving}
+													onclick={() => save(row, { category: 'ignored' })}
+												>
+													<XIcon />
+												</IconButton>
+											{/if}
+										</div>
+									</Table.Cell>
 								</Table.Row>
-								<TransactionDetail {row} />
+								<TransactionDetail {row} {save} {saving} />
 							</Dialog.Root>
 						{:else}
 							<EmptyRow

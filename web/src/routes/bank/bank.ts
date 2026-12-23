@@ -4,9 +4,12 @@ import type { components } from '#lib/api/schema.js';
 import { exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import { bookDate } from '../accounting/book.js';
 import { authorities, periodLabel } from '../declarations/declarations.js';
 
 type Movement = components['schemas']['BankMovementRecord'];
+export type Classification = Movement['classification'];
+type Candidate = components['schemas']['BankCandidate'];
 type Account = components['schemas']['BankAccountSummary'];
 
 export function account({ iban, currency }: Pick<Account, 'iban' | 'currency'>) {
@@ -26,23 +29,65 @@ export function amount(row: Movement) {
 
 export const statuses = {
 	unclassified: { label: m.bank_unclassified, variant: 'info' },
+	suggestion: { label: m.bank_suggestion, variant: 'warning' },
 	classified: { label: m.bank_classified, variant: 'success' },
 	ignored: { label: m.bank_ignored, variant: 'muted' }
 } as const;
 
-const categories = {
+export const categories = {
 	reserve_transfer: m.bank_reserve,
 	owner_withdrawal: m.bank_withdrawal,
 	owner_contribution: m.bank_contribution
 };
+
+export function classify(id: number, body: Classification) {
+	return ApiError.unwrap(
+		api.PUT('/api/bank-movements/{movement_id}/classification', {
+			params: { path: { movement_id: id } },
+			body
+		})
+	);
+}
+
+function payment(candidate: Candidate): Classification {
+	switch (candidate.kind) {
+		case 'receipt':
+			return { receipt: candidate.id };
+		case 'purchase':
+			return { purchase: candidate.id };
+		case 'settlement':
+			return { settlement: candidate.id };
+	}
+}
+
+async function candidatesFor(rows: Movement[], signal: AbortSignal) {
+	const pending = rows.filter((row) => row.classification === 'unclassified');
+	const candidates = new Map<number, Candidate[]>();
+	// Bound concurrent requests even when an entire statement is still unclassified.
+	for (let i = 0; i < pending.length; i += 6) {
+		await Promise.all(
+			pending.slice(i, i + 6).map(async ({ id }) => {
+				const choices = await ApiError.unwrap(
+					api.GET('/api/bank-movements/{movement_id}/candidates', {
+						params: { path: { movement_id: id } },
+						signal
+					})
+				);
+				candidates.set(id, choices);
+			})
+		);
+	}
+	return candidates;
+}
 
 export async function loadBank(signal: AbortSignal) {
 	const [accounts, movements] = await Promise.all([
 		ApiError.unwrap(api.GET('/api/bank-accounts', { signal })),
 		ApiError.unwrap(api.GET('/api/bank-movements', { signal }))
 	]);
+	const candidates = await candidatesFor(movements, signal);
 	const links = movements
-		.map((row) => row.classification)
+		.flatMap((row) => candidates.get(row.id)?.map(payment) ?? [row.classification])
 		.filter((link) => link !== 'unclassified');
 	const hasReceipts = links.some((link) => 'receipt' in link);
 	const [receipts, invoices, purchases, declarations] = await Promise.all([
@@ -62,7 +107,7 @@ export async function loadBank(signal: AbortSignal) {
 	const purchaseById = new Map(purchases?.page.records.map((row) => [row.id, row]));
 	const declarationById = new Map(declarations.map((row) => [row.id, row]));
 
-	function match(link: Movement['classification']) {
+	function match(link: Classification) {
 		if (link === 'unclassified') return { status: 'unclassified', label: '' } as const;
 		if ('category' in link) {
 			if (link.category === 'ignored') return { status: 'ignored', label: '' } as const;
@@ -73,7 +118,10 @@ export async function loadBank(signal: AbortSignal) {
 			const ref = reference.get(link.receipt);
 			return {
 				status: 'classified',
-				label: [m.bank_receipt(), ref ?? invoice?.issued.reference].filter(Boolean).join(' · '),
+				label: [m.bank_receipt(), ref ?? invoice?.issued.reference ?? `#${link.receipt}`].join(
+					' · '
+				),
+				receipt: link.receipt,
 				invoice
 			} as const;
 		}
@@ -94,8 +142,32 @@ export async function loadBank(signal: AbortSignal) {
 			declaration
 		} as const;
 	}
-	return { accounts, rows: movements.map((row) => ({ ...row, match: match(row.classification) })) };
+	const rows = movements.map((row) => {
+		const choices = (candidates.get(row.id) ?? []).map((candidate) => {
+			const link = payment(candidate);
+			const details = match(link);
+			const party =
+				candidate.kind === 'receipt'
+					? candidate.customer
+					: candidate.kind === 'purchase'
+						? candidate.supplier
+						: '';
+			const reason = m.bank_reason({ amount: amount(row), date: bookDate(candidate.date) });
+			return { link, details, reason: [party, reason].filter(Boolean).join(' · ') };
+		});
+		const suggestion = choices.length === 1 ? choices[0] : undefined;
+		return {
+			...row,
+			choices,
+			suggestion,
+			match: suggestion
+				? { ...suggestion.details, status: 'suggestion' as const }
+				: match(row.classification)
+		};
+	});
+	return { accounts, rows };
 }
 
 export type Bank = Awaited<ReturnType<typeof loadBank>>;
 export type Transaction = Bank['rows'][number];
+export type Classify = (row: Transaction, classification: Classification) => void;

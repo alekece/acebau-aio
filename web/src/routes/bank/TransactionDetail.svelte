@@ -6,8 +6,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { bookDate } from '../accounting/book.js';
 	import Original from '../accounting/Original.svelte';
-	import { account, amount, statuses, type Transaction } from './bank.js';
-	let { row }: { row: Transaction } = $props();
+	import { account, amount, statuses, type Classify, type Transaction } from './bank.js';
+	let { row, save, saving }: { row: Transaction; save: Classify; saving: boolean } = $props();
 	const match = $derived(row.match);
 </script>
 
@@ -47,14 +47,25 @@
 		<dd>{@render original(row.file_id, m.bank_statement())}</dd>
 		<dt>{m.bank_status()}</dt>
 		<dd>{statuses[match.status].label()}</dd>
-		{#if match.label}<dt>{m.bank_match()}</dt>
-			<dd>{match.label}</dd>{/if}
+		{#if match.label}<dt>{row.suggestion ? m.bank_proposal() : m.bank_match()}</dt>
+			<dd>
+				{match.label}{#if row.suggestion}<p class="text-xs text-muted-foreground">
+						{row.suggestion.reason}
+					</p>{/if}
+			</dd>{/if}
 	</dl>
 	{#if match.status === 'ignored'}
 		<p>{m.bank_ignored_hint()}</p>
 	{:else if match.invoice}
 		<Button variant="outline" href={resolve('/invoices/[id]', { id: String(match.invoice.id) })}>
 			<FileTextIcon />{m.bank_invoice_open()}
+		</Button>
+	{:else if match.receipt}
+		<Button
+			variant="outline"
+			href={resolve('/accounting/receipts/[id]', { id: String(match.receipt) })}
+		>
+			<FileTextIcon />{m.bank_receipt_open()}
 		</Button>
 	{:else if match.purchase}
 		{#if match.purchase.evidence_ids.length}
@@ -74,5 +85,29 @@
 		>
 			<FileTextIcon />{m.bank_declaration_open()}
 		</Button>
+	{/if}
+
+	{#if match.status !== 'classified'}
+		<Dialog.Footer>
+			{#if match.status === 'ignored'}
+				<Button disabled={saving} variant="outline" onclick={() => save(row, 'unclassified')}>
+					{m.bank_restore()}
+				</Button>
+			{:else}
+				<Button
+					disabled={saving}
+					variant="outline"
+					onclick={() => save(row, { category: 'ignored' })}
+				>
+					{m.bank_ignore()}
+				</Button>
+				{#if row.suggestion}
+					{@const suggestion = row.suggestion}
+					<Button disabled={saving} variant="outline" onclick={() => save(row, suggestion.link)}>
+						{m.bank_confirm()}
+					</Button>
+				{/if}
+			{/if}
+		</Dialog.Footer>
 	{/if}
 </Dialog.Content>
