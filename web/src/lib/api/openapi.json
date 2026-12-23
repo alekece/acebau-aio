@@ -3005,6 +3005,138 @@
         }
       }
     },
+    "/api/invoices/{invoice_id}/sale": {
+      "get": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Reads the invoice's sale facts and VAT review.",
+        "operationId": "invoice_sale",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Revises an invoice's sale facts. Omitted values stay unchanged and null clears a fact.",
+        "operationId": "revise_invoice_sale",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaleFactsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The revised sale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed facts or inconsistent service timing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/machine-models": {
       "get": {
         "tags": [
@@ -9621,6 +9753,138 @@
           },
           "404": {
             "description": "No collection has this identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/receipts/{receipt_id}/sale": {
+      "get": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Reads the sale facts and VAT review of the linked invoice or standalone receipt.",
+        "operationId": "receipt_sale",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "description": "The receipt identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The sale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "receipts"
+        ],
+        "summary": "Revises a standalone receipt's sale facts. Omitted values stay unchanged and null clears a fact.",
+        "operationId": "revise_receipt_sale",
+        "parameters": [
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "description": "The receipt identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaleFactsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The revised sale",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SaleRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown receipt or payment linked to an invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed facts or inconsistent service timing",
             "content": {
               "application/json": {
                 "schema": {
@@ -17113,12 +17377,215 @@
         "$ref": "#/components/schemas/Scalar",
         "description": "What divides a price excluding VAT to give the price a reseller pays, at least 1: 2.2 by default. Read from and\nwritten as the exact decimal it holds, such as `2.2`."
       },
+      "SaleFacts": {
+        "type": "object",
+        "description": "Confirmed facts only. Null leaves a fact unknown.",
+        "properties": {
+          "debit_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Date of the debit under the option to account for VAT on debits."
+          },
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Supporting facts or document references for the reason."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sale_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Date the goods were delivered or the service performed."
+          },
+          "service_timing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServiceVatTiming"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supply": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Supply"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zero_vat_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ZeroVatReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "SaleFactsPatch": {
+        "type": "object",
+        "properties": {
+          "debit_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "evidence": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sale_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "service_timing": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ServiceVatTiming"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "supply": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Supply"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "zero_vat_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ZeroVatReason"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SaleRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "Sale facts assessed against the current source amounts and business dates.",
+            "required": [
+              "facts",
+              "review"
+            ],
+            "properties": {
+              "facts": {
+                "$ref": "#/components/schemas/SaleFacts"
+              },
+              "review": {
+                "$ref": "#/components/schemas/SaleReview"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/SaleSource"
+              }
+            }
+          }
+        ]
+      },
+      "SaleReview": {
+        "type": "string",
+        "description": "Whether the source is documented or which fact still needs review. No return field is implied.",
+        "enum": [
+          "outside_liability",
+          "missing_liability",
+          "missing_sale_date",
+          "missing_supply",
+          "missing_timing",
+          "missing_reason",
+          "missing_evidence",
+          "inconsistent",
+          "unsupported",
+          "documented"
+        ]
+      },
+      "SaleSource": {
+        "type": "object",
+        "description": "An invoice or a standalone receipt. A payment shares its invoice's sale.",
+        "properties": {
+          "invoice_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipt_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ReceiptId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "Scalar": {
         "type": "string",
         "format": "decimal",
         "description": "An exact decimal number, without unit.",
         "examples": [
           "0.5"
+        ]
+      },
+      "ServiceVatTiming": {
+        "type": "string",
+        "enum": [
+          "collection",
+          "debits"
         ]
       },
       "Settings": {
@@ -17921,6 +18388,13 @@
           }
         }
       },
+      "Supply": {
+        "type": "string",
+        "enum": [
+          "goods",
+          "services"
+        ]
+      },
       "SupportingLines": {
         "type": "object",
         "description": "Collections and deductions contributing to a return.",
@@ -17997,6 +18471,15 @@
         "type": "string",
         "format": "uri",
         "description": "The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,\nwith a host. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the\nstored text exactly."
+      },
+      "ZeroVatReason": {
+        "type": "string",
+        "description": "The documented reason for omitting VAT. Other reasons still need review.",
+        "enum": [
+          "intra_community_supply",
+          "service_outside_france",
+          "other"
+        ]
       }
     }
   }
