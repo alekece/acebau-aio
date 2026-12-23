@@ -182,6 +182,87 @@ test('filters overdue invoices, pages through them and returns to the same selec
 	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
 });
 
+test('restores valid column preferences without reviving an old invoice selection', async ({
+	page,
+	context,
+	api
+}) => {
+	created(
+		await api.POST('/api/invoices', {
+			body: {
+				source: 'Orbit',
+				reference: 'F-25',
+				customer: 'Juniper',
+				activity: 'Design',
+				issue_date: '2026-03-03',
+				due_date: '2026-03-31',
+				lines: [{ description: 'Cadre', net: '10', vat: '2' }],
+				net: '10',
+				vat: '2',
+				gross: '12'
+			}
+		})
+	);
+	await page.goto('/invoices');
+	await page.evaluate(() => {
+		localStorage.setItem('acebau.columns.invoices', '["due_date","reference","retired",null]');
+	});
+	await page.reload();
+
+	const reference = page.getByRole('link', { name: /F-25/ });
+	const dueDate = page.getByRole('columnheader', { name: 'Échéance' });
+	await expect(reference).toBeVisible();
+	await expect(page.getByRole('columnheader', { name: 'Activité' })).toBeVisible();
+	await expect(dueDate).toHaveCount(0);
+	const search = page.getByRole('searchbox');
+	await search.fill('no matching customer');
+	await expect(page.getByRole('cell')).toHaveAttribute(
+		'colspan',
+		String(await page.getByRole('columnheader').count())
+	);
+	await search.fill('juniper');
+	await reference.click();
+	await expect(page).toHaveURL(/\/invoices\/\d+$/);
+
+	const anotherTab = await context.newPage();
+	await anotherTab.goto('/invoices');
+	await anotherTab.getByRole('button', { name: 'Colonnes' }).click();
+	await anotherTab.getByRole('menuitemcheckbox', { name: 'Échéance' }).click();
+	await anotherTab.keyboard.press('Escape');
+	await expect(anotherTab.getByRole('columnheader', { name: 'Échéance' })).toBeVisible();
+	await anotherTab.close();
+
+	await page.goBack();
+	await expect(reference).toBeVisible();
+	await expect(page.getByRole('searchbox')).toHaveValue('juniper');
+	await expect(dueDate).toBeVisible();
+	await page.reload();
+	await expect(dueDate).toBeVisible();
+});
+
+test('allows column choices with unreadable browser storage', async ({ page }) => {
+	await page.addInitScript(() => {
+		const methods = Object.getOwnPropertyDescriptors(Storage.prototype);
+		Storage.prototype.getItem = function (key) {
+			if (key === 'acebau.columns.invoices') throw new DOMException('Denied', 'SecurityError');
+			return methods.getItem.value!.call(this, key);
+		};
+		Storage.prototype.setItem = function (key, value) {
+			if (key === 'acebau.columns.invoices') throw new DOMException('Denied', 'SecurityError');
+			methods.setItem.value!.call(this, key, value);
+		};
+	});
+	await page.goto('/invoices');
+	const dueDate = page.getByRole('columnheader', { name: 'Échéance' });
+	await expect(dueDate).toBeVisible();
+	await page.getByRole('button', { name: 'Colonnes' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Échéance' }).click();
+	await page.keyboard.press('Escape');
+	await expect(dueDate).toHaveCount(0);
+	await page.reload();
+	await expect(dueDate).toBeVisible();
+});
+
 test('links two earlier receipts without changing the book or reusing allocated payments', async ({
 	page,
 	api

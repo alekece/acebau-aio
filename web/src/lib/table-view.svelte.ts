@@ -1,4 +1,5 @@
 import Big from 'big.js';
+import { onMount } from 'svelte';
 import { SvelteSet } from 'svelte/reactivity';
 
 import { display } from '#lib/display.svelte.js';
@@ -48,6 +49,39 @@ export class TableView<Row> {
 		this.#columns = columns;
 		this.#placement = placement;
 		this.#group = group;
+	}
+
+	/** Remembers which optional columns are hidden in this browser, separately for each list. */
+	rememberHiddenColumns(list: string, optionalColumns: readonly string[]) {
+		const storageKey = 'acebau.columns.' + list;
+		const selection = $derived(
+			JSON.stringify(optionalColumns.filter((column) => this.hidden.has(column)))
+		);
+		let saved: string | undefined;
+
+		onMount(() => {
+			try {
+				const hidden: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
+				if (Array.isArray(hidden)) {
+					for (const column of optionalColumns)
+						if (hidden.includes(column)) this.hidden.add(column);
+				}
+			} catch {
+				// The column picker works without readable preferences.
+			}
+			saved = selection;
+		});
+
+		$effect(() => {
+			const current = selection;
+			if (saved === undefined || current === saved) return;
+			try {
+				localStorage.setItem(storageKey, current);
+				saved = current;
+			} catch {
+				// Keep the choice for this visit when storage is disabled.
+			}
+		});
 	}
 
 	/** The size set in Display, alongside the standard page sizes. */

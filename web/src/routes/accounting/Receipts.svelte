@@ -14,6 +14,7 @@
 	import ReceiptDetail from './ReceiptDetail.svelte';
 	import ReceiptForm from './ReceiptForm.svelte';
 
+	const primary = 'customer';
 	const columns = keys.filter((key) => key !== 'issue_date' && key !== 'vat_date');
 	const filters = {
 		activity: m.receipt_activity,
@@ -62,6 +63,10 @@
 		vat: (r) => new Big(r.vat),
 		gross: (r) => new Big(r.gross)
 	});
+	view.rememberHiddenColumns(
+		'receipts',
+		columns.filter((column) => column !== primary)
+	);
 	function choices(key: keyof typeof filters) {
 		const values = all.map((row) => (key === 'month' ? row.collection_date.slice(0, 7) : row[key]));
 		return [...new SvelteSet(values)].sort((a, b) => a.localeCompare(b));
@@ -114,7 +119,7 @@
 	{view}
 	{columns}
 	{fields}
-	primary="customer"
+	{primary}
 	{isAmount}
 	{active}
 	error={error || invoiceError}

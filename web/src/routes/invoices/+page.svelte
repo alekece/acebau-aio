@@ -33,6 +33,7 @@
 		source: headings.source(),
 		status: headings.status()
 	});
+	const optionalColumns = columns.filter((column) => column !== 'reference');
 	const view = new TableView<Invoice>(() => records ?? [], {
 		reference: (r) => r.issued.reference,
 		customer: (r) => r.issued.customer,
@@ -44,6 +45,7 @@
 		gross: { key: (r) => new Big(r.issued.gross), text: (r) => shown(r, 'gross') },
 		outstanding: { key: (r) => new Big(r.outstanding), text: (r) => shown(r, 'outstanding') }
 	});
+	view.rememberHiddenColumns('invoices', optionalColumns);
 	onMount(() => {
 		const controller = new AbortController();
 		const signal = controller.signal;
@@ -64,8 +66,7 @@
 			filters: $state.snapshot(view.filters),
 			page: view.page,
 			perPage: view.perPage,
-			sort: $state.snapshot(view.sort),
-			hidden: [...view.hidden]
+			sort: $state.snapshot(view.sort)
 		};
 	}
 
@@ -77,7 +78,6 @@
 			view.perPage = state.perPage;
 			view.page = state.page;
 			view.sort = state.sort;
-			for (const key of state.hidden) view.hidden.add(key);
 		}
 	};
 </script>
@@ -94,9 +94,7 @@
 			<ListControls
 				{view}
 				{filters}
-				columns={Object.fromEntries(
-					columns.filter((key) => key !== 'reference').map((key) => [key, headings[key]()])
-				)}
+				columns={Object.fromEntries(optionalColumns.map((key) => [key, headings[key]()]))}
 			/>
 			<Button class="ml-auto" onclick={() => (adding = true)}><PlusIcon />{m.invoice_add()}</Button>
 		</div>
