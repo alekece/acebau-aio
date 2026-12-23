@@ -13,10 +13,12 @@
 	import * as Sidebar from '#lib/components/ui/sidebar/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
-	const navigation = [
+	const workshop = [
 		{ href: resolve('/machines'), label: m.nav_machines, icon: PrinterIcon },
 		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon },
-		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon },
+		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon }
+	];
+	const finance = [
 		{ href: resolve('/accounting'), label: m.accounting, icon: BookOpenIcon },
 		{ href: resolve('/invoices'), label: m.invoices, icon: FileTextIcon },
 		{ href: resolve('/declarations'), label: m.declarations, icon: ClipboardListIcon }
@@ -26,6 +28,26 @@
 		{ href: resolve('/settings'), label: m.nav_settings, icon: SettingsIcon }
 	];
 </script>
+
+{#snippet menu(items: typeof workshop)}
+	<Sidebar.Menu>
+		{#each items as item (item.href)}
+			<Sidebar.MenuItem>
+				<Sidebar.MenuButton
+					isActive={page.url.pathname.startsWith(item.href)}
+					tooltipContent={item.label()}
+				>
+					{#snippet child({ props })}
+						<a href={item.href} {...props}>
+							<item.icon />
+							<span>{item.label()}</span>
+						</a>
+					{/snippet}
+				</Sidebar.MenuButton>
+			</Sidebar.MenuItem>
+		{/each}
+	</Sidebar.Menu>
+{/snippet}
 
 <Sidebar.Root collapsible="icon">
 	<Sidebar.Header>
@@ -39,44 +61,16 @@
 	<Sidebar.Content>
 		<Sidebar.Group>
 			<Sidebar.GroupLabel>{m.nav_workshop()}</Sidebar.GroupLabel>
-			<Sidebar.Menu>
-				{#each navigation as item (item.href)}
-					<Sidebar.MenuItem>
-						<Sidebar.MenuButton
-							isActive={page.url.pathname.startsWith(item.href)}
-							tooltipContent={item.label()}
-						>
-							{#snippet child({ props })}
-								<a href={item.href} {...props}>
-									<item.icon />
-									<span>{item.label()}</span>
-								</a>
-							{/snippet}
-						</Sidebar.MenuButton>
-					</Sidebar.MenuItem>
-				{/each}
-			</Sidebar.Menu>
+			{@render menu(workshop)}
+		</Sidebar.Group>
+		<Sidebar.Group>
+			<Sidebar.GroupLabel>{m.nav_finance()}</Sidebar.GroupLabel>
+			{@render menu(finance)}
 		</Sidebar.Group>
 	</Sidebar.Content>
 
 	<Sidebar.Footer>
-		<Sidebar.Menu>
-			{#each libraryAndSettings as item (item.href)}
-				<Sidebar.MenuItem>
-					<Sidebar.MenuButton
-						isActive={page.url.pathname.startsWith(item.href)}
-						tooltipContent={item.label()}
-					>
-						{#snippet child({ props })}
-							<a href={item.href} {...props}>
-								<item.icon />
-								<span>{item.label()}</span>
-							</a>
-						{/snippet}
-					</Sidebar.MenuButton>
-				</Sidebar.MenuItem>
-			{/each}
-		</Sidebar.Menu>
+		{@render menu(libraryAndSettings)}
 
 		<Sidebar.Separator class="mx-0" />
 
