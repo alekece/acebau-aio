@@ -3,7 +3,7 @@
 use acebau_database::{
     Connection, Database, Record,
     models::{
-        Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose, File, Filing,
+        Ca3Sales, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose, File, Filing,
         FinancialDocument, PreparedDeclarations, Settlement,
     },
 };
@@ -77,6 +77,23 @@ pub async fn get_declaration(
     Path(id): Path<DeclarationId>,
 ) -> Result<Json<DeclarationDetail>, ErrorResponse> {
     Ok(Json(database.repository::<Declaration>().detail(id).await?))
+}
+
+/// Prepares the current CA3 sales fields and sales still to check.
+#[utoipa::path(
+    get, path = "/api/declarations/{id}/sales", tag = "declarations",
+    params(("id" = DeclarationId, Path, description = "The monthly TVA return")),
+    responses(
+        (status = OK, description = "Sales fields, VAT due and unresolved sales", body = Ca3Sales),
+        (status = NOT_FOUND, description = "Unknown return or another authority", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_declaration_sales(
+    State(mut database): State<Database>,
+    Path(id): Path<DeclarationId>,
+) -> Result<Json<Ca3Sales>, ErrorResponse> {
+    Ok(Json(database.repository::<Declaration>().sales(id).await?))
 }
 
 /// Records the filing and preserves the supporting lines.
@@ -155,6 +172,9 @@ pub async fn upload_proof(
 
     Ok((StatusCode::CREATED, Json(proof)))
 }
+
+#[cfg(test)]
+mod ca3;
 
 #[cfg(test)]
 mod tests {

@@ -199,6 +199,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/declarations/{id}/sales': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Prepares the current CA3 sales fields and sales still to check. */
+		get: operations['get_declaration_sales'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/declarations/{id}/settlement': {
 		parameters: {
 			query?: never;
@@ -2171,6 +2188,55 @@ export interface components {
 			business_start?: string | null;
 			vat_liability?: components['schemas']['VatLiability'] | null;
 		};
+		/** @description Exact amounts for one activity before fiscal rounding. */
+		Ca3Activity: {
+			activity: components['schemas']['NonBlank'];
+			lines: components['schemas']['Ca3Line'][];
+			net: string;
+			vat: string;
+		};
+		/**
+		 * @description One tax point, in exact euros. The receipt identifies a collection or advance.
+		 *     The balance belongs to the sale itself.
+		 */
+		Ca3Line: {
+			net: string;
+			receipt_id?: components['schemas']['ReceiptId'] | null;
+			source: components['schemas']['SaleSource'];
+			/** Format: date */
+			tax_date: string;
+			vat: string;
+		};
+		/**
+		 * @description Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside
+		 *     the verified form years. Resolve the review list before relying on the total.
+		 */
+		Ca3Sales: {
+			fields: components['schemas']['Ca3SalesField'][];
+			/** Format: date */
+			period: string;
+			review: components['schemas']['UnresolvedSale'][];
+			vat_due: string | null;
+		};
+		/** @enum {string} */
+		Ca3SalesBox: 'A1' | '08' | 'E2' | 'F2';
+		/** @description The company's HT base in whole euros. Only 08 has a corresponding VAT charge. */
+		Ca3SalesField: {
+			activities: components['schemas']['Ca3Activity'][];
+			amount: string;
+			field: components['schemas']['Ca3SalesBox'];
+			vat?: string | null;
+		};
+		Ca3SalesIssue:
+			| {
+					facts: components['schemas']['SaleReview'];
+			  }
+			| 'credit_note'
+			| 'unconfirmed_rate'
+			| 'conflicting_date'
+			| 'missing_invoice_date'
+			| 'before_liability'
+			| 'unsupported_period';
 		/** @description Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review. */
 		CategoryTurnover: {
 			activities: components['schemas']['ActivityTurnover'][];
@@ -4287,6 +4353,10 @@ export interface components {
 			/** @description Empty without collections. Absent for TVA and filings made before categories were recorded. */
 			urssaf?: components['schemas']['CategoryTurnover'][] | null;
 		};
+		UnresolvedSale: {
+			issue: components['schemas']['Ca3SalesIssue'];
+			source: components['schemas']['SaleSource'];
+		};
 		/** @description Actual charges on the Urssaf return. An absent amount is unknown, even when the balance is zero. */
 		UrssafCharges: {
 			activity?: components['schemas']['NonBlank'] | null;
@@ -4917,6 +4987,47 @@ export interface operations {
 				};
 			};
 			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_declaration_sales: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly TVA return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Sales fields, VAT due and unresolved sales */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ca3Sales'];
+				};
+			};
+			/** @description Unknown return or another authority */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
