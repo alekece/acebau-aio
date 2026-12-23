@@ -44,7 +44,7 @@ pub use crate::{
     repository::{ReadOnlyRepository, Repository},
     singleton::Singleton,
     sql::TryFromSql,
-    views::View,
+    views::{Selection, SummarizedView, View},
 };
 pub(crate) use crate::{sql::SqlCompat, version::Versioned};
 

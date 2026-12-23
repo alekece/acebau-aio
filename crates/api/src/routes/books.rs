@@ -37,10 +37,10 @@ pub async fn export_receipts(
     repr: FileRepr,
     slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
-    let (entries, totals) = database.view::<BookEntry<Receipt>>().with_totals(filter).await?;
+    let selection = database.view::<BookEntry<Receipt>>().find_with_summary(filter).await?;
 
     Ledger::new(language)
-        .book(entries, totals)
+        .book(selection)
         .download::<ExportFormat>(file_library.download(repr), slot)
         .await
 }
@@ -64,10 +64,10 @@ pub async fn export_purchases(
     repr: FileRepr,
     slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
-    let (entries, totals) = database.view::<BookEntry<Purchase>>().with_totals(filter).await?;
+    let selection = database.view::<BookEntry<Purchase>>().find_with_summary(filter).await?;
 
     Ledger::new(language)
-        .book(entries, totals)
+        .book(selection)
         .download::<ExportFormat>(file_library.download(repr), slot)
         .await
 }

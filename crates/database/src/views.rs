@@ -35,6 +35,13 @@ pub use crate::views::{
     supplier_offer::{SupplierOffer, SupplierOfferFilter},
 };
 
+/// All rows matching a filter and their summary from the same snapshot.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Selection<T, S> {
+    pub rows: Vec<T>,
+    pub summary: S,
+}
+
 /// The values of type `T` that have no identity of their own, read only.
 pub trait View<T> {
     /// What narrows down the values to find; its default keeps every value.
@@ -47,4 +54,13 @@ pub trait View<T> {
     fn fetch_all(&mut self) -> impl Future<Output = Result<Vec<T>, Error>> + Send {
         self.find(Self::Filter::default())
     }
+}
+
+/// A view that can summarize a complete selection.
+pub trait SummarizedView<T>: View<T> {
+    /// The aggregate over all matching rows.
+    type Summary: Send;
+
+    /// The summary of the rows kept by `filter`, including when none match.
+    fn summarize(&mut self, filter: &Self::Filter) -> impl Future<Output = Result<Self::Summary, Error>> + Send;
 }

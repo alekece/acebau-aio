@@ -5,8 +5,9 @@ use std::{future::Future, marker::PhantomData, num::NonZeroUsize};
 use derive_more::{Deref, DerefMut};
 
 use crate::{
-    Child, ChildOf, Connection, CopyFrom, DeletionImpact, Entity, Error, Expandable, Expanded, Identity, Page,
-    PageQuery, ReadOnlyRepository, Record, Repository, Singleton, Transaction, Validated, View,
+    Child, ChildOf, Connection, CopyFrom, DeletionImpact, Entity, Error, Expandable, Expanded, Identity,
+    IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record, Repository, Selection, Singleton, SummarizedView,
+    Transaction, Validated, View,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -238,6 +239,23 @@ impl<C: View<T>, T> Handle<'_, C, T, AsView> {
     /// See [`View::fetch_all`].
     pub fn fetch_all(self) -> impl Future<Output = Result<Vec<T>, Error>> + Send {
         self.connection.fetch_all()
+    }
+}
+
+impl<C: Connection + SummarizedView<T>, T> Handle<'_, C, T, AsView>
+where
+    for<'t> Transaction<'t>: SummarizedView<T, Filter = C::Filter, Summary = C::Summary>,
+{
+    /// All matching rows in their natural order and their summary from one snapshot.
+    /// Fails with [`Error::IsolationLevel`] inside a transaction weaker than repeatable read.
+    pub async fn find_with_summary(self, filter: C::Filter) -> Result<Selection<T, C::Summary>, Error> {
+        let mut transaction = self.connection.begin_with(IsolationLevel::RepeatableRead).await?;
+        let summary = transaction.summarize(&filter).await?;
+        let rows = transaction.view::<T>().find(filter).await?;
+
+        transaction.commit().await?;
+
+        Ok(Selection { rows, summary })
     }
 }
 
