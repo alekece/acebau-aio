@@ -1,6 +1,36 @@
 import { created } from './seed.js';
 import { expect, test } from './services.js';
 
+test('highlights delete icons only on hover or keyboard focus', async ({ page, api }) => {
+	created(await api.POST('/api/materials', { body: { name: 'Douille E14', unit: 'piece' } }));
+	await page.goto('/components?tab=materials');
+	const panel = page.getByRole('tabpanel');
+	const duplicate = panel.getByRole('button', { name: 'Dupliquer' });
+	const remove = panel.getByRole('button', { name: 'Supprimer' });
+	const icon = remove.locator('svg');
+	const muted = await duplicate.evaluate((button) => getComputedStyle(button).color);
+	await expect(icon).toHaveCSS('color', muted);
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	await panel.getByRole('button', { name: 'Actions' }).click();
+	const item = page.getByRole('menuitem', { name: 'Supprimer' });
+	const red = await item.evaluate((element) => getComputedStyle(element).color);
+	expect(red).not.toBe(muted);
+	await expect(item.locator('svg')).toHaveCSS('color', muted);
+	await item.hover();
+	await expect(item.locator('svg')).toHaveCSS('color', red);
+	await page.keyboard.press('Escape');
+
+	await page.setViewportSize({ width: 1280, height: 800 });
+	await remove.hover();
+	await expect(icon).toHaveCSS('color', red);
+	await page.mouse.move(0, 0);
+	await expect(icon).toHaveCSS('color', muted);
+	await duplicate.press('Tab');
+	await expect(remove).toBeFocused();
+	await expect(icon).toHaveCSS('color', red);
+});
+
 for (const height of [900, 768]) {
 	test(`fits component duplication forms at 1440 × ${height}`, async ({ page, api }) => {
 		await page.setViewportSize({ width: 1440, height });

@@ -11,7 +11,7 @@
 	type Props = {
 		/** What the button does, read by screen readers and shown on hover. */
 		label: string;
-		/** A removal is red, a confirmation green. */
+		/** A removal turns red on hover or keyboard focus. A confirmation is green. */
 		tone?: 'neutral' | 'destructive' | 'success';
 		class?: string;
 		children: Snippet;
@@ -21,7 +21,8 @@
 
 	const colors = {
 		neutral: 'text-muted-foreground hover:text-foreground',
-		destructive: 'text-destructive hover:bg-destructive/10 hover:text-destructive',
+		destructive:
+			'text-muted-foreground hover:bg-destructive/10 hover:text-destructive focus-visible:bg-destructive/10 focus-visible:text-destructive',
 		success: 'text-success hover:bg-success/10 hover:text-success'
 	};
 </script>
