@@ -549,6 +549,7 @@ mod tests {
             .replace("07/05/2031", "31/02/2031")
             .replace("31/05/2031", "30 jours")
             .replace("42,00 €", "41,99 €");
+
         let (status, body) = preview(&app, indy_pdf(&rows).as_bytes()).await;
 
         assert_eq!(status, StatusCode::OK, "{body}");
@@ -579,6 +580,7 @@ mod tests {
     #[tokio::test]
     async fn invoice_preview_rejects_malformed_and_oversize_uploads() {
         let app = TestApp::without_database();
+
         let (status, body) = app
             .json("POST", PREVIEW, &json!({"name":"invoice.pdf","content":"?"}))
             .await;
