@@ -1,5 +1,86 @@
-import { created } from './seed.js';
+import { created, type Client } from './seed.js';
 import { expect, test } from './services.js';
+
+async function addActivity(api: Client, activity: string) {
+	created(
+		await api.POST('/api/receipts', {
+			body: {
+				collection_date: '2025-03-19',
+				customer: 'Lodge',
+				origin: 'Boutique',
+				activity,
+				nature: 'Commande',
+				payment_method: 'Carte',
+				net: '100',
+				vat: '20',
+				gross: '120'
+			}
+		})
+	);
+}
+
+test('recovers from loading and saving business settings failures', async ({ api, page }) => {
+	const refuseNextRequest = () =>
+		page.route(
+			'**/api/settings/business',
+			(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+			{ times: 1 }
+		);
+	const reopenBusiness = async () => {
+		await page.getByRole('tab', { name: 'Produits' }).click();
+		await page.getByRole('tab', { name: 'Entreprise' }).click();
+	};
+	const unavailable = "L'API ne peut pas répondre";
+	await refuseNextRequest();
+	await page.goto('/settings?tab=business');
+	await expect(page.getByRole('alert')).toContainText(unavailable);
+	await reopenBusiness();
+	await expect(page.getByText('Aucune activité dans le livre des recettes.')).toBeVisible();
+	const creation = page.getByLabel('Date de création', { exact: true });
+	await creation.fill('2024-01-03');
+	await creation.press('Tab');
+	await expect
+		.poll(async () => created(await api.GET('/api/settings/business')).business_start)
+		.toBe('2024-01-03');
+	await creation.fill('10000-01-03');
+	await creation.press('Tab');
+	await expect(page.getByRole('alert')).toContainText('Une valeur est manquante ou invalide');
+	await expect(creation).toHaveValue('2024-01-03');
+
+	const vatStart = page.getByLabel('Début d’assujettissement à la TVA', { exact: true });
+	await vatStart.fill('2025-03-15');
+	await vatStart.press('Tab');
+	await expect
+		.poll(async () => created(await api.GET('/api/settings/business')).vat_liability)
+		.toEqual({ from: '2025-03-15' });
+	await vatStart.fill('10000-03-15');
+	await vatStart.press('Tab');
+	await expect(page.getByRole('alert')).toContainText('Une valeur est manquante ou invalide');
+	await expect(vatStart).toHaveValue('2025-03-15');
+
+	await addActivity(api, 'Formation');
+	await reopenBusiness();
+	const category = page.getByRole('combobox', { name: 'Formation' });
+	const choose = async (label: string) => {
+		await category.click();
+		await page
+			.locator('[role="listbox"][data-state="open"]')
+			.getByRole('option', { name: label, exact: true })
+			.click();
+	};
+	const readCategory = async () =>
+		created(await api.GET('/api/settings/business')).activities[0]?.category;
+	await choose('Prestations de services non commerciales (BNC)');
+	await expect.poll(readCategory).toBe('bnc_services');
+	await choose('Non attribuée');
+	await expect.poll(readCategory).toBeNull();
+	await expect(category).toHaveText('Non attribuée');
+	await refuseNextRequest();
+	await choose('Prestations de services non commerciales (BNC)');
+	await expect(page.getByRole('alert')).toContainText(unavailable);
+	await expect(category).toHaveText('Non attribuée');
+	expect(await readCategory()).toBeNull();
+});
 
 for (const viewport of [
 	{ width: 1440, height: 900 },
@@ -23,21 +104,7 @@ for (const viewport of [
 
 			const pricing = created(await api.PATCH('/api/settings', { body: { vat_rate: '0.17' } }));
 			for (const activity of ['Conception', 'Impression', 'Formation']) {
-				created(
-					await api.POST('/api/receipts', {
-						body: {
-							collection_date: '2025-03-19',
-							customer: 'Lodge',
-							origin: 'Boutique',
-							activity,
-							nature: 'Commande',
-							payment_method: 'Carte',
-							net: '100',
-							vat: '20',
-							gross: '120'
-						}
-					})
-				);
+				await addActivity(api, activity);
 			}
 			const returns = created(
 				await api.POST('/api/declarations', { body: { period: '2025-03-01' } })
