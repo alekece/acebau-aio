@@ -185,6 +185,11 @@ pub struct PurchaseFilter {
     /// First day of the deduction month, independent of payment dates.
     pub deduction_month: Option<Date>,
     pub category: Option<NonBlank>,
+    /// Literal text in the supplier or reference, ignoring case.
+    pub search: Option<NonBlank>,
+    /// True for purchases without attached proof, false for those with proof.
+    pub missing_evidence: Option<bool>,
+    pub vat_status: Option<VatStatus>,
 }
 
 impl PurchaseFilter {
@@ -195,7 +200,11 @@ impl PurchaseFilter {
           AND ($4::text IS NULL OR payment_method = $4)
           AND ($5::boolean IS NULL OR (activity IS NULL) = $5)
           AND ($6::date IS NULL OR deduction_month = $6)
-          AND ($7::text IS NULL OR category = $7)";
+          AND ($7::text IS NULL OR category = $7)
+          AND ($8::text IS NULL OR strpos(lower(supplier), lower($8)) > 0
+              OR strpos(lower(reference), lower($8)) > 0)
+          AND ($9::boolean IS NULL OR (cardinality(evidence_ids) = 0) = $9)
+          AND ($10::vat_status IS NULL OR vat_status = $10)";
 
     pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Purchase>, PgArguments> {
         self.records("*, reference AS invoice_reference", None, 0)
@@ -229,9 +238,12 @@ impl PurchaseFilter {
         limit: Option<i64>,
         offset: usize,
     ) -> QueryAs<'_, Postgres, T, PgArguments> {
-        self.query(columns, &format!("ORDER BY {} LIMIT $8 OFFSET $9", Purchase::ORDER_BY))
-            .bind(limit)
-            .bind(offset.to_sql())
+        self.query(
+            columns,
+            &format!("ORDER BY {} LIMIT $11 OFFSET $12", Purchase::ORDER_BY),
+        )
+        .bind(limit)
+        .bind(offset.to_sql())
     }
 
     fn query<'a, T>(&'a self, columns: &'static str, order: &str) -> QueryAs<'a, Postgres, T, PgArguments>
@@ -246,6 +258,9 @@ impl PurchaseFilter {
             .bind(self.shared)
             .bind(self.deduction_month)
             .bind(&self.category)
+            .bind(&self.search)
+            .bind(self.missing_evidence)
+            .bind(self.vat_status)
     }
 }
 

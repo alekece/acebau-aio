@@ -9512,6 +9512,11 @@ export interface operations {
 				/** @description First day of the deduction month, independent of payment dates. */
 				deduction_month?: string;
 				category?: components['schemas']['NonBlank'];
+				/** @description Literal text in the supplier or reference, ignoring case. */
+				search?: components['schemas']['NonBlank'];
+				/** @description True for purchases without attached proof, false for those with proof. */
+				missing_evidence?: boolean;
+				vat_status?: components['schemas']['VatStatus'];
 				/** @description The most values to read, at least 1; every value when left out. */
 				limit?: number;
 				/** @description How many values to skip before reading, 0 when left out; only with a limit. */
@@ -9608,6 +9613,11 @@ export interface operations {
 				/** @description First day of the deduction month, independent of payment dates. */
 				deduction_month?: string;
 				category?: components['schemas']['NonBlank'];
+				/** @description Literal text in the supplier or reference, ignoring case. */
+				search?: components['schemas']['NonBlank'];
+				/** @description True for purchases without attached proof, false for those with proof. */
+				missing_evidence?: boolean;
+				vat_status?: components['schemas']['VatStatus'];
 				/**
 				 * @description Overrides the preferred language for labels and file names. Defaults to English when no supported
 				 *     language is requested. Recorded values keep their original wording.
@@ -9673,6 +9683,11 @@ export interface operations {
 				/** @description First day of the deduction month, independent of payment dates. */
 				deduction_month?: string;
 				category?: components['schemas']['NonBlank'];
+				/** @description Literal text in the supplier or reference, ignoring case. */
+				search?: components['schemas']['NonBlank'];
+				/** @description True for purchases without attached proof, false for those with proof. */
+				missing_evidence?: boolean;
+				vat_status?: components['schemas']['VatStatus'];
 				/**
 				 * @description Overrides the preferred language for labels and file names. Defaults to English when no supported
 				 *     language is requested. Recorded values keep their original wording.

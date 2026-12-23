@@ -7705,6 +7705,32 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the supplier or reference, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "missing_evidence",
+            "in": "query",
+            "description": "True for purchases without attached proof, false for those with proof.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "vat_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VatStatus"
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "The most values to read, at least 1; every value when left out.",
@@ -7880,6 +7906,32 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the supplier or reference, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "missing_evidence",
+            "in": "query",
+            "description": "True for purchases without attached proof, false for those with proof.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "vat_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VatStatus"
+            }
+          },
+          {
             "name": "language",
             "in": "query",
             "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
@@ -8011,6 +8063,32 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the supplier or reference, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "missing_evidence",
+            "in": "query",
+            "description": "True for purchases without attached proof, false for those with proof.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "vat_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VatStatus"
             }
           },
           {

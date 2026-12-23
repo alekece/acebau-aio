@@ -44,6 +44,10 @@ test('retains April VAT on a shared December payment and keeps the original proo
 	await expect(dialog.getByRole('alert')).toBeVisible();
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('1 dépense')).toBeVisible();
+	await page.getByRole('button', { name: /^Filtres/ }).click();
+	await page.getByRole('combobox', { name: 'Justificatif' }).click();
+	await page.getByRole('option', { name: 'Justificatif manquant' }).click();
+	await page.keyboard.press('Escape');
 	await page.getByRole('button', { name: 'Justificatif manquant' }).click();
 	await expect(upload).toBeFocused();
 	await upload.setInputFiles(proof);
@@ -51,6 +55,13 @@ test('retains April VAT on a shared December payment and keeps the original proo
 	await expect(download).toBeVisible();
 	await expect(dialog.locator('iframe')).toHaveAttribute('src', /^blob:.*#view=Fit/);
 	const original = await download.getAttribute('href');
+	await page.keyboard.press('Escape');
+	await expect(page.getByText('0 dépenses', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: /^Filtres/ }).click();
+	await page.getByRole('combobox', { name: 'Justificatif' }).click();
+	await page.getByRole('option', { name: 'Justificatif joint' }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Atelier' }).click();
 	await dialog.getByRole('button', { name: 'Corriger la dépense' }).click();
 	await dialog.getByRole('textbox', { name: 'HT', exact: true }).fill('50,50');
 	await dialog.getByLabel('TTC').fill('61,50');
@@ -138,8 +149,15 @@ test('filters by deduction month separately from payment and selects shared cost
 	}
 	await page.goto('/accounting?tab=purchases');
 	await expect(page.getByText('8 dépenses')).toBeVisible();
-	await page.getByRole('button', { name: 'Filtres' }).click();
+	const search = page.getByRole('searchbox');
+	await search.fill('f-7');
+	await expect(page.getByText('1 dépense', { exact: true })).toBeVisible();
+	await search.fill('TELier');
+	await expect(page.getByText('8 dépenses')).toBeVisible();
+	await page.getByRole('button', { name: /^Filtres/ }).click();
 	for (const [name, choice] of [
+		['Statut de la TVA', 'Retenue'],
+		['Justificatif', 'Justificatif manquant'],
 		['Mois de déduction', '2026-04'],
 		['Affectation', 'Dépense commune'],
 		['Catégorie', 'Fournitures'],
@@ -164,7 +182,12 @@ test('filters by deduction month separately from payment and selects shared cost
 	await page.getByRole('button', { name: 'Atelier' }).click();
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('TTC 72,00 € · TVA retenue 12,00 €')).toBeVisible();
-	await page.getByRole('button', { name: 'Filtres' }).click();
+	await page.getByRole('button', { name: /^Filtres/ }).click();
+	await page.getByRole('combobox', { name: 'Statut de la TVA' }).click();
+	await page.getByRole('option', { name: 'Exclue' }).click();
+	await expect(page.getByText('0 dépenses', { exact: true })).toBeVisible();
+	await page.getByRole('combobox', { name: 'Statut de la TVA' }).click();
+	await page.getByRole('option', { name: 'Retenue' }).click();
 	await page.getByRole('combobox', { name: 'Mois de déduction' }).click();
 	await page.getByRole('option', { name: '2026-05' }).click();
 	await page.keyboard.press('Escape');
