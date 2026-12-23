@@ -34,9 +34,12 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 - Name and model each concept in its own terms. Before introducing an abstraction, identify the current rule
   it expresses. Check that its names, behavior and documentation still make sense if a different feature
   uses it. Keep details specific to a caller with that caller.
-- Tests, example data, documentation, issues and pull requests use made-up names, such as the collection Orbit, the
-  environment Lodge or the printer maker Bolt Lab: never a real brand or product, a product of the Acebau brand or a
-  place where the maintainer lives.
+- When implementing, simplifying, refactoring or reviewing a change, trace one plausible next change. Identify
+  who owns the decision that would change, what callers can still rely on and which test would catch a
+  regression. If one decision requires edits in several places, bring the rule back to its owner. Leave
+  speculative extensions unbuilt.
+- Use fictional names and data in tests and examples, including those in documentation, issues and pull requests.
+  Use the real name when identifying a supported format.
 - [The architecture](docs/ARCHITECTURE.md) records decisions, not code: change it only when a decision changes, and
   describe the decision rather than the types or signatures that implement it, which doc comments carry. Otherwise
   it changes with every refactor and trails the code.

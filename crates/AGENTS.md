@@ -50,7 +50,8 @@ These rules apply to the Rust workspace and add to the [repository-wide rules](.
 
 - Use free functions only where a framework requires them (`main`, Axum handlers) and in tests. Put behavior on
   the type that owns the data, a trait or an extension trait.
-- Inline a function or method called from a single place, unless its name tells what its body does not.
+- Inline a function or method called from a single place unless it gives a distinct responsibility a meaningful
+  boundary or its name tells what its body does not.
 - Import the items a module uses instead of writing their path at each use; rename one with `as` when two names
   collide.
 - Name variables for the values they hold. Group related statements; use blank lines around control flow, after
