@@ -5,36 +5,75 @@ use crate::{
     Error,
     Error::{Balance, Rejected, Totals, Unsupported},
     Movement, Pdf, Source, Statement, StatementFormat,
-    pdf::Page,
+    pdf::{Cell, Page},
 };
 
 /// French Revolut Pro PDF statements in euros, with a French IBAN.
 pub struct RevolutFormat;
 
+struct RevolutPage {
+    number: usize,
+    layout: Page,
+}
+
+struct Row<'a> {
+    page: usize,
+    y: i32,
+    cells: &'a [Cell],
+}
+
+struct RunningTotals {
+    balance: Decimal,
+    incoming: Decimal,
+    outgoing: Decimal,
+}
+
+trait TransactionRows {
+    /// The transactions under the column headings, with their details and fees.
+    /// Fails if the headings or a transaction cannot be read in full.
+    fn movements(self) -> Result<Vec<Movement>, Error>;
+}
+
+trait RevolutText {
+    /// An amount written in euros with two decimal places.
+    fn money(&self) -> Option<Decimal>;
+
+    /// A calendar date with a French month name.
+    fn date(&self) -> Option<Date>;
+
+    /// The start and end dates of a statement.
+    fn period(&self) -> Option<(Date, Date)>;
+}
+
 impl StatementFormat for RevolutFormat {
     type Document = Pdf;
 
     fn parse(pdf: &Pdf) -> Result<Vec<Statement>, Error> {
-        let mut pages = pdf.pages().enumerate();
+        let mut pages = pdf.pages().enumerate().map(|(index, page)| {
+            page.map(|layout| RevolutPage {
+                number: index + 1,
+                layout,
+            })
+        });
+
         let mut statements = Vec::new();
 
-        while let Some((index, page)) = pages.next() {
+        while let Some(page) = pages.next() {
             let first = page?;
-            let count = Self::pagination(&first, 1)?;
-            let mut statement = Self::first_page(&first, index + 1)?;
+            let count = first.pagination(1)?;
+            let mut statement = first.statement()?;
 
             for expected in 2..=count {
-                let (number, page) = pages.next().ok_or(Unsupported)?;
-                let page = page?;
+                let page = pages.next().ok_or(Unsupported)??;
 
-                if Self::pagination(&page, expected)? != count {
+                if page.pagination(expected)? != count {
                     return Err(Unsupported);
                 }
 
-                statement.movements.extend(Self::movements(page.lines(), number + 1)?);
+                statement.movements.extend(page.rows().movements()?);
             }
 
-            Self::reconcile(&statement, index + 1)?;
+            statement.reconcile(first.number)?;
             statements.push(statement);
         }
 
@@ -46,122 +85,35 @@ impl StatementFormat for RevolutFormat {
     }
 }
 
-impl RevolutFormat {
-    fn reconcile(statement: &Statement, page: usize) -> Result<(), Error> {
-        let opening = RunningTotals {
-            balance: statement.opening,
-            incoming: Decimal::ZERO,
-            outgoing: Decimal::ZERO,
-        };
-
-        let totals = statement.movements.iter().try_fold(opening, |totals, movement| {
-            if !(statement.start..=statement.end).contains(&movement.date) {
-                return Err(Rejected(movement.source));
-            }
-
-            totals.apply(movement)
-        })?;
-
-        if statement.start > statement.end
-            || totals.balance != statement.closing
-            || totals.incoming != statement.incoming
-            || totals.outgoing != statement.outgoing
-        {
-            return Err(Totals { page });
-        }
-
-        Ok(())
-    }
-
-    fn money(value: &str) -> Option<Decimal> {
-        let (whole, cents) = value.strip_suffix('€')?.trim_end().split_once(',')?;
-        let digits = whole.strip_prefix('-').unwrap_or(whole);
-
-        if digits.is_empty()
-            || digits.len() > 15
-            || cents.len() != 2
-            || !digits.bytes().chain(cents.bytes()).all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-
-        Decimal::from_str_exact(&format!("{whole}.{cents}")).ok()
-    }
-
-    fn date(value: &str) -> Option<Date> {
-        let mut parts = value.split_whitespace();
-        let day = parts.next()?.parse().ok()?;
-        let month = match parts.next()? {
-            "janv." | "janvier" => Month::January,
-            "févr." | "février" => Month::February,
-            "mars" => Month::March,
-            "avr." | "avril" => Month::April,
-            "mai" => Month::May,
-            "juin" => Month::June,
-            "juil." | "juillet" => Month::July,
-            "août" => Month::August,
-            "sept." | "septembre" => Month::September,
-            "oct." | "octobre" => Month::October,
-            "nov." | "novembre" => Month::November,
-            "déc." | "décembre" => Month::December,
-            _ => return None,
-        };
-        let year = parts.next()?;
-
-        if year.len() != 4 || !year.bytes().all(|digit| digit.is_ascii_digit()) || parts.next().is_some() {
-            return None;
-        }
-
-        Date::from_calendar_date(year.parse().ok()?, month, day).ok()
-    }
-
-    fn signed_amount(column: i32, value: &str) -> Option<Decimal> {
-        let amount = Self::money(value).filter(|amount| *amount > Decimal::ZERO)?;
-
-        match column {
-            335 => Some(-amount),
-            417 => Some(amount),
-            _ => None,
-        }
-    }
-
-    fn movement(source: Source, cells: &[(i32, String)]) -> Option<Movement> {
-        let [(43, date), (125, description), (column, amount), (480..=550, balance)] = cells else {
-            return None;
-        };
-
-        Some(Movement {
-            source,
-            date: Self::date(date)?,
-            description: description.clone(),
-            amount: Self::signed_amount(*column, amount)?,
-            fee: None,
-            balance: Self::money(balance)?,
+impl RevolutPage {
+    fn rows(&self) -> impl Iterator<Item = Row<'_>> {
+        self.layout.lines().map(|(y, cells)| Row {
+            page: self.number,
+            y,
+            cells,
         })
     }
 
-    fn pagination(layout: &Page, expected: usize) -> Result<usize, Error> {
-        let mut footer = layout
-            .lines()
-            .find(|(y, _)| (25..=32).contains(y))
-            .map(|(_, cells)| cells)
+    fn pagination(&self, expected: usize) -> Result<usize, Error> {
+        let mut footer = self
+            .rows()
+            .find(|row| (25..=32).contains(&row.y))
+            .map(|row| row.cells)
             .ok_or(Unsupported)?
             .iter()
             .rev()
-            .map(|(_, text)| text.as_str());
+            .map(|Cell(_, text)| text.as_str());
+
         let total = footer.next().and_then(|v| v.parse().ok()).ok_or(Unsupported)?;
 
-        if (expected > 1
-            && layout
-                .lines()
-                .any(|(_, cells)| cells.iter().any(|(x, text)| *x == 353 && text == "IBAN")))
+        if (expected > 1 && self.rows().any(|row| row.has_iban()))
             || total < expected
             || footer.next() != Some("sur")
             || footer.next().and_then(|v| v.parse().ok()) != Some(expected)
             || footer.next() != Some("Page")
-            || !layout
-                .lines()
-                .any(|(_, cells)| matches!(cells, [(452, label)] if label == "Relevé EUR"))
+            || !self
+                .rows()
+                .any(|row| matches!(row.cells, [Cell(452, label)] if label == "Relevé EUR"))
         {
             return Err(Unsupported);
         }
@@ -169,21 +121,19 @@ impl RevolutFormat {
         Ok(total)
     }
 
-    fn iban(layout: &Page) -> Result<String, Error> {
-        let mut labels = layout
-            .lines()
-            .map(|(_, cells)| cells)
-            .filter(|cells| cells.iter().any(|(x, text)| *x == 353 && text == "IBAN"));
-        let cells = labels.next().ok_or(Unsupported)?;
+    fn iban(&self) -> Result<String, Error> {
+        let mut labels = self.rows().filter(Row::has_iban);
+        let cells = labels.next().ok_or(Unsupported)?.cells;
 
         if labels.next().is_some() {
             return Err(Unsupported);
         }
 
         let value = match cells {
-            [(353, _), (376, value)] | [(40, _), (353, _), (376, value)] => value,
+            [Cell(353, _), Cell(376, value)] | [Cell(40, _), Cell(353, _), Cell(376, value)] => value,
             _ => return Err(Unsupported),
         };
+
         let iban = value.replace(' ', "");
         let bytes = iban.as_bytes();
 
@@ -213,59 +163,52 @@ impl RevolutFormat {
         Ok(iban)
     }
 
-    fn period(text: &str) -> Option<(Date, Date)> {
-        let (start, end) = text.split_once(" à ")?;
+    fn statement(&self) -> Result<Statement, Error> {
+        let iban = self.iban()?;
+        let mut rows = self.rows();
 
-        Some((Self::date(start)?, Self::date(end)?))
-    }
-
-    fn first_page(layout: &Page, page: usize) -> Result<Statement, Error> {
-        let iban = Self::iban(layout)?;
-
-        let mut rows = layout.lines();
-
-        let mut summary_rows = rows.by_ref().take_while(|(_, cells)| {
-            !cells
+        let mut summary_rows = rows.by_ref().take_while(|row| {
+            !row.cells
                 .iter()
-                .any(|(x, text)| *x == 43 && (text == "Date" || Self::date(text).is_some()))
+                .any(|Cell(x, text)| *x == 43 && (text == "Date" || text.date().is_some()))
         });
 
-        let (_, summary) = summary_rows
-            .find(|(_, cells)| matches!(cells, [(40, label), ..] if label == "Résumé du solde"))
+        let summary = summary_rows
+            .find(|row| matches!(row.cells, [Cell(40, label), ..] if label == "Résumé du solde"))
             .ok_or(Unsupported)?;
 
-        let (_, pro) = summary_rows
-            .find(|(_, cells)| matches!(cells, [(43, label), ..] if label == "Pro"))
+        let pro = summary_rows
+            .find(|row| matches!(row.cells, [Cell(43, label), ..] if label == "Pro"))
             .ok_or(Unsupported)?;
 
         let [
-            (43, _),
-            (253, opening),
-            (335, outgoing),
-            (417, incoming),
-            (480..=550, closing),
-        ] = pro
+            Cell(43, _),
+            Cell(253, opening),
+            Cell(335, outgoing),
+            Cell(417, incoming),
+            Cell(480..=550, closing),
+        ] = pro.cells
         else {
             return Err(Unsupported);
         };
 
-        let (_, total) = summary_rows.next().ok_or(Unsupported)?;
+        let total = summary_rows.next().ok_or(Unsupported)?;
 
-        if !matches!(total, [(43, label), ..] if label == "Total") || pro[1..] != total[1..] {
-            return Err(Totals { page });
+        if !matches!(total.cells, [Cell(43, label), ..] if label == "Total") || pro.cells[1..] != total.cells[1..] {
+            return Err(Totals { page: self.number });
         }
 
         let (start, end) = rows
             .by_ref()
-            .take_while(|(_, cells)| !Self::has_transaction_cells(cells))
-            .find_map(|(_, cells)| match cells {
-                [(40, title)] => Self::period(title.strip_prefix("Transactions Pro de ")?),
+            .take_while(|row| !row.has_transaction_cells())
+            .find_map(|row| match row.cells {
+                [Cell(40, title)] => title.strip_prefix("Transactions Pro de ")?.period(),
                 _ => None,
             })
             .ok_or(Unsupported)?;
 
-        if let [_, (_, range)] = summary
-            && range.strip_prefix("De ").and_then(Self::period) != Some((start, end))
+        if let [_, Cell(_, range)] = summary.cells
+            && range.strip_prefix("De ").and_then(RevolutText::period) != Some((start, end))
         {
             return Err(Unsupported);
         }
@@ -275,24 +218,17 @@ impl RevolutFormat {
             currency: "EUR",
             start,
             end,
-            opening: Self::money(opening).ok_or(Unsupported)?,
-            closing: Self::money(closing).ok_or(Unsupported)?,
-            incoming: Self::money(incoming).ok_or(Unsupported)?,
-            outgoing: Self::money(outgoing).ok_or(Unsupported)?,
-            movements: Self::movements(rows, page)?,
+            opening: opening.money().ok_or(Unsupported)?,
+            closing: closing.money().ok_or(Unsupported)?,
+            incoming: incoming.money().ok_or(Unsupported)?,
+            outgoing: outgoing.money().ok_or(Unsupported)?,
+            movements: rows.movements()?,
         })
     }
+}
 
-    fn has_transaction_cells(cells: &[(i32, String)]) -> bool {
-        cells.iter().any(|(x, text)| {
-            matches!(x, 43 | 125 | 335 | 417) || ((480..=550).contains(x) && Self::money(text).is_some())
-        })
-    }
-
-    fn movements<'a>(
-        mut rows: impl Iterator<Item = (i32, &'a [(i32, String)])>,
-        page: usize,
-    ) -> Result<Vec<Movement>, Error> {
+impl<'a, I: Iterator<Item = Row<'a>>> TransactionRows for I {
+    fn movements(mut self) -> Result<Vec<Movement>, Error> {
         let header = [
             (43, "Date"),
             (125, "Description"),
@@ -301,72 +237,191 @@ impl RevolutFormat {
             (535, "Solde"),
         ];
 
-        let (_, cells) = rows
-            .find(|(_, cells)| Self::has_transaction_cells(cells))
-            .ok_or(Unsupported)?;
+        let row = self.find(Row::has_transaction_cells).ok_or(Unsupported)?;
 
-        if !cells.iter().map(|(x, text)| (*x, text.as_str())).eq(header) {
+        if !row.cells.iter().map(|Cell(x, text)| (*x, text.as_str())).eq(header) {
             return Err(Unsupported);
         }
 
-        let mut movements: Vec<Movement> = Vec::new();
+        let mut movements = Vec::new();
 
-        for (y, cells) in rows {
-            if y <= 120 {
-                if Self::has_transaction_cells(cells) {
-                    return Err(Unsupported);
-                }
-
-                continue;
-            }
-
-            let source = Source {
-                page,
-                row: movements.len() + 1,
-            };
-
-            match cells {
-                [(125, detail), rest @ ..] => {
-                    let movement = movements.last_mut().ok_or(Rejected(source))?;
-
-                    Self::append_detail(movement, detail, rest)?;
-                }
-                _ => movements.push(Self::movement(source, cells).ok_or(Rejected(source))?),
-            }
-        }
+        self.try_for_each(|row| row.append_to(&mut movements))?;
 
         Ok(movements)
     }
+}
 
-    fn append_detail(movement: &mut Movement, detail: &str, rest: &[(i32, String)]) -> Result<(), Error> {
-        let rejected = || Rejected(movement.source);
+impl Row<'_> {
+    fn has_iban(&self) -> bool {
+        self.cells.iter().any(|Cell(x, text)| *x == 353 && text == "IBAN")
+    }
+
+    fn has_transaction_cells(&self) -> bool {
+        self.cells.iter().any(|Cell(x, text)| {
+            matches!(x, 43 | 125 | 335 | 417) || ((480..=550).contains(x) && text.money().is_some())
+        })
+    }
+
+    fn append_to(&self, movements: &mut Vec<Movement>) -> Result<(), Error> {
+        if self.y <= 120 {
+            return if self.has_transaction_cells() {
+                Err(Unsupported)
+            } else {
+                Ok(())
+            };
+        }
+
+        let source = Source {
+            page: self.page,
+            row: movements.len() + 1,
+        };
+
+        match self.cells {
+            [Cell(125, detail), rest @ ..] => {
+                let movement = movements.last_mut().ok_or(Rejected(source))?;
+
+                movement.append_detail(detail, rest)?;
+            }
+            [Cell(43, date), Cell(125, description), amount, Cell(480..=550, balance)] => {
+                movements.push(Movement {
+                    source,
+                    date: date.date().ok_or(Rejected(source))?,
+                    description: description.clone(),
+                    amount: amount.signed_amount().ok_or(Rejected(source))?,
+                    fee: None,
+                    balance: balance.money().ok_or(Rejected(source))?,
+                });
+            }
+            _ => return Err(Rejected(source)),
+        }
+
+        Ok(())
+    }
+}
+
+impl Cell {
+    fn signed_amount(&self) -> Option<Decimal> {
+        let Cell(column, text) = self;
+        let amount = text.money().filter(|amount| *amount > Decimal::ZERO)?;
+
+        match column {
+            335 => Some(-amount),
+            417 => Some(amount),
+            _ => None,
+        }
+    }
+}
+
+impl RevolutText for str {
+    fn money(&self) -> Option<Decimal> {
+        let (whole, cents) = self.strip_suffix('€')?.trim_end().split_once(',')?;
+        let digits = whole.strip_prefix('-').unwrap_or(whole);
+
+        if digits.is_empty()
+            || digits.len() > 15
+            || cents.len() != 2
+            || !digits.bytes().chain(cents.bytes()).all(|b| b.is_ascii_digit())
+        {
+            return None;
+        }
+
+        Decimal::from_str_exact(&format!("{whole}.{cents}")).ok()
+    }
+
+    fn date(&self) -> Option<Date> {
+        let mut parts = self.split_whitespace();
+        let day = parts.next()?.parse().ok()?;
+
+        let month = match parts.next()? {
+            "janv." | "janvier" => Month::January,
+            "févr." | "février" => Month::February,
+            "mars" => Month::March,
+            "avr." | "avril" => Month::April,
+            "mai" => Month::May,
+            "juin" => Month::June,
+            "juil." | "juillet" => Month::July,
+            "août" => Month::August,
+            "sept." | "septembre" => Month::September,
+            "oct." | "octobre" => Month::October,
+            "nov." | "novembre" => Month::November,
+            "déc." | "décembre" => Month::December,
+            _ => return None,
+        };
+
+        let year = parts.next()?;
+
+        if year.len() != 4 || !year.bytes().all(|digit| digit.is_ascii_digit()) || parts.next().is_some() {
+            return None;
+        }
+
+        Date::from_calendar_date(year.parse().ok()?, month, day).ok()
+    }
+
+    fn period(&self) -> Option<(Date, Date)> {
+        let (start, end) = self.split_once(" à ")?;
+
+        Some((start.date()?, end.date()?))
+    }
+}
+
+impl Statement {
+    fn reconcile(&self, page: usize) -> Result<(), Error> {
+        let opening = RunningTotals {
+            balance: self.opening,
+            incoming: Decimal::ZERO,
+            outgoing: Decimal::ZERO,
+        };
+
+        let totals = self.movements.iter().try_fold(opening, |totals, movement| {
+            if !(self.start..=self.end).contains(&movement.date) {
+                return Err(Rejected(movement.source));
+            }
+
+            totals.apply(movement)
+        })?;
+
+        if self.start > self.end
+            || totals.balance != self.closing
+            || totals.incoming != self.incoming
+            || totals.outgoing != self.outgoing
+        {
+            return Err(Totals { page });
+        }
+
+        Ok(())
+    }
+}
+
+impl Movement {
+    fn append_detail(&mut self, detail: &str, rest: &[Cell]) -> Result<(), Error> {
+        let rejected = || Rejected(self.source);
 
         if let Some(value) = detail.strip_prefix("Frais:") {
-            let [(column, gross)] = rest else {
+            let [gross] = rest else {
                 return Err(rejected());
             };
 
-            let fee = Self::money(value.trim_start()).ok_or_else(rejected)?;
-            let gross = Self::signed_amount(*column, gross).ok_or_else(rejected)?;
+            let fee = value.trim_start().money().ok_or_else(rejected)?;
+            let gross = gross.signed_amount().ok_or_else(rejected)?;
 
-            if movement.fee.is_some()
+            if self.fee.is_some()
                 || fee < Decimal::ZERO
-                || gross.is_sign_negative() != movement.amount.is_sign_negative()
-                || gross - fee != movement.amount
+                || gross.is_sign_negative() != self.amount.is_sign_negative()
+                || gross - fee != self.amount
             {
                 return Err(rejected());
             }
 
-            movement.fee = Some(fee);
+            self.fee = Some(fee);
         } else {
-            movement.description.push('\n');
-            movement.description.push_str(detail);
+            self.description.push('\n');
+            self.description.push_str(detail);
 
             match rest {
                 [] => {}
-                [(335 | 417, converted)] if detail.starts_with("Taux Revolut = ") && !converted.ends_with('€') => {
-                    movement.description.push('\n');
-                    movement.description.push_str(converted);
+                [Cell(335 | 417, converted)] if detail.starts_with("Taux Revolut = ") && !converted.ends_with('€') => {
+                    self.description.push('\n');
+                    self.description.push_str(converted);
                 }
                 _ => return Err(rejected()),
             }
@@ -374,12 +429,6 @@ impl RevolutFormat {
 
         Ok(())
     }
-}
-
-struct RunningTotals {
-    balance: Decimal,
-    incoming: Decimal,
-    outgoing: Decimal,
 }
 
 impl RunningTotals {

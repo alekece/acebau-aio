@@ -1,52 +1,11 @@
 //! Local, all-or-nothing bank statement previews.
 
 mod error;
-mod format;
 mod pdf;
-
-use acebau_unit::Decimal;
-use derive_more::Display;
-use time::Date;
+mod statement;
 
 pub use crate::{
     error::Error,
-    format::{RevolutFormat, StatementFormat},
     pdf::{Pdf, PdfOptions},
+    statement::{Movement, RevolutFormat, Source, Statement, StatementFormat},
 };
-
-/// One-based physical page and transaction row on that page.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Display)]
-#[display("page {page}, row {row}")]
-pub struct Source {
-    pub page: usize,
-    pub row: usize,
-}
-
-/// One change to the account balance, in the statement currency.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Movement {
-    pub source: Source,
-    pub date: Date,
-    pub description: String,
-    /// Credits are positive and debits negative.
-    pub amount: Decimal,
-    /// Fee already included in the signed amount, when shown separately.
-    pub fee: Option<Decimal>,
-    /// Account balance immediately after the movement.
-    pub balance: Decimal,
-}
-
-/// A single account and period, with movements in statement order.
-/// Incoming and outgoing totals include fees as reported in the account summary.
-#[derive(Debug, PartialEq, Eq)]
-pub struct Statement {
-    pub iban: String,
-    pub currency: &'static str,
-    pub start: Date,
-    pub end: Date,
-    pub opening: Decimal,
-    pub closing: Decimal,
-    pub incoming: Decimal,
-    pub outgoing: Decimal,
-    pub movements: Vec<Movement>,
-}
