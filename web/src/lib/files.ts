@@ -197,15 +197,21 @@ export function importFile(file: File, fileType?: FileType) {
 	return ApiError.unwrap(
 		api.POST('/api/files', {
 			params: fileType ? { query: { file_type: fileType } } : undefined,
-			// The schema describes the binary field as a string.
-			body: { file: file as unknown as string },
-			bodySerializer: () => {
-				const form = new FormData();
-
-				form.append('file', file);
-
-				return form;
-			}
+			...fileUpload(file)
 		})
 	);
+}
+
+export function fileUpload(file: File) {
+	return {
+		// The schema describes the binary field as a string.
+		body: { file: file as unknown as string },
+		bodySerializer: () => {
+			const form = new FormData();
+
+			form.append('file', file);
+
+			return form;
+		}
+	};
 }

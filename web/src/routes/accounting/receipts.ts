@@ -1,7 +1,6 @@
 import type { components } from '#lib/api/schema.js';
-import { euros, exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
-import { getLocale } from '#lib/paraglide/runtime.js';
+import { bookDate, money } from './book.js';
 
 export type Receipt = components['schemas']['Receipt'];
 export type RecordRow = components['schemas']['ReceiptRecord'];
@@ -26,14 +25,10 @@ export function isAmount(key: keyof Receipt) {
 	return amounts.some((amount) => amount === key);
 }
 
-export function money(value: string) {
-	return exactly(euros(), value);
-}
 export function valueOfReceipt(row: Receipt, key: keyof Receipt) {
 	const value = row[key];
 	if (!value) return '—';
 	if (isAmount(key)) return money(value);
-	if (key.endsWith('_date'))
-		return new Intl.DateTimeFormat(getLocale(), { timeZone: 'UTC' }).format(new Date(value));
+	if (key.endsWith('_date')) return bookDate(value);
 	return value;
 }

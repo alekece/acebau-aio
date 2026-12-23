@@ -1,0 +1,144 @@
+<script lang="ts" generics="Row extends {id: number}, Key extends string">
+	import BookOpenIcon from '@lucide/svelte/icons/book-open';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import type { Snippet } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import ListControls from '#lib/components/ListControls.svelte';
+	import SortableHead from '#lib/components/SortableHead.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
+	import { Button } from '#lib/components/ui/button/index.js';
+	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { isRowClick } from '#lib/row-click.js';
+	import type { TableView } from '#lib/table-view.svelte.js';
+
+	let {
+		list,
+		view,
+		columns,
+		fields,
+		primary,
+		isAmount,
+		active,
+		searchInput,
+		filtersInput,
+		cell,
+		error,
+		detail,
+		onreset,
+		onclear,
+		onopen,
+		onadd,
+		selectLabel
+	}: {
+		list: 'receipts' | 'purchases';
+		view: TableView<Row>;
+		columns: readonly Key[];
+		fields: Record<Key, () => string>;
+		primary: Key;
+		isAmount: (key: Key) => boolean;
+		active: number;
+		searchInput?: Snippet;
+		filtersInput: Snippet;
+		cell: Snippet<[Row, Key]>;
+		error: string;
+		detail?: string;
+		onreset: () => void;
+		onclear?: () => void;
+		onopen: (row: Row) => void;
+		onadd: () => void;
+		selectLabel: (row: Row) => string;
+	} = $props();
+	const selected = new SvelteSet<number>();
+	const count = $derived(view.matching.filter((r) => selected.has(r.id)).length);
+</script>
+
+<div class="flex flex-wrap items-center gap-2">
+	{@render searchInput?.()}
+	<ListControls
+		{view}
+		columns={Object.fromEntries(columns.filter((k) => k !== primary).map((k) => [k, fields[k]()]))}
+		{active}
+		{onreset}
+	>
+		{@render filtersInput()}
+	</ListControls>
+	{#if selected.size}<Button variant="secondary" onclick={() => selected.clear()}>
+			{m.receipt_selected({ count: selected.size })} ×
+		</Button>{/if}
+	<Button class="ml-auto" onclick={onadd}>
+		<PlusIcon />{list === 'receipts' ? m.receipt_add() : m.purchase_add()}
+	</Button>
+</div>
+
+{#if error}<p role="alert">{error}</p>
+{:else if detail}
+	<div class="min-w-0 rounded-lg border">
+		<Table.Root>
+			<Table.Header>
+				<Table.Row>
+					<Table.Head>
+						<Checkbox
+							aria-label={list === 'receipts' ? m.receipt_all() : m.purchase_all()}
+							disabled={!view.matching.length}
+							checked={count > 0 && count === view.matching.length}
+							indeterminate={count > 0 && count < view.matching.length}
+							onCheckedChange={(checked) => {
+								for (const r of view.matching)
+									if (checked) selected.add(r.id);
+									else selected.delete(r.id);
+							}}
+						/>
+					</Table.Head>
+					{#each columns as key (key)}
+						<SortableHead {view} column={key} label={fields[key]()} end={isAmount(key)} />
+					{/each}
+				</Table.Row>
+			</Table.Header>
+			<Table.Body>
+				{#each view.rows as row (row.id)}
+					<Table.Row
+						class="cursor-pointer"
+						onclick={(e: MouseEvent) => {
+							if (isRowClick(e)) onopen(row);
+						}}
+					>
+						<Table.Cell>
+							<Checkbox
+								aria-label={selectLabel(row)}
+								checked={selected.has(row.id)}
+								onCheckedChange={(checked) =>
+									checked ? selected.add(row.id) : selected.delete(row.id)}
+							/>
+						</Table.Cell>
+						{#each columns as key (key)}
+							{#if !view.hidden.has(key)}
+								<Table.Cell class={isAmount(key) ? 'text-right tabular-nums' : ''}>
+									{#if key === primary}<Button
+											variant="link"
+											class="h-auto p-0"
+											onclick={() => onopen(row)}
+										>
+											{@render cell(row, key)}
+										</Button>
+									{:else}{@render cell(row, key)}{/if}
+								</Table.Cell>
+							{/if}
+						{/each}
+					</Table.Row>
+				{:else}
+					<EmptyRow
+						columns={columns.length + 1}
+						icon={BookOpenIcon}
+						label={list === 'receipts' ? m.receipt_empty() : m.purchase_empty()}
+						filtered={!!active}
+						{onclear}
+					/>
+				{/each}
+			</Table.Body>
+		</Table.Root>
+		<TablePagination {view} {list} {detail} />
+	</div>
+{:else}<p>{m.action_pending()}</p>{/if}
