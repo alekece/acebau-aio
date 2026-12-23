@@ -27,7 +27,7 @@ trait RowExt {
 }
 
 trait StrExt {
-    /// Punctuation used for references, item descriptions and reductions.
+    /// Invoice text with punctuation as printed.
     fn printed_text(&self) -> String;
 
     /// A calendar date with the French month written in full.
@@ -101,10 +101,7 @@ impl InvoiceFormat for ShopifyFormat {
             reference,
             issued: header.value("Date d'émission").and_then(StrExt::date),
             supplied: header.value("Date de fourniture").and_then(StrExt::date),
-            customer: header
-                .value("Facturer à")
-                .filter(|name| !name.starts_with(char::is_numeric))
-                .map(str::to_owned),
+            customer: header.customer(),
             due: None,
             lines,
             discount: None,
@@ -125,6 +122,12 @@ impl InvoiceFormat for ShopifyFormat {
 }
 
 impl Header<'_> {
+    fn customer(&self) -> Option<String> {
+        self.value("Facturer à")
+            .filter(|name| !name.starts_with(char::is_numeric))
+            .map(StrExt::printed_text)
+    }
+
     /// The value below a unique heading. Only the invoice total is right aligned.
     fn value(&self, label: &str) -> Option<&str> {
         let mut labels = self.0.iter().enumerate().flat_map(|(i, row)| {
@@ -233,7 +236,16 @@ impl StrExt for str {
 mod tests {
     use acebau_unit::Decimal;
 
-    use super::StrExt;
+    use super::{Header, StrExt};
+    use crate::pdf::Cell;
+
+    #[test]
+    fn reads_hyphenated_billing_name() {
+        let heading = [Cell(10, "Facturer à".into())];
+        let name = [Cell(10, "Client\u{e088}Test".into())];
+
+        assert_eq!(Header(&[&heading, &name]).customer().as_deref(), Some("Client-Test"));
+    }
 
     #[test]
     fn reads_shopify_font_punctuation() {
