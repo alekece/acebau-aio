@@ -1,9 +1,10 @@
 /**
- * Whether a click on a table row is meant for the row itself, rather than for a control inside it such as an
- * action or a link; those handle their own clicks, so the row must not open too.
+ * Whether a click is meant for the table row. Controls and targets marked `data-row-click-ignore` leave the row
+ * inactive.
  */
 export function isRowClick(event: MouseEvent) {
 	return !(
-		event.target instanceof Element && event.target.closest('a, button, input, [role="combobox"]')
+		event.target instanceof Element &&
+		event.target.closest('a, button, input, [role="combobox"], [data-row-click-ignore]')
 	);
 }

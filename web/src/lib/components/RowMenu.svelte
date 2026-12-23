@@ -9,6 +9,7 @@
 	import IconButton from '#lib/components/IconButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
+	import * as Tooltip from '#lib/components/ui/tooltip/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
 	let {
@@ -44,7 +45,24 @@
 		</IconButton>
 	{/if}
 	{#if deleteBlocked}
-		<IconButton label={deleteBlocked} class="cursor-default"><LockIcon /></IconButton>
+		<Tooltip.Provider delayDuration={600}>
+			<Tooltip.Root disableCloseOnTriggerClick ignoreNonKeyboardFocus>
+				<Tooltip.Trigger>
+					{#snippet child({ props })}
+						<span
+							{...props}
+							role="img"
+							aria-label={deleteBlocked}
+							data-row-click-ignore
+							class="inline-flex size-8 shrink-0 cursor-default items-center justify-center rounded-md text-muted-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+						>
+							<LockIcon class="size-4" aria-hidden="true" />
+						</span>
+					{/snippet}
+				</Tooltip.Trigger>
+				<Tooltip.Content>{deleteBlocked}</Tooltip.Content>
+			</Tooltip.Root>
+		</Tooltip.Provider>
 	{:else}
 		<IconButton
 			label={m.delete()}

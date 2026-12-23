@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test';
 
 import type { components } from '../src/lib/api/schema.js';
-import { created, upload } from './seed.js';
+import { created, upload, type Client } from './seed.js';
 import { expect, test } from './services.js';
 import { servicesStack } from './services-setup.js';
 import { inDatabase } from './stack.js';
@@ -99,12 +99,15 @@ test('filters by name, type, unused and duplicates, and sums all uploads', async
 	await expect(page.getByText(/au total$/)).toBeVisible();
 });
 
-test('includes protected versions on request and keeps them out of workshop pickers', async ({
-	page,
-	api
-}, { workerIndex }) => {
-	const ordinary = 'preuve-atelier.jpg';
-	const protectedNames = ['preuve-finance-original.jpg', 'preuve-finance-revision.jpg'];
+const desktop = { width: 1440, height: 900 };
+const narrow = { width: 390, height: 844 };
+const category =
+	'Luminaires suspendus, appliques murales et lampes de lecture pour ateliers partagés';
+const ordinary = 'preuve-atelier.jpg';
+const protectedNames = ['preuve-finance-original.jpg', 'preuve-finance-revision.jpg'];
+const protection = 'Ce fichier est conservé avec le document financier.';
+
+async function seedProtectedFiles(api: Client, workerIndex: number) {
 	await upload(api, ordinary, 'a'.repeat(1_000));
 	await upload(api, 'preuve-notice.pdf', 'b'.repeat(1_000));
 	await upload(api, 'autre-photo.jpg', 'c'.repeat(1_000));
@@ -121,7 +124,9 @@ test('includes protected versions on request and keeps them out of workshop pick
 			INSERT INTO financial_documents (file_id, purpose, record_id)
 			VALUES (${original}, 'filing_receipt', 1), (${revision}, 'filing_receipt', 1);`
 	]);
+}
 
+async function seedProduct(api: Client) {
 	const environment = created(
 		await api.POST('/api/environments', {
 			body: { name: 'Atelier', electricity_price: '0.2', usage: '0.5', labour_rate: '20' }
@@ -129,7 +134,7 @@ test('includes protected versions on request and keeps them out of workshop pick
 	);
 	const product = created(
 		await api.POST('/api/products', {
-			body: { category: { name: 'Lampe' }, collection: { name: 'Orbit' } }
+			body: { category: { name: category }, collection: { name: 'Orbit' } }
 		})
 	);
 	const version = created(
@@ -145,19 +150,154 @@ test('includes protected versions on request and keeps them out of workshop pick
 		})
 	);
 
-	await page.goto('/products');
-	const footerLinks = page.locator('[data-sidebar="footer"]').getByRole('link');
-	await expect(footerLinks).toHaveText(['Fichiers', 'Paramètres']);
-	await footerLinks.first().click();
-	await expect(rows(page)).toHaveCount(5);
-	await expect(page.getByText(/7\sko au total/)).toBeVisible();
+	return { product, version, variant };
+}
 
+function controlsFor(page: Page) {
 	const filters = page.getByRole('button', { name: 'Filtres' });
-	const checkbox = page.getByRole('checkbox', { name: 'Afficher aussi les fichiers protégés' });
-	await filters.click();
-	await expect(checkbox).not.toBeChecked();
-	await checkbox.check();
-	await page.keyboard.press('Escape');
+	const filterPanel = page.getByRole('dialog', { name: 'Filtres' });
+	const label = 'Afficher aussi les fichiers protégés';
+	const checkbox = page.getByRole('checkbox', { name: label });
+	const tooltip = page.locator('[data-slot=tooltip-content]:not([data-state=closed])', {
+		hasText: protection
+	});
+	return { filters, filterPanel, label, checkbox, tooltip };
+}
+
+for (const viewport of [desktop, narrow]) {
+	test(`shows protected files and their lock at ${viewport.width}px`, async ({
+		page,
+		api
+	}, testInfo) => {
+		await seedProtectedFiles(api, testInfo.workerIndex);
+		const { filters, filterPanel, label, checkbox, tooltip } = controlsFor(page);
+		async function capture(name: string) {
+			if (process.env.PLAYWRIGHT_EVIDENCE) {
+				await page.screenshot({
+					path: testInfo.outputPath(name + '-' + page.viewportSize()!.width + '.png'),
+					animations: 'disabled'
+				});
+			}
+		}
+		await page.setViewportSize(viewport);
+		if (viewport === desktop) {
+			await page.goto('/products');
+			const footerLinks = page.locator('[data-sidebar="footer"]').getByRole('link');
+			await expect(footerLinks).toHaveText(['Fichiers', 'Paramètres']);
+			// The long category is present on the products screen.
+			await footerLinks.first().click();
+		} else {
+			await page.goto('/files');
+		}
+		await expect(rows(page)).toHaveCount(7);
+		await expect(page.getByText(/7\sko au total/)).toBeVisible();
+		await expect(filters).toHaveAccessibleName('Filtres');
+		await filters.click();
+		await expect(checkbox).toBeChecked();
+		await expect(filterPanel).toBeInViewport({ ratio: 1 });
+		await expect(
+			filterPanel.getByText(label, { exact: true }).evaluate((element) => {
+				const range = document.createRange();
+				range.selectNodeContents(element);
+				return range.getClientRects().length;
+			})
+		).resolves.toBe(1);
+		await capture('files-filter');
+
+		await checkbox.press('Space');
+		await expect(checkbox).not.toBeChecked();
+		await expect(filters).toHaveAccessibleName('Filtres 1');
+		await expect(rows(page)).toHaveCount(5);
+		await page.getByRole('button', { name: 'Réinitialiser' }).click();
+		await expect(checkbox).toBeChecked();
+		await expect(filters).toHaveAccessibleName('Filtres');
+		await expect(rows(page)).toHaveCount(7);
+		await page.keyboard.press('Escape');
+
+		await page.getByPlaceholder('Rechercher…').fill('preuve');
+		await filters.click();
+		await page.getByRole('combobox', { name: 'Type de fichier' }).click();
+		await page.getByRole('option', { name: 'Image', exact: true }).click();
+		await checkbox.uncheck();
+		await expect(rows(page)).toHaveCount(1);
+		await expect(rows(page).first()).toContainText(ordinary);
+		await checkbox.check();
+		await expect(page.getByText('3 fichiers', { exact: true })).toBeVisible();
+		await expect(rows(page)).toHaveCount(3);
+		await page.keyboard.press('Escape');
+
+		for (const name of protectedNames) {
+			const row = rows(page).filter({ hasText: name });
+			const lock = row.getByRole('img', { name: protection });
+			await expect(row.getByRole('button', { name: protection })).toHaveCount(0);
+			await expect(row.getByRole('button', { name: 'Supprimer' })).toHaveCount(0);
+			const previous =
+				viewport === desktop
+					? row.getByRole('link', { name: 'Télécharger' })
+					: row.getByRole('button', { name: 'Voir ' + name });
+			await previous.focus();
+			await page.keyboard.press('Tab');
+			await expect(lock).toBeFocused();
+			await expect(tooltip).toBeVisible();
+			await expect(lock).toHaveAccessibleDescription(protection);
+			if (name === protectedNames[0]) await capture('files-lock-focus');
+			await lock.press('Enter');
+			await lock.press('Space');
+			await expect(page).toHaveURL(/\/files$/);
+			await previous.focus();
+			await expect(tooltip).toBeHidden();
+			await page.getByRole('heading', { name: 'Bibliothèque de fichiers' }).hover();
+			await lock.hover();
+			await expect(tooltip).toBeVisible();
+			await expect(lock).toHaveCSS('cursor', 'default');
+			await expect(lock).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			await expect(row).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+			if (name === protectedNames[0]) await capture('files-lock');
+			await lock.click();
+			await expect(page).toHaveURL(/\/files$/);
+			await expect(rows(page)).toHaveCount(3);
+		}
+
+		if (viewport === narrow) {
+			const row = rows(page).filter({ hasText: protectedNames[0] });
+			await row.getByRole('button', { name: 'Actions' }).click();
+			await expect(page.getByRole('menu')).toBeVisible();
+			await expect(page.getByRole('menuitem', { name: 'Supprimer' })).toHaveCount(0);
+			const download = page.waitForEvent('download');
+			await page.getByRole('menuitem', { name: 'Télécharger' }).click();
+			expect((await download).suggestedFilename()).toBe(protectedNames[0]);
+		}
+	});
+
+	test(`keeps product category filters in view at ${viewport.width}px`, async ({
+		page,
+		api
+	}, testInfo) => {
+		await seedProduct(api);
+		const { filters, filterPanel } = controlsFor(page);
+		await page.setViewportSize(viewport);
+		await page.goto('/products');
+		await expect(page.getByRole('row').filter({ hasText: category })).toBeVisible();
+		await filters.click();
+		await expect(filterPanel).toBeInViewport({ ratio: 1 });
+		await page.getByRole('combobox', { name: 'Catégorie', exact: true }).click();
+		const option = page.getByRole('option', { name: category });
+		await expect(option).toBeInViewport({ ratio: 1 });
+		if (process.env.PLAYWRIGHT_EVIDENCE) {
+			await page.screenshot({
+				path: testInfo.outputPath('products-category-filter-' + viewport.width + '.png'),
+				animations: 'disabled'
+			});
+		}
+		await option.click();
+		await expect(filters).toHaveAccessibleName('Filtres 1');
+	});
+}
+
+test('resets the page when hiding protected files', async ({ page, api }, testInfo) => {
+	await seedProtectedFiles(api, testInfo.workerIndex);
+	const { filters, checkbox } = controlsFor(page);
+	await page.goto('/files');
 	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
 	await page.getByRole('option', { name: '5 par page', exact: true }).click();
 	await page.getByRole('button', { name: 'Page suivante' }).click();
@@ -168,43 +308,16 @@ test('includes protected versions on request and keeps them out of workshop pick
 	await checkbox.check();
 	await expect(rows(page)).toHaveCount(5);
 	await checkbox.uncheck();
-	await page.keyboard.press('Escape');
+	await expect(rows(page)).toHaveCount(5);
+});
 
-	await page.getByPlaceholder('Rechercher…').fill('preuve');
+test('keeps protected files out of both workshop pickers', async ({ page, api }, testInfo) => {
+	await seedProtectedFiles(api, testInfo.workerIndex);
+	const { product, version, variant } = await seedProduct(api);
+	const { filters, checkbox } = controlsFor(page);
+	await page.goto('/files');
 	await filters.click();
-	await page.getByRole('combobox', { name: 'Type de fichier' }).click();
-	await page.getByRole('option', { name: 'Image', exact: true }).click();
-
-	await expect(rows(page)).toHaveCount(1);
-	await expect(rows(page).first()).toContainText(ordinary);
-	await checkbox.press('Space');
 	await expect(checkbox).toBeChecked();
-	await expect(page.getByText('3 fichiers', { exact: true })).toBeVisible();
-	await expect(rows(page)).toHaveCount(3);
-	await page.keyboard.press('Escape');
-
-	const protection = 'Ce fichier est conservé avec le document financier.';
-	for (const name of protectedNames) {
-		const row = rows(page).filter({ hasText: name });
-		await expect(row.getByRole('button', { name: 'Supprimer' })).toHaveCount(0);
-		await row.getByRole('button', { name: protection }).hover();
-		await expect(
-			page.locator('[data-slot=tooltip-content]', { hasText: protection })
-		).toBeVisible();
-	}
-
-	await page.setViewportSize({ width: 800, height: 900 });
-	const mobileRow = rows(page).filter({ hasText: protectedNames[0] });
-	await expect(mobileRow.getByRole('button', { name: protection })).toBeVisible();
-	await mobileRow.getByRole('button', { name: 'Actions' }).click();
-	await expect(page.getByRole('menu')).toBeVisible();
-	await expect(page.getByRole('menuitem', { name: 'Supprimer' })).toHaveCount(0);
-	await page.keyboard.press('Escape');
-
-	await filters.click();
-	await checkbox.uncheck();
-	await expect(rows(page)).toHaveCount(1);
-
 	// Visit both pickers after using the library with protection included.
 	await checkbox.check();
 	await page.goto(`/products/${product.id}`);
@@ -222,6 +335,37 @@ test('includes protected versions on request and keeps them out of workshop pick
 	await picker.getByPlaceholder('Rechercher…').fill('preuve');
 	await expect(pickerRows).toHaveCount(1);
 	await expect(pickerRows.first()).toContainText(ordinary);
+});
+
+test('restores protected files on returning to the library', async ({ page, api }, testInfo) => {
+	await seedProtectedFiles(api, testInfo.workerIndex);
+	const { filters, checkbox, tooltip } = controlsFor(page);
+	await page.goto('/files');
+	await filters.click();
+	await checkbox.uncheck();
+	await expect(rows(page)).toHaveCount(5);
+	// Returning to the library restores the default filter and its protected rows.
+	await page.goto('/files');
+	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
+	await page.getByRole('option', { name: '10 par page', exact: true }).click();
+	await filters.click();
+	await expect(checkbox).toBeChecked();
+	await checkbox.uncheck();
+	await expect(rows(page)).toHaveCount(5);
+	await checkbox.check();
+	await expect(rows(page)).toHaveCount(7);
+	await page.keyboard.press('Escape');
+	const lock = rows(page)
+		.filter({ hasText: protectedNames[0] })
+		.getByRole('img', { name: protection });
+	await rows(page)
+		.filter({ hasText: protectedNames[0] })
+		.getByRole('link', { name: 'Télécharger' })
+		.focus();
+	await page.keyboard.press('Tab');
+	await expect(lock).toBeFocused();
+	await expect(tooltip).toBeVisible();
+	await expect(lock).toHaveAccessibleDescription(protection);
 });
 
 test('edits name and type on the file page and lists its uses', async ({ page, api }) => {

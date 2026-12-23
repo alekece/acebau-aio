@@ -68,7 +68,7 @@
 			<Table.Body>
 				{#each view.rows as file (file.id)}
 					<Table.Row
-						class="cursor-pointer"
+						class="cursor-pointer has-[[data-row-click-ignore]:hover]:bg-transparent"
 						data-state={selected?.includes(file.id) ? 'selected' : undefined}
 						onclick={(event: MouseEvent) => isRowClick(event) && onactivate(file)}
 					>

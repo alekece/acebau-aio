@@ -61,7 +61,7 @@
 		}
 	];
 	let usage = $state('');
-	let showProtected = $state(false);
+	let hideProtected = $state(false);
 	const usageFilter = $derived(
 		usageFilters.find((filter) => filter.key === usage) ?? usageFilters[0]
 	);
@@ -74,7 +74,7 @@
 	const visible = $derived(
 		files.items.filter(
 			(file) =>
-				(showProtected || !file.protected) &&
+				(!hideProtected || !file.protected) &&
 				matchesFile(file, query, type) &&
 				usageFilter.matches(file)
 		)
@@ -112,7 +112,7 @@
 	function reset() {
 		type = '';
 		usage = '';
-		showProtected = false;
+		hideProtected = false;
 	}
 
 	function reload() {
@@ -194,7 +194,7 @@
 		<ListControls
 			{view}
 			columns={optional}
-			active={[type, usage, showProtected].filter(Boolean).length}
+			active={[type, usage, hideProtected].filter(Boolean).length}
 			onreset={reset}
 		>
 			<div class="grid gap-1.5 [&>button]:w-full">
@@ -225,8 +225,13 @@
 			<Field.Field orientation="horizontal">
 				<Checkbox
 					id="show-protected-files"
-					bind:checked={showProtected}
-					onCheckedChange={() => (view.page = 1)}
+					bind:checked={
+						() => !hideProtected,
+						(checked) => {
+							hideProtected = !checked;
+							view.page = 1;
+						}
+					}
 				/>
 				<Field.Label for="show-protected-files">{m.file_library_show_protected()}</Field.Label>
 			</Field.Field>
