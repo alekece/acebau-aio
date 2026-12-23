@@ -50,9 +50,11 @@
 			<Table.Header class="sticky top-0 z-10 bg-background">
 				<Table.Row>
 					{#if picking}<Table.Head class="w-10"></Table.Head>{/if}
-					<Table.Head class="w-14">
-						<span class="sr-only">{m.file_library_preview()}</span>
-					</Table.Head>
+					{#if !view.hidden.has('preview')}
+						<Table.Head class="w-14">
+							<span class="sr-only">{m.file_library_preview()}</span>
+						</Table.Head>
+					{/if}
 					<SortableHead {view} column="name" label={m.file_library_name()} />
 					<SortableHead {view} column="kind" label={m.product_file_kind()} />
 					<SortableHead {view} column="added" label={m.file_library_added()} />
@@ -81,9 +83,11 @@
 								/>
 							</Table.Cell>
 						{/if}
-						<Table.Cell>
-							<Thumbnail src={previewOf(file)} kind={file.file_type} alt="" class="size-10" />
-						</Table.Cell>
+						{#if !view.hidden.has('preview')}
+							<Table.Cell>
+								<Thumbnail src={previewOf(file)} kind={file.file_type} alt="" class="size-10" />
+							</Table.Cell>
+						{/if}
 						<Table.Cell class="max-w-80 min-w-52 wrap-anywhere whitespace-normal">
 							{#if picking}
 								{file.name}
