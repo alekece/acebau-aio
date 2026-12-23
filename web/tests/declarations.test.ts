@@ -1,27 +1,31 @@
+import type { Page, TestInfo } from '@playwright/test';
+
 import { created, setBusinessDates } from './seed.js';
 import { expect, test } from './services.js';
 
 const desktop = { width: 1440, height: 900 };
 const narrow = { width: 390, height: 844 };
 
-test.use({ viewport: desktop });
+test.use({ viewport: desktop, locale: 'fr-FR' });
+
+async function capture(page: Page, testInfo: TestInfo, name: string) {
+	if (!process.env.PLAYWRIGHT_EVIDENCE) return;
+	const previous = page.viewportSize() ?? desktop;
+	for (const viewport of [desktop, narrow]) {
+		await page.setViewportSize(viewport);
+		await page.screenshot({
+			path: testInfo.outputPath(name + '-' + viewport.width + '.png'),
+			animations: 'disabled'
+		});
+	}
+	await page.setViewportSize(previous);
+}
 
 test('finds both returns for a month and restores the list when returning', async ({
 	api,
 	context,
 	page
 }, testInfo) => {
-	async function capture(name: string) {
-		if (!process.env.PLAYWRIGHT_EVIDENCE) return;
-		for (const viewport of [desktop, narrow]) {
-			await page.setViewportSize(viewport);
-			await page.screenshot({
-				path: testInfo.outputPath(name + '-' + viewport.width + '.png'),
-				animations: 'disabled'
-			});
-		}
-		await page.setViewportSize(desktop);
-	}
 	created(
 		await api.POST('/api/receipts', {
 			body: {
@@ -70,7 +74,7 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await expect(entry('TVA')).toContainText('En préparation');
 	await entry('TVA').getByRole('link').click();
 	await expect(page.getByRole('heading', { name: /TVA.*avril 2020/ })).toBeVisible();
-	await capture('vat-detail');
+	await capture(page, testInfo, 'vat-detail');
 	await page.goBack();
 	await expect(search).toHaveValue('avril 2020');
 	await expect(page.getByText('2 déclarations', { exact: true })).toBeVisible();
@@ -94,7 +98,7 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await link.focus();
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('heading', { name: 'Urssaf · avril 2020' })).toBeVisible();
-	await capture('urssaf-detail');
+	await capture(page, testInfo, 'urssaf-detail');
 	await page.locator('a[href="/accounting"]').first().click();
 	await expect(page.getByRole('heading', { name: /Comptabilité/ })).toBeVisible();
 	await page.goBack();
@@ -152,7 +156,7 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await expect(period).toHaveAttribute('aria-sort', 'descending');
 	await expect(page.getByRole('combobox', { name: 'Lignes par page' })).toHaveText('5 par page');
 	await expect(deposit).toBeVisible();
-	await capture('filtered-return');
+	await capture(page, testInfo, 'filtered-return');
 
 	await page.setViewportSize({ width: 375, height: 750 });
 	await expect(search).toBeVisible();
@@ -160,4 +164,149 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await expect(page.getByRole('tablist')).toHaveCount(0);
 	await expect(page.getByText('À traiter', { exact: true })).toHaveCount(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375);
+});
+
+test('opens the same pre-VAT return when adding a past month twice', async ({
+	api,
+	page
+}, testInfo) => {
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2020-03-19', vat_liability: { from: '2020-06-15' } }
+		})
+	);
+	await page.goto('/declarations');
+	await expect(page.getByText('2 déclarations', { exact: true })).toBeVisible();
+	const table = page.getByRole('table');
+	await expect(table.getByText('En préparation')).toHaveCount(2);
+	await capture(page, testInfo, 'quiet-current-month');
+
+	const add = page.getByRole('button', { name: 'Ajouter un mois passé' });
+	const picker = page.getByRole('dialog', { name: 'Ajouter un mois passé' });
+	const open = async (value: string) => {
+		await add.focus();
+		await page.keyboard.press('Enter');
+		await expect(picker.getByLabel('Mois')).toBeFocused();
+		await picker.getByLabel('Mois').fill(value);
+	};
+	const submit = picker.getByRole('button', { name: 'Ajouter', exact: true });
+
+	await page.setViewportSize(narrow);
+	await open('2020-04');
+	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(narrow.width);
+	await capture(page, testInfo, 'month-picker');
+	await submit.focus();
+	await page.keyboard.press('Enter');
+	const heading = page.getByRole('heading', { name: 'Urssaf · avril 2020' });
+	await expect(heading).toBeVisible();
+	const returnUrl = page.url();
+
+	await page.goBack();
+	await expect(page.getByText('3 déclarations', { exact: true })).toBeVisible();
+	await open('2020-04');
+	await submit.click();
+	await expect(heading).toBeVisible();
+	expect(page.url()).toBe(returnUrl);
+	await page.goBack();
+	await page.reload();
+	await expect(page.getByText('3 déclarations', { exact: true })).toBeVisible();
+	const april = table.getByRole('row', { name: /avril 2020/ });
+	await expect(april).toHaveCount(1);
+	await expect(april).toContainText('Urssaf');
+	await capture(page, testInfo, 'retained-past-month');
+
+	await open('2020-06');
+	await submit.click();
+	await expect(picker.getByRole('link', { name: 'Ouvrir la déclaration Urssaf' })).toBeVisible();
+	await picker.getByRole('link', { name: 'Ouvrir la déclaration TVA' }).click();
+	await expect(page.getByRole('heading', { name: 'TVA · juin 2020' })).toBeVisible();
+	await page.goBack();
+	await expect(page.getByText('5 déclarations', { exact: true })).toBeVisible();
+});
+
+test('keeps filed history visible when preparation fails or needs business settings', async ({
+	api,
+	page
+}, testInfo) => {
+	await setBusinessDates(api);
+	const { declarations } = created(
+		await api.POST('/api/declarations', { body: { period: '2020-04-01' } })
+	);
+	const urssaf = declarations.find((row) => row.authority === 'urssaf')!;
+	created(
+		await api.POST('/api/declarations/{id}/filing', {
+			params: { path: { id: urssaf.id } },
+			body: { filing_date: '2020-05-28', amount: '85', figures: [] }
+		})
+	);
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: null, vat_liability: null }
+		})
+	);
+
+	let failedCurrent = false;
+	let failedPast = false;
+	await page.route('**/api/declarations', async (route) => {
+		const request = route.request();
+		if (request.method() !== 'POST') return route.continue();
+		const { period } = request.postDataJSON() as { period?: string };
+		if (!period && !failedCurrent) failedCurrent = true;
+		else if (period === '2020-05-01' && !failedPast) failedPast = true;
+		else return route.continue();
+		await route.fulfill({ status: 503, json: { code: 'unavailable' } });
+	});
+
+	await page.goto('/declarations');
+	const filed = page.getByRole('row', { name: /avril 2020 · Urssaf/, includeHidden: true });
+	const unavailable = /L'API ne peut pas répondre/;
+	await expect(page.getByRole('alert')).toHaveText(unavailable);
+	await expect(filed).toContainText('28/05/2020');
+	await capture(page, testInfo, 'current-request-error');
+	await page.getByRole('searchbox').fill('avril 2020');
+	await page.getByRole('button', { name: 'Réessayer' }).click();
+	await expect(page.getByRole('alert')).toHaveCount(0);
+	const missingStart = /Renseignez la date de début d’activité/;
+	const missingVat = /Renseignez la date de début d’assujettissement à la TVA/;
+	await expect(page.getByText(missingStart)).toBeVisible();
+	await expect(page.getByText(missingVat)).toBeVisible();
+	await expect(page.getByRole('searchbox')).toHaveValue('avril 2020');
+	await expect(filed).toContainText('28/05/2020');
+	await capture(page, testInfo, 'missing-current-settings');
+
+	await page.getByRole('button', { name: 'Ajouter un mois passé' }).click();
+	const picker = page.getByRole('dialog');
+	const input = picker.getByLabel('Mois');
+	const submit = picker.getByRole('button', { name: 'Ajouter', exact: true });
+	await input.fill('2020-05');
+	await submit.click();
+	await expect(picker.getByRole('alert')).toHaveText(unavailable);
+	await expect(input).toHaveValue('2020-05');
+	await expect(filed).toContainText('28/05/2020');
+	await capture(page, testInfo, 'past-request-error');
+	await submit.click();
+	await expect(picker.getByRole('alert')).toHaveCount(0);
+	await expect(picker.getByText(missingStart)).toBeVisible();
+	await expect(picker.getByText(missingVat)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(picker).toHaveCount(0);
+
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2020-01-01', vat_liability: 'exempt' }
+		})
+	);
+	await page.reload();
+	await expect(filed).toContainText('28/05/2020');
+	await expect(page.getByText(missingVat)).toHaveCount(0);
+	await page.getByRole('button', { name: 'Ajouter un mois passé' }).click();
+	await input.fill('2019-12');
+	await submit.click();
+	await expect(picker.getByRole('status')).toHaveText(
+		'Aucune déclaration ne s’applique à ce mois.'
+	);
+	await expect(picker.getByText(missingVat)).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await filed.getByRole('link').click();
+	await expect(page.getByRole('heading', { name: 'Urssaf · avril 2020' })).toBeVisible();
 });
