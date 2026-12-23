@@ -2,7 +2,7 @@
 
 use acebau_database::{
     Connection, Database,
-    models::{Settings, SettingsPatch},
+    models::{BusinessSettings, BusinessSettingsPatch, Settings, SettingsPatch},
 };
 use axum::extract::State;
 
@@ -40,6 +40,36 @@ pub async fn update_settings(
     Json(patch): Json<SettingsPatch>,
 ) -> Result<Json<Settings>, ErrorResponse> {
     Ok(Json(database.singleton::<Settings>().update(patch).await?))
+}
+
+/// Reads the business dates and the fiscal categories of named activities.
+#[utoipa::path(
+    get, path = "/api/settings/business", tag = "settings",
+    responses(
+        (status = OK, description = "The business settings", body = BusinessSettings),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_business_settings(
+    State(mut database): State<Database>,
+) -> Result<Json<BusinessSettings>, ErrorResponse> {
+    Ok(Json(database.singleton::<BusinessSettings>().fetch().await?))
+}
+
+/// Changes only the supplied business settings and named activities.
+#[utoipa::path(
+    patch, path = "/api/settings/business", tag = "settings", request_body = BusinessSettingsPatch,
+    responses(
+        (status = OK, description = "The business settings as saved", body = BusinessSettings),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid settings or a repeated activity", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn update_business_settings(
+    State(mut database): State<Database>,
+    Json(patch): Json<BusinessSettingsPatch>,
+) -> Result<Json<BusinessSettings>, ErrorResponse> {
+    Ok(Json(database.singleton::<BusinessSettings>().update(patch).await?))
 }
 
 #[cfg(test)]
@@ -168,5 +198,125 @@ mod tests {
         }
 
         assert_eq!(app.get("/api/settings").await.1, defaults);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn business_settings_distinguish_unknown_vat_from_exemption_and_a_start_date(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let uri = "/api/settings/business";
+        let unknown = json!({"business_start":null,"vat_liability":null,"activities":[]});
+
+        assert_eq!(app.get(uri).await, (StatusCode::OK, unknown.clone()));
+
+        let exempt = json!({"business_start":"2024-01-03","vat_liability":"exempt","activities":[]});
+
+        assert_eq!(app.json("PATCH", uri, &exempt).await, (StatusCode::OK, exempt.clone()));
+        assert_eq!(app.get(uri).await.1, exempt);
+
+        let start = json!({"vat_liability":{"from":"2025-03-15"}});
+        let (status, saved) = app.json("PATCH", uri, &start).await;
+
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(saved["business_start"], "2024-01-03");
+        assert_eq!(saved["vat_liability"], start["vat_liability"]);
+        assert_eq!(app.get(uri).await.1, saved);
+
+        for patch in [
+            json!({"business_start":"2024-02-30"}),
+            json!({"vat_liability":{"from":null}}),
+            json!({"vat_liability":{"from":"2025-03-15","exempt":true}}),
+            json!({"activities":[{"activity":" ","category":"bic_goods"}]}),
+            json!({"activities":[{"activity":"Orbit","category":"other"}]}),
+            json!({"activities":[{"activity":"Orbit"}]}),
+        ] {
+            let (status, error) = app.json("PATCH", uri, &patch).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{patch}");
+            assert_eq!(error["code"], "invalid_input");
+        }
+
+        assert_eq!(app.get(uri).await.1, saved);
+        assert_eq!(app.json("PATCH", uri, &unknown).await.0, StatusCode::OK);
+        assert_eq!(app.get(uri).await.1, unknown);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn business_settings_keep_unassigned_activities_and_preserve_filed_turnover(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let uri = "/api/settings/business";
+        let pricing = app.json("PATCH", "/api/settings", &json!({"vat_rate":"0.17"})).await.1;
+
+        let (variant, _) = app.create_variant("Desk").await;
+
+        assert_eq!(
+            app.json("PATCH", &variant, &json!({"price":"120"})).await.0,
+            StatusCode::OK
+        );
+
+        for activity in ["Printing", "Design", "Printing", "Training"] {
+            let receipt = json!({
+                "collection_date":"2025-04-04","customer":"Lodge","origin":"Store","nature":"Work",
+                "activity":activity,"payment_method":"Card","net":"100","vat":"20","gross":"120"
+            });
+
+            app.create("/api/receipts", &receipt).await;
+        }
+
+        let patch = json!({"activities":[
+            {"activity":"Printing","category":"bic_services"},
+            {"activity":"Design","category":"bic_services"}
+        ]});
+        let (status, saved) = app.json("PATCH", uri, &patch).await;
+
+        assert_eq!(status, StatusCode::OK, "{saved}");
+        assert_eq!(
+            saved["activities"],
+            json!([
+                {"activity":"Design","category":"bic_services"},
+                {"activity":"Printing","category":"bic_services"},
+                {"activity":"Training","category":null}
+            ])
+        );
+        assert_eq!(app.get(uri).await.1, saved);
+
+        let (_, returns) = app
+            .json("POST", "/api/declarations", &json!({"period":"2025-04-01"}))
+            .await;
+
+        let declaration = format!("/api/declarations/{}", returns[1]["id"]);
+        let filing = json!({"filing_date":"2025-05-10","amount":"45","figures":[{"field":"Services","amount":"300"}]});
+
+        app.create(&format!("{declaration}/filing"), &filing).await;
+
+        let filed = app.get(&declaration).await.1;
+        let change = json!({"activities":[
+            {"activity":"Printing","category":"bic_goods"},
+            {"activity":"Training","category":"bnc_services"},
+            {"activity":"Design","category":null}
+        ]});
+        let (status, changed) = app.json("PATCH", uri, &change).await;
+
+        assert_eq!(status, StatusCode::OK, "{changed}");
+        assert_eq!(
+            changed["activities"],
+            json!([
+                {"activity":"Design","category":null},
+                {"activity":"Printing","category":"bic_goods"},
+                {"activity":"Training","category":"bnc_services"}
+            ])
+        );
+
+        let conflict = json!({"business_start":"2024-01-03","activities":[
+            {"activity":"Printing","category":"bic_services"},
+            {"activity":" Printing ","category":"bnc_services"}
+        ]});
+        let (status, error) = app.json("PATCH", uri, &conflict).await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "invalid_input");
+        assert_eq!(app.get(uri).await.1, changed);
+        assert_eq!(app.get(&declaration).await.1, filed);
+        assert_eq!(app.get("/api/settings").await.1, pricing);
+        assert_eq!(app.get(&variant).await.1["price"], "120");
     }
 }
