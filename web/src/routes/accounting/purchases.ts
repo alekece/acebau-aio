@@ -40,8 +40,8 @@ export const info = [
 	'reference',
 	'issue_date',
 	'payment_date',
-	'category',
-	'payment_method'
+	'payment_method',
+	'category'
 ] as const;
 export const information = [...info, 'activity', 'professional_share', 'supporting_note'] as const;
 export const amounts = ['net', 'vat', 'other_taxes', 'gross'] as const;

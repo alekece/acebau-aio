@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { untrack } from 'svelte';
+
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
@@ -11,6 +12,7 @@
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
+	import PurchaseDetail from './PurchaseDetail.svelte';
 	import {
 		amounts,
 		boxes,
@@ -26,6 +28,8 @@
 		onsaved,
 		onclose
 	}: { row?: PurchaseRow; onsaved: (row: PurchaseRow) => void; onclose: () => void } = $props();
+
+	let uploading = $state(false);
 	const initial = untrack(() => row?.payment);
 	let values = $state<Purchase>(
 		initial
@@ -58,7 +62,7 @@
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving) return;
+		if (saving || uploading) return;
 		saving = true;
 		error = '';
 		const purchase: Purchase = {
@@ -106,21 +110,31 @@
 		</InputGroup.Root>
 	</Field.Field>
 {/snippet}
-<Dialog.Root
-	open
-	onOpenChange={(open) => {
-		if (!open && !saving) onclose();
-	}}
->
-	<Dialog.Content class="sm:max-w-4xl">
-		<Dialog.Header>
-			<Dialog.Title>{row ? m.purchase_correct() : m.purchase_add()}</Dialog.Title>
-		</Dialog.Header>
-		<form onsubmit={save} class="grid min-w-0 gap-4">
-			<div class="grid min-w-0 gap-6 md:grid-cols-2">
-				<div class="grid min-w-0 content-start items-start gap-3 sm:grid-cols-2">
+{#if row}
+	{@render form()}
+{:else}
+	<Dialog.Root
+		open
+		onOpenChange={(open) => {
+			if (!open && !saving) onclose();
+		}}
+	>
+		<Dialog.Content class="sm:max-w-4xl">
+			<Dialog.Header>
+				<Dialog.Title>{m.purchase_add()}</Dialog.Title>
+			</Dialog.Header>
+			{@render form()}
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}
+{#snippet form()}
+	<form onsubmit={save} class="grid min-w-0 gap-4">
+		<div class="grid min-w-0 gap-6 md:grid-cols-2">
+			<div class="grid min-w-0 content-start gap-4">
+				<h2 class="font-semibold">{m.section_information()}</h2>
+				<div class="grid min-w-0 items-start gap-3 rounded-lg border p-4 sm:grid-cols-2">
 					{#each info as key (key)}
-						<Field.Field>
+						<Field.Field class={key === 'supplier' || key === 'category' ? 'col-span-full' : ''}>
 							<Field.Label for={'purchase-' + key} required>{fields[key]()}</Field.Label>
 							<Input
 								id={'purchase-' + key}
@@ -133,7 +147,7 @@
 					<Field.Label class="col-span-full">
 						<Checkbox bind:checked={shared} />{m.purchase_shared()}
 					</Field.Label>
-					<Field.Field>
+					<Field.Field class="col-span-full">
 						<Field.Label for="activity" required={!shared}>{fields.activity()}</Field.Label>
 						<Input
 							id="activity"
@@ -142,7 +156,17 @@
 							bind:value={values.activity}
 						/>
 					</Field.Field>
-					<Field.Field>
+				</div>
+				<h2 class="mt-3 font-semibold">{m.purchase_amounts()}</h2>
+				<div class="grid min-w-0 gap-3 rounded-lg border p-4 sm:grid-cols-2">
+					{#each amounts as key (key)}{@render amount(key)}{/each}
+				</div>
+			</div>
+			<div class="grid min-w-0 content-start gap-4">
+				{#if row}<PurchaseDetail {row} {saving} bind:uploading />{/if}
+				<h2 class="font-semibold">{m.purchase_vat_deduction()}</h2>
+				<div class="grid min-w-0 items-start gap-3 rounded-lg border p-4 sm:grid-cols-2">
+					<Field.Field class="col-span-full">
 						<Field.Label for="share" required>{fields.professional_share()}</Field.Label>
 						<QuantityInput
 							id="share"
@@ -155,9 +179,7 @@
 						<Field.Label for="note">{fields.supporting_note()}</Field.Label>
 						<Input id="note" bind:value={values.supporting_note} />
 					</Field.Field>
-					{#each amounts as key (key)}{@render amount(key)}{/each}
-				</div>
-				<div class="grid min-w-0 content-start items-start gap-3 sm:grid-cols-2">
+
 					<Field.Field>
 						<Field.Label for="status" required>{fields.vat_status()}</Field.Label>
 						<Select.Root type="single" required bind:value={values.vat_status}>
@@ -209,21 +231,23 @@
 							</Field.Field>
 						{/if}
 					{/if}
-					{#if row}
-						<Field.Field class="col-span-full">
-							<Field.Label for="reason" required>{m.receipt_reason()}</Field.Label>
-							<Input id="reason" required bind:value={reason} />
-						</Field.Field>
-					{/if}
 				</div>
+				{#if row}
+					<Field.Field class="col-span-full">
+						<Field.Label for="reason" required>{m.receipt_reason()}</Field.Label>
+						<Input id="reason" required bind:value={reason} />
+					</Field.Field>
+				{/if}
 			</div>
-			{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-			<Dialog.Footer>
-				<Button variant="outline" type="button" disabled={saving} onclick={onclose}>
-					{m.cancel()}
-				</Button>
-				<Button type="submit" disabled={saving}>{m.save()}</Button>
-			</Dialog.Footer>
-		</form>
-	</Dialog.Content>
-</Dialog.Root>
+		</div>
+		{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+		<div class="flex flex-wrap justify-end gap-2">
+			<Button variant="outline" type="button" disabled={saving || uploading} onclick={onclose}>
+				{m.cancel()}
+			</Button>
+			<Button type="submit" disabled={saving || uploading}>
+				{row ? m.purchase_correct() : m.save()}
+			</Button>
+		</div>
+	</form>
+{/snippet}

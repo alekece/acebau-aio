@@ -52,17 +52,23 @@ export class TableView<Row> {
 	}
 
 	/** Remembers which optional columns are hidden in this browser, separately for each list. */
-	rememberHiddenColumns(list: string, optionalColumns: readonly string[]) {
+	rememberHiddenColumns(
+		list: string,
+		optionalColumns: readonly string[],
+		initiallyHidden: readonly string[] = []
+	) {
 		const storageKey = 'acebau.columns.' + list;
 		const selection = $derived(
 			JSON.stringify(optionalColumns.filter((column) => this.hidden.has(column)))
 		);
 		let saved: string | undefined;
+		for (const column of initiallyHidden) this.hidden.add(column);
 
 		onMount(() => {
 			try {
 				const hidden: unknown = JSON.parse(localStorage.getItem(storageKey) ?? 'null');
 				if (Array.isArray(hidden)) {
+					this.hidden.clear();
 					for (const column of optionalColumns)
 						if (hidden.includes(column)) this.hidden.add(column);
 				}
