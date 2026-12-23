@@ -13,7 +13,7 @@ use crate::{
         ActivityCategory, BusinessSettings, FileId, FiscalCategory, PaidPurchase, PurchaseId, Receipt, ReceiptId,
         VatLiability,
     },
-    types::NonBlank,
+    types::{NonBlank, NonNegative},
 };
 
 type ReceiptRecord = Record<Receipt>;
@@ -129,6 +129,29 @@ pub struct DeclaredFigure {
     pub amount: Price,
 }
 
+/// Actual charges on the Urssaf return. An absent amount is unknown, even when the balance is zero.
+#[derive(Debug, sqlx::Type)]
+#[sqlx(type_name = "urssaf_charges")]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(deny_unknown_fields)
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct UrssafCharges {
+    /// Omit for company totals. Name an activity only for amounts expressly attributed to it.
+    pub activity: Option<NonBlank>,
+    pub social_contributions: Option<NonNegative<Price>>,
+    pub training: Option<NonNegative<Price>>,
+    pub versement_liberatoire: Option<NonNegative<Price>>,
+}
+
+impl UrssafCharges {
+    fn is_empty(&self) -> bool {
+        self.social_contributions.is_none() && self.training.is_none() && self.versement_liberatoire.is_none()
+    }
+}
+
 /// The figures submitted to the authority. A negative balance represents a VAT credit.
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
@@ -137,6 +160,38 @@ pub struct Filing {
     pub filing_date: Date,
     pub amount: Price,
     pub figures: Vec<DeclaredFigure>,
+    /// Omit when unknown. Supply at most one entry per activity and one company total, each with a reported amount.
+    #[cfg_attr(feature = "utoipa", schema(min_items = 1))]
+    pub urssaf_charges: Option<Vec<UrssafCharges>>,
+}
+
+impl Filing {
+    fn validate(&self, declaration: &Declaration) -> Result<(), Error> {
+        let mut fields = HashSet::new();
+
+        if declaration.status != DeclarationStatus::Preparing
+            || self.filing_date < declaration.period
+            || (declaration.authority == Authority::Urssaf && self.amount < Price::from_euros(0))
+            || !self.figures.iter().all(|figure| fields.insert(&figure.field))
+        {
+            return Err(Error::InvalidValue("invalid filing".into()));
+        }
+
+        if let Some(charges) = &self.urssaf_charges {
+            let mut activities = HashSet::new();
+
+            if declaration.authority != Authority::Urssaf
+                || charges.is_empty()
+                || charges
+                    .iter()
+                    .any(|entry| entry.is_empty() || !activities.insert(&entry.activity))
+            {
+                return Err(Error::InvalidValue("invalid Urssaf charges".into()));
+            }
+        }
+
+        Ok(())
+    }
 }
 
 /// The actual debit or receipt of a VAT credit.
@@ -160,6 +215,8 @@ pub struct Declaration {
     /// Amount due, zero or a negative VAT credit. Absent before filing.
     pub amount: Option<Price>,
     pub figures: Option<Vec<DeclaredFigure>>,
+    /// Company totals and any attribution reported separately. Absent without a recorded breakdown.
+    pub urssaf_charges: Option<Vec<UrssafCharges>>,
     pub payment_date: Option<Date>,
     pub credit_date: Option<Date>,
     pub filing_receipt_ids: Vec<FileId>,
@@ -328,30 +385,24 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
 
     /// Preserves the declared amounts and supporting lines. Fails with [Error::NotFound] for an
     /// unknown return or [Error::InvalidValue] for a duplicate filing, filing before the period,
-    /// repeated field or Urssaf credit.
+    /// repeated field, Urssaf credit, charges on a TVA return or empty or repeated charge entries.
     pub async fn file(mut self, id: DeclarationId, filing: Filing) -> Result<DeclarationRecord, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
         let declaration = transaction.repository::<Declaration>().fetch_by_id(id).await?;
-        let mut fields = HashSet::new();
 
-        if declaration.status != DeclarationStatus::Preparing
-            || filing.filing_date < declaration.period
-            || (declaration.authority == Authority::Urssaf && filing.amount < Price::from_euros(0))
-            || !filing.figures.iter().all(|figure| fields.insert(&figure.field))
-        {
-            return Err(Error::InvalidValue("invalid filing".into()));
-        }
+        filing.validate(&declaration)?;
 
         sqlx::query(
             "UPDATE monthly_returns r SET filing_date = $2, amount = $3, figures = $4,
                      receipt_entries = s.receipt_entries, purchase_entries = s.purchase_entries,
-                     activity_categories = s.activity_categories
+                     activity_categories = s.activity_categories, urssaf_charges = $5
                      FROM declaration_sources s WHERE r.id = $1 AND s.id = r.id",
         )
         .bind(id)
         .bind(filing.filing_date)
         .bind(filing.amount)
         .bind(filing.figures)
+        .bind(filing.urssaf_charges)
         .execute(transaction.executor())
         .await?;
 

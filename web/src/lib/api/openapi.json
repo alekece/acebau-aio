@@ -693,7 +693,7 @@
             }
           },
           "422": {
-            "description": "Malformed, early or duplicate filing, repeated field or Urssaf credit",
+            "description": "Malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges",
             "content": {
               "application/json": {
                 "schema": {
@@ -11978,6 +11978,16 @@
               },
               "status": {
                 "$ref": "#/components/schemas/DeclarationStatus"
+              },
+              "urssaf_charges": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/UrssafCharges"
+                },
+                "description": "Company totals and any attribution reported separately. Absent without a recorded breakdown."
               }
             }
           },
@@ -12904,6 +12914,17 @@
           "filing_date": {
             "type": "string",
             "format": "date"
+          },
+          "urssaf_charges": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/UrssafCharges"
+            },
+            "description": "Omit when unknown. Supply at most one entry per activity and one company total, each with a reported amount.",
+            "minItems": 1
           }
         }
       },
@@ -18426,6 +18447,54 @@
             "description": "Empty without collections. Absent for TVA and filings made before categories were recorded."
           }
         }
+      },
+      "UrssafCharges": {
+        "type": "object",
+        "description": "Actual charges on the Urssaf return. An absent amount is unknown, even when the balance is zero.",
+        "properties": {
+          "activity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "Omit for company totals. Name an activity only for amounts expressly attributed to it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "social_contributions": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "training": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "versement_liberatoire": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "VatBox": {
         "type": "string",
