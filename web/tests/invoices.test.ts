@@ -350,7 +350,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	for (const { customer, state } of examples) {
 		await expect(
 			page.getByRole('row', { name: new RegExp(customer) }).getByText(state, { exact: true })
-		).toBeInViewport();
+		).toBeInViewport({ ratio: 1 });
 	}
 	await expect(pending.getByRole('cell')).toHaveText([
 		'19/12/2026',

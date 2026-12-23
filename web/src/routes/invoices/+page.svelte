@@ -165,6 +165,7 @@
 									{column}
 									label={columnHeadings[column]()}
 									end={column === 'net' || column === 'vat' || column === 'gross'}
+									class="px-2"
 								/>
 							{/each}
 						{/if}
@@ -213,9 +214,15 @@
 								{#each columns as column (column)}
 									{#if !view.hidden.has(column)}
 										<Table.Cell
-											class={column === 'net' || column === 'vat' || column === 'gross'
-												? 'text-right tabular-nums'
-												: ''}
+											class={[
+												'px-2',
+												(column === 'net' || column === 'vat' || column === 'gross') &&
+													'text-right tabular-nums',
+												(column === 'customer' ||
+													column === 'activity' ||
+													column === 'collection_date') &&
+													'wrap-anywhere whitespace-normal'
+											]}
 										>
 											{#if column === 'reference'}
 												<RowLink {href}>{row.issued.reference}</RowLink>
