@@ -374,8 +374,7 @@ library file. Detaching a file or deleting the item that uses it leaves the file
 - The table shows each file's thumbnail, full name with its extension, type, date added, size and number of entities
   using the file. The thumbnail shows the image or model preview when available, otherwise an icon.
   The total size below the list includes each upload, even when two files have the same contents.
-- Search matches the file name. The type filter uses the file's library type. « Afficher aussi les fichiers protégés »
-  starts unchecked and includes protected files when checked. « Non utilisés » shows files with zero uses.
+- Search matches the file name. The type filter uses the file's library type. « Non utilisés » shows files with zero uses.
   « Doublons » shows every file whose contents match another
   file, even if the names differ. The filters can be combined. The result count reflects the filters.
 - Clicking a row opens the file's page, under the library in the breadcrumb. It shows the preview and the date

@@ -84,8 +84,9 @@
 		</Popover.Trigger>
 		<Popover.Content
 			align="start"
+			collisionPadding={8}
 			aria-label={m.list_filters()}
-			class="max-h-(--bits-popover-content-available-height) max-w-[calc(100vw-1rem)] gap-3 overflow-y-auto"
+			class="max-h-(--bits-popover-content-available-height) w-max max-w-[calc(100vw-1rem)] gap-3 overflow-y-auto wrap-anywhere"
 		>
 			<div class="flex items-center justify-between">
 				<Popover.Title>{m.list_filters()}</Popover.Title>
@@ -124,7 +125,7 @@
 				</div>
 			{/each}
 			{@render children?.()}
-			<div class="flex items-center justify-between border-t pt-3">
+			<div class="flex items-center justify-between gap-3 border-t pt-3">
 				<output class="text-xs text-muted-foreground" aria-live="polite">
 					{count === 0
 						? m.search_no_results()
