@@ -12,6 +12,82 @@ const receipt = {
 	vat: '2',
 	gross: '12'
 };
+for (const width of [1440, 390]) {
+	test(`remembers different hidden columns in receipts and invoices at ${width}px`, async ({
+		page,
+		browser,
+		baseURL,
+		api
+	}) => {
+		await page.setViewportSize({ width, height: 900 });
+		created(await api.POST('/api/receipts', { body: receipt }));
+		await page.goto('/accounting');
+
+		const vat = page.getByRole('columnheader', { name: 'TVA', exact: true });
+		const activity = page.getByRole('columnheader', { name: 'Activité' });
+		const columns = page.getByRole('button', { name: 'Colonnes' });
+		async function openInvoices() {
+			if (width === 390) {
+				await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
+			}
+			await page.getByRole('link', { name: 'Factures' }).click();
+			if (width === 390) await page.keyboard.press('Escape');
+		}
+		await expect(vat).toBeVisible();
+		await columns.click();
+		await page.getByRole('menuitemcheckbox', { name: 'TVA', exact: true }).click();
+		await page.keyboard.press('Escape');
+		await expect(vat).toHaveCount(0);
+
+		await openInvoices();
+		await expect(activity).toBeVisible();
+		await columns.click();
+		await page.getByRole('menuitemcheckbox', { name: 'Activité' }).click();
+		await page.keyboard.press('Escape');
+		await expect(activity).toHaveCount(0);
+
+		await page.goBack();
+		await expect(page.getByRole('button', { name: 'Lodge' })).toBeVisible();
+		await expect(activity).toBeVisible();
+		await expect(vat).toHaveCount(0);
+		await page.reload();
+		await expect(activity).toBeVisible();
+		await expect(vat).toHaveCount(0);
+
+		await openInvoices();
+		const reference = page.getByRole('columnheader', { name: 'Référence' });
+		await expect(reference).toBeVisible();
+		await expect(activity).toHaveCount(0);
+		await page.reload();
+		await expect(reference).toBeVisible();
+		await expect(activity).toHaveCount(0);
+
+		await page.goto('about:blank');
+		await page.goto('/invoices');
+		await expect(reference).toBeVisible();
+		await expect(activity).toHaveCount(0);
+		await page.goto('/accounting');
+		await expect(activity).toBeVisible();
+		await expect(vat).toHaveCount(0);
+		await columns.click();
+		await page.getByRole('menuitemcheckbox', { name: 'TVA', exact: true }).click();
+		await page.keyboard.press('Escape');
+		await page.reload();
+		await expect(vat).toBeVisible();
+
+		const fresh = await browser.newContext({ baseURL, viewport: { width, height: 900 } });
+		try {
+			const defaults = await fresh.newPage();
+			await defaults.goto('/accounting');
+			await expect(defaults.getByRole('columnheader', { name: 'TVA', exact: true })).toBeVisible();
+			await defaults.goto('/invoices');
+			await expect(defaults.getByRole('columnheader', { name: 'Activité' })).toBeVisible();
+		} finally {
+			await fresh.close();
+		}
+	});
+}
+
 test('filters collections across pages and keeps the original manual entry after correction', async ({
 	page,
 	api
