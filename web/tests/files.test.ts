@@ -233,6 +233,7 @@ test('shows protected versions in the library and keeps them out of workshop pic
 			await expect(page).toHaveURL(/\/files$/);
 			await previous.focus();
 			await expect(tooltip).toBeHidden();
+			await page.getByRole('heading', { name: 'Bibliothèque de fichiers' }).hover();
 			await lock.hover();
 			await expect(tooltip).toBeVisible();
 			await expect(lock).toHaveCSS('cursor', 'default');
@@ -297,6 +298,29 @@ test('shows protected versions in the library and keeps them out of workshop pic
 	await picker.getByPlaceholder('Rechercher…').fill('preuve');
 	await expect(pickerRows).toHaveCount(1);
 	await expect(pickerRows.first()).toContainText(ordinary);
+
+	// Returning to the library restores the default filter and its protected rows.
+	await page.goto('/files');
+	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
+	await page.getByRole('option', { name: '10 par page', exact: true }).click();
+	await filters.click();
+	await expect(checkbox).toBeChecked();
+	await checkbox.uncheck();
+	await expect(rows(page)).toHaveCount(5);
+	await checkbox.check();
+	await expect(rows(page)).toHaveCount(7);
+	await page.keyboard.press('Escape');
+	const lock = rows(page)
+		.filter({ hasText: protectedNames[0] })
+		.getByRole('img', { name: protection });
+	await rows(page)
+		.filter({ hasText: protectedNames[0] })
+		.getByRole('link', { name: 'Télécharger' })
+		.focus();
+	await page.keyboard.press('Tab');
+	await expect(lock).toBeFocused();
+	await expect(tooltip).toBeVisible();
+	await expect(lock).toHaveAccessibleDescription(protection);
 });
 
 test('edits name and type on the file page and lists its uses', async ({ page, api }) => {
