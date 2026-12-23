@@ -475,6 +475,7 @@ mod tests {
     #[test]
     fn rejects_unrepresentable_page_sizes() {
         let bytes = sample_pdf();
+
         for options in [
             PdfOptions {
                 max_decompressed_size: DataSize::from_mebibytes(Decimal::MAX),
