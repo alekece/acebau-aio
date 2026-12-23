@@ -10,6 +10,8 @@ use crate::Error;
 /// One-based physical page and transaction row on that page.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Display)]
 #[display("page {page}, row {row}")]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Source {
     pub page: usize,
     pub row: usize,
@@ -17,29 +19,40 @@ pub struct Source {
 
 /// One change to the account balance, in the statement currency.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Movement {
     pub source: Source,
     pub date: Date,
     pub description: String,
     /// Credits are positive and debits negative.
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub amount: Decimal,
     /// Fee already included in the signed amount, when shown separately.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
     pub fee: Option<Decimal>,
     /// Account balance immediately after the movement.
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub balance: Decimal,
 }
 
 /// A single account and period, with movements in statement order.
 /// Incoming and outgoing totals include fees as reported in the account summary.
 #[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Statement {
     pub iban: String,
     pub currency: &'static str,
     pub start: Date,
     pub end: Date,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub opening: Decimal,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub closing: Decimal,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub incoming: Decimal,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub outgoing: Decimal,
     pub movements: Vec<Movement>,
 }

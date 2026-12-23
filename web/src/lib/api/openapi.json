@@ -10,6 +10,128 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/bank-statements": {
+      "post": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Confirms all accounts together. A fresh preview of a retained PDF returns the same file on confirmation.",
+        "operationId": "confirm_statement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Confirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The protected original's library identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FileId"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid statement, missing or stale confirmation, or conflicting history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-statements/preview": {
+      "post": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Checks every account in a Revolut Pro EUR PDF without retaining it.\nA rejected document reports its first error. Only a consistent preview has a confirmation.",
+        "operationId": "preview_statement",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Accounts and overlapping history or the first discrepancy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preview"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid file name or JSON content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/declarations": {
       "get": {
         "tags": [
@@ -9987,6 +10109,25 @@
   },
   "components": {
     "schemas": {
+      "AccountPreview": {
+        "type": "object",
+        "description": "A statement and the history it would overlap.",
+        "required": [
+          "statement",
+          "overlaps"
+        ],
+        "properties": {
+          "overlaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Overlap"
+            }
+          },
+          "statement": {
+            "$ref": "#/components/schemas/Statement"
+          }
+        }
+      },
       "Authority": {
         "type": "string",
         "enum": [
@@ -10017,6 +10158,22 @@
       "Code": {
         "type": "string",
         "description": "A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building\nor deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly."
+      },
+      "Confirmation": {
+        "type": "object",
+        "required": [
+          "file",
+          "confirmation"
+        ],
+        "properties": {
+          "confirmation": {
+            "type": "string",
+            "description": "The confirmation from the preview of this PDF against the current history."
+          },
+          "file": {
+            "$ref": "#/components/schemas/JsonFile"
+          }
+        }
       },
       "CostSplit": {
         "type": "object",
@@ -12024,6 +12181,44 @@
           "too_large"
         ]
       },
+      "Movement": {
+        "type": "object",
+        "description": "One change to the account balance, in the statement currency.",
+        "required": [
+          "source",
+          "date",
+          "description",
+          "amount",
+          "balance"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string",
+            "description": "Credits are positive and debits negative."
+          },
+          "balance": {
+            "type": "string",
+            "description": "Account balance immediately after the movement."
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "fee": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Fee already included in the signed amount, when shown separately."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        }
+      },
       "NewFilament": {
         "type": "object",
         "description": "A filament to create.",
@@ -12830,6 +13025,32 @@
         ],
         "description": "An offer with the price of one unit of its item, calculated each time it is read."
       },
+      "Overlap": {
+        "type": "object",
+        "description": "Rows in a matching period have already been counted. A disagreement blocks the entire file.",
+        "required": [
+          "file_id",
+          "start",
+          "end",
+          "agrees"
+        ],
+        "properties": {
+          "agrees": {
+            "type": "boolean"
+          },
+          "end": {
+            "type": "string",
+            "format": "date"
+          },
+          "file_id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "start": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "PaidPurchase": {
         "type": "object",
         "description": "A payment to a supplier. Gross includes VAT and other taxes.",
@@ -13065,6 +13286,100 @@
         "enum": [
           "W",
           "kW"
+        ]
+      },
+      "Preview": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StatementPreview"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "status"
+                ],
+                "properties": {
+                  "status": {
+                    "type": "string",
+                    "enum": [
+                      "parsed"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "unsupported"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "source",
+              "status"
+            ],
+            "properties": {
+              "source": {
+                "$ref": "#/components/schemas/Source"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "rejected"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "source",
+              "status"
+            ],
+            "properties": {
+              "source": {
+                "$ref": "#/components/schemas/Source"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "balance"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "page",
+              "status"
+            ],
+            "properties": {
+              "page": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "totals"
+                ]
+              }
+            }
+          }
         ]
       },
       "Price": {
@@ -15410,6 +15725,24 @@
           }
         }
       },
+      "Source": {
+        "type": "object",
+        "description": "One-based physical page and transaction row on that page.",
+        "required": [
+          "page",
+          "row"
+        ],
+        "properties": {
+          "page": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "row": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "Span_Margin": {
         "type": "object",
         "description": "The lowest and the highest of several values.",
@@ -15515,6 +15848,88 @@
           }
         },
         "additionalProperties": false
+      },
+      "Statement": {
+        "type": "object",
+        "description": "A single account and period, with movements in statement order.\nIncoming and outgoing totals include fees as reported in the account summary.",
+        "required": [
+          "iban",
+          "currency",
+          "start",
+          "end",
+          "opening",
+          "closing",
+          "incoming",
+          "outgoing",
+          "movements"
+        ],
+        "properties": {
+          "closing": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "end": {
+            "type": "string",
+            "format": "date"
+          },
+          "iban": {
+            "type": "string"
+          },
+          "incoming": {
+            "type": "string"
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Movement"
+            }
+          },
+          "opening": {
+            "type": "string"
+          },
+          "outgoing": {
+            "type": "string"
+          },
+          "start": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "StatementPreview": {
+        "type": "object",
+        "description": "The complete import or the periods that prevent its confirmation.",
+        "required": [
+          "sections"
+        ],
+        "properties": {
+          "confirmation": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent when a period disagrees with recorded history."
+          },
+          "original": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId",
+                "description": "The original when the same PDF was already confirmed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccountPreview"
+            }
+          }
+        }
       },
       "SuggestedPrice": {
         "oneOf": [
