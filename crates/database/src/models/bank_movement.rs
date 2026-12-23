@@ -9,6 +9,7 @@ use crate::{
     handle::AsRepository,
     models::{Declaration, DeclarationId, DeclarationStatus, FileId, Purchase, PurchaseId, Receipt, ReceiptId},
     types::NonBlank,
+    views::BankCandidate,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
@@ -100,8 +101,12 @@ impl Identity for BankMovement {
 }
 
 impl BankMovement {
+    fn euros(&self) -> Option<Decimal> {
+        (self.currency == "EUR").then_some(self.amount)
+    }
+
     pub(super) fn check_amount(&self, euros: Decimal) -> Result<(), Error> {
-        if self.currency != "EUR" || self.amount != euros {
+        if self.euros() != Some(euros) {
             return Err(Error::InvalidValue("the payment must balance the bank movement".into()));
         }
 
@@ -151,6 +156,25 @@ impl<C: Connection> ReadOnlyRepository<BankMovement> for C {
 }
 
 impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
+    /// All unused payments that balance this movement. Classified movements have no candidates.
+    /// Fails with [Error::NotFound] for an unknown movement or [Error::IsolationLevel] inside a
+    /// transaction weaker than repeatable read.
+    pub async fn candidates(mut self, id: BankMovementId) -> Result<Vec<BankCandidate>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let movement = transaction.repository::<BankMovement>().fetch_by_id(id).await?;
+
+        let candidates = match (movement.classification, movement.euros()) {
+            (BankClassification::Unclassified, Some(amount)) => {
+                transaction.view::<BankCandidate>().find(Some(amount)).await?
+            }
+            _ => Vec::new(),
+        };
+
+        transaction.commit().await?;
+
+        Ok(candidates)
+    }
+
     /// Confirms or clears a classification. Repeating the same decision keeps the original match.
     /// Fails with [Error::NotFound] for an unknown movement or payment, or [Error::InvalidValue]
     /// for a conflicting decision, an unsettled return, an unbalanced match or an incompatible direction.

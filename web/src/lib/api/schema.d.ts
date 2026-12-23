@@ -21,6 +21,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/bank-movements/{movement_id}/candidates': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists all unused payments for the full signed euro amount. Classified movements have no candidates. */
+		get: operations['list_bank_candidates'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/bank-movements/{movement_id}/classification': {
 		parameters: {
 			query?: never;
@@ -1881,6 +1898,42 @@ export interface components {
 		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
+		/**
+		 * @description An unmatched payment. Its date is the collection, purchase payment or settlement date.
+		 *     Euro credits are positive and debits negative.
+		 */
+		BankCandidate:
+			| {
+					amount: components['schemas']['Price'];
+					customer: components['schemas']['NonBlank'];
+					/** Format: date */
+					date: string;
+					id: components['schemas']['ReceiptId'];
+					/** @enum {string} */
+					kind: 'receipt';
+					reference?: components['schemas']['NonBlank'] | null;
+			  }
+			| {
+					amount: components['schemas']['Price'];
+					/** Format: date */
+					date: string;
+					id: components['schemas']['PurchaseId'];
+					/** @enum {string} */
+					kind: 'purchase';
+					reference: components['schemas']['NonBlank'];
+					supplier: components['schemas']['NonBlank'];
+			  }
+			| {
+					amount: components['schemas']['Price'];
+					authority: components['schemas']['Authority'];
+					/** Format: date */
+					date: string;
+					id: components['schemas']['DeclarationId'];
+					/** @enum {string} */
+					kind: 'settlement';
+					/** Format: date */
+					period: string;
+			  };
 		/**
 		 * @description A movement that leaves business income unchanged.
 		 * @enum {string}
@@ -3919,6 +3972,47 @@ export interface operations {
 			};
 			/** @description A query parameter is malformed */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_bank_candidates: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The imported movement */
+				movement_id: components['schemas']['BankMovementId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The matching payments */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankCandidate'][];
+				};
+			};
+			/** @description Unknown movement */
+			404: {
 				headers: {
 					[name: string]: unknown;
 				};
