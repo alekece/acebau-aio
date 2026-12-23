@@ -139,7 +139,7 @@ impl Ca3Sales {
              GROUP BY id, vat, sale_date, supply, service_timing, debit_date, zero_vat_reason, evidence,
                       vat_exempt, vat_start, credits, standard_rate, balance_date
              HAVING bool_or(EXISTS (SELECT FROM unnest(credits || ARRAY[issued, sale_date, debit_date,
-                          collection_date, vat_date, tax_date, balance_date]) d
+                          collection_date, vat_date, tax_date, coalesce(balance_date, invoice_deadline)]) d
                           WHERE date_trunc('month', d::timestamp) = $1::date))
              ORDER BY id",
         )

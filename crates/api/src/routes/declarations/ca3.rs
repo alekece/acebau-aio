@@ -233,6 +233,57 @@ async fn ca3_places_documented_cross_border_sales_in_their_own_month(pool: PgPoo
 }
 
 #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_reviews_undated_intra_community_sales_through_the_deadline_month(pool: PgPool) {
+    let app = business(pool, "2025-03-01").await;
+    let mut entry = receipt("2025-04-28", "100", "0", "100");
+    let created = app.create("/api/receipts", &entry).await;
+    let uri = format!("/api/receipts/{}", created["id"]);
+
+    revise(
+        &app,
+        &uri,
+        json!({"sale_date":"2025-04-28","supply":"goods","zero_vat_reason":"intra_community_supply",
+            "evidence":"Dispatch R2 to Belgium, buyer VAT ID checked, statement filed"}),
+    )
+    .await;
+
+    for month in ["2025-04-01", "2025-05-01"] {
+        let draft = sales(&app, month).await;
+
+        assert_eq!(draft["fields"], json!([]));
+        assert_eq!(draft["review"][0]["issue"], "missing_invoice_date", "{month}");
+        assert_eq!(draft["review"][0]["source"]["receipt_id"], created["id"]);
+    }
+
+    entry["issue_date"] = json!("2025-04-20");
+    app.create(
+        &format!("{uri}/corrections"),
+        &json!({"receipt":entry,"reason":"Found advance invoice"}),
+    )
+    .await;
+
+    let may = sales(&app, "2025-05-01").await;
+
+    assert_eq!(may["review"][0]["issue"], "missing_invoice_date");
+    assert_eq!(may["fields"], json!([]));
+
+    entry["issue_date"] = json!("2025-05-02");
+    app.create(
+        &format!("{uri}/corrections"),
+        &json!({"receipt":entry,"reason":"Confirmed invoice date"}),
+    )
+    .await;
+
+    let april = sales(&app, "2025-04-01").await;
+    let may = sales(&app, "2025-05-01").await;
+
+    assert_eq!(april["review"], json!([]));
+    assert_eq!(april["fields"], json!([]));
+    assert_eq!(may["review"], json!([]));
+    assert_eq!(field(&may, "F2")["amount"], "100");
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
 async fn ca3_rounds_after_combining_activities_and_keeps_filed_receipts(pool: PgPool) {
     let app = business(pool, "2024-01-01").await;
     let entry = receipt("2024-04-23", "1.25", "0.25", "1.50");

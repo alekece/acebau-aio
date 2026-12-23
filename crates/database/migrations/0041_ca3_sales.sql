@@ -10,6 +10,9 @@ WITH sources AS (
     SELECT s.*, coalesce(i.issue_date, r.issue_date) AS issued,
            coalesce(i.activity, r.activity) AS activity, coalesce(i.net, r.net) AS base,
            coalesce(i.vat, r.vat) AS tax,
+           CASE WHEN s.zero_vat_reason = 'intra_community_supply' THEN
+               (date_trunc('month', s.sale_date::timestamp) + interval '1 month 14 days')::date
+           END AS invoice_deadline,
            ARRAY(SELECT issue_date FROM credit_notes WHERE invoice_id = i.id) AS credits,
            CASE WHEN i.id IS NULL THEN ca3_standard_rate(r.net, r.vat)
                 ELSE NOT EXISTS (SELECT FROM unnest(i.lines) WHERE NOT ca3_standard_rate(net, vat))
@@ -21,8 +24,7 @@ WITH sources AS (
     SELECT s.*,
         CASE
             WHEN zero_vat_reason = 'intra_community_supply' THEN
-                CASE WHEN issued >= sale_date THEN least(issued,
-                    (date_trunc('month', sale_date::timestamp) + interval '1 month 14 days')::date) END
+                CASE WHEN issued >= sale_date THEN least(issued, invoice_deadline) END
             WHEN supply = 'goods' OR zero_vat_reason = 'service_outside_france' THEN sale_date
             WHEN service_timing = 'debits' THEN debit_date
         END AS balance_date
