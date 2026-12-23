@@ -1,6 +1,10 @@
-//! Previewing and confirming a complete bank statement.
+//! Tracked accounts and bank statements.
 
-use acebau_database::{Database, models::FileId, views::bank::StatementPreview};
+use acebau_database::{
+    Connection, Database,
+    models::FileId,
+    views::bank::{BankAccountSummary, StatementPreview},
+};
 use acebau_financial::statement::{Error as StatementError, Source};
 use axum::extract::{FromRef, FromRequest, Request, State};
 use serde::{Deserialize, Serialize};
@@ -38,6 +42,20 @@ pub enum Preview {
     Rejected { source: Source },
     Balance { source: Source },
     Totals { page: usize },
+}
+
+/// Lists confirmed statement accounts by IBAN and currency, including those with no movements.
+#[utoipa::path(
+    get, path = "/api/bank-accounts", tag = "bank",
+    responses(
+        (status = OK, description = "Confirmed accounts and their full movement counts", body = Vec<BankAccountSummary>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_bank_accounts(
+    State(mut database): State<Database>,
+) -> Result<Json<Vec<BankAccountSummary>>, ErrorResponse> {
+    Ok(Json(database.view::<BankAccountSummary>().fetch_all().await?))
 }
 
 /// Checks every account in a Revolut Pro EUR PDF without retaining it.
@@ -104,6 +122,8 @@ pub(super) mod tests {
 
     const DAY: &[u8] = include_bytes!("../../tests/fixtures/debits.pdf");
     const MONTH: &[u8] = include_bytes!("../../../financial/tests/fixtures/revolut_pro_fr_eur.pdf");
+    const QUIET: &[u8] = include_bytes!("../../tests/fixtures/quiet_statement.pdf");
+    const ACCOUNTS: &str = "/api/bank-accounts";
     const PREVIEW: &str = "/api/bank-statements/preview";
     const CONFIRM: &str = "/api/bank-statements";
 
@@ -295,5 +315,41 @@ pub(super) mod tests {
         .unwrap();
 
         assert_eq!(counts, (0, 0, 0));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn bank_account_summaries_include_quiet_accounts_and_count_overlaps_once(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "16 KiB");
+        let day = statement(DAY);
+        let quiet = statement(QUIET);
+        let previewed_day = preview(&app, &day).await;
+        let previewed_quiet = preview(&app, &quiet).await;
+
+        assert_eq!(app.get(ACCOUNTS).await, (StatusCode::OK, json!([])));
+
+        confirm(&app, &day, &previewed_day, StatusCode::OK).await;
+        confirm(&app, &quiet, &previewed_quiet, StatusCode::OK).await;
+
+        let expected = (
+            StatusCode::OK,
+            json!([
+                {"iban":"FR4900000000000000000000001", "currency":"EUR", "movement_count":2},
+                {"iban":"FR7600000000000000000000000", "currency":"EUR", "movement_count":0}
+            ]),
+        );
+
+        assert_eq!(app.get(ACCOUNTS).await, expected);
+
+        let overlapping = changed(b"de 2 f", b"de 1 f");
+        let previewed_overlap = preview(&app, &overlapping).await;
+
+        assert_eq!(previewed_overlap["sections"][0]["overlaps"][0]["agrees"], true);
+        assert_eq!(app.get(ACCOUNTS).await, expected);
+
+        let original = confirm(&app, &overlapping, &previewed_overlap, StatusCode::OK).await;
+        let replay = preview(&app, &overlapping).await;
+
+        assert_eq!(confirm(&app, &overlapping, &replay, StatusCode::OK).await, original);
+        assert_eq!(app.get(ACCOUNTS).await, expected);
     }
 }
