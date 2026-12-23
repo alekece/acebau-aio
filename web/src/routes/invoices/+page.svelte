@@ -1,8 +1,8 @@
 <script lang="ts">
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
-	import PlusIcon from '@lucide/svelte/icons/plus';
+	import UploadIcon from '@lucide/svelte/icons/upload';
 	import Big from 'big.js';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { MediaQuery } from 'svelte/reactivity';
 
 	import { goto } from '$app/navigation';
@@ -24,9 +24,16 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 	import type { Snapshot } from './$types';
 	import { columnHeadings, columns, shown, status, type Invoice } from './invoices.js';
-	import InvoiceForm from './InvoiceForm.svelte';
+	import InvoiceImport from './InvoiceImport.svelte';
 
 	let adding = $state(false);
+	let importButton = $state<HTMLButtonElement | null>(null);
+	async function closeImport() {
+		adding = false;
+		await tick();
+		importButton?.focus();
+	}
+
 	let records = $state.raw<Invoice[]>();
 	let error = $state('');
 	const filters = $derived({
@@ -133,9 +140,17 @@
 					])
 				)}
 			/>
-			<Button class="ml-auto" onclick={() => (adding = true)}><PlusIcon />{m.invoice_add()}</Button>
+			<Button bind:ref={importButton} class="ml-auto" onclick={() => (adding = true)}>
+				<UploadIcon />{m.invoice_import()}
+			</Button>
 		</div>
-		{#if adding}<InvoiceForm invoices={records} onclose={() => (adding = false)} />{/if}
+		{#if adding}<InvoiceImport
+				invoices={records}
+				onimport={(invoice: Invoice) => {
+					records = [...(records ?? []), invoice];
+				}}
+				onclose={closeImport}
+			/>{/if}
 		<div class="min-w-0 rounded-lg border">
 			<Table.Root class={compact.current && showCollection ? 'table-fixed' : undefined}>
 				<Table.Header>

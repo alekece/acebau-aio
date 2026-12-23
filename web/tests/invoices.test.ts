@@ -456,6 +456,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	await page.goto('/accounting');
 	await page.getByRole('link', { name: 'Factures' }).click();
 	const add = page.getByRole('button', { name: 'Ajouter une facture' });
+	await page.getByRole('button', { name: 'Importer des factures' }).click();
 	await add.click();
 	const dialog = page.getByRole('dialog');
 	await dialog.getByLabel('Source').fill('Orbit');
@@ -547,6 +548,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 			.getByRole('row', { name: /F-120/ })
 			.getByRole('cell', { name: '04/04/2020, 12/04/2020', exact: true })
 	).toBeVisible();
+	await page.getByRole('button', { name: 'Importer des factures' }).click();
 	await add.click();
 	await dialog.getByLabel('Source').fill('Orbit');
 	await dialog.getByLabel('Référence').fill('F-120');
