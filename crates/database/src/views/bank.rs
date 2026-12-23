@@ -12,6 +12,34 @@ use crate::{
     models::{DocumentPurpose, File, FileId, FinancialDocument},
 };
 
+/// One confirmed statement account and currency, including accounts with no movements.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct BankAccountSummary {
+    pub iban: String,
+    pub currency: String,
+    /// All recorded movements for this account and currency, across every confirmed period.
+    #[cfg_attr(feature = "utoipa", schema(minimum = 0))]
+    pub movement_count: i64,
+}
+
+impl<C: Connection> View<BankAccountSummary> for C {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<BankAccountSummary>, Error> {
+        Ok(sqlx::query_as(
+            "SELECT account.iban, account.currency, count(movement.id) AS movement_count
+             FROM (SELECT DISTINCT iban, currency FROM bank_statements) account
+             LEFT JOIN bank_movements movement USING (iban, currency)
+             GROUP BY account.iban, account.currency
+             ORDER BY account.iban, account.currency",
+        )
+        .fetch_all(self.executor())
+        .await?)
+    }
+}
+
 /// One reconciled PDF, including every account in the document.
 pub struct BankImport {
     sections: Vec<Statement>,

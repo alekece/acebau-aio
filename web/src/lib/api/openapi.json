@@ -10,6 +10,40 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/bank-accounts": {
+      "get": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Lists confirmed statement accounts by IBAN and currency, including those with no movements.",
+        "operationId": "list_bank_accounts",
+        "responses": {
+          "200": {
+            "description": "Confirmed accounts and their full movement counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BankAccountSummary"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bank-movements": {
       "get": {
         "tags": [
@@ -10807,6 +10841,29 @@
           "tva",
           "urssaf"
         ]
+      },
+      "BankAccountSummary": {
+        "type": "object",
+        "description": "One confirmed statement account and currency, including accounts with no movements.",
+        "required": [
+          "iban",
+          "currency",
+          "movement_count"
+        ],
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "iban": {
+            "type": "string"
+          },
+          "movement_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "All recorded movements for this account and currency, across every confirmed period.",
+            "minimum": 0
+          }
+        }
       },
       "BankCandidate": {
         "oneOf": [

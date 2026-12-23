@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+	'/api/bank-accounts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists confirmed statement accounts by IBAN and currency, including those with no movements. */
+		get: operations['list_bank_accounts'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/bank-movements': {
 		parameters: {
 			query?: never;
@@ -1953,6 +1970,16 @@ export interface components {
 		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
+		/** @description One confirmed statement account and currency, including accounts with no movements. */
+		BankAccountSummary: {
+			currency: string;
+			iban: string;
+			/**
+			 * Format: int64
+			 * @description All recorded movements for this account and currency, across every confirmed period.
+			 */
+			movement_count: number;
+		};
 		/**
 		 * @description An unmatched payment. Its date is the collection, purchase payment or settlement date.
 		 *     Euro credits are positive and debits negative.
@@ -4099,6 +4126,35 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	list_bank_accounts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Confirmed accounts and their full movement counts */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankAccountSummary'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_bank_movements: {
 		parameters: {
 			query?: {
