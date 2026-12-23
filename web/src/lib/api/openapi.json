@@ -2817,6 +2817,71 @@
         }
       }
     },
+    "/api/invoices/{invoice_id}/receipts/eligible": {
+      "get": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Lists unallocated receipts that fit the invoice's remaining net and VAT, newest collections first.",
+        "operationId": "eligible_receipts",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Receipts the invoice can accept",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReceiptRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Malformed invoice identifier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/machine-models": {
       "get": {
         "tags": [

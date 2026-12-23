@@ -35,22 +35,11 @@
 			history.back();
 		}
 	}
-	async function available({ issued }: Invoice) {
-		const [book, invoices] = await Promise.all([
-			ApiError.unwrap(
-				api.GET('/api/receipts', {
-					params: { query: { search: issued.customer, activity: issued.activity } }
-				})
-			),
-			ApiError.unwrap(api.GET('/api/invoices'))
-		]);
-		const allocated = new Set(invoices.flatMap((invoice) => invoice.receipt_ids));
-		return book.page.records.filter(
-			(entry) =>
-				!allocated.has(entry.id) &&
-				entry.customer === issued.customer &&
-				(!entry.reference || entry.reference === issued.reference) &&
-				(!entry.issue_date || entry.issue_date === issued.issue_date)
+	function available({ id }: Invoice) {
+		return ApiError.unwrap(
+			api.GET('/api/invoices/{invoice_id}/receipts/eligible', {
+				params: { path: { invoice_id: id } }
+			})
 		);
 	}
 	let editing = $state(false);

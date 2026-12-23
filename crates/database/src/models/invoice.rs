@@ -264,6 +264,25 @@ impl<C: Connection> Handle<'_, C, Invoice, AsRepository> {
         Ok(record)
     }
 
+    /// Unallocated collections compatible with the invoice and its remaining net and VAT, newest first.
+    /// Fails with [Error::NotFound] for an unknown invoice.
+    pub async fn eligible_receipts(mut self, id: InvoiceId) -> Result<Vec<Record<Receipt>>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction.repository::<Invoice>().ensure_exists(id).await?;
+
+        let receipts = sqlx::query_as(
+            "SELECT * FROM eligible_invoice_receipts WHERE invoice_id = $1 ORDER BY collection_date DESC, id DESC",
+        )
+        .bind(id)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(receipts)
+    }
+
     /// Applies a receipt once. A new receipt inherits the invoice reference and issue date when omitted.
     /// Fails with [Error::NotFound] for an unknown invoice or receipt, or
     /// [Error::InvalidValue] if the key was reused for another payment or the receipt conflicts with the invoice.
@@ -311,16 +330,17 @@ impl<C: Connection> Handle<'_, C, Invoice, AsRepository> {
 
         sqlx::query_scalar::<_, ReceiptId>(
             "INSERT INTO invoice_payments (invoice_id, receipt_id, payment_key)
-            VALUES ($1,$2,$3) ON CONFLICT DO NOTHING RETURNING receipt_id",
+            SELECT invoice_id, id, $3 FROM eligible_invoice_receipts WHERE invoice_id = $1 AND id = $2
+            ON CONFLICT DO NOTHING RETURNING receipt_id",
         )
         .bind(id)
         .bind(receipt_id)
         .bind(key)
         .fetch_optional(transaction.executor())
         .await?
-        .ok_or_else(|| Error::InvalidValue("payment already allocated".into()))?;
+        .ok_or_else(|| Error::InvalidValue("payment already allocated or incompatible with invoice".into()))?;
 
-        let record = transaction.repository::<Invoice>().checked(id).await?;
+        let record = transaction.repository::<Invoice>().fetch_by_id(id).await?;
 
         transaction.commit().await?;
 
