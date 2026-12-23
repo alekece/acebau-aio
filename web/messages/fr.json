@@ -575,6 +575,7 @@
 	"file_library_select": "Sélectionner {name}",
 	"file_library_view": "Voir {name}",
 	"file_library_imported": "{name} importé.",
+	"file_library_misfit": "{name} a été ajouté à la bibliothèque mais ne convient pas à ce champ.",
 	"shade_add_stop": "Ajouter une couleur",
 	"shade_remove_stop": "Retirer la couleur {index}",
 	"shade_stop": "{label} {index}",

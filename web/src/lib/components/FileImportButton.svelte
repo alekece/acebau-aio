@@ -31,10 +31,11 @@
 		target.value = '';
 		if (!blob) return;
 
+		const notify = onimported;
 		importing = true;
 		try {
 			const stored = await importFile(blob, fileType);
-			await onimported?.(stored);
+			await notify?.(stored);
 		} catch (error) {
 			toast.error(ApiError.message(error));
 		} finally {

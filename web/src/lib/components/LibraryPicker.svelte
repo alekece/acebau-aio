@@ -50,6 +50,7 @@
 	let type = $state<FileType | ''>('');
 	let chosen = $state<number[]>([]);
 	let importedIds = $state<number[]>([]);
+	let session = $state(0);
 
 	const candidates = $derived.by(() => {
 		const excluded = new Set(exclude);
@@ -84,10 +85,17 @@
 
 	const selection = $derived(candidates.filter((file) => chosen.includes(file.id)));
 
+	/** Lists the library again; on failure, shows why and resolves to `false`. */
 	function reload() {
-		return files.load().catch((error: unknown) => {
-			toast.error(ApiError.message(error));
-		});
+		const current = session;
+		return files.load().then(
+			() => open && current === session,
+			(error: unknown) => {
+				if (open && current === session) toast.error(ApiError.message(error));
+
+				return false;
+			}
+		);
 	}
 
 	$effect(() => {
@@ -102,6 +110,10 @@
 			view.page = 1;
 			void reload();
 		});
+
+		return () => {
+			session++;
+		};
 	});
 
 	function toggle(file: LibraryEntry) {
@@ -109,10 +121,14 @@
 		else chosen = multiple ? [...chosen, file.id] : [file.id];
 	}
 
-	/** Shows the imported file first in the table, checked, when it fits the field. */
-	async function imported(file: FileRecord) {
-		await reload();
-		if (!files.items.some((item) => item.id === file.id)) return;
+	/** Shows the imported file first in the table, checked, or says it joined the library without fitting the field. */
+	async function imported(current: number, file: FileRecord) {
+		if (!open || current !== session || !(await reload())) return;
+		if (!files.items.some((item) => item.id === file.id)) {
+			toast.warning(m.file_library_misfit({ name: file.name }));
+
+			return;
+		}
 
 		importedIds = [file.id, ...importedIds.filter((id) => id !== file.id)];
 		query = '';
@@ -139,7 +155,7 @@
 					variant="outline"
 					accept={FILE_FIELD_ACCEPT[field]}
 					fileType={FILE_FIELD_TYPE[field]}
-					onimported={imported}
+					onimported={imported.bind(null, session)}
 				/>
 			</div>
 		</div>
