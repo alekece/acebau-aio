@@ -7,7 +7,9 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     handle::AsRepository,
-    models::{Declaration, DeclarationId, DeclarationStatus, FileId, Purchase, PurchaseId, Receipt, ReceiptId},
+    models::{
+        Declaration, DeclarationId, DeclarationStatus, FileId, PaidPurchase, Purchase, PurchaseId, Receipt, ReceiptId,
+    },
     types::NonBlank,
     views::BankCandidate,
 };
@@ -173,6 +175,27 @@ impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
         transaction.commit().await?;
 
         Ok(candidates)
+    }
+
+    /// Records a purchase and matches it to an unclassified euro debit, or leaves both unchanged.
+    /// Fails with [Error::NotFound] for an unknown movement or [Error::InvalidValue] for a duplicate
+    /// supplier invoice, invalid amounts or VAT review, or a movement that cannot match the purchase.
+    pub async fn record_purchase(
+        mut self,
+        id: BankMovementId,
+        purchase: &PaidPurchase,
+    ) -> Result<Record<Purchase>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let record = transaction.repository::<Purchase>().record(purchase).await?;
+
+        transaction
+            .repository::<BankMovement>()
+            .classify(id, BankClassification::Purchase(record.id))
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
     }
 
     /// Confirms or clears a classification. Repeating the same decision keeps the original match.

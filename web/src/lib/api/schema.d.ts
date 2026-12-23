@@ -72,6 +72,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/bank-movements/{movement_id}/purchase': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records a purchase and matches it to an unclassified euro debit for its exact total including taxes. */
+		post: operations['create_bank_purchase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/bank-statements': {
 		parameters: {
 			query?: never;
@@ -4287,6 +4304,69 @@ export interface operations {
 				};
 			};
 			/** @description Invalid or conflicting classification, unmatched amount or direction, duplicate payment or unsettled return */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	create_bank_purchase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The imported debit */
+				movement_id: components['schemas']['BankMovementId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PaidPurchase'];
+			};
+		};
+		responses: {
+			/** @description The purchase matched to the debit */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseRecord'];
+				};
+			};
+			/** @description Unknown movement */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the match */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid or duplicate purchase, classified movement or unmatched euro debit */
 			422: {
 				headers: {
 					[name: string]: unknown;
