@@ -86,7 +86,7 @@ pub async fn get_declaration(
     responses(
         (status = CREATED, description = "The updated return", body = DeclarationRecord),
         (status = NOT_FOUND, description = "Unknown return", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Malformed, early or duplicate filing, repeated field or Urssaf credit", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges", body = ErrorResponse),
         (status = CONFLICT, description = "A concurrent change prevented confirmation", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -286,6 +286,7 @@ mod tests {
 
         assert_eq!(detail["current"]["urssaf"], json!([]));
         assert_eq!(detail["filed"]["urssaf"], Value::Null);
+        assert_eq!(detail["declaration"]["urssaf_charges"], Value::Null);
         assert_eq!(detail["sources_changed"], false);
     }
 
@@ -432,7 +433,10 @@ mod tests {
 
         let tva = format!("/api/declarations/{}", april[0]["id"]);
         let urssaf = format!("/api/declarations/{}", april[1]["id"]);
-        let filing = json!({"filing_date":"2020-05-28","amount":"85","figures":[{"field":"Goods","amount":"500"}]});
+        let filing = json!({
+            "filing_date":"2020-05-28","amount":"85","figures":[{"field":"bic_goods","amount":"500"}],
+            "urssaf_charges":[{"activity":null,"social_contributions":"80","training":"5","versement_liberatoire":"0"}]
+        });
         let payment = json!({"payment":"2020-06-02"});
 
         let (status, proof) = app
@@ -459,6 +463,11 @@ mod tests {
                 StatusCode::UNPROCESSABLE_ENTITY
             );
         }
+
+        assert_eq!(
+            app.json("POST", &format!("{tva}/filing"), &filing).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
 
         let vat = app
             .create(
@@ -499,6 +508,7 @@ mod tests {
         assert_eq!(before["filed"]["receipts"], json!([entry]));
         assert_eq!(before["filed"]["urssaf"][0]["net"], "500");
         assert_eq!(before["declaration"]["amount"], "85");
+        assert_eq!(before["declaration"]["urssaf_charges"], filing["urssaf_charges"]);
         assert_eq!(before["declaration"]["figures"], filing["figures"]);
 
         app.set_business_dates(json!({"business_start":"2021-01-01","vat_liability":"exempt"}))
@@ -610,5 +620,49 @@ mod tests {
 
         assert_eq!(result["declarations"], json!([credit, zero]));
         assert_eq!(prepare(&app, json!({})).await, result);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn declarations_keep_partial_urssaf_charges_and_only_reported_attribution(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        app.set_business_dates(json!({"business_start":"2020-04-01","vat_liability":"exempt"}))
+            .await;
+
+        let april = prepare(&app, json!({"period":"2020-04-01"})).await;
+        let path = format!("/api/declarations/{}", april["declarations"][0]["id"]);
+        let mut filing = json!({"filing_date":"2020-05-28","amount":"85","figures":[]});
+
+        for invalid in [
+            json!([]),
+            json!([{"training":"-0.01"}]),
+            json!([{"activity":"Orbit"}]),
+            json!([{"training":"5"},{"training":"0"}]),
+            json!([{"activity":"Orbit","training":"5"},{"activity":"Orbit","training":"0"}]),
+        ] {
+            filing["urssaf_charges"] = invalid;
+
+            assert_eq!(
+                app.json("POST", &format!("{path}/filing"), &filing).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+
+        filing["urssaf_charges"] = json!([
+            {"social_contributions":"80","versement_liberatoire":"0"},
+            {"activity":"Orbit","social_contributions":"12.345"}
+        ]);
+
+        app.create(&format!("{path}/filing"), &filing).await;
+
+        let detail = app.get(&path).await.1;
+
+        assert_eq!(
+            detail["declaration"]["urssaf_charges"],
+            json!([
+                {"activity":null,"social_contributions":"80","training":null,"versement_liberatoire":"0"},
+                {"activity":"Orbit","social_contributions":"12.345","training":null,"versement_liberatoire":null}
+            ])
+        );
     }
 }

@@ -2254,6 +2254,8 @@ export interface components {
 			/** Format: date */
 			period: string;
 			status: components['schemas']['DeclarationStatus'];
+			/** @description Company totals and any attribution reported separately. Absent without a recorded breakdown. */
+			urssaf_charges?: components['schemas']['UrssafCharges'][] | null;
 		} & {
 			id: components['schemas']['DeclarationId'];
 		};
@@ -2532,6 +2534,8 @@ export interface components {
 			figures: components['schemas']['DeclaredFigure'][];
 			/** Format: date */
 			filing_date: string;
+			/** @description Omit when unknown. Supply at most one entry per activity and one company total, each with a reported amount. */
+			urssaf_charges?: components['schemas']['UrssafCharges'][] | null;
 		};
 		/**
 		 * @description The category under which turnover is declared.
@@ -4283,6 +4287,13 @@ export interface components {
 			/** @description Empty without collections. Absent for TVA and filings made before categories were recorded. */
 			urssaf?: components['schemas']['CategoryTurnover'][] | null;
 		};
+		/** @description Actual charges on the Urssaf return. An absent amount is unknown, even when the balance is zero. */
+		UrssafCharges: {
+			activity?: components['schemas']['NonBlank'] | null;
+			social_contributions?: components['schemas']['NonNegative_Price'] | null;
+			training?: components['schemas']['NonNegative_Price'] | null;
+			versement_liberatoire?: components['schemas']['NonNegative_Price'] | null;
+		};
 		/**
 		 * @description The CA3 deduction box for equipment (19) or other purchases (20).
 		 * @enum {string}
@@ -4830,7 +4841,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Malformed, early or duplicate filing, repeated field or Urssaf credit */
+			/** @description Malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges */
 			422: {
 				headers: {
 					[name: string]: unknown;
