@@ -14,9 +14,9 @@
 	const { row, invoice, entries } = $derived(data);
 	const title = $derived(row?.reference ?? invoice?.issued.reference ?? row?.customer);
 	let editing = $state(false);
-	function saved() {
+	async function saved() {
+		await refreshAll();
 		editing = false;
-		void refreshAll();
 	}
 </script>
 

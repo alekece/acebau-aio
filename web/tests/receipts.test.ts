@@ -1,3 +1,5 @@
+import type { Route } from '@playwright/test';
+
 import { created } from './seed.js';
 import { expect, test } from './services.js';
 
@@ -304,8 +306,20 @@ for (const viewport of [
 		await expect(dialog.getByLabel('Motif de la correction')).toBeFocused();
 		await dialog.getByLabel('Motif de la correction').fill('Relevé');
 		await capture('correction');
+
+		const refresh = Promise.withResolvers<Route>();
+		await page.route('**/api/receipts/*/history', refresh.resolve, { times: 1 });
 		await save.click();
+		const history = await refresh.promise;
+		await expect(save).toBeDisabled();
+		await capture('refreshing');
+		await history.continue();
 		await expect(page.getByText(/· Relevé/)).toBeVisible();
+		await correct.click();
+		await expect(dialog.getByRole('textbox', { name: 'TTC', exact: true })).toHaveValue(
+			/^17\.50?$/
+		);
+		await dialog.getByRole('button', { name: 'Annuler' }).click();
 		await page.getByRole('link', { name: 'Livre des recettes' }).click();
 		await expect(page.getByText('HT 79,50 € · TVA 10,00 € · TTC 89,50 €')).toBeVisible();
 		expect(created(await api.GET('/api/invoices')).map((i) => i.outstanding)).toEqual(['0']);
