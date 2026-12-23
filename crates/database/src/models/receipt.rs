@@ -12,7 +12,7 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
-    handle::{AsRepository, AsView},
+    handle::AsRepository,
     models::Invoice,
     types::{NonBlank, NonNegative, Positive},
     views::BookEntry,
@@ -73,7 +73,7 @@ pub struct ReceiptEntry {
 }
 
 /// Limits on the current values of collections, across all years by default.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct ReceiptFilter {
@@ -105,6 +105,29 @@ impl ReceiptFilter {
               OR strpos(lower(coalesce(reference, linked_reference)), lower($7)) > 0
               OR strpos(lower(origin), lower($7)) > 0
               OR strpos(lower(nature), lower($7)) > 0)";
+
+    pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Receipt>, PgArguments> {
+        self.records(
+            "id, entry_id, recorded_on, reason, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
+                 vat_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross,
+                 coalesce(reference, linked_reference) AS invoice_reference",
+            None,
+            0,
+        )
+    }
+
+    pub(crate) async fn summary(&self, connection: &mut impl Connection) -> Result<(usize, ReceiptTotals), Error> {
+        let (count, net, vat, gross) = self
+            .query(
+                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
+                 coalesce(sum(gross),0)::text",
+                "",
+            )
+            .fetch_one(connection.executor())
+            .await?;
+
+        Ok((usize::from_sql(count)?, ReceiptTotals { net, vat, gross }))
+    }
 
     fn records<T: for<'r> FromRow<'r, PgRow>>(
         &self,
@@ -245,65 +268,25 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
 
     /// Reads the selected page and totals together. Fails with [Error::IsolationLevel] inside a
     /// transaction weaker than repeatable read.
-    pub async fn book(self, filter: ReceiptFilter, page: PageQuery) -> Result<ReceiptBook, Error> {
-        let (page, totals) = self.selection(filter, page, "*").await?;
-
-        Ok(ReceiptBook { page, totals })
-    }
-
-    async fn selection<T: for<'r> FromRow<'r, PgRow> + Send + Unpin>(
-        mut self,
-        filter: ReceiptFilter,
-        page: PageQuery,
-        columns: &'static str,
-    ) -> Result<(Page<T>, ReceiptTotals), Error> {
+    pub async fn book(mut self, filter: ReceiptFilter, page: PageQuery) -> Result<ReceiptBook, Error> {
         let (limit, offset) = match page {
             PageQuery::All => (None, 0),
             PageQuery::Page { limit, offset } => (Some(limit.get().to_sql()), offset),
         };
 
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        let (count, net, vat, gross) = filter
-            .query(
-                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
-                 coalesce(sum(gross),0)::text",
-                "",
-            )
-            .fetch_one(transaction.executor())
-            .await?;
+        let (count, totals) = filter.summary(&mut transaction).await?;
 
         let records = filter
-            .records(columns, limit, offset)
+            .records("*", limit, offset)
             .fetch_all(transaction.executor())
             .await?;
 
         transaction.commit().await?;
 
-        Ok((
-            Page::new(records, offset, usize::from_sql(count)?),
-            ReceiptTotals { net, vat, gross },
-        ))
-    }
-}
-
-impl<C: Connection> Handle<'_, C, BookEntry<Receipt>, AsView> {
-    /// The complete selection with invoice references, issue dates, corrections and exact totals.
-    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
-    pub async fn with_totals(
-        mut self,
-        filter: ReceiptFilter,
-    ) -> Result<(Vec<BookEntry<Receipt>>, ReceiptTotals), Error> {
-        let (page, totals) = self.repository::<Receipt>()
-            .selection(
-                filter,
-                PageQuery::All,
-                "id, entry_id, recorded_on, reason, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
-                 vat_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross,
-                 coalesce(reference, linked_reference) AS invoice_reference",
-            )
-            .await?;
-
-        Ok((page.records, totals))
+        Ok(ReceiptBook {
+            page: Page::new(records, offset, count),
+            totals,
+        })
     }
 }

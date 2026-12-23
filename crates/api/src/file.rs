@@ -115,6 +115,22 @@ pub enum FileResponse {
     Json(JsonFile),
 }
 
+pub(crate) trait StorageExt {
+    /// The file's content, absent when missing. Fails if the file cannot be opened
+    /// or its storage key is invalid.
+    async fn content(&self, file: &File) -> Result<Option<FsFile>, ErrorResponse>;
+}
+
+impl StorageExt for Storage {
+    async fn content(&self, file: &File) -> Result<Option<FsFile>, ErrorResponse> {
+        match self.read(&file.storage_key.parse()?).await {
+            Ok(content) => Ok(Some(content)),
+            Err(StorageError::NotFound(_)) => Ok(None),
+            Err(error) => Err(error.into()),
+        }
+    }
+}
+
 impl FileLibrary {
     /// The files whose metadata `database` holds, kept and received as `config` says. Fails when the storage
     /// cannot be opened.
@@ -213,7 +229,7 @@ impl FileLibrary {
         let mut transaction = self.database.begin().await?;
         let file = transaction.repository::<File>().lock(id).await?;
 
-        if Self::content(&self.storage, &file).await?.is_none() {
+        if self.storage.content(&file).await?.is_none() {
             return Err(ErrorResponse::not_found());
         }
 
@@ -242,14 +258,6 @@ impl FileLibrary {
         transaction.commit().await?;
 
         Ok(())
-    }
-
-    async fn content(storage: &Storage, file: &File) -> Result<Option<FsFile>, ErrorResponse> {
-        match storage.read(&file.storage_key.parse()?).await {
-            Ok(content) => Ok(Some(content)),
-            Err(StorageError::NotFound(_)) => Ok(None),
-            Err(error) => Err(error.into()),
-        }
     }
 
     /// Checks that a newly selected file has content compatible with its field.
@@ -313,7 +321,7 @@ impl FileLibrary {
 
     /// An inherited or selected reference is valid only while its content is available.
     async fn require_content(&self, file: &File) -> Result<(), ErrorResponse> {
-        if Self::content(&self.storage, file).await?.is_none() {
+        if self.storage.content(file).await?.is_none() {
             return Err(ErrorResponse::unknown_reference());
         }
 
@@ -327,7 +335,7 @@ impl FileLibrary {
         let mut hashes = HashMap::<Vec<u8>, usize>::new();
 
         for mut listing in listings {
-            let content = Self::content(&self.storage, &listing.file).await?;
+            let content = self.storage.content(&listing.file).await?;
             let missing_content = content.is_none();
             let mut duplicate = false;
 
@@ -371,26 +379,25 @@ impl FileLibrary {
     /// The file `id`. Fails with not found when it does not exist.
     pub async fn get(&mut self, id: FileId) -> Result<FileDetail, ErrorResponse> {
         let file = self.database.repository::<File>().fetch_by_id(id).await?;
-        let missing_content = Self::content(&self.storage, &file).await?.is_none();
+        let missing_content = self.storage.content(&file).await?.is_none();
 
         Ok(FileDetail { file, missing_content })
     }
 
     /// Where the library keeps its file contents.
-    pub fn storage(&self) -> &Storage {
-        &self.storage
-    }
-
-    /// The stored content, absent when the file is missing. Fails when storage is unavailable.
-    pub(crate) async fn stored_content(&self, file: &File) -> Result<Option<FsFile>, ErrorResponse> {
-        Self::content(&self.storage, file).await
+    pub fn into_storage(self) -> Storage {
+        self.storage
     }
 
     /// The file `id` with its content. Fails with not found when the file does not exist.
     pub async fn read(&mut self, id: FileId) -> Result<(Record<File>, FsFile), ErrorResponse> {
         let file = self.database.repository::<File>().fetch_by_id(id).await?;
 
-        let content = self.stored_content(&file).await?.ok_or_else(ErrorResponse::not_found)?;
+        let content = self
+            .storage
+            .content(&file)
+            .await?
+            .ok_or_else(ErrorResponse::not_found)?;
 
         Ok((file, content))
     }

@@ -9461,7 +9461,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Excel purchases book */
+			/** @description XLSX purchases book */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -9480,7 +9480,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Invalid filter or language, or Excel row or text limit exceeded */
+			/** @description Invalid filter or language, or XLSX row or text limit exceeded */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -9829,7 +9829,7 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description Excel receipts book */
+			/** @description XLSX receipts book */
 			200: {
 				headers: {
 					[name: string]: unknown;
@@ -9848,7 +9848,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Invalid filter or language, or Excel row or text limit exceeded */
+			/** @description Invalid filter or language, or XLSX row or text limit exceeded */
 			422: {
 				headers: {
 					[name: string]: unknown;

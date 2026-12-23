@@ -7907,7 +7907,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Excel purchases book",
+            "description": "XLSX purchases book",
             "content": {
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
                 "schema": {
@@ -7932,7 +7932,7 @@
             }
           },
           "422": {
-            "description": "Invalid filter or language, or Excel row or text limit exceeded",
+            "description": "Invalid filter or language, or XLSX row or text limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -8488,7 +8488,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Excel receipts book",
+            "description": "XLSX receipts book",
             "content": {
               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
                 "schema": {
@@ -8513,7 +8513,7 @@
             }
           },
           "422": {
-            "description": "Invalid filter or language, or Excel row or text limit exceeded",
+            "description": "Invalid filter or language, or XLSX row or text limit exceeded",
             "content": {
               "application/json": {
                 "schema": {

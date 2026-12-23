@@ -12,7 +12,7 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
-    handle::{AsRepository, AsView},
+    handle::AsRepository,
     models::FileId,
     types::{NonBlank, NonNegative, Percentage, Positive},
     views::BookEntry,
@@ -57,7 +57,7 @@ pub enum VatBox {
 }
 
 /// A payment to a supplier. Gross includes VAT and other taxes.
-#[derive(Debug, FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PaidPurchase {
@@ -132,7 +132,7 @@ impl PaidPurchase {
 }
 
 /// A purchase and its library files, current proof first, followed by earlier versions.
-#[derive(Debug, FromRow)]
+#[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Purchase {
@@ -170,7 +170,7 @@ pub struct PurchaseEntry {
 }
 
 /// Limits on the current values of purchases, across all years by default.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct PurchaseFilter {
@@ -196,6 +196,32 @@ impl PurchaseFilter {
           AND ($5::boolean IS NULL OR (activity IS NULL) = $5)
           AND ($6::date IS NULL OR deduction_month = $6)
           AND ($7::text IS NULL OR category = $7)";
+
+    pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Purchase>, PgArguments> {
+        self.records("*, reference AS invoice_reference", None, 0)
+    }
+
+    pub(crate) async fn summary(&self, connection: &mut impl Connection) -> Result<(usize, PurchaseTotals), Error> {
+        let (count, net, vat, gross, other_taxes, retained_vat) = self
+            .query(
+                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
+                 coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(retained_vat),0)::text",
+                "",
+            )
+            .fetch_one(connection.executor())
+            .await?;
+
+        Ok((
+            usize::from_sql(count)?,
+            PurchaseTotals {
+                net,
+                vat,
+                gross,
+                other_taxes,
+                retained_vat,
+            },
+        ))
+    }
 
     fn records<T: for<'r> FromRow<'r, PgRow>>(
         &self,
@@ -347,66 +373,25 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
 
     /// Reads the selected page and totals together. Fails with [Error::IsolationLevel] inside a
     /// transaction weaker than repeatable read.
-    pub async fn book(self, filter: PurchaseFilter, page: PageQuery) -> Result<PurchaseBook, Error> {
-        let (page, totals) = self.selection(filter, page, "*").await?;
-
-        Ok(PurchaseBook { page, totals })
-    }
-
-    async fn selection<T: for<'r> FromRow<'r, PgRow> + Send + Unpin>(
-        mut self,
-        filter: PurchaseFilter,
-        page: PageQuery,
-        columns: &'static str,
-    ) -> Result<(Page<T>, PurchaseTotals), Error> {
+    pub async fn book(mut self, filter: PurchaseFilter, page: PageQuery) -> Result<PurchaseBook, Error> {
         let (limit, offset) = match page {
             PageQuery::All => (None, 0),
             PageQuery::Page { limit, offset } => (Some(limit.get().to_sql()), offset),
         };
 
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-
-        let (count, net, vat, gross, other_taxes, retained_vat) = filter
-            .query(
-                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
-                 coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(retained_vat),0)::text",
-                "",
-            )
-            .fetch_one(transaction.executor())
-            .await?;
+        let (count, totals) = filter.summary(&mut transaction).await?;
 
         let records = filter
-            .records(columns, limit, offset)
+            .records("*", limit, offset)
             .fetch_all(transaction.executor())
             .await?;
 
         transaction.commit().await?;
 
-        Ok((
-            Page::new(records, offset, usize::from_sql(count)?),
-            PurchaseTotals {
-                net,
-                vat,
-                gross,
-                other_taxes,
-                retained_vat,
-            },
-        ))
-    }
-}
-
-impl<C: Connection> Handle<'_, C, BookEntry<Purchase>, AsView> {
-    /// The complete selection with its invoice and correction references and exact totals.
-    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
-    pub async fn with_totals(
-        mut self,
-        filter: PurchaseFilter,
-    ) -> Result<(Vec<BookEntry<Purchase>>, PurchaseTotals), Error> {
-        let (page, totals) = self
-            .repository::<Purchase>()
-            .selection(filter, PageQuery::All, "*, reference AS invoice_reference")
-            .await?;
-
-        Ok((page.records, totals))
+        Ok(PurchaseBook {
+            page: Page::new(records, offset, count),
+            totals,
+        })
     }
 }

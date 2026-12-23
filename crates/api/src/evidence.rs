@@ -9,6 +9,7 @@ use acebau_database::{
     Connection, Database, IsolationLevel, Record,
     models::{File, FileId, Purchase, PurchaseFilter},
 };
+use acebau_storage::Storage;
 use axum::body::{Body, Bytes};
 use futures_util::{StreamExt, stream::once};
 use serde::Serialize;
@@ -17,7 +18,7 @@ use tokio::{io::duplex, runtime::Handle, task::spawn_blocking};
 use tokio_util::io::{ReaderStream, SyncIoBridge};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-use crate::{export::ExportSlot, file::FileLibrary, response::ErrorResponse};
+use crate::{export::ExportSlot, file::StorageExt, response::ErrorResponse};
 
 #[derive(Serialize)]
 struct Manifest {
@@ -32,13 +33,15 @@ struct Proof {
     file: Option<String>,
 }
 
+/// The purchases in a selection and the details of their current proofs.
 pub struct Evidence {
     purchases: Vec<Record<Purchase>>,
     files: HashMap<FileId, File>,
 }
 
 impl Evidence {
-    async fn for_purchases(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
+    /// Reads purchases and their proofs together. Fails if the selection cannot be read.
+    pub async fn from_database(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
         let purchases = transaction.repository::<Purchase>().find(filter).await?;
 
@@ -56,16 +59,11 @@ impl Evidence {
         Ok(Self { purchases, files })
     }
 
-    pub async fn archive(
-        database: Database,
-        filter: PurchaseFilter,
-        library: FileLibrary,
-        slot: ExportSlot,
-    ) -> Result<Body, ErrorResponse> {
-        let evidence = Self::for_purchases(database, filter).await?;
-
-        if !evidence.files.is_empty() {
-            library.storage().check_access().await?;
+    /// Streams the proofs and a list of missing files. Inaccessible storage prevents
+    /// the download from starting or interrupts it if it has already started.
+    pub async fn stream_archive(self, storage: Storage, slot: ExportSlot) -> Result<Body, ErrorResponse> {
+        if !self.files.is_empty() {
+            storage.check_access().await?;
         }
 
         let (reader, writer) = duplex(64 * 1024);
@@ -73,7 +71,7 @@ impl Evidence {
         let task = spawn_blocking(move || {
             let _slot = slot;
 
-            evidence.write_archive(library, SyncIoBridge::new(writer))
+            self.write_archive(&storage, SyncIoBridge::new(writer))
         });
 
         let completion = once(async move {
@@ -85,7 +83,7 @@ impl Evidence {
         Ok(Body::from_stream(ReaderStream::new(reader).chain(completion)))
     }
 
-    fn write_archive(self, library: FileLibrary, writer: impl Write) -> IoResult<()> {
+    fn write_archive(self, storage: &Storage, writer: impl Write) -> IoResult<()> {
         let runtime = Handle::current();
         let options = SimpleFileOptions::default().compression_method(CompressionMethod::Stored);
         let mut archive = ZipWriter::new_stream(writer);
@@ -101,7 +99,7 @@ impl Evidence {
             if let Some(id) = purchase.evidence_ids.first()
                 && let Some(file) = self.files.get(id)
                 && let Some(content) = runtime
-                    .block_on(library.stored_content(file))
+                    .block_on(storage.content(file))
                     .map_err(|_| Error::other("evidence unavailable"))?
             {
                 let extension = file
@@ -123,7 +121,7 @@ impl Evidence {
 
         if !self.files.is_empty() {
             runtime
-                .block_on(library.storage().check_access())
+                .block_on(storage.check_access())
                 .map_err(|_| Error::other("storage unavailable"))?;
         }
 

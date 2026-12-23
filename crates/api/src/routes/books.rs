@@ -23,15 +23,15 @@ use crate::{
     get, path = "/api/receipts/export", tag = "receipts",
     params(ReceiptFilter, LanguageQuery),
     responses(
-        (status = OK, description = "Excel receipts book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
+        (status = OK, description = "XLSX receipts book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or Excel row or text limit exceeded", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or XLSX row or text limit exceeded", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "Too many exports are in progress or the book cannot be prepared", body = ErrorResponse),
     ),
 )]
 pub async fn export_receipts(
     State(mut database): State<Database>,
-    State(library): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Query(filter): Query<ReceiptFilter>,
     language: Language,
     repr: FileRepr,
@@ -39,8 +39,9 @@ pub async fn export_receipts(
 ) -> Result<Response, ErrorResponse> {
     let (entries, totals) = database.view::<BookEntry<Receipt>>().with_totals(filter).await?;
 
-    Receipt::book(entries, totals, language)
-        .download::<ExportFormat>(library.download(repr), slot)
+    Ledger::new(language)
+        .book(entries, totals)
+        .download::<ExportFormat>(file_library.download(repr), slot)
         .await
 }
 
@@ -49,15 +50,15 @@ pub async fn export_receipts(
     get, path = "/api/purchases/export", tag = "purchases",
     params(PurchaseFilter, LanguageQuery),
     responses(
-        (status = OK, description = "Excel purchases book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
+        (status = OK, description = "XLSX purchases book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or Excel row or text limit exceeded", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or XLSX row or text limit exceeded", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "Too many exports are in progress or the book cannot be prepared", body = ErrorResponse),
     ),
 )]
 pub async fn export_purchases(
     State(mut database): State<Database>,
-    State(library): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Query(filter): Query<PurchaseFilter>,
     language: Language,
     repr: FileRepr,
@@ -65,8 +66,9 @@ pub async fn export_purchases(
 ) -> Result<Response, ErrorResponse> {
     let (entries, totals) = database.view::<BookEntry<Purchase>>().with_totals(filter).await?;
 
-    Purchase::book(entries, totals, language)
-        .download::<ExportFormat>(library.download(repr), slot)
+    Ledger::new(language)
+        .book(entries, totals)
+        .download::<ExportFormat>(file_library.download(repr), slot)
         .await
 }
 
@@ -84,14 +86,15 @@ pub async fn export_purchases(
 )]
 pub async fn export_evidence(
     State(database): State<Database>,
-    State(library): State<FileLibrary>,
+    State(file_library): State<FileLibrary>,
     Query(filter): Query<PurchaseFilter>,
     language: Language,
     repr: FileRepr,
     slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
-    let download = library.download(repr);
-    let archive = Evidence::archive(database, filter, library, slot).await?;
+    let download = file_library.download(repr);
+    let evidence = Evidence::from_database(database, filter).await?;
+    let archive = evidence.stream_archive(file_library.into_storage(), slot).await?;
     let filename = language.text("evidence.zip", "justificatifs.zip");
 
     download.file(filename, "application/zip", archive).await
@@ -112,7 +115,7 @@ mod tests {
 
     use crate::{export::ExportSlot, json::JsonFile, testing::TestApp};
 
-    const EXCEL: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+    const XLSX: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     impl TestApp {
         pub async fn archive(&self, path: &str, media_type: &str) -> ZipArchive<Cursor<Vec<u8>>> {
@@ -132,7 +135,7 @@ mod tests {
         }
 
         pub async fn assert_workbook(&self, path: &str, cells: &[(&str, &str)]) {
-            let mut workbook = self.archive(path, EXCEL).await;
+            let mut workbook = self.archive(path, XLSX).await;
             let mut strings = String::new();
             let mut sheet = String::new();
 
@@ -186,10 +189,10 @@ mod tests {
             assert_eq!(error["code"], "unavailable");
         }
 
-        other.archive("/api/receipts/export", EXCEL).await;
+        other.archive("/api/receipts/export", XLSX).await;
         drop(slot);
         app.archive("/api/purchases/evidence", "application/zip").await;
-        app.archive("/api/purchases/export", EXCEL).await;
+        app.archive("/api/purchases/export", XLSX).await;
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

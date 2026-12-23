@@ -5,7 +5,7 @@ use rust_xlsxwriter::{
 
 use super::{Book, BookError, BookFormat};
 
-pub struct Excel;
+pub struct Xlsx;
 
 impl From<XlsxError> for BookError {
     fn from(error: XlsxError) -> Self {
@@ -16,7 +16,7 @@ impl From<XlsxError> for BookError {
     }
 }
 
-impl BookFormat for Excel {
+impl BookFormat for Xlsx {
     const EXTENSION: &'static str = "xlsx";
     const MEDIA_TYPE: &'static str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
