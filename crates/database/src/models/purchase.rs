@@ -13,7 +13,7 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
     handle::AsRepository,
-    models::FileId,
+    models::{BankMovement, BankMovementFilter, FileId},
     types::{NonBlank, NonNegative, Percentage, Positive},
     views::BookEntry,
 };
@@ -301,7 +301,8 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
     }
 
     /// Preserves the previous values and evidence. Has the same limits as recording a payment.
-    /// Fails with [Error::NotFound] for an unknown purchase.
+    /// Fails with [Error::NotFound] for an unknown purchase or [Error::InvalidValue] when the
+    /// corrected total conflicts with a bank movement.
     pub async fn correct(mut self, id: PurchaseId, correction: &PurchaseCorrection) -> Result<Record<Purchase>, Error> {
         self.append(&correction.purchase, Some((id, &correction.reason))).await
     }
@@ -314,9 +315,25 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         purchase.validate()?;
 
         let (original, reason) = correction.unzip();
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        let isolation = if original.is_some() {
+            IsolationLevel::Serializable
+        } else {
+            IsolationLevel::RepeatableRead
+        };
+
+        let mut transaction = self.begin_with(isolation).await?;
 
         if let Some(id) = original {
+            let filter = BankMovementFilter {
+                purchase_id: Some(id),
+                ..Default::default()
+            };
+
+            for movement in transaction.repository::<BankMovement>().find(filter).await? {
+                movement.check_amount(-purchase.gross.value())?;
+            }
+
             sqlx::query(
                 "UPDATE purchase_entries SET superseded = true,
                 previous_evidence_id = (SELECT evidence_ids[1] FROM purchases WHERE id = $1)
