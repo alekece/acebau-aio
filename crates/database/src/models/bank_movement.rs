@@ -100,7 +100,7 @@ impl Identity for BankMovement {
 }
 
 impl BankMovement {
-    fn check_amount(&self, euros: Decimal) -> Result<(), Error> {
+    pub(super) fn check_amount(&self, euros: Decimal) -> Result<(), Error> {
         if self.currency != "EUR" || self.amount != euros {
             return Err(Error::InvalidValue("the payment must balance the bank movement".into()));
         }
@@ -122,16 +122,6 @@ pub struct BankMovementFilter {
     pub receipt_id: Option<ReceiptId>,
     pub purchase_id: Option<PurchaseId>,
     pub declaration_id: Option<DeclarationId>,
-}
-
-impl BankMovementFilter {
-    pub(super) async fn check_correction(self, connection: &mut impl Connection, euros: Decimal) -> Result<(), Error> {
-        for movement in connection.repository::<BankMovement>().find(self).await? {
-            movement.check_amount(euros)?;
-        }
-
-        Ok(())
-    }
 }
 
 impl<C: Connection> ReadOnlyRepository<BankMovement> for C {

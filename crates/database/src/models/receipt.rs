@@ -13,7 +13,7 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
     handle::AsRepository,
-    models::{BankMovementFilter, Invoice},
+    models::{BankMovement, BankMovementFilter, Invoice},
     types::{NonBlank, NonNegative, Positive},
     views::BookEntry,
 };
@@ -199,12 +199,14 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
             .append(&correction.receipt, Some((id, &correction.reason)))
             .await?;
 
-        BankMovementFilter {
+        let filter = BankMovementFilter {
             receipt_id: Some(id),
             ..Default::default()
+        };
+
+        for movement in transaction.repository::<BankMovement>().find(filter).await? {
+            movement.check_amount(record.gross.value())?;
         }
-        .check_correction(&mut transaction, record.gross.value())
-        .await?;
 
         let invoice_id = sqlx::query_scalar("SELECT invoice_id FROM invoice_payments WHERE receipt_id = $1")
             .bind(id)

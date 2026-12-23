@@ -13,7 +13,7 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
     handle::AsRepository,
-    models::{BankMovementFilter, FileId},
+    models::{BankMovement, BankMovementFilter, FileId},
     types::{NonBlank, NonNegative, Percentage, Positive},
     views::BookEntry,
 };
@@ -310,12 +310,14 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         let mut transaction = self.begin_with(isolation).await?;
 
         if let Some(id) = original {
-            BankMovementFilter {
+            let filter = BankMovementFilter {
                 purchase_id: Some(id),
                 ..Default::default()
+            };
+
+            for movement in transaction.repository::<BankMovement>().find(filter).await? {
+                movement.check_amount(-purchase.gross.value())?;
             }
-            .check_correction(&mut transaction, -purchase.gross.value())
-            .await?;
 
             sqlx::query(
                 "UPDATE purchase_entries SET superseded = true,
