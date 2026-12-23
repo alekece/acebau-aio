@@ -17,7 +17,7 @@ use tokio::{io::duplex, runtime::Handle, task::spawn_blocking};
 use tokio_util::io::{ReaderStream, SyncIoBridge};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-use crate::{export::EvidenceSlot, file::FileLibrary, response::ErrorResponse};
+use crate::{export::ExportSlot, file::FileLibrary, response::ErrorResponse};
 
 #[derive(Serialize)]
 struct Manifest {
@@ -60,7 +60,7 @@ impl Evidence {
         database: Database,
         filter: PurchaseFilter,
         library: FileLibrary,
-        slot: EvidenceSlot,
+        slot: ExportSlot,
     ) -> Result<Body, ErrorResponse> {
         let evidence = Self::for_purchases(database, filter).await?;
 

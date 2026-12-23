@@ -10,7 +10,7 @@ use axum::{extract::State, response::Response};
 use crate::{
     book::{ExportFormat, Ledger},
     evidence::Evidence,
-    export::{BookSlot, EvidenceSlot, ExportOptions},
+    export::{ExportOptions, ExportSlot},
     file::{FileLibrary, FileRepr},
     json::JsonFile,
     query::Query,
@@ -25,7 +25,7 @@ use crate::{
         (status = OK, description = "Excel receipts book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or Excel row or text limit exceeded", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The book cannot be generated", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Too many exports are in progress or the book cannot be prepared", body = ErrorResponse),
     ),
 )]
 pub async fn export_receipts(
@@ -34,7 +34,7 @@ pub async fn export_receipts(
     Query(filter): Query<ReceiptFilter>,
     Query(ExportOptions { language }): Query<ExportOptions>,
     repr: FileRepr,
-    slot: BookSlot,
+    slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
     let (entries, totals) = database.view::<BookEntry<Receipt>>().with_totals(filter).await?;
 
@@ -51,7 +51,7 @@ pub async fn export_receipts(
         (status = OK, description = "Excel purchases book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or Excel row or text limit exceeded", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "The book cannot be generated", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Too many exports are in progress or the book cannot be prepared", body = ErrorResponse),
     ),
 )]
 pub async fn export_purchases(
@@ -60,7 +60,7 @@ pub async fn export_purchases(
     Query(filter): Query<PurchaseFilter>,
     Query(ExportOptions { language }): Query<ExportOptions>,
     repr: FileRepr,
-    slot: BookSlot,
+    slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
     let (entries, totals) = database.view::<BookEntry<Purchase>>().with_totals(filter).await?;
 
@@ -78,7 +78,7 @@ pub async fn export_purchases(
         (status = OK, description = "ZIP of current proofs and manifest.json", content((String = "application/zip"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language", body = ErrorResponse),
-        (status = SERVICE_UNAVAILABLE, description = "Storage, the database or a download slot is unavailable", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Too many exports are in progress or supporting documents cannot be retrieved", body = ErrorResponse),
     ),
 )]
 pub async fn export_evidence(
@@ -87,7 +87,7 @@ pub async fn export_evidence(
     Query(filter): Query<PurchaseFilter>,
     Query(ExportOptions { language }): Query<ExportOptions>,
     repr: FileRepr,
-    slot: EvidenceSlot,
+    slot: ExportSlot,
 ) -> Result<Response, ErrorResponse> {
     let download = library.download(repr);
     let archive = Evidence::archive(database, filter, library, slot).await?;
@@ -102,13 +102,14 @@ mod tests {
 
     use axum::{
         body::Body,
+        extract::FromRequestParts,
         http::{Request, StatusCode, header},
     };
     use serde_json::from_value;
     use sqlx::PgPool;
     use zip::ZipArchive;
 
-    use crate::{json::JsonFile, testing::TestApp};
+    use crate::{export::ExportSlot, json::JsonFile, testing::TestApp};
 
     const EXCEL: &str = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
@@ -167,6 +168,30 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn books_and_evidence_share_capacity_within_one_api(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let other = TestApp::new(pool);
+        let (mut parts, _) = Request::new(()).into_parts();
+        let slot = ExportSlot::from_request_parts(&mut parts, &app.exports).await.unwrap();
+
+        for path in [
+            "/api/purchases/evidence",
+            "/api/receipts/export",
+            "/api/purchases/export",
+        ] {
+            let (status, error) = app.get(path).await;
+
+            assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{path}");
+            assert_eq!(error["code"], "unavailable");
+        }
+
+        other.archive("/api/receipts/export", EXCEL).await;
+        drop(slot);
+        app.archive("/api/purchases/evidence", "application/zip").await;
+        app.archive("/api/purchases/export", EXCEL).await;
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn export_language_selects_names_and_worksheets(pool: PgPool) {
         let app = TestApp::new(pool);
 
@@ -202,7 +227,6 @@ mod tests {
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn json_exports_have_the_download_name_and_respect_the_file_limit(pool: PgPool) {
         let app = TestApp::with_file_limit(pool.clone(), "64 KiB");
-        let limited = TestApp::with_file_limit(pool, "64 B");
 
         for (path, filename, member) in [
             ("/api/receipts/export", "receipts.xlsx", "xl/worksheets/sheet1.xml"),
@@ -238,6 +262,7 @@ mod tests {
             assert_eq!(name.as_str(), filename);
             assert!(archive.by_name(member).is_ok());
 
+            let limited = TestApp::with_file_limit(pool.clone(), "64 B");
             let (status, _, error) = limited.send_json(request()).await;
 
             assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);

@@ -7808,7 +7808,7 @@
             }
           },
           "503": {
-            "description": "Storage, the database or a download slot is unavailable",
+            "description": "Too many exports are in progress or supporting documents cannot be retrieved",
             "content": {
               "application/json": {
                 "schema": {
@@ -7942,7 +7942,7 @@
             }
           },
           "503": {
-            "description": "The book cannot be generated",
+            "description": "Too many exports are in progress or the book cannot be prepared",
             "content": {
               "application/json": {
                 "schema": {
@@ -8523,7 +8523,7 @@
             }
           },
           "503": {
-            "description": "The book cannot be generated",
+            "description": "Too many exports are in progress or the book cannot be prepared",
             "content": {
               "application/json": {
                 "schema": {

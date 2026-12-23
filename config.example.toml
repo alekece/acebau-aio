@@ -9,9 +9,8 @@ database_url = "postgres://acebau:acebau-local-only@127.0.0.1:5432/acebau"
 storage_dir = "storage"
 # The largest file received, in bytes: 256 MiB.
 max_file_size = "268435456"
-# Concurrent book exports and supporting document archives, each at least one.
-max_book_exports = 4
-max_evidence_exports = 4
+# Maximum simultaneous exports across books and supporting documents, at least one.
+max_exports = 4
 # The shared settings change through the API; these only set where they start from, while none has been set.
 # overhead_rate = "0.3"
 # lifetime_warning = "0.8"

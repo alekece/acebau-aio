@@ -20,6 +20,7 @@ use crate::{FilesConfig, api::ApiState, export::ExportSlots, file::FileLibrary, 
 pub struct TestApp {
     router: Router,
     storage_dir: TempDir,
+    pub exports: ExportSlots,
 }
 
 impl TestApp {
@@ -41,13 +42,16 @@ impl TestApp {
         )
         .unwrap();
 
+        let exports = ExportSlots::new(NonZeroU16::MIN);
+
         Self {
             router: Routes::default().into_router(ApiState {
                 database,
                 file_library,
-                exports: ExportSlots::new(NonZeroU16::MIN, NonZeroU16::MIN),
+                exports: exports.clone(),
             }),
             storage_dir,
+            exports,
         }
     }
 

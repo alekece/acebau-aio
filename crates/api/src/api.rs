@@ -51,7 +51,7 @@ impl Api {
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
         let file_library = FileLibrary::open(database.clone(), &config.files)?;
-        let exports = ExportSlots::new(config.max_book_exports, config.max_evidence_exports);
+        let exports = ExportSlots::new(config.max_exports);
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -122,8 +122,7 @@ mod tests {
                 storage_dir: "storage".into(),
                 max_file_size: NonNegative::new("1 B".parse().unwrap()).unwrap(),
             },
-            max_book_exports: NonZeroU16::MIN,
-            max_evidence_exports: NonZeroU16::MIN,
+            max_exports: NonZeroU16::MIN,
             overhead_rate: None,
             lifetime_warning: None,
         };

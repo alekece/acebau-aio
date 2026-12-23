@@ -30,19 +30,12 @@ pub struct ExportOptions {
     pub language: ExportLanguage,
 }
 
+/// The capacity shared by all exports from one API.
 #[derive(Clone)]
-pub struct ExportSlots {
-    books: Arc<Semaphore>,
-    evidence: Arc<Semaphore>,
-}
+pub struct ExportSlots(Arc<Semaphore>);
 
-/// A book export waits until there is room to prepare it.
-pub struct BookSlot {
-    _permit: OwnedSemaphorePermit,
-}
-
-/// A request for supporting documents fails if all downloads are busy.
-pub struct EvidenceSlot {
+/// A reservation for one export. Requests fail when all places are taken.
+pub struct ExportSlot {
     _permit: OwnedSemaphorePermit,
 }
 
@@ -56,42 +49,20 @@ impl ExportLanguage {
 }
 
 impl ExportSlots {
-    pub fn new(books: NonZeroU16, evidence: NonZeroU16) -> Self {
-        Self {
-            books: Arc::new(Semaphore::new(books.get().into())),
-            evidence: Arc::new(Semaphore::new(evidence.get().into())),
-        }
+    pub fn new(limit: NonZeroU16) -> Self {
+        Self(Arc::new(Semaphore::new(limit.get().into())))
     }
 }
 
-impl<S: Sync> FromRequestParts<S> for BookSlot
+impl<S: Sync> FromRequestParts<S> for ExportSlot
 where
     ExportSlots: FromRef<S>,
 {
     type Rejection = ErrorResponse;
 
     async fn from_request_parts(_: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let permit = ExportSlots::from_ref(state)
-            .books
-            .acquire_owned()
-            .await
-            .map_err(|_| ErrorResponse::unavailable())?;
-
-        Ok(Self { _permit: permit })
-    }
-}
-
-impl<S: Sync> FromRequestParts<S> for EvidenceSlot
-where
-    ExportSlots: FromRef<S>,
-{
-    type Rejection = ErrorResponse;
-
-    async fn from_request_parts(_: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let permit = ExportSlots::from_ref(state)
-            .evidence
-            .try_acquire_owned()
-            .map_err(|_| ErrorResponse::unavailable())?;
+        let ExportSlots(slots) = ExportSlots::from_ref(state);
+        let permit = slots.try_acquire_owned().map_err(|_| ErrorResponse::unavailable())?;
 
         Ok(Self { _permit: permit })
     }
@@ -99,41 +70,23 @@ where
 
 #[cfg(test)]
 mod tests {
-    use axum::{
-        http::{Request, StatusCode},
-        response::IntoResponse,
-    };
-    use futures_util::FutureExt;
+    use axum::http::Request;
 
     use super::*;
 
     #[tokio::test]
-    async fn limits_are_independent_by_api_and_export_kind() {
-        let slots = ExportSlots::new(NonZeroU16::MIN, NonZeroU16::new(2).unwrap());
-        let other = ExportSlots::new(NonZeroU16::MIN, NonZeroU16::MIN);
+    async fn each_finished_export_releases_one_place() {
+        let slots = ExportSlots::new(NonZeroU16::new(2).unwrap());
         let (mut parts, _) = Request::new(()).into_parts();
-        let book = BookSlot::from_request_parts(&mut parts, &slots).await.unwrap();
-        let first = EvidenceSlot::from_request_parts(&mut parts, &slots).await.unwrap();
-        let _second = EvidenceSlot::from_request_parts(&mut parts, &slots).await.unwrap();
+        let first = ExportSlot::from_request_parts(&mut parts, &slots).await.unwrap();
+        let _second = ExportSlot::from_request_parts(&mut parts, &slots).await.unwrap();
 
-        assert!(
-            BookSlot::from_request_parts(&mut parts, &slots.clone())
-                .now_or_never()
-                .is_none()
-        );
+        assert!(ExportSlot::from_request_parts(&mut parts, &slots).await.is_err());
 
-        let Err(error) = EvidenceSlot::from_request_parts(&mut parts, &slots.clone()).await else {
-            panic!("a third archive must be rejected");
-        };
-
-        assert_eq!(error.into_response().status(), StatusCode::SERVICE_UNAVAILABLE);
-        assert!(BookSlot::from_request_parts(&mut parts, &other).await.is_ok());
-        assert!(EvidenceSlot::from_request_parts(&mut parts, &other).await.is_ok());
-
-        drop(book);
         drop(first);
 
-        assert!(BookSlot::from_request_parts(&mut parts, &slots).await.is_ok());
-        assert!(EvidenceSlot::from_request_parts(&mut parts, &slots).await.is_ok());
+        let _next = ExportSlot::from_request_parts(&mut parts, &slots).await.unwrap();
+
+        assert!(ExportSlot::from_request_parts(&mut parts, &slots).await.is_err());
     }
 }

@@ -19,7 +19,7 @@ use tokio::task::spawn_blocking;
 
 use self::BookError::{FormatLimit, Generation};
 use crate::{
-    export::{BookSlot, ExportLanguage},
+    export::{ExportLanguage, ExportSlot},
     file::Download,
     response::ErrorResponse,
 };
@@ -106,7 +106,11 @@ where
 }
 
 impl<Rows: ExactSizeIterator<Item = Vec<String>> + Send + 'static> Book<Rows> {
-    pub async fn download<F: BookFormat>(self, download: Download, slot: BookSlot) -> Result<Response, ErrorResponse> {
+    pub async fn download<F: BookFormat>(
+        self,
+        download: Download,
+        slot: ExportSlot,
+    ) -> Result<Response, ErrorResponse> {
         let filename = format!("{}.{}", self.filename, F::EXTENSION);
 
         let bytes = spawn_blocking(move || {

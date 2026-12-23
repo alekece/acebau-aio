@@ -9421,7 +9421,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Storage, the database or a download slot is unavailable */
+			/** @description Too many exports are in progress or supporting documents cannot be retrieved */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -9483,7 +9483,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The book cannot be generated */
+			/** @description Too many exports are in progress or the book cannot be prepared */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -9848,7 +9848,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The book cannot be generated */
+			/** @description Too many exports are in progress or the book cannot be prepared */
 			503: {
 				headers: {
 					[name: string]: unknown;
