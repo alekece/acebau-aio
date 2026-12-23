@@ -189,6 +189,13 @@ impl FileLibrary {
         self.max_file_size
     }
 
+    /// Applies a stricter size limit for files received through this library.
+    pub(crate) fn limited_to(mut self, max_file_size: DataSize) -> Self {
+        self.max_file_size = self.max_file_size.min(max_file_size);
+
+        self
+    }
+
     /// The largest whole number of bytes accepted for one file.
     pub fn file_limit(&self) -> usize {
         self.max_file_size

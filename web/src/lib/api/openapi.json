@@ -2392,6 +2392,67 @@
         }
       }
     },
+    "/api/invoices/preview": {
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Previews an Indy invoice PDF without saving the file or recording an invoice or payment.",
+        "operationId": "preview_invoice",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JsonFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Printed invoice details for review, or manual entry for an unreadable or unsupported document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoicePreview"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the preview size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid file name, JSON or base64 content",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The preview could not be completed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invoices/{invoice_id}": {
       "get": {
         "tags": [
@@ -11993,6 +12054,48 @@
         ],
         "description": "A new collection with a stable key for retries, or a whole receipt already in the book."
       },
+      "InvoicePreview": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "invoice",
+              "totals_agree",
+              "status"
+            ],
+            "properties": {
+              "invoice": {
+                "$ref": "#/components/schemas/PrintedInvoice"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "parsed"
+                ]
+              },
+              "totals_agree": {
+                "type": "boolean",
+                "description": "Whether the printed amounts add up."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status"
+            ],
+            "properties": {
+              "status": {
+                "type": "string",
+                "enum": [
+                  "manual_entry"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Printed invoice details or a prompt to enter an unreadable or unsupported invoice by hand."
+      },
       "InvoiceRecord": {
         "allOf": [
           {
@@ -12048,6 +12151,13 @@
               }
             }
           }
+        ]
+      },
+      "InvoiceSource": {
+        "type": "string",
+        "description": "The application that issued the invoice.",
+        "enum": [
+          "Indy"
         ]
       },
       "IssuedInvoice": {
@@ -14068,6 +14178,106 @@
             }
           }
         ]
+      },
+      "PrintedInvoice": {
+        "type": "object",
+        "description": "Printed values for review, in euros. Missing details need manual entry.\nNeither an issue date nor a due date indicates a collection.",
+        "required": [
+          "source",
+          "lines",
+          "subtotal",
+          "net",
+          "vat",
+          "total"
+        ],
+        "properties": {
+          "customer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "discount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed adjustment excluding VAT, when printed."
+          },
+          "due": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "issued": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PrintedInvoiceLine"
+            }
+          },
+          "net": {
+            "type": "string",
+            "description": "After the discount, excluding VAT."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/InvoiceSource"
+          },
+          "subtotal": {
+            "type": "string",
+            "description": "Sum before the invoice-level discount, excluding VAT."
+          },
+          "total": {
+            "type": "string",
+            "description": "Total including VAT."
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
+      },
+      "PrintedInvoiceLine": {
+        "type": "object",
+        "description": "One printed line before any invoice-level discount, excluding VAT.",
+        "required": [
+          "description",
+          "quantity",
+          "unit_price",
+          "vat_rate",
+          "total"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          },
+          "unit_price": {
+            "type": "string"
+          },
+          "vat_rate": {
+            "type": "string",
+            "description": "Share of the taxable amount, e.g. 0.2 for 20 %."
+          }
+        }
       },
       "PrintedPieceId": {
         "type": "integer",

@@ -4,7 +4,17 @@ use acebau_database::{
     Connection, Database, Record,
     models::{CreditNote, DocumentPurpose, File, FinancialDocument, Invoice, InvoiceId, InvoicePayment, IssuedInvoice},
 };
-use axum::{extract::State, http::StatusCode};
+use acebau_financial::{
+    invoice::Invoice as PrintedInvoice,
+    pdf::{Pdf, PdfOptions},
+};
+use axum::{
+    extract::{FromRef, FromRequest, Request, State},
+    http::StatusCode,
+};
+use serde::Serialize;
+use tokio::task::spawn_blocking;
+use utoipa::ToSchema;
 
 use crate::{
     file::{FileLibrary, FileUpload},
@@ -16,6 +26,59 @@ use crate::{
 
 type InvoiceRecord = Record<Invoice>;
 type FileRecord = Record<File>;
+
+/// An invoice upload within the size limits for uploads and previews.
+pub(super) struct InvoicePdf(Vec<u8>);
+
+/// Printed invoice details or a prompt to enter an unreadable or unsupported invoice by hand.
+#[derive(Serialize, ToSchema)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum InvoicePreview {
+    Parsed {
+        invoice: PrintedInvoice,
+        /// Whether the printed amounts add up.
+        totals_agree: bool,
+    },
+    ManualEntry,
+}
+
+impl InvoicePdf {
+    async fn preview(self) -> Result<InvoicePreview, ErrorResponse> {
+        spawn_blocking(
+            move || match Pdf::load(&self.0).ok().as_ref().and_then(PrintedInvoice::from_pdf) {
+                Some(invoice) => InvoicePreview::Parsed {
+                    totals_agree: invoice.totals_agree(),
+                    invoice,
+                },
+                None => InvoicePreview::ManualEntry,
+            },
+        )
+        .await
+        .map_err(|_| ErrorResponse::unavailable())
+    }
+}
+
+impl<S: Send + Sync> FromRequest<S> for InvoicePdf
+where
+    FileLibrary: FromRef<S>,
+{
+    type Rejection = ErrorResponse;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
+        let limit = FileLibrary::from_ref(state)
+            .limited_to(PdfOptions::default().max_file_size)
+            .file_limit();
+
+        let body: JsonFile = JsonFile::read(request, limit).await?;
+        let (_, bytes) = body.into_bytes()?;
+
+        if bytes.len() > limit {
+            return Err(ErrorResponse::file_too_large());
+        }
+
+        Ok(Self(bytes))
+    }
+}
 
 /// Lists invoices in due date order.
 #[utoipa::path(
@@ -47,6 +110,21 @@ pub async fn register_invoice(
         StatusCode::CREATED,
         Json(database.repository::<Invoice>().register(&body).await?),
     ))
+}
+
+/// Previews an Indy invoice PDF without saving the file or recording an invoice or payment.
+#[utoipa::path(
+    post, path = "/api/invoices/preview", tag = "invoices",
+    request_body = JsonFile,
+    responses(
+        (status = OK, description = "Printed invoice details for review, or manual entry for an unreadable or unsupported document", body = InvoicePreview),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid file name, JSON or base64 content", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The upload exceeds the preview size limit", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The preview could not be completed", body = ErrorResponse),
+    ),
+)]
+pub(super) async fn preview_invoice(file: InvoicePdf) -> Result<Json<InvoicePreview>, ErrorResponse> {
+    Ok(Json(file.preview().await?))
 }
 
 /// Reads an invoice and its current balance.
@@ -141,6 +219,9 @@ pub async fn upload_original(
 
 #[cfg(test)]
 mod tests {
+    use std::fmt::Write as _;
+
+    use acebau_database::types::FileName;
     use axum::{
         body::Body,
         http::{Request, StatusCode},
@@ -148,7 +229,79 @@ mod tests {
     use serde_json::{Value, json};
     use sqlx::PgPool;
 
-    use crate::testing::TestApp;
+    use crate::{json::JsonFile, testing::TestApp};
+
+    const PREVIEW: &str = "/api/invoices/preview";
+    const INDY_ROWS: &str = r"140 Atelier Mauve|505 Boutique Étoile
+60 Facture F-203105-42
+60 Émise le 07/05/2031
+60 Libellé|320 Quantité|420 Prix unitaire HT|560 TVA|675 Total HT
+60 Vase|390 3|460 12,3456 €|555 20,00 %|675 37,04 €
+60 Échéance de paiement|450 Total HT|675 37,04 €
+60 31/05/2031|450 Remise globale|675 -2,04 €
+450 Total HT final|675 35,00 €
+450 TVA|675 7,00 €
+450 Total TTC|675 42,00 €";
+
+    fn pdf(content: &str) -> String {
+        let contents = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] \
+             /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
+            &contents,
+            "<< /Creator (indy.fr) >>",
+        ];
+        let mut pdf = String::from("%PDF-1.7\n");
+        let mut xref = String::from("xref\n0 7\n0000000000 65535 f \n");
+
+        for (index, object) in objects.into_iter().enumerate() {
+            writeln!(xref, "{:010} 00000 n ", pdf.len()).unwrap();
+            writeln!(pdf, "{} 0 obj\n{object}\nendobj", index + 1).unwrap();
+        }
+
+        let offset = pdf.len();
+
+        write!(
+            pdf,
+            "{xref}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n{offset}\n%%EOF\n"
+        )
+        .unwrap();
+
+        pdf
+    }
+
+    fn indy_pdf(rows: &str) -> String {
+        let mut content = String::new();
+
+        for (index, row) in rows.lines().enumerate() {
+            let y = 40 + index * 30;
+
+            for cell in row.split('|') {
+                let (x, label) = cell.split_once(' ').unwrap();
+
+                write!(content, "BT /F1 9 Tf 1 0 0 -1 {x} {y} Tm <").unwrap();
+
+                for glyph in label.chars() {
+                    let code = if glyph == '€' { 0x80 } else { glyph as u8 };
+
+                    write!(content, "{code:02X}").unwrap();
+                }
+
+                content.push_str("> Tj ET\n");
+            }
+        }
+
+        pdf(&content)
+    }
+
+    async fn preview(app: &TestApp, bytes: &[u8]) -> (StatusCode, Value) {
+        let file = JsonFile::empty(FileName::new("invoice.pdf").unwrap()).with_bytes(bytes);
+
+        app.json("POST", PREVIEW, &json!(file)).await
+    }
 
     fn invoice() -> Value {
         json!({"source":"Orbit","customer":"Lodge","activity":"Design","reference":"F1",
@@ -371,5 +524,68 @@ mod tests {
 
             assert_eq!(app.send(request).await.2, bytes);
         }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invoice_preview_keeps_printed_details_without_saving_anything(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "4 KiB");
+        let storage_entries = app.storage_dir().read_dir().unwrap().count();
+        let (status, body) = preview(&app, indy_pdf(INDY_ROWS).as_bytes()).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({"status":"parsed", "totals_agree":true, "invoice":{
+                "source":"Indy", "reference":"F-203105-42", "customer":"Boutique Étoile",
+                "issued":"2031-05-07", "due":"2031-05-31",
+                "lines":[{"description":"Vase","quantity":"3","unit_price":"12.3456","vat_rate":"0.20","total":"37.04"}],
+                "subtotal":"37.04","discount":"-2.04","net":"35.00","vat":"7.00","total":"42.00"
+            }})
+        );
+
+        let rows = INDY_ROWS
+            .replace("|505 Boutique Étoile", "")
+            .replace("60 Facture F-203105-42\n", "")
+            .replace("07/05/2031", "31/02/2031")
+            .replace("31/05/2031", "30 jours")
+            .replace("42,00 €", "41,99 €");
+
+        let (status, body) = preview(&app, indy_pdf(&rows).as_bytes()).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(body["status"], "parsed");
+        assert_eq!(body["totals_agree"], false);
+        assert_eq!(body["invoice"]["total"], "41.99");
+
+        for field in ["customer", "reference", "issued", "due"] {
+            assert_eq!(body["invoice"].get(field), Some(&Value::Null), "{field}");
+        }
+
+        let scan = pdf("q 100 0 0 100 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /G ID A EI Q");
+        let unknown = indy_pdf(&INDY_ROWS.replace("Libellé", "Produit"));
+
+        for document in [scan.as_bytes(), unknown.as_bytes(), b"%PDF-1.7 invalid"] {
+            assert_eq!(
+                preview(&app, document).await,
+                (StatusCode::OK, json!({"status":"manual_entry"}))
+            );
+        }
+
+        assert_eq!(app.get("/api/invoices").await, (StatusCode::OK, json!([])));
+        assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 0);
+        assert_eq!(app.get("/api/files").await, (StatusCode::OK, json!([])));
+        assert_eq!(app.storage_dir().read_dir().unwrap().count(), storage_entries);
+    }
+
+    #[tokio::test]
+    async fn invoice_preview_rejects_malformed_and_oversize_uploads() {
+        let app = TestApp::without_database();
+
+        let (status, body) = app
+            .json("POST", PREVIEW, &json!({"name":"invoice.pdf","content":"?"}))
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(preview(&app, &[0; 1025]).await.0, StatusCode::PAYLOAD_TOO_LARGE);
     }
 }
