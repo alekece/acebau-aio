@@ -145,16 +145,16 @@ impl Header<'_> {
     }
 
     fn customer(&self) -> Option<String> {
-        let mut rows = self
-            .0
-            .windows(2)
-            .filter(|pair| matches!(pair[0], [_, Cell(_, label)] if label == "Adresse de facturation :"));
+        let mut rows = self.0.windows(2).filter_map(|pair| match pair[0] {
+            [_, Cell(column, label)] if label == "Adresse de facturation :" => Some((*column, pair[1])),
+            _ => None,
+        });
 
-        let [_, Cell(_, name)] = rows.next()?[1] else {
-            return None;
-        };
+        let (column, row) = rows.next()?;
+        let mut names = row.iter().filter(|cell| cell.0 >= column);
+        let Cell(_, name) = names.next()?;
 
-        (rows.next().is_none() && !name.starts_with(char::is_numeric)).then(|| name.clone())
+        (rows.next().is_none() && names.next().is_none() && !name.starts_with(char::is_numeric)).then(|| name.clone())
     }
 
     fn date(&self, label: &str) -> Option<Date> {

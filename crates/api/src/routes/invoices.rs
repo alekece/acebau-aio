@@ -777,6 +777,17 @@ mod tests {
             assert_eq!(body["invoice"].get(field), Some(&Value::Null), "{field}");
         }
 
+        for (names, customer) in [
+            ("40 Atelier|90 Mauve", Value::Null),
+            ("40 Atelier|90 Mauve|460 Boutique Azur", json!("Boutique Azur")),
+            ("40 Atelier Mauve|400 Boutique|460 Azur", Value::Null),
+        ] {
+            let changed = rows.replace("40 Atelier Mauve|400 Boutique Azur", names);
+            let (_, body) = preview(&app, document(&changed).as_bytes()).await;
+
+            assert_eq!(body["invoice"].get("customer"), Some(&customer), "{names}");
+        }
+
         for unsupported in [
             rows.replace("FR2032", "XX2032"),
             rows.replace("Facture émise au nom et pour le compte de :", "Facture fournisseur"),
