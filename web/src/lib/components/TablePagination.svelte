@@ -7,6 +7,7 @@
 
 	const names = {
 		receipts: [m.receipts_one, m.receipts_other],
+		declarations: [m.declarations_one, m.declarations_other],
 		products: [m.list_products_one, m.list_products_other],
 		variants: [m.list_variants_one, m.list_variants_other],
 		recipe: [m.list_recipe_one, m.list_recipe_other],

@@ -21,10 +21,12 @@ Reviewers read this file from the base branch, never from the pull request under
 - Code the PR adds that breaks a convention of the area it touches, [Rust](crates/AGENTS.md#conventions) or
   [web](web/AGENTS.md#conventions), reported once per convention with every place.
 
-Other style and naming are Nit at most.
+Other style and naming are Nit at most. For a defect, explain the effect on callers or behavior. For a
+convention violation, cite the rule and any observed effect.
 
 ## Always check
 
+- Apply the [shared design check](AGENTS.md#principles) to the change.
 - A behavior change comes with a test that fails without it, and a bug fix addresses the root cause with a
   regression test. Docs, configuration and purely visual changes are exempt.
 - For a feature or a fix, the Verification section names the revision it tested, which is the latest one or is
