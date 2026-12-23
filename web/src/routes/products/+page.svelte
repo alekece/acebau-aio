@@ -77,7 +77,15 @@
 			name: product.name ?? ''
 		});
 
-	const optional = $derived({ collection: m.product_collection(), category: m.product_category() });
+	const filters = $derived({ collection: m.product_collection(), category: m.product_category() });
+	const optional = $derived({
+		version: m.piece_version(),
+		...filters,
+		variants: m.product_variants(),
+		price: m.product_price(),
+		direct: m.variant_margin_direct(),
+		reseller: m.variant_margin_reseller()
+	});
 	const view = new TableView(() => products.items, {
 		name: (product) => nameOf(product),
 		version: (product) => product.current_version?.number ?? 0,
@@ -92,6 +100,15 @@
 		'products',
 		untrack(() => Object.keys(optional))
 	);
+
+	// The variant name spans the descriptive columns, before the aligned figures.
+	const variantNameColumns = $derived(
+		1 +
+			['version', 'collection', 'category', 'variants'].filter((key) => !view.hidden.has(key))
+				.length
+	);
+	// The expansion, name and action columns are always present.
+	const visibleColumns = $derived(3 + Object.keys(optional).length - view.hidden.size);
 
 	// Products whose variants show under them.
 	const expanded = new SvelteSet<number>();
@@ -229,7 +246,7 @@
 <div class="flex flex-col gap-4 p-4 md:p-6">
 	<div class="flex flex-wrap items-center gap-2">
 		<SearchInput bind:value={view.search} bind:this={searchInput} />
-		<ListControls {view} columns={optional} filters={optional} />
+		<ListControls {view} columns={optional} {filters} />
 		<Button class="ml-auto" onclick={() => startDialog(blank(), false)}>
 			<PlusIcon />{m.product_add()}
 		</Button>
@@ -296,11 +313,13 @@
 									/>{/if}
 							</span>
 						</Table.Cell>
-						<Table.Cell>
-							{#if product.current_version}
-								<Badge variant="secondary">v{product.current_version.number}</Badge>
-							{/if}
-						</Table.Cell>
+						{#if !view.hidden.has('version')}
+							<Table.Cell>
+								{#if product.current_version}
+									<Badge variant="secondary">v{product.current_version.number}</Badge>
+								{/if}
+							</Table.Cell>
+						{/if}
 						{#if !view.hidden.has('collection')}
 							<Table.Cell>
 								{collectionOf(product)}
@@ -309,17 +328,21 @@
 						{#if !view.hidden.has('category')}
 							<Table.Cell>{categoryOf(product)}</Table.Cell>
 						{/if}
-						<Table.Cell class="text-right tabular-nums">
-							{product.figures?.active_variants ?? 0}
-						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums">
-							<FigureValue
-								value={product.figures?.price}
-								lowestOnly
-								unpriced={product.figures?.unpriced_variants}
-							/>
-						</Table.Cell>
-						<MarginCells figures={product.figures} list />
+						{#if !view.hidden.has('variants')}
+							<Table.Cell class="text-right tabular-nums">
+								{product.figures?.active_variants ?? 0}
+							</Table.Cell>
+						{/if}
+						{#if !view.hidden.has('price')}
+							<Table.Cell class="text-right tabular-nums">
+								<FigureValue
+									value={product.figures?.price}
+									lowestOnly
+									unpriced={product.figures?.unpriced_variants}
+								/>
+							</Table.Cell>
+						{/if}
+						<MarginCells figures={product.figures} list hidden={view.hidden} />
 						<Table.Cell class="row-actions">
 							<RowMenu
 								onduplicate={() => startDuplicating(product)}
@@ -338,7 +361,7 @@
 								onclick={(event: MouseEvent) => isRowClick(event) && goto(page)}
 							>
 								<Table.Cell></Table.Cell>
-								<Table.Cell colspan={5 - view.hidden.size}>
+								<Table.Cell colspan={variantNameColumns}>
 									<span class="flex flex-wrap items-center gap-3 wrap-anywhere whitespace-normal">
 										<Thumbnail src={photoOf(variant)} alt={variant.sku} class="size-7" />
 										<span class="font-mono text-xs">
@@ -349,17 +372,19 @@
 										</span>
 									</span>
 								</Table.Cell>
-								<Table.Cell class="text-right tabular-nums">
-									<FigureValue value={figures?.price} />
-								</Table.Cell>
-								<MarginCells {figures} list />
+								{#if !view.hidden.has('price')}
+									<Table.Cell class="text-right tabular-nums">
+										<FigureValue value={figures?.price} />
+									</Table.Cell>
+								{/if}
+								<MarginCells {figures} list hidden={view.hidden} />
 								<Table.Cell></Table.Cell>
 							</Table.Row>
 						{/each}
 					{/if}
 				{:else}
 					<EmptyRow
-						columns={10 - view.hidden.size}
+						columns={visibleColumns}
 						filtered={Boolean(Object.keys(view.filters).length)}
 						icon={PackageIcon}
 						label={m.product_none()}

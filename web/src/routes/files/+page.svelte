@@ -88,6 +88,7 @@
 	);
 
 	const optional = $derived({
+		preview: m.file_library_preview(),
 		kind: m.product_file_kind(),
 		added: m.file_library_added(),
 		size: m.file_library_size(),
