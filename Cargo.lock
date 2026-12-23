@@ -7,6 +7,7 @@ name = "acebau-api"
 version = "0.1.0"
 dependencies = [
  "acebau-database",
+ "acebau-statement",
  "acebau-storage",
  "acebau-unit",
  "axum",
@@ -45,6 +46,7 @@ dependencies = [
 name = "acebau-database"
 version = "0.1.0"
 dependencies = [
+ "acebau-statement",
  "acebau-unit",
  "deranged",
  "derive-where",
@@ -91,8 +93,10 @@ dependencies = [
  "acebau-unit",
  "derive_more",
  "lopdf",
+ "serde",
  "thiserror",
  "time",
+ "utoipa",
 ]
 
 [[package]]

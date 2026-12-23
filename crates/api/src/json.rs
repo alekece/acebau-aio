@@ -8,7 +8,7 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use http_body_util::LengthLimitError;
-use serde::Serialize;
+use serde::{Serialize, de::DeserializeOwned};
 
 use crate::{file::FileLibrary, response::ErrorResponse};
 
@@ -65,8 +65,13 @@ where
     type Rejection = ErrorResponse;
 
     async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
-        let max_bytes = FileLibrary::from_ref(state).file_limit();
+        Self::read(request, FileLibrary::from_ref(state).file_limit()).await
+    }
+}
 
+impl JsonFile {
+    /// Reads a JSON payload containing one named upload, within its encoded size limit.
+    pub async fn read<T: DeserializeOwned>(request: Request, max_bytes: usize) -> Result<T, ErrorResponse> {
         // Allow space for the name and JSON framing in addition to the encoded bytes.
         let limit = base64::encoded_len(max_bytes, true)
             .unwrap_or(usize::MAX)

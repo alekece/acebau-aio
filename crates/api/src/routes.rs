@@ -1,5 +1,6 @@
 //! Every route of the API, one module per resource.
 
+mod bank;
 mod books;
 pub mod declarations;
 pub mod environments;
@@ -227,6 +228,8 @@ impl Default for Routes {
                 .routes(routes!(files::download_file))
                 .merge(
                     OpenApiRouter::new()
+                        .routes(routes!(bank::preview_statement))
+                        .routes(routes!(bank::confirm_statement))
                         .routes(routes!(files::upload_file))
                         .routes(routes!(declarations::upload_proof))
                         .routes(routes!(invoices::upload_original))
