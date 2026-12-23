@@ -467,6 +467,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/invoices/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Previews an Indy invoice PDF without saving the file or recording an invoice or payment. */
+		post: operations['preview_invoice'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/invoices/{invoice_id}': {
 		parameters: {
 			query?: never;
@@ -2313,6 +2330,19 @@ export interface components {
 						receipt_id: components['schemas']['ReceiptId'];
 					};
 			  };
+		/** @description Printed invoice details or a prompt to enter an unreadable or unsupported invoice by hand. */
+		InvoicePreview:
+			| {
+					invoice: components['schemas']['PrintedInvoice'];
+					/** @enum {string} */
+					status: 'parsed';
+					/** @description Whether the printed amounts add up. */
+					totals_agree: boolean;
+			  }
+			| {
+					/** @enum {string} */
+					status: 'manual_entry';
+			  };
 		InvoiceRecord: {
 			credit_notes: components['schemas']['CreditNote'][];
 			issued: components['schemas']['IssuedInvoice'];
@@ -2324,6 +2354,11 @@ export interface components {
 		} & {
 			id: components['schemas']['InvoiceId'];
 		};
+		/**
+		 * @description The application that issued the invoice.
+		 * @enum {string}
+		 */
+		InvoiceSource: 'Indy';
 		/** @description An external invoice. Its lines must add up to its totals. */
 		IssuedInvoice: {
 			activity: components['schemas']['NonBlank'];
@@ -3019,6 +3054,38 @@ export interface components {
 			quality: components['schemas']['Rating'];
 		} & {
 			id: components['schemas']['PrintProfileId'];
+		};
+		/**
+		 * @description Printed values for review, in euros. Missing details need manual entry.
+		 *     Neither an issue date nor a due date indicates a collection.
+		 */
+		PrintedInvoice: {
+			customer?: string | null;
+			/** @description Signed adjustment excluding VAT, when printed. */
+			discount?: string | null;
+			/** Format: date */
+			due?: string | null;
+			/** Format: date */
+			issued?: string | null;
+			lines: components['schemas']['PrintedInvoiceLine'][];
+			/** @description After the discount, excluding VAT. */
+			net: string;
+			reference?: string | null;
+			source: components['schemas']['InvoiceSource'];
+			/** @description Sum before the invoice-level discount, excluding VAT. */
+			subtotal: string;
+			/** @description Total including VAT. */
+			total: string;
+			vat: string;
+		};
+		/** @description One printed line before any invoice-level discount, excluding VAT. */
+		PrintedInvoiceLine: {
+			description: string;
+			quantity: string;
+			total: string;
+			unit_price: string;
+			/** @description Share of the taxable amount, e.g. 0.2 for 20 %. */
+			vat_rate: string;
 		};
 		/**
 		 * Format: int64
@@ -5673,6 +5740,57 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['JsonFile'];
+			};
+		};
+		responses: {
+			/** @description Printed invoice details for review, or manual entry for an unreadable or unsupported document */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoicePreview'];
+				};
+			};
+			/** @description The upload exceeds the preview size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid file name, JSON or base64 content */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The preview could not be completed */
 			503: {
 				headers: {
 					[name: string]: unknown;
