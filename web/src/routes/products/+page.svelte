@@ -88,6 +88,10 @@
 		direct: (product) => priceKey(product.figures?.direct_margin?.lowest?.rate),
 		reseller: (product) => priceKey(product.figures?.reseller_margin?.lowest?.rate)
 	});
+	view.rememberHiddenColumns(
+		'products',
+		untrack(() => Object.keys(optional))
+	);
 
 	// Products whose variants show under them.
 	const expanded = new SvelteSet<number>();

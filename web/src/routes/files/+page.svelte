@@ -87,6 +87,12 @@
 		)
 	);
 
+	const optional = $derived({
+		kind: m.product_file_kind(),
+		added: m.file_library_added(),
+		size: m.file_library_size(),
+		uses: m.file_library_usage()
+	});
 	const view = new TableView(
 		() => visible,
 		{
@@ -97,6 +103,10 @@
 			uses: (file) => file.uses
 		},
 		'list'
+	);
+	view.rememberHiddenColumns(
+		'files',
+		untrack(() => Object.keys(optional))
 	);
 
 	function reset() {
@@ -183,12 +193,7 @@
 		/>
 		<ListControls
 			{view}
-			columns={{
-				kind: m.product_file_kind(),
-				added: m.file_library_added(),
-				size: m.file_library_size(),
-				uses: m.file_library_usage()
-			}}
+			columns={optional}
 			active={[type, usage, showProtected].filter(Boolean).length}
 			onreset={reset}
 		>

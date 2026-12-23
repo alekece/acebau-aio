@@ -37,6 +37,7 @@
 		authority: headings.authority(),
 		status: headings.status()
 	});
+	const optionalColumns = columns.filter((column) => column !== 'period');
 	const view = new TableView<Declaration>(() => records ?? [], {
 		period: { key: (r) => r.period, text: (r) => [shown(r, 'period'), r.period.slice(0, 7)] },
 		month: (r) => periodLabel(r.period, true),
@@ -50,6 +51,7 @@
 			text: (r) => shown(r, 'amount')
 		}
 	});
+	view.rememberHiddenColumns('declarations', optionalColumns);
 
 	onMount(() => {
 		const controller = new AbortController();
@@ -71,8 +73,7 @@
 			filters: $state.snapshot(view.filters),
 			page: view.page,
 			perPage: view.perPage,
-			sort: $state.snapshot(view.sort),
-			hidden: [...view.hidden]
+			sort: $state.snapshot(view.sort)
 		};
 	}
 
@@ -84,7 +85,6 @@
 			view.perPage = state.perPage;
 			view.page = state.page;
 			view.sort = state.sort;
-			for (const key of state.hidden) view.hidden.add(key);
 		}
 	};
 </script>
@@ -101,9 +101,7 @@
 			<ListControls
 				{view}
 				{filters}
-				columns={Object.fromEntries(
-					columns.filter((key) => key !== 'period').map((key) => [key, headings[key]()])
-				)}
+				columns={Object.fromEntries(optionalColumns.map((key) => [key, headings[key]()]))}
 			/>
 		</div>
 		<div class="min-w-0 rounded-lg border">

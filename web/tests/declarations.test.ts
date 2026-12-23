@@ -1,10 +1,27 @@
 import { created } from './seed.js';
 import { expect, test } from './services.js';
 
+const desktop = { width: 1440, height: 900 };
+const narrow = { width: 390, height: 844 };
+
+test.use({ viewport: desktop });
+
 test('finds both returns for a month and restores the list when returning', async ({
 	api,
+	context,
 	page
-}) => {
+}, testInfo) => {
+	async function capture(name: string) {
+		if (!process.env.PLAYWRIGHT_EVIDENCE) return;
+		for (const viewport of [desktop, narrow]) {
+			await page.setViewportSize(viewport);
+			await page.screenshot({
+				path: testInfo.outputPath(name + '-' + viewport.width + '.png'),
+				animations: 'disabled'
+			});
+		}
+		await page.setViewportSize(desktop);
+	}
 	created(
 		await api.POST('/api/receipts', {
 			body: {
@@ -45,6 +62,12 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await search.fill('avril 2020');
 	await expect(page.getByText('2 déclarations', { exact: true })).toBeVisible();
 	await expect(entry('TVA')).toContainText('En préparation');
+	await entry('TVA').getByRole('link').click();
+	await expect(page.getByRole('heading', { name: /TVA.*avril 2020/ })).toBeVisible();
+	await capture('vat-detail');
+	await page.goBack();
+	await expect(search).toHaveValue('avril 2020');
+	await expect(page.getByText('2 déclarations', { exact: true })).toBeVisible();
 	const filed = entry('Urssaf');
 	await expect(filed).toContainText('Payée');
 	await expect(filed).toContainText('28/05/2020');
@@ -65,6 +88,7 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await link.focus();
 	await page.keyboard.press('Enter');
 	await expect(page.getByRole('heading', { name: 'Urssaf · avril 2020' })).toBeVisible();
+	await capture('urssaf-detail');
 	await page.locator('a[href="/accounting"]').first().click();
 	await expect(page.getByRole('heading', { name: /Comptabilité/ })).toBeVisible();
 	await page.goBack();
@@ -86,14 +110,43 @@ test('finds both returns for a month and restores the list when returning', asyn
 	await choose('Année', '2020');
 	await choose('Organisme', 'Urssaf');
 	await page.keyboard.press('Escape');
+	const deposit = page.getByRole('columnheader', { name: 'Date de dépôt' });
+	const picker = page.getByRole('button', { name: 'Colonnes' });
+	await picker.click();
+	await page.getByRole('menuitemcheckbox', { name: 'Date de dépôt' }).click();
+	await page.keyboard.press('Escape');
+	await expect(deposit).toHaveCount(0);
+
+	const period = page.getByRole('columnheader', { name: 'Période' });
+	await period.getByRole('button').click();
+	await period.getByRole('button').click();
 	await choose('Lignes par page', '5 par page');
 	await page.getByTitle('Page suivante').click();
 	const first = table.getByRole('link').first();
 	await expect(first).toHaveText(/juillet 2020/);
 	await first.click();
 	await expect(page.getByRole('heading', { name: 'Urssaf · juillet 2020' })).toBeVisible();
+
+	const anotherTab = await context.newPage();
+	try {
+		await anotherTab.goto('/declarations');
+		await expect(anotherTab.getByRole('columnheader', { name: 'Période' })).toBeVisible();
+		const date = anotherTab.getByRole('columnheader', { name: 'Date de dépôt' });
+		await expect(date).toHaveCount(0);
+		await anotherTab.getByRole('button', { name: 'Colonnes' }).click();
+		await anotherTab.getByRole('menuitemcheckbox', { name: 'Date de dépôt' }).click();
+		await anotherTab.keyboard.press('Escape');
+		await expect(date).toBeVisible();
+	} finally {
+		await anotherTab.close();
+	}
+
 	await page.goBack();
 	await expect(first).toHaveText(/juillet 2020/);
+	await expect(period).toHaveAttribute('aria-sort', 'descending');
+	await expect(page.getByRole('combobox', { name: 'Lignes par page' })).toHaveText('5 par page');
+	await expect(deposit).toBeVisible();
+	await capture('filtered-return');
 
 	await page.setViewportSize({ width: 375, height: 750 });
 	await expect(search).toBeVisible();
