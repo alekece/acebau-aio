@@ -32,6 +32,7 @@ mod receipt;
 mod recipe_line;
 mod referential;
 mod referential_entry;
+mod sale;
 mod settings;
 mod supplier;
 
@@ -101,6 +102,7 @@ pub use crate::models::{
         ReferentialEntryId, ReferentialEntryMetadata, ReferentialEntryPatch, ReferentialEntryRef,
         ReferentialEntryShape,
     },
+    sale::{Sale, SaleFacts, SaleFactsPatch, SaleReview, SaleSource, ServiceVatTiming, Supply, ZeroVatReason},
     settings::{
         PreferredDurationUnit, PreferredLengthUnit, PreferredMassUnit, PreferredPowerUnit, Settings, SettingsPatch,
         ShownCost,

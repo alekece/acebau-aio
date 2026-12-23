@@ -18,6 +18,7 @@ pub mod products;
 pub mod purchases;
 pub mod receipts;
 pub mod referentials;
+pub mod sales;
 pub mod settings;
 pub mod suppliers;
 
@@ -71,6 +72,8 @@ impl Default for Routes {
                 .routes(routes!(purchases::correct_purchase))
                 .routes(routes!(receipts::list_receipts, receipts::create_receipt))
                 .routes(routes!(receipts::get_receipt))
+                .routes(routes!(sales::receipt_sale, sales::revise_receipt_sale))
+                .routes(routes!(sales::invoice_sale, sales::revise_invoice_sale))
                 .routes(routes!(receipts::receipt_history))
                 .routes(routes!(receipts::correct_receipt))
                 .routes(routes!(

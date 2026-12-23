@@ -19,6 +19,14 @@ pub enum VatLiability {
 }
 
 impl VatLiability {
+    pub(super) fn from_row(row: &PgRow) -> Result<Option<Self>, sqlx::Error> {
+        if row.try_get("vat_exempt")? {
+            Ok(Some(Self::Exempt))
+        } else {
+            Ok(row.try_get::<Option<Date>, _>("vat_start")?.map(Self::From))
+        }
+    }
+
     fn start(self) -> Option<Date> {
         match self {
             Self::Exempt => None,
@@ -90,15 +98,9 @@ pub struct BusinessSettings {
 
 impl FromRow<'_, PgRow> for BusinessSettings {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
-        let vat_liability = if row.try_get("vat_exempt")? {
-            Some(VatLiability::Exempt)
-        } else {
-            row.try_get::<Option<Date>, _>("vat_start")?.map(VatLiability::From)
-        };
-
         Ok(Self {
             business_start: row.try_get("business_start")?,
-            vat_liability,
+            vat_liability: VatLiability::from_row(row)?,
             activities: row.try_get("activities")?,
         })
     }

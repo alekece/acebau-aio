@@ -641,6 +641,24 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/invoices/{invoice_id}/sale': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the invoice's sale facts and VAT review. */
+		get: operations['invoice_sale'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/** Revises an invoice's sale facts. Omitted values stay unchanged and null clears a fact. */
+		patch: operations['revise_invoice_sale'];
+		trace?: never;
+	};
 	'/api/machine-models': {
 		parameters: {
 			query?: never;
@@ -1751,6 +1769,24 @@ export interface paths {
 		options?: never;
 		head?: never;
 		patch?: never;
+		trace?: never;
+	};
+	'/api/receipts/{receipt_id}/sale': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the sale facts and VAT review of the linked invoice or standalone receipt. */
+		get: operations['receipt_sale'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/** Revises a standalone receipt's sale facts. Omitted values stay unchanged and null clears a fact. */
+		patch: operations['revise_receipt_sale'];
 		trace?: never;
 	};
 	'/api/referentials': {
@@ -3921,12 +3957,67 @@ export interface components {
 		 *     written as the exact decimal it holds, such as `2.2`.
 		 */
 		ResellerDivider: components['schemas']['Scalar'];
+		/** @description Confirmed facts only. Null leaves a fact unknown. */
+		SaleFacts: {
+			/**
+			 * Format: date
+			 * @description Date of the debit under the option to account for VAT on debits.
+			 */
+			debit_date?: string | null;
+			evidence?: components['schemas']['NonBlank'] | null;
+			/**
+			 * Format: date
+			 * @description Date the goods were delivered or the service performed.
+			 */
+			sale_date?: string | null;
+			service_timing?: components['schemas']['ServiceVatTiming'] | null;
+			supply?: components['schemas']['Supply'] | null;
+			zero_vat_reason?: components['schemas']['ZeroVatReason'] | null;
+		};
+		SaleFactsPatch: {
+			/** Format: date */
+			debit_date?: string | null;
+			evidence?: components['schemas']['NonBlank'] | null;
+			/** Format: date */
+			sale_date?: string | null;
+			service_timing?: components['schemas']['ServiceVatTiming'] | null;
+			supply?: components['schemas']['Supply'] | null;
+			zero_vat_reason?: components['schemas']['ZeroVatReason'] | null;
+		};
+		SaleRecord: {
+			facts: components['schemas']['SaleFacts'];
+			review: components['schemas']['SaleReview'];
+		} & {
+			id: components['schemas']['SaleSource'];
+		};
+		/**
+		 * @description Whether the source is documented or which fact still needs review. No return field is implied.
+		 * @enum {string}
+		 */
+		SaleReview:
+			| 'outside_liability'
+			| 'missing_liability'
+			| 'missing_sale_date'
+			| 'missing_supply'
+			| 'missing_timing'
+			| 'missing_reason'
+			| 'missing_evidence'
+			| 'inconsistent'
+			| 'unsupported'
+			| 'documented';
+		/** @description An invoice or a standalone receipt. A payment shares its invoice's sale. */
+		SaleSource: {
+			invoice_id?: components['schemas']['InvoiceId'] | null;
+			receipt_id?: components['schemas']['ReceiptId'] | null;
+		};
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, without unit.
 		 * @example 0.5
 		 */
 		Scalar: string;
+		/** @enum {string} */
+		ServiceVatTiming: 'collection' | 'debits';
 		/** @description The settings shared by every screen and the MCP server, each with its default until it is set. */
 		Settings: {
 			/** @description The margin of direct sales under which it shows as a warning, from 0 to 1; 0.7 by default. */
@@ -4183,6 +4274,8 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/** @enum {string} */
+		Supply: 'goods' | 'services';
 		/** @description Collections and deductions contributing to a return. */
 		SupportingLines: {
 			purchases: components['schemas']['Deduction'][];
@@ -4214,6 +4307,11 @@ export interface components {
 		 *     stored text exactly.
 		 */
 		WebAddress: string;
+		/**
+		 * @description The documented reason for omitting VAT. Other reasons still need review.
+		 * @enum {string}
+		 */
+		ZeroVatReason: 'intra_community_supply' | 'service_outside_france' | 'other';
 	};
 	responses: never;
 	parameters: never;
@@ -6522,6 +6620,110 @@ export interface operations {
 				};
 			};
 			/** @description Malformed invoice identifier */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	invoice_sale: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The sale */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SaleRecord'];
+				};
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	revise_invoice_sale: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SaleFactsPatch'];
+			};
+		};
+		responses: {
+			/** @description The revised sale */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SaleRecord'];
+				};
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the revision */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed facts or inconsistent service timing */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -11120,6 +11322,110 @@ export interface operations {
 			};
 			/** @description No collection has this identifier */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	receipt_sale: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The receipt identifier */
+				receipt_id: components['schemas']['ReceiptId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The sale */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SaleRecord'];
+				};
+			};
+			/** @description Unknown receipt */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	revise_receipt_sale: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The receipt identifier */
+				receipt_id: components['schemas']['ReceiptId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['SaleFactsPatch'];
+			};
+		};
+		responses: {
+			/** @description The revised sale */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['SaleRecord'];
+				};
+			};
+			/** @description Unknown receipt or payment linked to an invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the revision */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed facts or inconsistent service timing */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
