@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
@@ -119,16 +120,15 @@
 								<Input id={key + i} inputmode="decimal" required bind:value={line[key]} />
 							</Field.Field>
 						{/each}
-						<Button
-							type="button"
-							variant="ghost"
-							size="icon"
-							aria-label={m.invoice_remove({ number: i + 1 })}
+						<IconButton
+							tone="destructive"
+							class="size-9"
+							label={m.invoice_remove({ number: i + 1 })}
 							disabled={issued.lines.length === 1}
 							onclick={() => issued.lines.splice(i, 1)}
 						>
 							<TrashIcon />
-						</Button>
+						</IconButton>
 					</div>
 				{/each}
 				<Button type="button" variant="outline" onclick={() => issued.lines.push(emptyLine())}>
