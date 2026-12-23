@@ -89,7 +89,7 @@ pub async fn confirm_statement(
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::fs::read_dir;
 
     use axum::{
@@ -138,6 +138,13 @@ mod tests {
         assert_eq!(status, expected, "{body}");
 
         body
+    }
+
+    pub async fn import_month(app: &TestApp) -> Value {
+        let file = statement(MONTH);
+        let parsed = preview(app, &file).await;
+
+        confirm(app, &file, &parsed, StatusCode::OK).await
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

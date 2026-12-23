@@ -100,7 +100,7 @@ pub async fn purchase_history(
     responses(
         (status = CREATED, description = "The corrected purchase", body = PurchaseRecord),
         (status = NOT_FOUND, description = "No purchase has this identifier", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Malformed or duplicate supplier invoice, blank reason, inconsistent amounts or invalid VAT review", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Malformed or duplicate supplier invoice, blank reason, inconsistent amounts, invalid VAT review or conflict with a bank movement", body = ErrorResponse),
         (status = CONFLICT, description = "Concurrent changes prevented the correction", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),

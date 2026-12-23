@@ -10,6 +10,191 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/bank-movements": {
+      "get": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Lists imported movements by descending booking date, including their original statement and row.",
+        "operationId": "list_bank_movements",
+        "parameters": [
+          {
+            "name": "iban",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "currency",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the description, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "unclassified",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "receipt_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          },
+          {
+            "name": "purchase_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PurchaseId"
+            }
+          },
+          {
+            "name": "declaration_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The selected movements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BankMovementRecord"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A query parameter is malformed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-movements/{movement_id}/classification": {
+      "put": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Classifies a movement without recording another payment. Return it to unclassified before changing a decision.",
+        "operationId": "classify_bank_movement",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "description": "The imported movement",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BankMovementId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankClassification"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The movement with its current classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankMovementRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown movement or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or conflicting classification, unmatched amount or direction, duplicate payment or unsettled return",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bank-statements": {
       "post": {
         "tags": [
@@ -8188,7 +8373,7 @@
             }
           },
           "422": {
-            "description": "Malformed or duplicate supplier invoice, blank reason, inconsistent amounts or invalid VAT review",
+            "description": "Malformed or duplicate supplier invoice, blank reason, inconsistent amounts, invalid VAT review or conflict with a bank movement",
             "content": {
               "application/json": {
                 "schema": {
@@ -8769,7 +8954,7 @@
             }
           },
           "422": {
-            "description": "The body is malformed, the reason is blank, amounts do not balance or the correction conflicts with the invoice",
+            "description": "The body is malformed, the reason is blank, amounts do not balance or the correction conflicts with the invoice or a bank movement",
             "content": {
               "application/json": {
                 "schema": {
@@ -10133,6 +10318,148 @@
         "enum": [
           "tva",
           "urssaf"
+        ]
+      },
+      "BankCategory": {
+        "type": "string",
+        "description": "A movement that leaves business income unchanged.",
+        "enum": [
+          "ignored",
+          "reserve_transfer",
+          "owner_withdrawal",
+          "owner_contribution"
+        ]
+      },
+      "BankClassification": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "unclassified"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "category"
+            ],
+            "properties": {
+              "category": {
+                "$ref": "#/components/schemas/BankCategory"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "receipt"
+            ],
+            "properties": {
+              "receipt": {
+                "$ref": "#/components/schemas/ReceiptId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "purchase"
+            ],
+            "properties": {
+              "purchase": {
+                "$ref": "#/components/schemas/PurchaseId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "settlement"
+            ],
+            "properties": {
+              "settlement": {
+                "$ref": "#/components/schemas/DeclarationId"
+              }
+            }
+          }
+        ],
+        "description": "A manual decision about the full amount. A settlement names a paid return or a VAT credit received."
+      },
+      "BankMovementId": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "BankMovementRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "A statement row and its current classification.",
+            "required": [
+              "file_id",
+              "page",
+              "row_number",
+              "iban",
+              "currency",
+              "booked_on",
+              "description",
+              "amount",
+              "balance",
+              "classification"
+            ],
+            "properties": {
+              "amount": {
+                "type": "string",
+                "description": "Credits are positive and debits negative, including fees."
+              },
+              "balance": {
+                "type": "string"
+              },
+              "booked_on": {
+                "type": "string",
+                "format": "date"
+              },
+              "classification": {
+                "$ref": "#/components/schemas/BankClassification"
+              },
+              "currency": {
+                "type": "string"
+              },
+              "description": {
+                "type": "string"
+              },
+              "fee": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "file_id": {
+                "$ref": "#/components/schemas/FileId"
+              },
+              "iban": {
+                "type": "string"
+              },
+              "page": {
+                "type": "integer",
+                "format": "int32"
+              },
+              "row_number": {
+                "type": "integer",
+                "format": "int32"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/BankMovementId"
+              }
+            }
+          }
         ]
       },
       "BindingTarget": {

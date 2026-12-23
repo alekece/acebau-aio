@@ -1,0 +1,243 @@
+//! Imported bank movements and the owner's decisions about them.
+
+use acebau_unit::Decimal;
+use sqlx::{FromRow, Row, postgres::PgRow};
+use time::Date;
+
+use crate::{
+    Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    handle::AsRepository,
+    models::{Declaration, DeclarationId, DeclarationStatus, FileId, Purchase, PurchaseId, Receipt, ReceiptId},
+    types::NonBlank,
+};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize), serde(transparent))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct BankMovementId(pub i64);
+
+/// A movement that leaves business income unchanged.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "bank_category", rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum BankCategory {
+    Ignored,
+    ReserveTransfer,
+    OwnerWithdrawal,
+    OwnerContribution,
+}
+
+/// A manual decision about the full amount. A settlement names a paid return or a VAT credit received.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "serde",
+    derive(serde::Serialize, serde::Deserialize),
+    serde(rename_all = "snake_case")
+)]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum BankClassification {
+    Unclassified,
+    Category(BankCategory),
+    Receipt(ReceiptId),
+    Purchase(PurchaseId),
+    Settlement(DeclarationId),
+}
+
+impl FromRow<'_, PgRow> for BankClassification {
+    fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
+        let category = row.try_get("category")?;
+        let receipt = row.try_get("receipt_id")?;
+        let purchase = row.try_get("purchase_id")?;
+        let settlement = row.try_get("declaration_id")?;
+
+        match (category, receipt, purchase, settlement) {
+            (None, None, None, None) => Ok(Self::Unclassified),
+            (Some(category), None, None, None) => Ok(Self::Category(category)),
+            (None, Some(id), None, None) => Ok(Self::Receipt(id)),
+            (None, None, Some(id), None) => Ok(Self::Purchase(id)),
+            (None, None, None, Some(id)) => Ok(Self::Settlement(id)),
+            _ => Err(sqlx::Error::ColumnDecode {
+                index: "category".to_owned(),
+                source: "a bank movement has at most one classification".into(),
+            }),
+        }
+    }
+}
+
+/// A statement row and its current classification.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct BankMovement {
+    pub file_id: FileId,
+    pub page: i32,
+    pub row_number: i32,
+    pub iban: String,
+    pub currency: String,
+    pub booked_on: Date,
+    pub description: String,
+    /// Credits are positive and debits negative, including fees.
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+    pub amount: Decimal,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
+    pub fee: Option<Decimal>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+    pub balance: Decimal,
+    #[sqlx(flatten)]
+    pub classification: BankClassification,
+}
+
+impl Identity for BankMovement {
+    type Id = BankMovementId;
+    const TABLE: &'static str = "bank_movements";
+    const ORDER_BY: &'static str = "booked_on DESC, iban, currency, position DESC";
+}
+
+impl BankMovement {
+    fn check_amount(&self, euros: Decimal) -> Result<(), Error> {
+        if self.currency != "EUR" || self.amount != euros {
+            return Err(Error::InvalidValue("the payment must balance the bank movement".into()));
+        }
+
+        Ok(())
+    }
+}
+
+/// Limits on statement rows across all imported accounts.
+#[derive(Default, Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
+pub struct BankMovementFilter {
+    pub iban: Option<NonBlank>,
+    pub currency: Option<NonBlank>,
+    /// Literal text in the description, ignoring case.
+    pub search: Option<NonBlank>,
+    pub unclassified: Option<bool>,
+    pub receipt_id: Option<ReceiptId>,
+    pub purchase_id: Option<PurchaseId>,
+    pub declaration_id: Option<DeclarationId>,
+}
+
+impl BankMovementFilter {
+    pub(super) async fn check_correction(self, connection: &mut impl Connection, euros: Decimal) -> Result<(), Error> {
+        for movement in connection.repository::<BankMovement>().find(self).await? {
+            movement.check_amount(euros)?;
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> ReadOnlyRepository<BankMovement> for C {
+    type Filter = BankMovementFilter;
+
+    async fn find(&mut self, filter: BankMovementFilter) -> Result<Vec<Record<BankMovement>>, Error> {
+        Ok(sqlx::query_as(
+            "SELECT * FROM bank_movements
+             WHERE ($1::text IS NULL OR iban = $1) AND ($2::text IS NULL OR currency = $2)
+               AND ($3::text IS NULL OR strpos(lower(description), lower($3)) > 0)
+               AND ($4::boolean IS NULL OR (num_nonnulls(category, receipt_id, purchase_id, declaration_id) = 0) = $4)
+               AND ($5::bigint IS NULL OR receipt_id = $5)
+               AND ($6::bigint IS NULL OR purchase_id = $6)
+               AND ($7::bigint IS NULL OR declaration_id = $7)
+             ORDER BY booked_on DESC, iban, currency, position DESC",
+        )
+        .bind(filter.iban)
+        .bind(filter.currency)
+        .bind(filter.search)
+        .bind(filter.unclassified)
+        .bind(filter.receipt_id)
+        .bind(filter.purchase_id)
+        .bind(filter.declaration_id)
+        .fetch_all(self.executor())
+        .await?)
+    }
+}
+
+impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
+    /// Confirms or clears a classification. Repeating the same decision keeps the original match.
+    /// Fails with [Error::NotFound] for an unknown movement or payment, or [Error::InvalidValue]
+    /// for a conflicting decision, an unsettled return, an unbalanced match or an incompatible direction.
+    pub async fn classify(
+        mut self,
+        id: BankMovementId,
+        classification: BankClassification,
+    ) -> Result<Record<BankMovement>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let movement = transaction.repository::<BankMovement>().fetch_by_id(id).await?;
+
+        if movement.classification == classification {
+            return Ok(movement);
+        }
+
+        if movement.classification != BankClassification::Unclassified
+            && classification != BankClassification::Unclassified
+        {
+            return Err(Error::InvalidValue("clear the previous classification first".into()));
+        }
+
+        let update = match classification {
+            BankClassification::Unclassified => sqlx::query_as(
+                "UPDATE bank_movements SET category = NULL, receipt_id = NULL, purchase_id = NULL, declaration_id = NULL
+                 WHERE id = $1 RETURNING *",
+            )
+            .bind(id),
+            BankClassification::Category(category) => {
+                if (category == BankCategory::OwnerWithdrawal && movement.amount >= Decimal::ZERO)
+                    || (category == BankCategory::OwnerContribution && movement.amount <= Decimal::ZERO)
+                {
+                    return Err(Error::InvalidValue("wrong direction for the movement".into()));
+                }
+
+                sqlx::query_as("UPDATE bank_movements SET category = $2 WHERE id = $1 RETURNING *")
+                    .bind(id)
+                    .bind(category)
+            }
+            BankClassification::Receipt(receipt_id) => {
+                let receipt = transaction.repository::<Receipt>().fetch_by_id(receipt_id).await?;
+
+                movement.check_amount(receipt.gross.value())?;
+
+                sqlx::query_as("UPDATE bank_movements SET receipt_id = $2 WHERE id = $1 RETURNING *")
+                    .bind(id)
+                    .bind(receipt_id)
+            }
+            BankClassification::Purchase(purchase_id) => {
+                let purchase = transaction.repository::<Purchase>().fetch_by_id(purchase_id).await?;
+
+                movement.check_amount(-purchase.payment.gross.value())?;
+
+                sqlx::query_as("UPDATE bank_movements SET purchase_id = $2 WHERE id = $1 RETURNING *")
+                    .bind(id)
+                    .bind(purchase_id)
+            }
+            BankClassification::Settlement(declaration_id) => {
+                let declaration = transaction.repository::<Declaration>().fetch_by_id(declaration_id).await?;
+
+                let (DeclarationStatus::Paid | DeclarationStatus::CreditReceived, Some(amount)) =
+                    (declaration.status, declaration.amount)
+                else {
+                    return Err(Error::InvalidValue("the return has no settlement".into()));
+                };
+
+                movement.check_amount(-amount.value())?;
+
+                sqlx::query_as("UPDATE bank_movements SET declaration_id = $2 WHERE id = $1 RETURNING *")
+                    .bind(id)
+                    .bind(declaration_id)
+            }
+        };
+
+        let record = update.fetch_one(transaction.executor()).await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+}

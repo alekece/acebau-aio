@@ -13,7 +13,7 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
     handle::AsRepository,
-    models::Invoice,
+    models::{BankMovementFilter, Invoice},
     types::{NonBlank, NonNegative, Positive},
     views::BookEntry,
 };
@@ -189,7 +189,8 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
     }
 
     /// Preserves the old values and records the corrected collection. Fails with [Error::NotFound]
-    /// for an unknown collection or [Error::InvalidValue] when the amounts do not balance or conflict with its invoice.
+    /// for an unknown collection or [Error::InvalidValue] when the amounts do not balance or conflict
+    /// with its invoice or bank movement.
     pub async fn correct(mut self, id: ReceiptId, correction: &ReceiptCorrection) -> Result<Record<Receipt>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
 
@@ -197,6 +198,13 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
             .repository::<Receipt>()
             .append(&correction.receipt, Some((id, &correction.reason)))
             .await?;
+
+        BankMovementFilter {
+            receipt_id: Some(id),
+            ..Default::default()
+        }
+        .check_correction(&mut transaction, record.gross.value())
+        .await?;
 
         let invoice_id = sqlx::query_scalar("SELECT invoice_id FROM invoice_payments WHERE receipt_id = $1")
             .bind(id)

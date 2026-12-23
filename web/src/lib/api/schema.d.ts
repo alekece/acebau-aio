@@ -4,6 +4,40 @@
  */
 
 export interface paths {
+	'/api/bank-movements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists imported movements by descending booking date, including their original statement and row. */
+		get: operations['list_bank_movements'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/bank-movements/{movement_id}/classification': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Classifies a movement without recording another payment. Return it to unclassified before changing a decision. */
+		put: operations['classify_bank_movement'];
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/bank-statements': {
 		parameters: {
 			query?: never;
@@ -1847,6 +1881,47 @@ export interface components {
 		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
+		/**
+		 * @description A movement that leaves business income unchanged.
+		 * @enum {string}
+		 */
+		BankCategory: 'ignored' | 'reserve_transfer' | 'owner_withdrawal' | 'owner_contribution';
+		/** @description A manual decision about the full amount. A settlement names a paid return or a VAT credit received. */
+		BankClassification:
+			| 'unclassified'
+			| {
+					category: components['schemas']['BankCategory'];
+			  }
+			| {
+					receipt: components['schemas']['ReceiptId'];
+			  }
+			| {
+					purchase: components['schemas']['PurchaseId'];
+			  }
+			| {
+					settlement: components['schemas']['DeclarationId'];
+			  };
+		/** Format: int64 */
+		BankMovementId: number;
+		BankMovementRecord: {
+			/** @description Credits are positive and debits negative, including fees. */
+			amount: string;
+			balance: string;
+			/** Format: date */
+			booked_on: string;
+			classification: components['schemas']['BankClassification'];
+			currency: string;
+			description: string;
+			fee?: string | null;
+			file_id: components['schemas']['FileId'];
+			iban: string;
+			/** Format: int32 */
+			page: number;
+			/** Format: int32 */
+			row_number: number;
+		} & {
+			id: components['schemas']['BankMovementId'];
+		};
 		/**
 		 * @description The margin target requiring the higher public price before rounding.
 		 * @enum {string}
@@ -3815,6 +3890,116 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	list_bank_movements: {
+		parameters: {
+			query?: {
+				iban?: components['schemas']['NonBlank'];
+				currency?: components['schemas']['NonBlank'];
+				/** @description Literal text in the description, ignoring case. */
+				search?: components['schemas']['NonBlank'];
+				unclassified?: boolean;
+				receipt_id?: components['schemas']['ReceiptId'];
+				purchase_id?: components['schemas']['PurchaseId'];
+				declaration_id?: components['schemas']['DeclarationId'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The selected movements */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankMovementRecord'][];
+				};
+			};
+			/** @description A query parameter is malformed */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	classify_bank_movement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The imported movement */
+				movement_id: components['schemas']['BankMovementId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BankClassification'];
+			};
+		};
+		responses: {
+			/** @description The movement with its current classification */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankMovementRecord'];
+				};
+			};
+			/** @description Unknown movement or record */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented classification */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid or conflicting classification, unmatched amount or direction, duplicate payment or unsettled return */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	confirm_statement: {
 		parameters: {
 			query?: never;
@@ -9808,7 +9993,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Malformed or duplicate supplier invoice, blank reason, inconsistent amounts or invalid VAT review */
+			/** @description Malformed or duplicate supplier invoice, blank reason, inconsistent amounts, invalid VAT review or conflict with a bank movement */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -10176,7 +10361,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description The body is malformed, the reason is blank, amounts do not balance or the correction conflicts with the invoice */
+			/** @description The body is malformed, the reason is blank, amounts do not balance or the correction conflicts with the invoice or a bank movement */
 			422: {
 				headers: {
 					[name: string]: unknown;

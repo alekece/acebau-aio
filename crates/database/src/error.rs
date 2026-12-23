@@ -117,6 +117,12 @@ impl Error {
                 ErrorKind::UniqueViolation,
                 "recipe_lines_material_key" | "recipe_lines_printed_piece_version_filament_key",
             ) => Self::UniqueViolation(UniqueViolationKind::RecipeElement),
+            (
+                ErrorKind::UniqueViolation,
+                "bank_movements_receipt_id_key"
+                | "bank_movements_purchase_id_key"
+                | "bank_movements_declaration_id_key",
+            ) => Self::InvalidValue("payment already matched".into()),
             (ErrorKind::ForeignKeyViolation, "offers_material_unit_fkey" | "recipe_lines_material_unit_fkey") => {
                 Self::UnitInUse
             }
@@ -332,6 +338,15 @@ mod tests {
                     "recipe_lines_printed_piece_version_filament_key",
                 ],
                 Error::UniqueViolation(UniqueViolationKind::RecipeElement),
+            ),
+            (
+                UniqueViolation,
+                &[
+                    "bank_movements_receipt_id_key",
+                    "bank_movements_purchase_id_key",
+                    "bank_movements_declaration_id_key",
+                ],
+                Error::InvalidValue("payment already matched".into()),
             ),
             (ForeignKeyViolation, &units, Error::UnitInUse),
             (

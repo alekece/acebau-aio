@@ -1,6 +1,7 @@
 //! Every route of the API, one module per resource.
 
 mod bank;
+mod bank_movements;
 mod books;
 pub mod declarations;
 pub mod environments;
@@ -44,6 +45,8 @@ impl Default for Routes {
         Self(
             OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
+                .routes(routes!(bank_movements::list_bank_movements))
+                .routes(routes!(bank_movements::classify_bank_movement))
                 .routes(routes!(
                     declarations::list_declarations,
                     declarations::prepare_declarations
