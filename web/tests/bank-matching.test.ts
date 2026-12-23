@@ -159,10 +159,17 @@ for (const viewport of [
 		await expect(confirm).toHaveCount(0);
 		await saved();
 		await debit.getByRole('combobox').click();
+		await expect(page.getByRole('option')).toHaveText(['À classer']);
+		await capture('classified');
 		await option('À classer').click();
 		await expect(row.first()).toContainText('À classer');
 		await saved();
 		await expect(confirm).toHaveCount(1);
+		await selector.first().click();
+		await expect(option('Transfert interne')).toBeVisible();
+		await expect(option('Prélèvement personnel')).toBeVisible();
+		await capture('unclassified');
+		await page.keyboard.press('Escape');
 		await ignore.first().hover();
 		await expect(tooltip).toHaveText('Ignorer la transaction');
 		await ignore.first().click();

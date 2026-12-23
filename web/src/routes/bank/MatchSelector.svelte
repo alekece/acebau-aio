@@ -32,7 +32,9 @@
 				</div>
 			</Select.Item>
 		{/each}
-		<Select.Item value="reserve_transfer" label={categories.reserve_transfer()} />
-		<Select.Item value={personal} label={categories[personal]()} />
+		{#if row.classification === 'unclassified'}
+			<Select.Item value="reserve_transfer" label={categories.reserve_transfer()} />
+			<Select.Item value={personal} label={categories[personal]()} />
+		{/if}
 	</Select.Content>
 </Select.Root>
