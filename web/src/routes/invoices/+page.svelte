@@ -3,6 +3,7 @@
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import Big from 'big.js';
 	import { onMount } from 'svelte';
+	import { MediaQuery } from 'svelte/reactivity';
 
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -22,18 +23,20 @@
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import type { Snapshot } from './$types';
-	import { columns, headings, shown, status, type Invoice } from './invoices.js';
+	import { columnHeadings, columns, shown, status, type Invoice } from './invoices.js';
 	import InvoiceForm from './InvoiceForm.svelte';
 
 	let adding = $state(false);
 	let records = $state.raw<Invoice[]>();
 	let error = $state('');
 	const filters = $derived({
-		activity: headings.activity(),
-		source: headings.source(),
-		status: headings.status()
+		activity: columnHeadings.activity(),
+		source: m.invoice_source(),
+		status: columnHeadings.status()
 	});
 	const optionalColumns = columns.filter((column) => column !== 'reference');
+	const compact = new MediaQuery('(width < 75rem)');
+	const compactColumns = ['customer', 'issue_date', 'gross', 'status'] as const;
 	const view = new TableView<Invoice>(() => records ?? [], {
 		reference: (r) => r.issued.reference,
 		customer: (r) => r.issued.customer,
@@ -42,10 +45,23 @@
 		status: (r) => status(r).label,
 		issue_date: { key: (r) => r.issued.issue_date, text: (r) => shown(r, 'issue_date') },
 		due_date: { key: (r) => r.issued.due_date, text: (r) => shown(r, 'due_date') },
-		gross: { key: (r) => new Big(r.issued.gross), text: (r) => shown(r, 'gross') },
-		outstanding: { key: (r) => new Big(r.outstanding), text: (r) => shown(r, 'outstanding') }
+		net: { key: (r) => new Big(r.issued.net), text: (r) => shown(r, 'net') },
+		vat: { key: (r) => new Big(r.issued.vat), text: (r) => shown(r, 'vat') },
+		gross: { key: (r) => new Big(r.issued.gross), text: (r) => shown(r, 'gross') }
 	});
+	const defaultSort = { column: 'issue_date', descending: true };
+	view.sort = defaultSort;
 	view.rememberHiddenColumns('invoices', optionalColumns);
+	const compactStart = $derived(
+		!view.hidden.has('issue_date')
+			? 'issue_date'
+			: !view.hidden.has('customer')
+				? 'customer'
+				: 'reference'
+	);
+	const compactEnd = $derived(
+		!view.hidden.has('gross') ? 'gross' : !view.hidden.has('status') ? 'status' : null
+	);
 	onMount(() => {
 		const controller = new AbortController();
 		const signal = controller.signal;
@@ -77,12 +93,23 @@
 			view.filters = state.filters;
 			view.perPage = state.perPage;
 			view.page = state.page;
-			view.sort = state.sort;
+			view.sort =
+				state.sort && !Object.hasOwn(columnHeadings, state.sort.column) ? defaultSort : state.sort;
 		}
 	};
 </script>
 
 <svelte:head><title>{m.invoices()} · {m.app_name()}</title></svelte:head>
+
+{#snippet paymentStatus(row: Invoice)}
+	{@const state = status(row)}
+	<Badge
+		variant={state.variant}
+		class="h-auto rounded-md border-none px-2 py-0.5 text-xs font-normal whitespace-normal"
+	>
+		{state.label}
+	</Badge>
+{/snippet}
 
 <PageHeader><h1 class="truncate text-sm font-medium">{m.invoices()}</h1></PageHeader>
 <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
@@ -94,7 +121,12 @@
 			<ListControls
 				{view}
 				{filters}
-				columns={Object.fromEntries(optionalColumns.map((key) => [key, headings[key]()]))}
+				columns={Object.fromEntries(
+					(compact.current ? compactColumns : optionalColumns).map((key) => [
+						key,
+						columnHeadings[key]()
+					])
+				)}
 			/>
 			<Button class="ml-auto" onclick={() => (adding = true)}><PlusIcon />{m.invoice_add()}</Button>
 		</div>
@@ -102,51 +134,87 @@
 		<div class="min-w-0 rounded-lg border">
 			<Table.Root>
 				<Table.Header>
-					<Table.Row>
-						{#each columns as column (column)}
-							<SortableHead
-								{view}
-								{column}
-								label={headings[column]()}
-								end={column === 'gross' || column === 'outstanding'}
-							/>
-						{/each}
+					<Table.Row class="bg-muted/50">
+						{#if compact.current}
+							<SortableHead {view} column={compactStart} label={columnHeadings[compactStart]()} />
+							{#if compactEnd}
+								<SortableHead
+									{view}
+									column={compactEnd}
+									label={columnHeadings[compactEnd]()}
+									end
+									class="w-[45%]"
+								/>
+							{/if}
+						{:else}
+							{#each columns as column (column)}
+								<SortableHead
+									{view}
+									{column}
+									label={columnHeadings[column]()}
+									end={column === 'net' || column === 'vat' || column === 'gross'}
+								/>
+							{/each}
+						{/if}
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
 					{#each view.rows as row (row.id)}
 						{@const href = resolve('/invoices/[id]', { id: String(row.id) })}
 						<Table.Row
-							class="cursor-pointer"
+							class="cursor-pointer focus-within:bg-muted/50"
 							onclick={(event: MouseEvent) => {
 								if (isRowClick(event)) void goto(href);
 							}}
 						>
-							{#each columns as column (column)}
-								{#if !view.hidden.has(column)}
-									<Table.Cell
-										class={column === 'gross' || column === 'outstanding'
-											? 'text-right tabular-nums'
-											: ''}
-									>
-										{#if column === 'reference'}
-											<RowLink {href}>
-												{shown(row, column)}<span class="sr-only">
-													· {shown(row, 'source')}
-												</span>
-											</RowLink>
-										{:else if column === 'status'}
-											<Badge variant={status(row).variant}>{shown(row, column)}</Badge>
+							{#if compact.current}
+								<Table.Cell class="h-[3.875rem] wrap-anywhere whitespace-normal">
+									<RowLink {href}>
+										{#if view.hidden.has('customer')}
+											{row.issued.reference}
 										{:else}
-											{shown(row, column)}
+											{row.issued.customer}<span class="sr-only"> · {row.issued.reference}</span>
+										{/if}
+									</RowLink>
+									{#if !view.hidden.has('issue_date')}
+										<div class="mt-1 text-xs text-muted-foreground tabular-nums">
+											{shown(row, 'issue_date')}
+										</div>
+									{/if}
+								</Table.Cell>
+								{#if compactEnd}
+									<Table.Cell class="text-right">
+										{#if !view.hidden.has('gross')}
+											<div class="font-medium tabular-nums">{shown(row, 'gross')}</div>
+										{/if}
+										{#if !view.hidden.has('status')}
+											<div class="mt-1">{@render paymentStatus(row)}</div>
 										{/if}
 									</Table.Cell>
 								{/if}
-							{/each}
+							{:else}
+								{#each columns as column (column)}
+									{#if !view.hidden.has(column)}
+										<Table.Cell
+											class={column === 'net' || column === 'vat' || column === 'gross'
+												? 'text-right tabular-nums'
+												: ''}
+										>
+											{#if column === 'reference'}
+												<RowLink {href}>{row.issued.reference}</RowLink>
+											{:else if column === 'status'}
+												{@render paymentStatus(row)}
+											{:else}
+												{shown(row, column)}
+											{/if}
+										</Table.Cell>
+									{/if}
+								{/each}
+							{/if}
 						</Table.Row>
 					{:else}
 						<EmptyRow
-							columns={columns.length - view.hidden.size}
+							columns={compact.current ? (compactEnd ? 2 : 1) : columns.length - view.hidden.size}
 							icon={FileTextIcon}
 							label={m.invoice_empty()}
 							filtered={Boolean(Object.keys(view.filters).length)}
