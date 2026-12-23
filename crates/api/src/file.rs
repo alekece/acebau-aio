@@ -659,6 +659,9 @@ mod tests {
             max_file_size: DataSize::from_bytes(1024),
         };
 
+        app.set_business_dates(json!({"business_start":"2025-01-01","vat_liability":{"from":"2025-01-01"}}))
+            .await;
+
         let returns = app
             .json("POST", "/api/declarations", &json!({"period":"2025-04-01"}))
             .await
@@ -666,14 +669,14 @@ mod tests {
 
         let filing = FinancialDocument {
             purpose: DocumentPurpose::FilingReceipt,
-            record_id: returns[0]["id"].as_i64().unwrap(),
+            record_id: returns["declarations"][0]["id"].as_i64().unwrap(),
         };
         let payment = FinancialDocument {
             purpose: DocumentPurpose::PaymentProof,
             ..filing
         };
         let other_return = FinancialDocument {
-            record_id: returns[1]["id"].as_i64().unwrap(),
+            record_id: returns["declarations"][1]["id"].as_i64().unwrap(),
             ..filing
         };
 

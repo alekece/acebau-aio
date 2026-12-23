@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 
-import { created, seed, upload } from './seed.js';
+import { created, setBusinessDates, seed, upload } from './seed.js';
 import { expect, test } from './services.js';
 
 const lists = [
@@ -61,7 +61,7 @@ for (const viewport of [
 			await seed(services.apiUrl);
 			await upload(api, 'notice.pdf', 'synthetic PDF');
 			created(await api.POST('/api/printed-pieces', { body: { reference: 'GALET-SOCLE' } }));
-			created(await api.POST('/api/declarations', { body: { period: '2026-12-01' } }));
+			await setBusinessDates(api);
 			created(
 				await api.POST('/api/purchases', {
 					body: {

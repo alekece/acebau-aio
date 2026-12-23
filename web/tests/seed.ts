@@ -12,6 +12,15 @@ export function created<T>(result: { data?: T; error?: unknown }): T {
 	return result.data;
 }
 
+/** Makes both monthly returns applicable from January 2020. */
+export async function setBusinessDates(api: Client) {
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2020-01-01', vat_liability: { from: '2020-01-01' } }
+		})
+	);
+}
+
 /** Uploads `content` as `name` through the file route and returns its stored identifier. */
 export async function upload(api: Client, name: string, content: Buffer | string): Promise<number> {
 	const data = typeof content === 'string' ? Buffer.from(content) : content;

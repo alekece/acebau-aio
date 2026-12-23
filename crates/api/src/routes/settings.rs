@@ -262,7 +262,7 @@ mod tests {
             app.create("/api/receipts", &receipt).await;
         }
 
-        let patch = json!({"activities":[
+        let patch = json!({"business_start":"2025-04-04","activities":[
             {"activity":"Printing","category":"bic_services"},
             {"activity":"Design","category":"bic_services"}
         ]});
@@ -283,7 +283,7 @@ mod tests {
             .json("POST", "/api/declarations", &json!({"period":"2025-04-01"}))
             .await;
 
-        let declaration = format!("/api/declarations/{}", returns[1]["id"]);
+        let declaration = format!("/api/declarations/{}", returns["declarations"][0]["id"]);
         let filing = json!({"filing_date":"2025-05-10","amount":"45","figures":[{"field":"Services","amount":"300"}]});
 
         app.create(&format!("{declaration}/filing"), &filing).await;

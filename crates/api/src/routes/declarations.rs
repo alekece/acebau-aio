@@ -4,7 +4,7 @@ use acebau_database::{
     Connection, Database, Record,
     models::{
         Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose, File, Filing,
-        FinancialDocument, Settlement,
+        FinancialDocument, PreparedDeclarations, Settlement,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -33,7 +33,7 @@ pub enum Proof {
 #[utoipa::path(
     get, path = "/api/declarations", tag = "declarations",
     responses(
-        (status = OK, description = "Both returns for each open month", body = Vec<DeclarationRecord>),
+        (status = OK, description = "All prepared and filed returns", body = Vec<DeclarationRecord>),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
@@ -43,19 +43,22 @@ pub async fn list_declarations(
     Ok(Json(database.repository::<Declaration>().fetch_all().await?))
 }
 
-/// Opens both returns for a month. Omit the period to open this year through today and past years with book entries, including empty months.
+/// Prepares applicable returns for one month, including months without activity.
+/// Omit the period to prepare the current month and list all retained returns.
+/// An explicit period lists only that month's returns.
 #[utoipa::path(
     post, path = "/api/declarations", tag = "declarations", request_body = DeclarationMonth,
     responses(
-        (status = OK, description = "New and existing returns", body = Vec<DeclarationRecord>),
-        (status = UNPROCESSABLE_ENTITY, description = "Invalid first day of the month", body = ErrorResponse),
+        (status = OK, description = "Returns and any unknown settings affecting preparation", body = PreparedDeclarations),
+        (status = CONFLICT, description = "A concurrent change prevented preparation", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Expected the first day of the current or a past month", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]
 pub async fn prepare_declarations(
     State(mut database): State<Database>,
     Json(month): Json<DeclarationMonth>,
-) -> Result<Json<Vec<DeclarationRecord>>, ErrorResponse> {
+) -> Result<Json<PreparedDeclarations>, ErrorResponse> {
     Ok(Json(database.repository::<Declaration>().prepare(month).await?))
 }
 
@@ -173,7 +176,12 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn declarations_open_active_years_without_filling_centuries_between_them(pool: PgPool) {
+    async fn declarations_prepare_only_the_current_or_requested_month(pool: PgPool) {
+        let current: String = sqlx::query_scalar("SELECT to_char(current_date, 'YYYY-MM-01')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
         let app = TestApp::new(pool);
         let receipt = json!({
             "collection_date":"1000-04-04","vat_date":"1000-05-01","customer":"Lodge",
@@ -182,27 +190,100 @@ mod tests {
         });
 
         app.create("/api/receipts", &receipt).await;
+        app.set_business_dates(json!({"business_start":"1000-03-19","vat_liability":{"from":"1000-04-15"}}))
+            .await;
 
         let all = prepare(&app, json!({})).await;
-        let returns = all.as_array().unwrap();
 
-        assert!(returns.len() <= 48);
-        assert_eq!(
-            returns
-                .iter()
-                .filter(|row| row["period"].as_str().unwrap().starts_with("1000"))
-                .count(),
-            24
-        );
+        assert_eq!(all["missing_settings"], json!([]));
+        assert_eq!(all["declarations"].as_array().unwrap().len(), 2);
+        assert_eq!(all["declarations"][0]["period"], current);
+        assert_eq!(all["declarations"][1]["period"], current);
+        assert_eq!(prepare(&app, json!({})).await, all);
 
-        let april = prepare(&app, json!({"period":"1000-04-01"})).await;
-        let may = prepare(&app, json!({"period":"1000-05-01"})).await;
+        for (period, expected) in [
+            ("1000-02-01", vec![]),
+            ("1000-03-01", vec!["urssaf"]),
+            ("1000-04-01", vec!["tva", "urssaf"]),
+            ("1000-05-01", vec!["tva", "urssaf"]),
+        ] {
+            let body = json!({"period":period});
+            let result = prepare(&app, body.clone()).await;
+            let rows = result["declarations"].as_array().unwrap();
 
-        for (row, expected) in [(&april[0], 0), (&april[1], 1), (&may[0], 1), (&may[1], 0)] {
+            assert_eq!(result["missing_settings"], json!([]));
+            assert_eq!(
+                rows.iter()
+                    .map(|row| row["authority"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                expected
+            );
+            assert!(rows.iter().all(|row| row["period"] == period));
+            assert_eq!(prepare(&app, body).await, result);
+        }
+
+        let all = prepare(&app, json!({})).await;
+        let rows = all["declarations"].as_array().unwrap();
+
+        assert_eq!(rows.len(), 7);
+        assert_eq!(all["declarations"], app.get("/api/declarations").await.1);
+
+        for (row, expected) in rows.iter().zip([0, 0, 1, 0, 0, 1, 0]) {
             let detail = app.get(&format!("/api/declarations/{}", row["id"])).await.1;
 
             assert_eq!(detail["current"]["receipts"].as_array().unwrap().len(), expected);
         }
+
+        for period in ["1000-03-02", "9999-12-01"] {
+            let (status, error) = app.json("POST", "/api/declarations", &json!({"period":period})).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(error["code"], "invalid_input");
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn declarations_distinguish_unknown_dates_from_exemption(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let april = json!({"period":"2020-04-01"});
+
+        for body in [json!({}), april.clone()] {
+            assert_eq!(
+                prepare(&app, body).await,
+                json!({"declarations":[],"missing_settings":["business_start","vat_liability"]})
+            );
+        }
+
+        app.set_business_dates(json!({"business_start":"2020-04-29"})).await;
+
+        let unknown = prepare(&app, april.clone()).await;
+
+        assert_eq!(unknown["missing_settings"], json!(["vat_liability"]));
+        assert_eq!(unknown["declarations"].as_array().unwrap().len(), 1);
+        assert_eq!(unknown["declarations"][0]["authority"], "urssaf");
+
+        app.set_business_dates(json!({"vat_liability":"exempt"})).await;
+
+        let exempt = prepare(&app, april.clone()).await;
+
+        assert_eq!(exempt["missing_settings"], json!([]));
+        assert_eq!(exempt["declarations"], unknown["declarations"]);
+        assert_eq!(
+            prepare(&app, json!({})).await["declarations"].as_array().unwrap().len(),
+            2
+        );
+
+        app.set_business_dates(json!({"vat_liability":{"from":"2019-12-15"}}))
+            .await;
+
+        assert_eq!(
+            prepare(&app, json!({"period":"2020-03-01"})).await["declarations"],
+            json!([])
+        );
+        assert_eq!(
+            prepare(&app, april).await["declarations"][1],
+            unknown["declarations"][0]
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -215,16 +296,15 @@ mod tests {
         });
 
         let entry = app.create("/api/receipts", &receipt).await;
-        let all = prepare(&app, json!({})).await;
-        let april = prepare(&app, json!({"period":"2020-04-01"})).await;
 
-        assert!(
-            all.as_array()
-                .unwrap()
-                .windows(2)
-                .any(|pair| pair == april.as_array().unwrap())
-        );
-        assert_eq!(all, app.get("/api/declarations").await.1);
+        app.set_business_dates(json!({"business_start":"2020-04-01","vat_liability":{"from":"2020-04-01"}}))
+            .await;
+
+        let april = &prepare(&app, json!({"period":"2020-04-01"})).await["declarations"];
+        let all = prepare(&app, json!({})).await;
+
+        assert_eq!(&all["declarations"].as_array().unwrap()[2..], april.as_array().unwrap());
+        assert_eq!(all["declarations"], app.get("/api/declarations").await.1);
         assert_eq!(april[0]["authority"], "tva");
         assert_eq!(april[1]["authority"], "urssaf");
         assert_eq!(april[1]["status"], "preparing");
@@ -299,6 +379,11 @@ mod tests {
         assert_eq!(before["declaration"]["amount"], "85");
         assert_eq!(before["declaration"]["figures"], filing["figures"]);
 
+        app.set_business_dates(json!({"business_start":"2021-01-01","vat_liability":"exempt"}))
+            .await;
+        prepare(&app, json!({"period":"2020-04-01"})).await;
+        assert_eq!(app.get(&urssaf).await.1, before);
+
         receipt["net"] = json!("510");
         receipt["gross"] = json!("610");
 
@@ -330,7 +415,11 @@ mod tests {
     async fn declarations_keep_credits_and_zero_returns_out_of_payments(pool: PgPool) {
         let app = TestApp::new(pool);
         let month = json!({"period":"2020-03-01"});
-        let pair = prepare(&app, month.clone()).await;
+
+        app.set_business_dates(json!({"business_start":"2020-03-01","vat_liability":{"from":"2020-03-01"}}))
+            .await;
+
+        let pair = &prepare(&app, month.clone()).await["declarations"];
         let vat = format!("/api/declarations/{}", pair[0]["id"]);
         let urssaf = format!("/api/declarations/{}", pair[1]["id"]);
         let mut purchase = json!({
@@ -390,6 +479,13 @@ mod tests {
         assert_eq!(credit["credit_date"], "2020-05-11");
         assert_eq!(credit["payment_date"], Value::Null);
         assert_eq!(credit["status"], "credit_received");
-        assert_eq!(prepare(&app, month).await, json!([credit, zero]));
+
+        app.set_business_dates(json!({"business_start":null,"vat_liability":null}))
+            .await;
+
+        let result = prepare(&app, month).await;
+
+        assert_eq!(result["declarations"], json!([credit, zero]));
+        assert_eq!(prepare(&app, json!({})).await, result);
     }
 }

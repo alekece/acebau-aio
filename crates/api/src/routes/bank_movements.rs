@@ -356,7 +356,11 @@ mod tests {
         import_month(&app).await;
 
         let transfers = movements(&app, "search=vir-001").await;
-        let month = json!({"period":"2029-12-01"});
+
+        app.set_business_dates(json!({"business_start":"2020-01-01","vat_liability":{"from":"2020-01-01"}}))
+            .await;
+
+        let month = json!({"period":"2020-12-01"});
         let (status, returns) = app.json("POST", "/api/declarations", &month).await;
 
         assert_eq!(status, StatusCode::OK);
@@ -365,7 +369,7 @@ mod tests {
             (0, "-50", json!({"credit":"2030-02-27"})),
             (1, "50", json!({"payment":"2030-02-27"})),
         ] {
-            let id = &returns[index]["id"];
+            let id = &returns["declarations"][index]["id"];
             let uri = format!("/api/declarations/{id}");
             let filing = json!({"filing_date":"2030-01-15","amount":amount,"figures":[]});
             let choice = json!({"settlement":id});
@@ -387,7 +391,7 @@ mod tests {
                 candidates(&app, &transfers[index]).await,
                 [json!({
                     "kind":"settlement", "id":id, "date":"2030-02-27", "amount":if index == 0 { "50" } else { "-50" },
-                    "period":"2029-12-01", "authority":returns[index]["authority"]
+                    "period":"2020-12-01", "authority":returns["declarations"][index]["authority"]
                 })]
             );
             assert!(
