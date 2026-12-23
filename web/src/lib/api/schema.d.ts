@@ -586,6 +586,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/invoices/{invoice_id}/receipts/eligible': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists unallocated receipts that fit the invoice's remaining net and VAT, newest collections first. */
+		get: operations['eligible_receipts'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/machine-models': {
 		parameters: {
 			query?: never;
@@ -6180,6 +6197,56 @@ export interface operations {
 				};
 			};
 			/** @description Malformed or inconsistent payment, or key already used for a different payment */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	eligible_receipts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Receipts the invoice can accept */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceiptRecord'][];
+				};
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Malformed invoice identifier */
 			422: {
 				headers: {
 					[name: string]: unknown;

@@ -2,7 +2,10 @@
 
 use acebau_database::{
     Connection, Database, Record,
-    models::{CreditNote, DocumentPurpose, File, FinancialDocument, Invoice, InvoiceId, InvoicePayment, IssuedInvoice},
+    models::{
+        CreditNote, DocumentPurpose, File, FinancialDocument, Invoice, InvoiceId, InvoicePayment, IssuedInvoice,
+        Receipt,
+    },
 };
 use acebau_financial::{
     invoice::Invoice as PrintedInvoice,
@@ -25,6 +28,7 @@ use crate::{
 };
 
 type InvoiceRecord = Record<Invoice>;
+type ReceiptRecord = Record<Receipt>;
 type FileRecord = Record<File>;
 
 /// An invoice upload within the size limits for uploads and previews.
@@ -205,6 +209,24 @@ pub async fn credit_invoice(
     Ok(Json(database.repository::<Invoice>().credit(id, &body).await?))
 }
 
+/// Lists unallocated receipts that fit the invoice's remaining net and VAT, newest collections first.
+#[utoipa::path(
+    get, path = "/api/invoices/{invoice_id}/receipts/eligible", tag = "invoices",
+    params(("invoice_id" = InvoiceId, Path, description = "The invoice identifier")),
+    responses(
+        (status = OK, description = "Receipts the invoice can accept", body = Vec<ReceiptRecord>),
+        (status = NOT_FOUND, description = "Unknown invoice", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Malformed invoice identifier", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn eligible_receipts(
+    State(mut database): State<Database>,
+    Path(id): Path<InvoiceId>,
+) -> Result<Json<Vec<ReceiptRecord>>, ErrorResponse> {
+    Ok(Json(database.repository::<Invoice>().eligible_receipts(id).await?))
+}
+
 /// Applies one receipt. Repeat a new payment with the same key and values to retrieve the current invoice.
 #[utoipa::path(
     post, path = "/api/invoices/{invoice_id}/payments", tag = "invoices",
@@ -361,6 +383,86 @@ mod tests {
         json!({"collection_date":date,"issue_date":null,"vat_date":null,
             "customer":"Lodge","activity":"Design","reference":null,"origin":"Store","nature":"Sale",
             "payment_method":"Card","net":net,"vat":vat,"gross":gross})
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn eligible_receipts_fit_the_unpaid_net_and_vat(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut issued = invoice();
+
+        issued["lines"] = json!([{"description":"Frame","net":"20","vat":"4"}]);
+        issued["net"] = json!("20");
+        issued["vat"] = json!("4");
+        issued["gross"] = json!("24");
+
+        let created = app.create("/api/invoices", &issued).await;
+        let uri = format!("/api/invoices/{}", created["id"]);
+        let eligible = format!("{uri}/receipts/eligible");
+        let payments = format!("{uri}/payments");
+        let half = receipt("2020-04-04", "10", "2", "12");
+        let first = json!({"new":{"key":"P1","receipt":half}});
+
+        assert_eq!(app.json("POST", &payments, &first).await.1["outstanding"], "12");
+
+        for amounts in [
+            receipt("2020-04-04", "20", "4", "24"),
+            receipt("2020-04-04", "11", "1", "12"),
+            receipt("2020-04-04", "9", "3", "12"),
+        ] {
+            let entry = app.create("/api/receipts", &amounts).await;
+            let link = json!({"existing":{"receipt_id":entry["id"]}});
+
+            assert_eq!(
+                app.json("POST", &payments, &link).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+        }
+
+        let mut matching = half;
+
+        matching["reference"] = issued["reference"].clone();
+        matching["issue_date"] = issued["issue_date"].clone();
+
+        let entry = app.create("/api/receipts", &matching).await;
+        let link = json!({"existing":{"receipt_id":entry["id"]}});
+
+        assert_eq!(app.get(&eligible).await, (StatusCode::OK, json!([entry])));
+        assert_eq!(app.json("POST", &payments, &link).await.1["outstanding"], "0");
+        assert_eq!(app.get(&eligible).await.1, json!([]));
+        assert_eq!(
+            app.get("/api/invoices/0/receipts/eligible").await.0,
+            StatusCode::NOT_FOUND
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn eligible_receipts_respect_credit_notes_and_invoice_details(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let created = app.create("/api/invoices", &invoice()).await;
+        let uri = format!("/api/invoices/{}", created["id"]);
+        let eligible = format!("{uri}/receipts/eligible");
+        let full = receipt("2020-04-04", "100", "20", "120");
+        let entry = app.create("/api/receipts", &full).await;
+
+        for (field, value) in [
+            ("customer", "Other"),
+            ("activity", "Studio"),
+            ("reference", "F2"),
+            ("issue_date", "2020-03-04"),
+        ] {
+            let mut other = full.clone();
+
+            other[field] = json!(value);
+            app.create("/api/receipts", &other).await;
+        }
+
+        assert_eq!(app.get(&eligible).await.1, json!([entry]));
+
+        let note = json!({"reference":"C1","issue_date":"2020-04-06","net":"0","vat":"1","gross":"1"});
+        let (_, credited) = app.json("POST", &format!("{uri}/credits"), &note).await;
+
+        assert_eq!(credited["outstanding"], "119");
+        assert_eq!(app.get(&eligible).await.1, json!([]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

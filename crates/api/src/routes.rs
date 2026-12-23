@@ -58,6 +58,7 @@ impl Default for Routes {
                 .routes(routes!(invoices::list_invoices, invoices::register_invoice))
                 .routes(routes!(invoices::get_invoice))
                 .routes(routes!(invoices::credit_invoice))
+                .routes(routes!(invoices::eligible_receipts))
                 .routes(routes!(invoices::pay_invoice))
                 .routes(routes!(purchases::list_purchases, purchases::create_purchase))
                 .routes(routes!(books::export_receipts))

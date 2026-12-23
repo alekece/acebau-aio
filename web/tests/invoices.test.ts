@@ -187,7 +187,7 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	api
 }) => {
 	const receipt = {
-		customer: 'Atelier',
+		customer: 'Atelier Nord',
 		activity: 'Design',
 		collection_date: '2020-04-04',
 		origin: 'Boutique',
@@ -204,11 +204,16 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	for (const extra of [{ activity: 'Studio' }, { customer: 'Atelier bis' }, { reference: 'F-1' }]) {
 		created(await api.POST('/api/receipts', { body: { ...receipt, ...extra } }));
 	}
+	const oversized = created(
+		await api.POST('/api/receipts', {
+			body: { ...receipt, reference: 'F-2', net: '20', vat: '4', gross: '24' }
+		})
+	);
 	const book = created(await api.GET('/api/receipts'));
 	const issued = {
 		source: 'Orbit',
 		reference: 'F-2',
-		customer: 'Atelier',
+		customer: 'Atelier Nord',
 		activity: 'Design',
 		issue_date: '2020-03-03',
 		due_date: '2099-03-31',
@@ -224,18 +229,21 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	const links = page.getByRole('button', { name: /^Associer .*#/ });
 	await page.getByLabel('Origine').fill('Brouillon');
 	await existing.press('Enter');
-	await expect(links).toHaveCount(2);
+	await expect(links).toHaveCount(3);
 	await expect(links.first()).toBeDisabled();
 	await expect(page.getByLabel('Origine')).toHaveValue('Brouillon');
 	await page.getByRole('checkbox', { name: /Abandonner/ }).check();
 	await expect(page.getByText('04/04/2020 · 12,00 €')).toHaveCount(2);
-	await page.getByRole('button', { name: 'Associer Carte' }).click();
+	await page.getByRole('button', { name: 'Associer Carte #' + first.id }).click();
 	await expect(page.getByText('Partiellement encaissée')).toBeVisible();
 	await expect(page.getByText('04/04/2020 · Carte')).toBeVisible();
 	await expect(page.getByLabel('TTC')).toHaveValue('12');
 	await page.setViewportSize({ width: 390, height: 844 });
 	await existing.click();
 	await expect(links).toHaveCount(1);
+	await expect(page.getByRole('button', { name: 'Associer Carte #' + oversized.id })).toHaveCount(
+		0
+	);
 	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
 	await links.click();
 	await expect(page.getByText('Soldée')).toBeVisible();
@@ -253,7 +261,7 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	expect(created(await api.GET('/api/receipts'))).toEqual(book);
 });
 
-test('keeps a draft when an existing receipt exceeds the invoice balance', async ({
+test('keeps a draft when a correction makes an open choice exceed the invoice balance', async ({
 	api,
 	page
 }) => {
@@ -264,14 +272,14 @@ test('keeps a draft when an existing receipt exceeds the invoice balance', async
 		origin: 'Boutique',
 		nature: 'Vente',
 		payment_method: 'Carte',
-		net: '125',
-		vat: '25',
-		gross: '150'
+		net: '100',
+		vat: '20',
+		gross: '120'
 	};
 	const oversized = created(await api.POST('/api/receipts', { body: receipt }));
 	const valid = created(
 		await api.POST('/api/receipts', {
-			body: { ...receipt, payment_method: 'Virement', net: '100', vat: '20', gross: '120' }
+			body: { ...receipt, payment_method: 'Virement' }
 		})
 	);
 	const invoice = created(
@@ -290,12 +298,21 @@ test('keeps a draft when an existing receipt exceeds the invoice balance', async
 			}
 		})
 	);
-	const book = created(await api.GET('/api/receipts'));
 	await page.goto('/invoices');
 	await page.getByRole('link', { name: /F-4/ }).click();
 	await page.getByLabel('Origine').fill('Brouillon');
 	await page.getByRole('button', { name: 'Associer un encaissement existant' }).click();
 	await page.getByRole('checkbox', { name: /Abandonner/ }).check();
+	created(
+		await api.POST('/api/receipts/{receipt_id}/corrections', {
+			params: { path: { receipt_id: oversized.id } },
+			body: {
+				reason: 'Montant corrigé',
+				receipt: { ...receipt, net: '125', vat: '25', gross: '150' }
+			}
+		})
+	);
+	const book = created(await api.GET('/api/receipts'));
 	await page.getByRole('button', { name: 'Associer Carte #' + oversized.id }).click();
 	await expect(page.getByRole('alert')).toContainText('invalide');
 	await expect(page.getByLabel('Origine')).toHaveValue('Brouillon');
