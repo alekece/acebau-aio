@@ -31,7 +31,13 @@ for (const width of [1440, 390]) {
 				await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
 			}
 			await page.getByRole('link', { name: 'Factures' }).click();
-			if (width === 390) await page.keyboard.press('Escape');
+			if (width === 390) {
+				await expect(
+					page.getByRole('heading', { name: 'Factures', includeHidden: true })
+				).toBeAttached();
+				await page.keyboard.press('Control+b');
+				await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeHidden();
+			}
 		}
 		await expect(vat).toBeVisible();
 		await columns.click();
