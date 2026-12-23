@@ -6,8 +6,21 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { bookDate } from '../accounting/book.js';
 	import Original from '../accounting/Original.svelte';
-	import { account, amount, statuses, type Classify, type Transaction } from './bank.js';
-	let { row, save, saving }: { row: Transaction; save: Classify; saving: boolean } = $props();
+	import {
+		account,
+		amount,
+		statuses,
+		canPurchase,
+		type Classify,
+		type Transaction
+	} from './bank.js';
+	let {
+		row,
+		create,
+		save,
+		saving
+	}: { row: Transaction; create: (row: Transaction) => void; save: Classify; saving: boolean } =
+		$props();
 	const match = $derived(row.match);
 </script>
 
@@ -105,6 +118,10 @@
 					{@const suggestion = row.suggestion}
 					<Button disabled={saving} variant="outline" onclick={() => save(row, suggestion.link)}>
 						{m.bank_confirm()}
+					</Button>
+				{:else if canPurchase(row)}
+					<Button disabled={saving} variant="outline" onclick={() => create(row)}>
+						{m.bank_purchase_create()}
 					</Button>
 				{/if}
 			{/if}

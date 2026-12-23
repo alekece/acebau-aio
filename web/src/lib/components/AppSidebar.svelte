@@ -36,7 +36,7 @@
 		{#each items as item (item.href)}
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton
-					isActive={page.url.pathname.startsWith(item.href)}
+					isActive={(page.shallow?.url ?? page.url).pathname.startsWith(item.href)}
 					tooltipContent={item.label()}
 				>
 					{#snippet child({ props })}

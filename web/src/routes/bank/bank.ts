@@ -7,13 +7,19 @@ import { getLocale } from '#lib/paraglide/runtime.js';
 import { bookDate } from '../accounting/book.js';
 import { authorities, periodLabel } from '../declarations/declarations.js';
 
-type Movement = components['schemas']['BankMovementRecord'];
+export type Movement = components['schemas']['BankMovementRecord'];
 export type Classification = Movement['classification'];
 type Candidate = components['schemas']['BankCandidate'];
 type Account = components['schemas']['BankAccountSummary'];
 
 export function account({ iban, currency }: Pick<Account, 'iban' | 'currency'>) {
 	return iban + ' · ' + currency;
+}
+
+export function canPurchase(row: Movement) {
+	return (
+		row.classification === 'unclassified' && row.currency === 'EUR' && row.amount.startsWith('-')
+	);
 }
 
 export function amount(row: Movement) {

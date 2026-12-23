@@ -3,6 +3,9 @@
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import WalletIcon from '@lucide/svelte/icons/wallet';
 	import XIcon from '@lucide/svelte/icons/x';
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
 	import { onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { ApiError } from '#lib/api/errors.js';
@@ -20,12 +23,17 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
+	import BookEntry from '../accounting/BookEntry.svelte';
+	import type { PurchaseRow } from '../accounting/purchases.js';
+	import PurchaseForm from '../accounting/PurchaseForm.svelte';
 	import BookFilter from '../accounting/BookFilter.svelte';
 	import { bookDate } from '../accounting/book.js';
 	import type { Snapshot } from './$types';
 	import {
 		classify,
+		canPurchase,
 		type Classification,
+		type Movement,
 		loadBank,
 		amount,
 		account,
@@ -130,6 +138,32 @@
 	}
 
 	const saving = $derived(autosave.status === 'saving');
+	const debit = $derived(rows.find((row) => row.id === page.state.bankDebit && canPurchase(row)));
+	// Forward can restore a purchase entry after its debit has been classified.
+	$effect(() => {
+		if (bank && page.state.bankDebit !== undefined && !debit) {
+			void goto(resolve('/bank'), { shallow: true, replace: true });
+		}
+	});
+	async function create(row: Transaction) {
+		selected = undefined;
+		await goto(resolve('/accounting?tab=purchases'), {
+			shallow: true,
+			state: { bankDebit: row.id }
+		});
+		document.getElementById('purchase-supplier')?.focus();
+	}
+	async function refresh() {
+		try {
+			bank = await loadBank(controller.signal);
+		} catch (reason) {
+			error = ApiError.message(reason);
+		}
+	}
+	function purchased(_: PurchaseRow, source?: Movement) {
+		if (debit && debit.id === source?.id) history.back();
+		void autosave.save(refresh);
+	}
 	function save(row: Transaction, link: Classification) {
 		if (saving) return;
 		selected = undefined;
@@ -141,11 +175,7 @@
 			await classify(row.id, link);
 			if (link === 'unclassified' && row.match.status !== 'ignored' && !dismissed.includes(row.id))
 				dismissed.push(row.id);
-			try {
-				bank = await loadBank(controller.signal);
-			} catch (reason) {
-				error = ApiError.message(reason);
-			}
+			await refresh();
 		});
 	}
 </script>
@@ -156,9 +186,17 @@
 	</Badge>
 {/snippet}
 
-<svelte:head><title>{m.bank()} · {m.app_name()}</title></svelte:head>
-<PageHeader {autosave}><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
-<div class="flex min-w-0 flex-col gap-6 p-4 md:p-6 md:pt-12">
+<svelte:head><title>{debit ? m.purchase_add() : m.bank()} · {m.app_name()}</title></svelte:head>
+{#if debit}
+	<BookEntry book="purchases" title={m.purchase_add()}>
+		<div class="min-w-0 p-4 text-sm md:p-6">
+			<PurchaseForm {debit} onsaved={purchased} onclose={() => history.back()} />
+		</div>
+	</BookEntry>
+{:else}
+	<PageHeader {autosave}><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
+{/if}
+<div class={[debit ? 'hidden' : 'flex', 'min-w-0 flex-col gap-6 p-4 md:p-6 md:pt-12']}>
 	{#if error}<p role="alert">{error}</p>
 	{:else if bank}
 		<section>
@@ -259,7 +297,7 @@
 										data-row-click-ignore
 										class="min-w-0 max-xl:col-start-1 max-xl:row-start-2 max-xl:pt-0"
 									>
-										<MatchSelector {row} {save} disabled={saving} />
+										<MatchSelector {row} {create} {save} disabled={saving} />
 									</Table.Cell>
 									<Table.Cell class="max-xl:hidden">
 										{@render statusBadge(status)}
@@ -307,7 +345,7 @@
 										</div>
 									</Table.Cell>
 								</Table.Row>
-								<TransactionDetail {row} {save} {saving} />
+								<TransactionDetail {row} {create} {save} {saving} />
 							</Dialog.Root>
 						{:else}
 							<EmptyRow
