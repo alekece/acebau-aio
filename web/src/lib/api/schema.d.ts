@@ -2446,6 +2446,8 @@ export interface components {
 		InvoicePreview:
 			| {
 					invoice: components['schemas']['PrintedInvoice'];
+					/** @description One product ID per printed line, in order. A null means the line needs manual review. */
+					product_suggestions: (components['schemas']['ProductId'] | null)[];
 					/** @enum {string} */
 					status: 'parsed';
 					/** @description Whether the printed amounts add up. */
@@ -3208,6 +3210,8 @@ export interface components {
 			/** @description Signed adjustment to the printed line total, excluding VAT. */
 			discount?: string | null;
 			quantity: string;
+			/** @description The SKU as printed, when present. */
+			sku?: string | null;
 			total: string;
 			unit_price: string;
 			/** @description Share of the taxable amount, e.g. 0.2 for 20 %. */

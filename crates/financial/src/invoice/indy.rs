@@ -214,6 +214,7 @@ impl RowExt for Row<'_> {
         }
 
         Some(Line {
+            sku: None,
             description: description.1.clone(),
             discount: None,
             quantity: quantity.1.number(0..=4)?,
@@ -345,6 +346,7 @@ mod tests {
             invoice.lines[0],
             Line {
                 description: "Vase - sable".into(),
+                sku: None,
                 discount: None,
                 quantity: Decimal::from(3),
                 unit_price: Decimal::new(123456, 4),
