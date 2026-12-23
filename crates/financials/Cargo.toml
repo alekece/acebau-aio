@@ -1,13 +1,10 @@
 [package]
-name = "acebau-statement"
-description = "Read and reconcile bank statements locally"
+name = "acebau-financials"
+description = "Preview invoices and reconcile bank statements locally"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-
-[dev-dependencies]
-lopdf.workspace = true
 
 [lints]
 workspace = true
@@ -21,6 +18,9 @@ acebau-pdf.workspace = true
 acebau-unit.workspace = true
 derive_more.workspace = true
 thiserror.workspace = true
-time.workspace = true
+time = { workspace = true, features = ["macros", "parsing"] }
 serde = { workspace = true, features = ["derive"], optional = true }
 utoipa = { workspace = true, optional = true }
+
+[dev-dependencies]
+lopdf.workspace = true

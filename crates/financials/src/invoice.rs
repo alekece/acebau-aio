@@ -2,8 +2,8 @@
 
 mod indy;
 
-use acebau_pdf::{Pdf, PdfOptions};
 use acebau_unit::Decimal;
+pub use indy::IndyFormat;
 use time::Date;
 
 /// The application that issued the invoice.
@@ -44,20 +44,17 @@ pub struct Line {
     pub total: Decimal,
 }
 
+/// A format for reading one issued invoice.
+pub trait InvoiceFormat {
+    /// The document from which the invoice is read.
+    type Document;
+
+    /// Returns the printed values for review, or None when the invoice requires manual entry.
+    /// Missing details and discrepancies in [Invoice::totals_agree] need review before confirmation.
+    fn parse(document: &Self::Document) -> Option<Invoice>;
+}
+
 impl Invoice {
-    /// Reads an Indy text PDF with one page of items and totals on that page or the next.
-    /// Returns None for manual entry if the document, table or amounts cannot be read.
-    /// Check [Self::totals_agree] before accepting the printed figures.
-    pub fn preview(bytes: &[u8]) -> Option<Self> {
-        let options = PdfOptions {
-            max_pages: 2,
-            ..PdfOptions::default()
-        };
-        let pdf = Pdf::load_with_options(bytes, options).ok()?;
-
-        Self::from_indy(&pdf)
-    }
-
     /// Whether the printed line totals, discount, net, VAT and grand total add up.
     pub fn totals_agree(&self) -> bool {
         self.lines

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use acebau_statement::{Error as StatementError, Movement, Statement, StatementFormat};
+use acebau_financials::statement::{Error as StatementError, Movement, Statement, StatementFormat};
 use acebau_unit::Decimal;
 use sqlx::FromRow;
 use time::Date;
@@ -352,7 +352,8 @@ impl AccountPreview {
 
 #[cfg(test)]
 mod tests {
-    use acebau_statement::{Pdf, RevolutFormat};
+    use acebau_financials::statement::RevolutFormat;
+    use acebau_pdf::Pdf;
     use sqlx::PgPool;
 
     use super::*;
@@ -361,7 +362,7 @@ mod tests {
         testing::{assert_view_contract, file},
     };
 
-    const MONTH: &[u8] = include_bytes!("../../../statement/tests/fixtures/revolut_pro_fr_eur.pdf");
+    const MONTH: &[u8] = include_bytes!("../../../financials/tests/fixtures/revolut_pro_fr_eur.pdf");
 
     #[test]
     fn bank_import_rejects_repeated_sections_for_one_account() {

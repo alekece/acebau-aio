@@ -4,9 +4,12 @@ use acebau_pdf::{Cell, Layout, Pdf};
 use acebau_unit::Decimal;
 use time::{Date, macros::format_description};
 
-use crate::{Invoice, Line, Source};
+use crate::invoice::{Invoice, InvoiceFormat, Line, Source};
 
 type Row<'a> = &'a [Cell];
+
+/// Indy invoices with one page of items and totals on that page or the next.
+pub struct IndyFormat;
 
 /// The header, line items and totals of one Indy invoice.
 struct Indy<'a> {
@@ -16,8 +19,32 @@ struct Indy<'a> {
     summary: &'a [Row<'a>],
 }
 
-impl Invoice {
-    pub(super) fn from_indy(pdf: &Pdf) -> Option<Self> {
+trait RowExt {
+    /// Whether this row introduces the totals before any discount.
+    fn starts_summary(&self) -> bool;
+
+    /// The item and its printed amounts, if every column is readable.
+    fn line(&self) -> Option<Line>;
+}
+
+trait StrExt {
+    /// Whether the words match, regardless of spacing.
+    fn matches_label(&self, expected: &str) -> bool;
+
+    /// A calendar date written as day, month and year.
+    fn date(&self) -> Option<Date>;
+
+    /// A decimal with the expected number of fractional digits.
+    fn number(&self, places: RangeInclusive<usize>) -> Option<Decimal>;
+
+    /// An amount in euros with two decimal places.
+    fn money(&self) -> Option<Decimal>;
+}
+
+impl InvoiceFormat for IndyFormat {
+    type Document = Pdf;
+
+    fn parse(pdf: &Pdf) -> Option<Invoice> {
         if !pdf
             .applications()
             .any(|name| matches!(name.as_str(), "Indy" | "indy.fr" | "app.indy.fr"))
@@ -25,7 +52,13 @@ impl Invoice {
             return None;
         }
 
-        let pages = pdf.pages(Layout::Horizontal).collect::<Result<Vec<_>, _>>().ok()?;
+        let pages = pdf.pages(Layout::Horizontal);
+
+        if pages.len() > 2 {
+            return None;
+        }
+
+        let pages = pages.collect::<Result<Vec<_>, _>>().ok()?;
 
         // The repeated payment information starts at the page origin.
         let rows = pages
@@ -48,11 +81,9 @@ impl Invoice {
         let (header, body) = first.split_at(table);
         let (columns, body) = body.split_first()?;
 
-        let starts_summary = |row: &Row| matches!(row, [.., Cell(_, label), _] if label.matches_label("Total HT"));
-
         let (items, summary) = match rest {
-            [] => body.split_at(body.iter().position(starts_summary)?),
-            [second] if second.first().is_some_and(starts_summary) => (body, second.as_slice()),
+            [] => body.split_at(body.iter().position(RowExt::starts_summary)?),
+            [second] if second.first().is_some_and(RowExt::starts_summary) => (body, second.as_slice()),
             _ => return None,
         };
 
@@ -111,11 +142,7 @@ impl Indy<'_> {
     }
 
     fn invoice(&self) -> Option<Invoice> {
-        let lines = self
-            .items
-            .iter()
-            .map(|cells| Line::read(cells))
-            .collect::<Option<Vec<_>>>()?;
+        let lines = self.items.iter().map(RowExt::line).collect::<Option<Vec<_>>>()?;
 
         let mut amounts = self
             .summary
@@ -162,7 +189,7 @@ impl Indy<'_> {
             source: Source::Indy,
             reference: self.reference(),
             customer: self.customer(),
-            issued: self.header_value("Émise le ").and_then(IndyText::date),
+            issued: self.header_value("Émise le ").and_then(StrExt::date),
             due: self.due(),
             lines,
             subtotal,
@@ -174,9 +201,13 @@ impl Indy<'_> {
     }
 }
 
-impl Line {
-    fn read(cells: &[Cell]) -> Option<Self> {
-        let [description, quantity, price, vat, total] = cells else {
+impl RowExt for Row<'_> {
+    fn starts_summary(&self) -> bool {
+        matches!(self, [.., Cell(_, label), _] if label.matches_label("Total HT"))
+    }
+
+    fn line(&self) -> Option<Line> {
+        let [description, quantity, price, vat, total] = self else {
             return None;
         };
 
@@ -186,7 +217,7 @@ impl Line {
             return None;
         }
 
-        Some(Self {
+        Some(Line {
             description: description.1.clone(),
             quantity: quantity.1.number(0..=4)?,
             unit_price: price.1.strip_suffix('€')?.trim_end().number(2..=4)?,
@@ -196,14 +227,7 @@ impl Line {
     }
 }
 
-trait IndyText {
-    fn matches_label(&self, expected: &str) -> bool;
-    fn date(&self) -> Option<Date>;
-    fn number(&self, places: RangeInclusive<usize>) -> Option<Decimal>;
-    fn money(&self) -> Option<Decimal>;
-}
-
-impl IndyText for str {
+impl StrExt for str {
     fn matches_label(&self, expected: &str) -> bool {
         self.split_whitespace().eq(expected.split_whitespace())
     }
@@ -250,11 +274,12 @@ impl IndyText for str {
 mod tests {
     use std::fmt::Write;
 
+    use acebau_pdf::Pdf;
     use acebau_unit::Decimal;
     use lopdf::{Document, Object, Stream, dictionary, text_string};
     use time::macros::date;
 
-    use crate::{Invoice, Line, Source};
+    use crate::invoice::{IndyFormat, Invoice, InvoiceFormat, Line, Source};
 
     const ITEMS: &str = "0 Coordonnées|240 Conditions
 140 Atelier Mauve|505 Boutique Étoile
@@ -270,6 +295,10 @@ mod tests {
 450 TVA|675 8,64 €
 450 Total\u{a0}TTC|675 51,84 €
 600 Facture F-203105-42|700 1|720 /|740 1";
+
+    fn preview(bytes: &[u8]) -> Option<Invoice> {
+        IndyFormat::parse(&Pdf::load(bytes).ok()?)
+    }
 
     fn pdf(application: &str, pages: &[&str]) -> Vec<u8> {
         let mut document = Document::with_version("1.7");
@@ -337,12 +366,9 @@ mod tests {
     fn keeps_printed_prices_and_reconciles_an_invoice_level_discount() {
         let one = format!("{ITEMS}\n{TOTALS}");
         let two = format!("0 Coordonnées|240 Conditions\n{TOTALS}");
-        let invoice = Invoice::preview(&pdf("indy.fr", &[&one])).unwrap();
+        let invoice = preview(&pdf("indy.fr", &[&one])).unwrap();
 
-        assert_eq!(
-            Invoice::preview(&pdf("indy.fr", &[ITEMS, &two])).as_ref(),
-            Some(&invoice)
-        );
+        assert_eq!(preview(&pdf("indy.fr", &[ITEMS, &two])).as_ref(), Some(&invoice));
         assert_eq!(invoice.source, Source::Indy);
         assert_eq!(invoice.reference.as_deref(), Some("F-203105-42"));
         assert_eq!(invoice.issued, Some(date!(2031 - 05 - 07)));
@@ -379,7 +405,7 @@ mod tests {
         .replace("60 Facture F-203105-42\n", "")
         .replace("07/05/2031", "31/02/2031");
 
-        let invoice = Invoice::preview(&pdf("indy.fr", &[&page])).unwrap();
+        let invoice = preview(&pdf("indy.fr", &[&page])).unwrap();
 
         assert_eq!(invoice.reference, None);
         assert_eq!(invoice.issued, None);
@@ -396,7 +422,7 @@ mod tests {
             .replace("60 Émise le", "60 Facture F-203105-43\n60 Émise le")
             .replace("10,96 €", "1\u{a0}010,96 €");
 
-        let invoice = Invoice::preview(&pdf("app.indy.fr", &[&page])).unwrap();
+        let invoice = preview(&pdf("app.indy.fr", &[&page])).unwrap();
 
         assert_eq!(invoice.reference, None);
         assert_eq!(invoice.lines[1].total, Decimal::new(101096, 2));
@@ -409,7 +435,7 @@ mod tests {
 
         for value in ["37,04", "-4,80", "8,64", "51,84"] {
             let changed = page.replace(value, if value.starts_with('-') { "-0,01" } else { "0,01" });
-            let invoice = Invoice::preview(&pdf("indy.fr", &[&changed])).unwrap();
+            let invoice = preview(&pdf("indy.fr", &[&changed])).unwrap();
 
             assert!(!invoice.totals_agree());
         }
@@ -419,12 +445,12 @@ mod tests {
     fn falls_back_to_manual_entry_for_unknown_incomplete_or_unreadable_documents() {
         let page = format!("{ITEMS}\n{TOTALS}");
 
-        assert!(Invoice::preview(b"unreadable").is_none());
-        assert!(Invoice::preview(&pdf("indy.fr", &[""])).is_none());
-        assert!(Invoice::preview(&pdf("Other", &[&page])).is_none());
-        assert!(Invoice::preview(&pdf("indy.fr", &[ITEMS])).is_none());
-        assert!(Invoice::preview(&pdf("indy.fr", &[&page, ""])).is_none());
-        assert!(Invoice::preview(&pdf("indy.fr", &[ITEMS, TOTALS, TOTALS])).is_none());
+        assert!(preview(b"unreadable").is_none());
+        assert!(preview(&pdf("indy.fr", &[""])).is_none());
+        assert!(preview(&pdf("Other", &[&page])).is_none());
+        assert!(preview(&pdf("indy.fr", &[ITEMS])).is_none());
+        assert!(preview(&pdf("indy.fr", &[&page, ""])).is_none());
+        assert!(preview(&pdf("indy.fr", &[ITEMS, TOTALS, TOTALS])).is_none());
 
         for changed in [
             page.replace("Libellé", "Autre"),
@@ -437,7 +463,7 @@ mod tests {
             page.replace("8,64", "864"),
             page.replace("51,84 €", "51,84 $"),
         ] {
-            assert!(Invoice::preview(&pdf("indy.fr", &[&changed])).is_none());
+            assert!(preview(&pdf("indy.fr", &[&changed])).is_none());
         }
     }
 }

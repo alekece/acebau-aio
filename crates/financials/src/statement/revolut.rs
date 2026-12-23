@@ -1,11 +1,11 @@
+use acebau_pdf::{Cell, Layout, Page, Pdf};
 use acebau_unit::Decimal;
 use time::{Date, Month};
 
-use crate::{
+use crate::statement::{
     Error,
     Error::{Balance, Rejected, Totals, Unsupported},
-    Movement, Pdf, Source, Statement, StatementFormat,
-    pdf::{Cell, Page},
+    Movement, Source, Statement, StatementFormat,
 };
 
 /// French Revolut Pro PDF statements in euros, with a French IBAN.
@@ -28,17 +28,18 @@ struct RunningTotals {
     outgoing: Decimal,
 }
 
-trait TransactionRows {
+trait IteratorExt {
     /// The transactions under the column headings, with their details and fees.
     /// Fails if the headings or a transaction cannot be read in full.
     fn movements(self) -> Result<Vec<Movement>, Error>;
 }
 
-trait RevolutAmount {
+trait CellExt {
+    /// The amount with the sign determined by its column.
     fn signed_amount(&self) -> Option<Decimal>;
 }
 
-trait RevolutText {
+trait StrExt {
     /// An amount written in euros with two decimal places.
     fn money(&self) -> Option<Decimal>;
 
@@ -53,7 +54,7 @@ impl StatementFormat for RevolutFormat {
     type Document = Pdf;
 
     fn parse(pdf: &Pdf) -> Result<Vec<Statement>, Error> {
-        let mut pages = pdf.pages().enumerate().map(|(index, page)| {
+        let mut pages = pdf.pages(Layout::Absolute).enumerate().map(|(index, page)| {
             page.map(|layout| RevolutPage {
                 number: index + 1,
                 layout,
@@ -212,7 +213,7 @@ impl RevolutPage {
             .ok_or(Unsupported)?;
 
         if let [_, Cell(_, range)] = summary.cells
-            && range.strip_prefix("De ").and_then(RevolutText::period) != Some((start, end))
+            && range.strip_prefix("De ").and_then(StrExt::period) != Some((start, end))
         {
             return Err(Unsupported);
         }
@@ -231,7 +232,7 @@ impl RevolutPage {
     }
 }
 
-impl<'a, I: Iterator<Item = Row<'a>>> TransactionRows for I {
+impl<'a, I: Iterator<Item = Row<'a>>> IteratorExt for I {
     fn movements(mut self) -> Result<Vec<Movement>, Error> {
         let header = [
             (43, "Date"),
@@ -303,7 +304,7 @@ impl Row<'_> {
     }
 }
 
-impl RevolutAmount for Cell {
+impl CellExt for Cell {
     fn signed_amount(&self) -> Option<Decimal> {
         let Cell(column, text) = self;
         let amount = text.money().filter(|amount| *amount > Decimal::ZERO)?;
@@ -316,7 +317,7 @@ impl RevolutAmount for Cell {
     }
 }
 
-impl RevolutText for str {
+impl StrExt for str {
     fn money(&self) -> Option<Decimal> {
         let (whole, cents) = self.strip_suffix('€')?.trim_end().split_once(',')?;
         let digits = whole.strip_prefix('-').unwrap_or(whole);
@@ -461,14 +462,15 @@ impl RunningTotals {
 mod tests {
     use std::fmt::Write;
 
+    use acebau_pdf::Pdf;
     use acebau_unit::Decimal;
     use lopdf::{Document, Object, Stream, dictionary};
     use time::{Date, Month};
 
-    use crate::{
+    use crate::statement::{
         Error,
         Error::{Balance, Rejected, Totals, Unsupported},
-        Pdf, RevolutFormat, Source, Statement, StatementFormat,
+        RevolutFormat, Source, Statement, StatementFormat,
     };
 
     const SUMMARY: &str = "665 353 IBAN

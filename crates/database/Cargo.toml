@@ -11,12 +11,12 @@ workspace = true
 
 [features]
 # Reads and writes the model types, validating them when read.
-serde = ["acebau-statement/serde", "dep:serde", "dep:serde_with", "acebau-unit/serde", "time/serde-human-readable", "time/formatting"]
+serde = ["acebau-financials/serde", "dep:serde", "dep:serde_with", "acebau-unit/serde", "time/serde-human-readable", "time/formatting"]
 # Describes the model types in OpenAPI documents.
-utoipa = ["acebau-statement/utoipa", "dep:utoipa", "dep:serde_with", "acebau-unit/utoipa", "utoipa/time"]
+utoipa = ["acebau-financials/utoipa", "dep:utoipa", "dep:serde_with", "acebau-unit/utoipa", "utoipa/time"]
 
 [dependencies]
-acebau-statement.workspace = true
+acebau-financials.workspace = true
 acebau-unit = { workspace = true, features = ["sqlx"] }
 deranged.workspace = true
 derive-where = "1.7.0"
@@ -34,6 +34,7 @@ url.workspace = true
 utoipa = { workspace = true, optional = true }
 
 [dev-dependencies]
+acebau-pdf.workspace = true
 rust_decimal = { workspace = true, features = ["macros"] }
 serde_json.workspace = true
 tokio = { workspace = true, features = ["macros"] }

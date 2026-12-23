@@ -9,10 +9,10 @@ license = "MIT"
 publish = false
 
 [workspace.dependencies]
-acebau-pdf = { path = "crates/pdf" }
 acebau-api = { path = "crates/api" }
 acebau-database = { path = "crates/database" }
-acebau-statement = { path = "crates/statement" }
+acebau-financials = { path = "crates/financials" }
+acebau-pdf = { path = "crates/pdf" }
 acebau-storage = { path = "crates/storage" }
 acebau-unit = { path = "crates/unit" }
 axum = "0.8.9"

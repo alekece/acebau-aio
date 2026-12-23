@@ -259,9 +259,47 @@ impl Page {
 
 #[cfg(test)]
 mod tests {
-    use lopdf::{Document, Stream, dictionary};
+    use acebau_unit::{DataSize, Decimal};
+    use lopdf::{Document, Object::Null, Stream, dictionary};
 
-    use crate::{Layout, Pdf, PdfError};
+    use crate::{Layout, Pdf, PdfError, PdfOptions};
+
+    const CONTENT: &[u8] = b"BT /F1 9 Tf 1 0 0 1 43 400 Tm ( A ) Tj ET";
+
+    fn sample_pdf() -> Vec<u8> {
+        let mut document = Document::with_version("1.7");
+        let parent = document.new_object_id();
+        let font = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1",
+            "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding"
+        });
+        let stream = document.add_object(Stream::new(dictionary! {}, CONTENT.to_vec()));
+
+        let pages = (0..3)
+            .map(|_| {
+                document
+                    .add_object(dictionary! {
+                        "Type" => "Page", "Parent" => parent,
+                        "Resources" => dictionary! { "Font" => dictionary! { "F1" => font, "F2" => font } },
+                        "Contents" => stream
+                    })
+                    .into()
+            })
+            .collect::<Vec<_>>();
+
+        document.objects.insert(
+            parent,
+            dictionary! { "Type" => "Pages", "Count" => 3, "Kids" => pages }.into(),
+        );
+
+        let root = document.add_object(dictionary! { "Type" => "Catalog", "Pages" => parent });
+        let mut bytes = Vec::new();
+
+        document.trailer.set("Root", root);
+        document.save_to(&mut bytes).unwrap();
+
+        bytes
+    }
 
     fn document(content: &[u8]) -> Pdf {
         let mut document = Document::with_version("1.7");
@@ -310,6 +348,144 @@ mod tests {
             let pdf = document(content.as_bytes());
 
             assert!(matches!(pdf.pages(Layout::Horizontal).next(), Some(Err(PdfError))));
+        }
+    }
+
+    #[test]
+    fn rejects_a_missing_final_page() {
+        let mut document = Document::load_mem(&sample_pdf()).unwrap();
+
+        let pages = document
+            .catalog()
+            .unwrap()
+            .get(b"Pages")
+            .unwrap()
+            .as_reference()
+            .unwrap();
+
+        let kids = document
+            .get_dictionary_mut(pages)
+            .unwrap()
+            .get_mut(b"Kids")
+            .unwrap()
+            .as_array_mut()
+            .unwrap();
+
+        *kids.last_mut().unwrap() = Null;
+
+        let mut bytes = Vec::new();
+
+        document.save_to(&mut bytes).unwrap();
+
+        assert!(matches!(Pdf::load(&bytes), Err(PdfError)));
+    }
+
+    #[test]
+    fn rejects_unreadable_content_after_valid_text() {
+        let mut document = Document::load_mem(&sample_pdf()).unwrap();
+        let first = document.page_iter().next().unwrap();
+
+        document.add_page_contents(first, b"\n(unfinished".to_vec()).unwrap();
+
+        let mut bytes = Vec::new();
+
+        document.save_to(&mut bytes).unwrap();
+
+        let pdf = Pdf::load(&bytes).unwrap();
+
+        assert!(matches!(pdf.pages(Layout::Absolute).next(), Some(Err(PdfError))));
+    }
+
+    #[test]
+    fn rejects_unreadable_files() {
+        assert!(matches!(Pdf::load(b"not a PDF"), Err(PdfError)));
+    }
+
+    #[test]
+    fn applies_file_and_page_limits_to_the_whole_document() {
+        let bytes = sample_pdf();
+        let defaults = PdfOptions::default();
+        let exact = PdfOptions {
+            max_file_size: DataSize::from_bytes(bytes.len()),
+            max_pages: 3,
+            ..defaults
+        };
+
+        assert_eq!(defaults.max_file_size, DataSize::from_mebibytes(16));
+        assert_eq!(defaults.max_pages, 1_000);
+        assert_eq!(defaults.max_decompressed_size, DataSize::from_bytes(1_048_576));
+        assert_eq!(defaults.max_page_fonts, 8);
+        assert_eq!(defaults.max_page_text_size, DataSize::from_bytes(32_768));
+        assert!(Pdf::load_with_options(&bytes, exact).is_ok());
+
+        for options in [
+            PdfOptions {
+                max_file_size: DataSize::from_bytes(bytes.len() - 1),
+                ..defaults
+            },
+            PdfOptions {
+                max_pages: 2,
+                ..defaults
+            },
+        ] {
+            assert!(matches!(Pdf::load_with_options(&bytes, options), Err(PdfError)));
+        }
+    }
+
+    #[test]
+    fn enforces_each_page_limit_independently_and_accepts_the_exact_size() {
+        let bytes = sample_pdf();
+
+        let exact = PdfOptions {
+            max_decompressed_size: DataSize::from_bytes(CONTENT.len()),
+            max_page_fonts: 2,
+            max_page_text_size: DataSize::from_bytes(3),
+            ..PdfOptions::default()
+        };
+        let pdf = Pdf::load_with_options(&bytes, exact).unwrap();
+
+        assert_eq!(
+            pdf.pages(Layout::Absolute)
+                .collect::<Result<Vec<_>, _>>()
+                .unwrap()
+                .len(),
+            3
+        );
+
+        for options in [
+            PdfOptions {
+                max_decompressed_size: DataSize::from_bytes(CONTENT.len() - 1),
+                ..exact
+            },
+            PdfOptions {
+                max_page_fonts: 1,
+                ..exact
+            },
+            PdfOptions {
+                max_page_text_size: DataSize::from_bytes(2),
+                ..exact
+            },
+        ] {
+            let pdf = Pdf::load_with_options(&bytes, options).unwrap();
+
+            assert!(matches!(pdf.pages(Layout::Absolute).next(), Some(Err(PdfError))));
+        }
+    }
+
+    #[test]
+    fn rejects_unrepresentable_page_sizes() {
+        let bytes = sample_pdf();
+        for options in [
+            PdfOptions {
+                max_decompressed_size: DataSize::from_mebibytes(Decimal::MAX),
+                ..PdfOptions::default()
+            },
+            PdfOptions {
+                max_page_text_size: DataSize::from_bytes(Decimal::new(15, 1)),
+                ..PdfOptions::default()
+            },
+        ] {
+            assert!(matches!(Pdf::load_with_options(&bytes, options), Err(PdfError)));
         }
     }
 }
