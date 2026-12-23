@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
 
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
@@ -12,6 +13,7 @@
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 
+	type BusinessSettings = components['schemas']['BusinessSettings'];
 	type FiscalCategory = components['schemas']['FiscalCategory'];
 	type VatLiability = components['schemas']['VatLiability'];
 
@@ -24,7 +26,10 @@
 		bnc_services: m.settings_fiscal_bnc_services
 	};
 
-	let settings = $state<components['schemas']['BusinessSettings']>();
+	let settings = $state<BusinessSettings>();
+	let saved: BusinessSettings;
+	let latestSave = 0;
+	const pending: Record<string, number> = {};
 	let loadError = $state<string>();
 	const exempt = $derived(settings?.vat_liability === 'exempt');
 	const vatStart = $derived(
@@ -34,18 +39,39 @@
 	onMount(() => {
 		void settled(resource)
 			.then(() => ApiError.unwrap(api.GET(resource)))
-			.then((loaded) => (settings = loaded))
+			.then((loaded) => {
+				saved = loaded;
+				settings = loaded;
+			})
 			.catch((error: unknown) => (loadError = ApiError.message(error)));
 	});
 
-	function save(body: components['schemas']['BusinessSettingsPatch']) {
-		void autosave.save(() => ApiError.unwrap(api.PATCH(resource, { body })), resource);
+	function save(
+		field: string,
+		body: components['schemas']['BusinessSettingsPatch'],
+		restore: (value: BusinessSettings) => void
+	) {
+		const edit = ++latestSave;
+		pending[field] = edit;
+		void autosave.save(async () => {
+			try {
+				saved = await ApiError.unwrap(api.PATCH(resource, { body }));
+			} catch (error) {
+				if (pending[field] === edit) restore(saved);
+				// The header only shows the latest save, so report an earlier refusal separately.
+				if (edit !== latestSave) toast.error(ApiError.message(error));
+				throw error;
+			} finally {
+				if (pending[field] === edit) delete pending[field];
+			}
+		}, resource);
 	}
 
-	function saveVatLiability(value: VatLiability | null) {
-		if (!settings) return;
-		settings.vat_liability = value;
-		save({ vat_liability: value });
+	function saveVatLiability(business: BusinessSettings, value: VatLiability | null) {
+		business.vat_liability = value;
+		save('vat_liability', { vat_liability: value }, (saved) => {
+			business.vat_liability = saved.vat_liability;
+		});
 	}
 </script>
 
@@ -64,7 +90,9 @@
 						onchange={({ currentTarget }: { currentTarget: HTMLInputElement }) => {
 							if (currentTarget.validity.badInput) return;
 							business.business_start = currentTarget.value || null;
-							save({ business_start: business.business_start });
+							save('business_start', { business_start: business.business_start }, (saved) => {
+								business.business_start = saved.business_start;
+							});
 						}}
 					/>
 					{#if !business.business_start}
@@ -83,7 +111,10 @@
 						aria-describedby={vatStart || exempt ? undefined : 'vat-start-unknown'}
 						onchange={({ currentTarget }: { currentTarget: HTMLInputElement }) => {
 							if (currentTarget.validity.badInput) return;
-							saveVatLiability(currentTarget.value ? { from: currentTarget.value } : null);
+							saveVatLiability(
+								business,
+								currentTarget.value ? { from: currentTarget.value } : null
+							);
 						}}
 					/>
 					{#if !vatStart && !exempt}
@@ -96,7 +127,7 @@
 					<Checkbox
 						id="vat-exempt"
 						checked={exempt}
-						onCheckedChange={(checked) => saveVatLiability(checked ? 'exempt' : null)}
+						onCheckedChange={(checked) => saveVatLiability(business, checked ? 'exempt' : null)}
 					/>
 					<Field.Label for="vat-exempt">{m.settings_vat_exempt()}</Field.Label>
 				</Field.Field>
@@ -115,7 +146,15 @@
 								if (!Object.hasOwn(categories, value)) return;
 								const category = value === 'unassigned' ? null : (value as FiscalCategory);
 								activity.category = category;
-								save({ activities: [{ activity: activity.activity, category }] });
+								save(
+									`activity:${activity.activity}`,
+									{ activities: [{ activity: activity.activity, category }] },
+									(saved) => {
+										activity.category =
+											saved.activities.find((item) => item.activity === activity.activity)
+												?.category ?? null;
+									}
+								);
 							}}
 						>
 							<Select.Trigger {id} class="w-full">

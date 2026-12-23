@@ -91,16 +91,16 @@ for (const viewport of [
 			await expect(vatStart).toBeEnabled();
 			await vatStart.fill('2025-03-15');
 			await vatStart.press('Tab');
-			const chooseServices = async (activity: string) => {
+			const chooseCategory = async (activity: string, label = bicServices) => {
 				await category(activity).click();
 				await page
 					.locator('[role="listbox"][data-state="open"]')
-					.getByRole('option', { name: bicServices, exact: true })
+					.getByRole('option', { name: label, exact: true })
 					.click();
 			};
-			await chooseServices('Conception');
-			await chooseServices('Impression');
-			await chooseServices('Impression');
+			await chooseCategory('Conception');
+			await chooseCategory('Impression');
+			await chooseCategory('Impression');
 			await category('Conception').press('Enter');
 			await category('Conception').press('Escape');
 			await expect(category('Conception')).toHaveText(bicServices);
@@ -115,20 +115,6 @@ for (const viewport of [
 			};
 			await expect.poll(readSettings).toEqual(saved);
 
-			const invoices = page.getByRole('link', { name: 'Factures', exact: true });
-			if (viewport.width === 390)
-				await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
-			await invoices.click();
-			await expect(page).toHaveURL(/\/invoices$/);
-			await page.goBack();
-			await expect(businessTab).toHaveAttribute('aria-selected', 'true');
-			await expect(businessTab).toBeInViewport({ ratio: 1 });
-			await expect(vatStart).toHaveValue('2025-03-15');
-			await expect(category('Conception')).toHaveText(bicServices);
-			await expect(category('Formation')).toHaveText('Non attribuée');
-			await expect(category('Impression')).toHaveText(bicServices);
-			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
-
 			const rejected = page.waitForResponse(
 				(response) =>
 					response.url().endsWith('/api/settings/business') &&
@@ -139,7 +125,60 @@ for (const viewport of [
 			const response = await rejected;
 			expect(await response.json()).toMatchObject({ code: 'invalid_input' });
 			await expect(page.getByRole('alert')).toContainText('Une valeur est manquante ou invalide');
+			await expect(vatStart).toHaveValue('2025-03-15');
 			await capture('rejected-date');
+
+			const release = Promise.withResolvers<void>();
+			const requestSeen = Promise.withResolvers<void>();
+			const businessSettingsRoute = '**/api/settings/business';
+			await page.route(businessSettingsRoute, async (route) => {
+				if (route.request().postData()?.includes('10000-03-15')) {
+					const refusal = await route.fetch();
+					requestSeen.resolve();
+					await release.promise;
+					await route.fulfill({ response: refusal });
+				} else {
+					await route.continue();
+				}
+			});
+			const salesOfGoods = 'Vente de marchandises (BIC)';
+			try {
+				await vatStart.fill('10000-03-15');
+				await vatStart.press('Tab');
+				await requestSeen.promise;
+				await chooseCategory('Conception', salesOfGoods);
+				await expect(category('Conception')).toHaveText(salesOfGoods);
+			} finally {
+				release.resolve();
+			}
+			await expect
+				.poll(async () => (await readSettings()).activities[0].category)
+				.toBe('bic_goods');
+			await expect(vatStart).toHaveValue('2025-03-15');
+			await expect(
+				page.getByText('Une valeur est manquante ou invalide', { exact: false })
+			).toBeVisible();
+			await page.unroute(businessSettingsRoute);
+			await chooseCategory('Conception');
+			await expect.poll(readSettings).toEqual(saved);
+
+			const invoices = page.getByRole('link', { name: 'Factures', exact: true });
+			if (viewport.width === 390)
+				await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
+			await invoices.click();
+			await expect(page).toHaveURL(/\/invoices$/);
+			const sidebar = page.getByRole('dialog', { name: 'Sidebar' });
+			if (await sidebar.isVisible()) await sidebar.press('Escape');
+			await expect(sidebar).toBeHidden();
+			await page.goBack();
+			await expect(businessTab).toHaveAttribute('aria-selected', 'true');
+			await expect(businessTab).toBeInViewport({ ratio: 1 });
+			await expect(vatStart).toHaveValue('2025-03-15');
+			await expect(category('Conception')).toHaveText(bicServices);
+			await expect(category('Formation')).toHaveText('Non attribuée');
+			await expect(category('Impression')).toHaveText(bicServices);
+			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+
 			await page.reload();
 			await expect(vatStart).toHaveValue('2025-03-15');
 			await expect(category('Conception')).toHaveText(bicServices);
