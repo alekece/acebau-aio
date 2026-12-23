@@ -4,6 +4,7 @@
 //! what their SKUs are made from.
 
 pub mod bank;
+mod bank_candidate;
 mod book;
 mod filament_brand;
 mod filament_colour;
@@ -18,6 +19,7 @@ mod supplier_offer;
 
 use crate::Error;
 pub use crate::views::{
+    bank_candidate::BankCandidate,
     book::BookEntry,
     filament_brand::FilamentBrand,
     filament_colour::FilamentColour,

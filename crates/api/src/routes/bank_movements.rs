@@ -3,6 +3,7 @@
 use acebau_database::{
     Connection, Database, Record,
     models::{BankClassification, BankMovement, BankMovementFilter, BankMovementId},
+    views::BankCandidate,
 };
 use axum::extract::State;
 
@@ -25,6 +26,23 @@ pub async fn list_bank_movements(
     Query(filter): Query<BankMovementFilter>,
 ) -> Result<Json<Vec<BankMovementRecord>>, ErrorResponse> {
     Ok(Json(database.repository::<BankMovement>().find(filter).await?))
+}
+
+/// Lists all unused payments for the full signed euro amount. Classified movements have no candidates.
+#[utoipa::path(
+    get, path = "/api/bank-movements/{movement_id}/candidates", tag = "bank",
+    params(("movement_id" = BankMovementId, Path, description = "The imported movement")),
+    responses(
+        (status = OK, description = "The matching payments", body = Vec<BankCandidate>),
+        (status = NOT_FOUND, description = "Unknown movement", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn list_bank_candidates(
+    State(mut database): State<Database>,
+    Path(id): Path<BankMovementId>,
+) -> Result<Json<Vec<BankCandidate>>, ErrorResponse> {
+    Ok(Json(database.repository::<BankMovement>().candidates(id).await?))
 }
 
 /// Classifies a movement without recording another payment. Return it to unclassified before changing a decision.
@@ -65,6 +83,15 @@ mod tests {
 
     async fn movements(app: &TestApp, query: &str) -> Vec<Value> {
         let (status, body) = app.get(&format!("{MOVEMENTS}?{query}")).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+
+        serde_json::from_value(body).unwrap()
+    }
+
+    async fn candidates(app: &TestApp, movement: &Value) -> Vec<Value> {
+        let uri = format!("{MOVEMENTS}/{}/candidates", movement["id"]);
+        let (status, body) = app.get(&uri).await;
 
         assert_eq!(status, StatusCode::OK, "{body}");
 
@@ -127,10 +154,31 @@ mod tests {
         assert_eq!(credit["row_number"], 1);
         assert_eq!(book.1["page"]["total"], 2);
 
+        assert_eq!(
+            app.get(&format!("{MOVEMENTS}/0/candidates")).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            candidates(&app, credit).await,
+            [
+                json!({
+                    "kind":"receipt","id":other["id"],"date":"2030-02-01",
+                    "amount":"120","customer":"Lodge","reference":null
+                }),
+                json!({
+                    "kind":"receipt","id":entry["id"],"date":"2030-02-01",
+                    "amount":"120","customer":"Lodge","reference":"FAC-100"
+                }),
+            ]
+        );
+        assert_eq!(app.get(&uri).await.1, paid);
+        assert_eq!(app.get("/api/receipts").await, book);
+
         classify(&app, credit, json!({"receipt":0}), StatusCode::NOT_FOUND).await;
 
         let matched = classify(&app, credit, choice.clone(), StatusCode::OK).await;
 
+        assert!(candidates(&app, credit).await.is_empty());
         assert_eq!(classify(&app, credit, choice.clone(), StatusCode::OK).await, matched);
         classify(
             &app,
@@ -159,7 +207,9 @@ mod tests {
         }
 
         assert!(movements(&app, &linked).await.is_empty());
+        assert_eq!(candidates(&app, credit).await.len(), 2);
         app.create(&corrections, &correction).await;
+        assert_eq!(candidates(&app, credit).await.len(), 1);
         classify(
             &app,
             credit,
@@ -189,8 +239,16 @@ mod tests {
         let entry = app.create("/api/purchases", &purchase).await;
         let book = app.get("/api/purchases").await;
         let choice = json!({"purchase":entry["id"]});
+        let available = [json!({
+            "kind":"purchase","id":entry["id"],"date":"2030-02-02",
+            "amount":"-12.50","supplier":"Azur","reference":"A12"
+        })];
+
+        assert_eq!(candidates(&app, &debits[1]).await, available);
+
         let matched = classify(&app, &debits[0], choice.clone(), StatusCode::OK).await;
 
+        assert!(candidates(&app, &debits[1]).await.is_empty());
         classify(&app, &debits[1], choice.clone(), StatusCode::UNPROCESSABLE_ENTITY).await;
         assert_eq!(import_month(&app).await, file);
         assert_eq!(movements(&app, "unclassified=false").await, [matched]);
@@ -216,7 +274,9 @@ mod tests {
         );
         assert_eq!(app.get("/api/purchases").await.1["totals"], book.1["totals"]);
         classify(&app, &debits[0], json!("unclassified"), StatusCode::OK).await;
+        assert_eq!(candidates(&app, &debits[1]).await[0]["reference"], "A13");
         app.create(&corrections, &correction).await;
+        assert!(candidates(&app, &debits[1]).await.is_empty());
         classify(&app, &debits[0], choice, StatusCode::UNPROCESSABLE_ENTITY).await;
     }
 
@@ -291,9 +351,24 @@ mod tests {
                 StatusCode::UNPROCESSABLE_ENTITY,
             )
             .await;
+            assert!(candidates(&app, &transfers[index]).await.is_empty());
             app.create(&format!("{uri}/settlement"), &settlement).await;
 
             let before = app.get(&uri).await;
+
+            assert_eq!(
+                candidates(&app, &transfers[index]).await,
+                [json!({
+                    "kind":"settlement", "id":id, "date":"2030-02-27", "amount":if index == 0 { "50" } else { "-50" },
+                    "period":"2029-12-01", "authority":returns[index]["authority"]
+                })]
+            );
+            assert!(
+                candidates(&app, &transfers[1 - index])
+                    .await
+                    .iter()
+                    .all(|candidate| candidate["id"] != *id)
+            );
 
             classify(
                 &app,
@@ -306,6 +381,7 @@ mod tests {
 
             if index == 0 {
                 let other = &movements(&app, "search=fac-101").await[0];
+                assert!(candidates(&app, other).await.is_empty());
                 classify(&app, other, choice, StatusCode::UNPROCESSABLE_ENTITY).await;
             }
 

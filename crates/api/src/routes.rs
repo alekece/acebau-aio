@@ -46,6 +46,7 @@ impl Default for Routes {
             OpenApiRouter::with_openapi(ApiDoc::openapi())
                 .routes(routes!(health::health))
                 .routes(routes!(bank_movements::list_bank_movements))
+                .routes(routes!(bank_movements::list_bank_candidates))
                 .routes(routes!(bank_movements::classify_bank_movement))
                 .routes(routes!(
                     declarations::list_declarations,

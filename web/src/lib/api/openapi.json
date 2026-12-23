@@ -113,6 +113,61 @@
         }
       }
     },
+    "/api/bank-movements/{movement_id}/candidates": {
+      "get": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Lists all unused payments for the full signed euro amount. Classified movements have no candidates.",
+        "operationId": "list_bank_candidates",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "description": "The imported movement",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BankMovementId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The matching payments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BankCandidate"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bank-movements/{movement_id}/classification": {
       "put": {
         "tags": [
@@ -10397,6 +10452,123 @@
           "tva",
           "urssaf"
         ]
+      },
+      "BankCandidate": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "customer",
+              "kind"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Price"
+              },
+              "customer": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "id": {
+                "$ref": "#/components/schemas/ReceiptId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "receipt"
+                ]
+              },
+              "reference": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "supplier",
+              "reference",
+              "kind"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Price"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "id": {
+                "$ref": "#/components/schemas/PurchaseId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "purchase"
+                ]
+              },
+              "reference": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "supplier": {
+                "$ref": "#/components/schemas/NonBlank"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "authority",
+              "period",
+              "kind"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Price"
+              },
+              "authority": {
+                "$ref": "#/components/schemas/Authority"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "id": {
+                "$ref": "#/components/schemas/DeclarationId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "settlement"
+                ]
+              },
+              "period": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        ],
+        "description": "An unmatched payment. Its date is the collection, purchase payment or settlement date.\nEuro credits are positive and debits negative."
       },
       "BankCategory": {
         "type": "string",
