@@ -2,6 +2,7 @@
 	import WalletIcon from '@lucide/svelte/icons/wallet';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { onMount } from 'svelte';
+	import { toast } from 'svelte-sonner';
 	import { ApiError } from '#lib/api/errors.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -37,22 +38,38 @@
 		status: { key: (row) => row.match.status, text: () => '', filter: (row) => row.match.status }
 	});
 	view.perPage = 10;
+	const controller = new AbortController();
 	onMount(() => {
-		const controller = new AbortController();
 		loadBank(controller.signal).then(
 			(result) => (bank = result),
 			(reason) => (error = ApiError.message(reason))
 		);
-		return () => controller.abort();
+		return () => {
+			controller.abort();
+			toast.dismiss('bank-import-reload');
+		};
 	});
 
-	async function imported(signal: AbortSignal) {
+	async function reloadImported() {
+		try {
+			bank = await loadBank(controller.signal);
+			toast.dismiss('bank-import-reload');
+		} catch {
+			if (controller.signal.aborted) return;
+			toast.warning(m.bank_import_saved_reload(), {
+				id: 'bank-import-reload',
+				duration: Infinity,
+				action: { label: m.bank_import_reload(), onClick: () => void reloadImported() }
+			});
+		}
+	}
+
+	async function imported() {
 		view.search = '';
 		view.resetFilters();
 		view.filter('status', 'unclassified');
-		await autosave.save(async () => {
-			bank = await loadBank(signal);
-		});
+		await reloadImported();
+		if (!controller.signal.aborted) await autosave.save();
 	}
 
 	function capture() {

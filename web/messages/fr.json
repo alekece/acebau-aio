@@ -28,6 +28,8 @@
 	"bank_import_bad_balance": "Solde incohérent, page {page}, ligne {row}.",
 	"bank_import_bad_totals": "Totaux incohérents, page {page}.",
 	"bank_import_stale": "Le relevé ne peut plus être confirmé. Prévisualisez le fichier à nouveau.",
+	"bank_import_saved_reload": "Le relevé a été enregistré, mais les données bancaires n’ont pas pu être actualisées.",
+	"bank_import_reload": "Actualiser les données bancaires",
 	"bank_accounts": "Comptes suivis",
 	"bank_account": "Compte",
 	"bank_transactions": "Transactions",

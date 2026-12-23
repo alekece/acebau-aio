@@ -18,7 +18,7 @@
 
 	type Preview = components['schemas']['Preview'];
 	type Review = { file: components['schemas']['JsonFile']; preview: Preview };
-	let { onimported }: { onimported: (signal: AbortSignal) => Promise<void> } = $props();
+	let { onimported }: { onimported: () => Promise<void> } = $props();
 
 	let open = $state(false);
 	let input = $state<HTMLInputElement | null>(null);
@@ -115,7 +115,7 @@
 			return;
 		}
 		if (controller.signal.aborted) return;
-		await onimported(controller.signal);
+		await onimported();
 		saving = false;
 		setOpen(false);
 	}
@@ -140,11 +140,11 @@
 					{review?.file.name ?? m.bank_import_format()}
 				</Dialog.Description>
 			</div>
+			{#if review && error}<p role="alert" class="text-destructive">{error}</p>{/if}
 		</Dialog.Header>
 		{#if review}
 			{@const preview = review.preview}
 			<Dialog.Body class="min-w-0 space-y-4">
-				{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
 				{#if preview.status === 'parsed'}
 					{#if preview.original != null}
 						<p>

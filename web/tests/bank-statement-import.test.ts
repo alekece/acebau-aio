@@ -26,6 +26,7 @@ for (const viewport of [
 		if (viewport.width === 1440) {
 			await page.goto('/accounting');
 			await page.getByRole('link', { name: 'Banque', exact: true }).click();
+			await expect(page).toHaveURL(/\/bank\/?$/);
 		} else await page.goto('/bank');
 		const trigger = page.getByRole('button', { name: 'Importer un relevé' });
 		const picker = page.getByRole('dialog', { name: 'Importer un relevé' });
@@ -195,8 +196,13 @@ test('requires a new preview when bank history changes during review', async ({ 
 		})
 	);
 
+	const accounts = review.getByRole('heading', { name: /FR\d+ · EUR/ });
+	await expect(accounts).toHaveCount(2);
+	await accounts.nth(1).scrollIntoViewIfNeeded();
+	await expect(accounts.nth(1)).toBeInViewport({ ratio: 1 });
 	await confirm.press('Enter');
 	await expect(review.getByRole('alert')).toContainText('Prévisualisez le fichier à nouveau.');
+	await expect(review.getByRole('alert')).toBeInViewport({ ratio: 1 });
 	await expect(confirm).toHaveCount(0);
 	expect(created(await api.GET('/api/bank-accounts'))).toHaveLength(1);
 	expect(created(await api.GET('/api/bank-movements'))).toHaveLength(2);
@@ -208,6 +214,44 @@ test('requires a new preview when bank history changes during review', async ({ 
 	await confirm.press('Enter');
 	await expect(trigger).toBeFocused();
 	expect(created(await api.GET('/api/bank-accounts'))).toHaveLength(2);
+});
+
+test('keeps a successful import saved when refreshing bank data fails', async ({ page, api }) => {
+	await page.goto('/bank');
+	const trigger = page.getByRole('button', { name: 'Importer un relevé' });
+	await trigger.press('Enter');
+	const picker = page.getByRole('dialog', { name: 'Importer un relevé' });
+	await picker.getByLabel('Fichier PDF du relevé').setInputFiles({
+		name: 'debits.pdf',
+		mimeType: 'application/pdf',
+		buffer: day
+	});
+	await picker.getByRole('button', { name: 'Prévisualiser le relevé' }).press('Enter');
+	const review = page.getByRole('dialog', { name: 'Vérifier le relevé' });
+	const confirm = review.getByRole('button', { name: confirmLabel });
+	await expect(confirm).toBeVisible();
+	const posts: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/bank-statements')
+			posts.push(request.url());
+	});
+	await page.route('**/api/bank-movements', (route) =>
+		route.fulfill({ status: 503, json: { code: 'unavailable' } })
+	);
+	await confirm.press('Enter');
+	await expect(review).toBeHidden();
+	await expect(trigger).toBeFocused();
+	await expect(page.locator('header').getByLabel('Enregistré', { exact: true })).toHaveCount(1);
+	await expect(
+		page.getByText(
+			'Le relevé a été enregistré, mais les données bancaires n’ont pas pu être actualisées.'
+		)
+	).toBeVisible();
+	expect(created(await api.GET('/api/bank-movements'))).toHaveLength(2);
+	await page.unroute('**/api/bank-movements');
+	await page.getByRole('button', { name: 'Actualiser les données bancaires' }).click();
+	await expect(page.getByRole('row', { name: /Papeterie Azur.*-12,50/ })).toHaveCount(2);
+	expect(posts).toHaveLength(1);
 });
 
 test('rejects statements above the PDF preview limit before upload', async ({ page }) => {
