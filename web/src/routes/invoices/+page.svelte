@@ -36,7 +36,7 @@
 	});
 	const optionalColumns = columns.filter((column) => column !== 'reference');
 	const compact = new MediaQuery('(width < 75rem)');
-	const compactColumns = ['customer', 'issue_date', 'gross', 'status'] as const;
+	const compactColumns = ['customer', 'issue_date', 'gross', 'status', 'collection_date'] as const;
 	const view = new TableView<Invoice>(() => records ?? [], {
 		reference: (r) => r.issued.reference,
 		customer: (r) => r.issued.customer,
@@ -45,6 +45,10 @@
 		status: (r) => status(r).label,
 		issue_date: { key: (r) => r.issued.issue_date, text: (r) => shown(r, 'issue_date') },
 		due_date: { key: (r) => r.issued.due_date, text: (r) => shown(r, 'due_date') },
+		collection_date: {
+			key: (r) => (r.receipts.length === 1 ? r.receipts[0].collection_date : ''),
+			text: (r) => shown(r, 'collection_date')
+		},
 		net: { key: (r) => new Big(r.issued.net), text: (r) => shown(r, 'net') },
 		vat: { key: (r) => new Big(r.issued.vat), text: (r) => shown(r, 'vat') },
 		gross: { key: (r) => new Big(r.issued.gross), text: (r) => shown(r, 'gross') }
@@ -62,6 +66,7 @@
 	const compactEnd = $derived(
 		!view.hidden.has('gross') ? 'gross' : !view.hidden.has('status') ? 'status' : null
 	);
+	const showCollection = $derived(!view.hidden.has('collection_date'));
 	onMount(() => {
 		const controller = new AbortController();
 		const signal = controller.signal;
@@ -132,7 +137,7 @@
 		</div>
 		{#if adding}<InvoiceForm invoices={records} onclose={() => (adding = false)} />{/if}
 		<div class="min-w-0 rounded-lg border">
-			<Table.Root>
+			<Table.Root class={compact.current && showCollection ? 'table-fixed' : undefined}>
 				<Table.Header>
 					<Table.Row class="bg-muted/50">
 						{#if compact.current}
@@ -143,9 +148,16 @@
 									column={compactEnd}
 									label={columnHeadings[compactEnd]()}
 									end
-									class="w-[45%]"
+									class={showCollection ? 'w-[32%]' : 'w-[45%]'}
 								/>
 							{/if}
+							<SortableHead
+								{view}
+								column="collection_date"
+								label={columnHeadings.collection_date()}
+								end
+								class="w-[34%] px-1 [&_button]:mx-0 [&_button]:h-auto [&_button]:max-w-full [&_button]:px-0 [&_button]:text-right [&_button]:wrap-anywhere [&_button]:whitespace-normal"
+							/>
 						{:else}
 							{#each columns as column (column)}
 								<SortableHead
@@ -153,6 +165,7 @@
 									{column}
 									label={columnHeadings[column]()}
 									end={column === 'net' || column === 'vat' || column === 'gross'}
+									class="px-2"
 								/>
 							{/each}
 						{/if}
@@ -192,13 +205,24 @@
 										{/if}
 									</Table.Cell>
 								{/if}
+								{#if showCollection}
+									<Table.Cell class="text-right text-xs whitespace-normal tabular-nums">
+										{shown(row, 'collection_date')}
+									</Table.Cell>
+								{/if}
 							{:else}
 								{#each columns as column (column)}
 									{#if !view.hidden.has(column)}
 										<Table.Cell
-											class={column === 'net' || column === 'vat' || column === 'gross'
-												? 'text-right tabular-nums'
-												: ''}
+											class={[
+												'px-2',
+												(column === 'net' || column === 'vat' || column === 'gross') &&
+													'text-right tabular-nums',
+												(column === 'customer' ||
+													column === 'activity' ||
+													column === 'collection_date') &&
+													'wrap-anywhere whitespace-normal'
+											]}
 										>
 											{#if column === 'reference'}
 												<RowLink {href}>{row.issued.reference}</RowLink>
@@ -214,7 +238,9 @@
 						</Table.Row>
 					{:else}
 						<EmptyRow
-							columns={compact.current ? (compactEnd ? 2 : 1) : columns.length - view.hidden.size}
+							columns={compact.current
+								? 1 + Number(Boolean(compactEnd)) + Number(showCollection)
+								: columns.length - view.hidden.size}
 							icon={FileTextIcon}
 							label={m.invoice_empty()}
 							filtered={Boolean(Object.keys(view.filters).length)}
