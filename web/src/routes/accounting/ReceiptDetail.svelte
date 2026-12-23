@@ -5,9 +5,8 @@
 	import type { components } from '#lib/api/schema.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
+	import InvoiceLines from './InvoiceLines.svelte';
 	import { m } from '#lib/paraglide/messages.js';
-	import { money } from './book.js';
 	import { fields, keys, valueOfReceipt, type Receipt, type RecordRow } from './receipts.js';
 	import Original from './Original.svelte';
 
@@ -55,28 +54,7 @@
 					{@render values(row)}
 					{#if invoice}
 						<h3 class="font-semibold">{m.receipt_lines()} · {invoice.issued.reference}</h3>
-						<Table.Root>
-							<Table.Header>
-								<Table.Row>
-									<Table.Head>{m.receipt_description()}</Table.Head><Table.Head class="text-right">
-										{m.receipt_net()}
-									</Table.Head><Table.Head class="text-right">{m.settings_vat()}</Table.Head>
-								</Table.Row>
-							</Table.Header>
-							<Table.Body>
-								{#each invoice.issued.lines as line, i (i)}
-									<Table.Row>
-										<Table.Cell class="wrap-anywhere whitespace-normal">
-											{line.description}
-										</Table.Cell><Table.Cell class="text-right tabular-nums">
-											{money(line.net)}
-										</Table.Cell><Table.Cell class="text-right tabular-nums">
-											{money(line.vat)}
-										</Table.Cell>
-									</Table.Row>
-								{/each}
-							</Table.Body>
-						</Table.Root>
+						<InvoiceLines lines={invoice.issued.lines} />
 					{/if}
 
 					{#if entries.length > 1}
