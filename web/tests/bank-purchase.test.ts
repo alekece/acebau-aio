@@ -83,6 +83,12 @@ for (const viewport of [
 		await activeSection('/accounting', 'purchase');
 		await page.goBack();
 		await activeSection('/bank', 'back');
+		await page.goForward();
+		await expect(page).toHaveURL('/accounting?tab=purchases');
+		await expect(supplier).toHaveValue('Papeterie Azur Carte : *0001');
+		await activeSection('/accounting', 'forward');
+		await page.getByRole('button', { name: 'Annuler' }).click();
+		await expect(page).toHaveURL('/bank');
 		await expect(search).toHaveValue('Azur');
 		await label.press('Enter');
 		const create = page.getByRole('button', { name });
@@ -126,6 +132,12 @@ for (const viewport of [
 		await expect(search).toHaveValue('Azur');
 		await capture('saved');
 		await activeSection('/bank', 'saved');
+		await page.goForward();
+		await expect(page).toHaveURL('/bank');
+		await expect(search).toHaveValue('Azur');
+		await expect(selector).toContainText('AZ-2030');
+		await activeSection('/bank', 'forward-saved');
+		await capture('forward-saved');
 		const book = await purchases();
 		expect(book).toHaveLength(1);
 		expect((await movements()).find((row) => row.id === debit.id)?.classification).toEqual({
@@ -145,30 +157,46 @@ for (const viewport of [
 	});
 }
 
-test('a late purchase response keeps the next debit draft open', async ({ page, api }) => {
-	await importStatement(api);
-	await page.goto('/bank');
-	async function start(amount: RegExp) {
-		await page.getByRole('row').filter({ hasText: amount }).getByRole('combobox').click();
-		await page.getByRole('option', { name: 'Créer une dépense' }).click();
-	}
-	await start(/-80,40/);
-	await fillPurchase(page, await page.locator('#purchase-payment_date').inputValue());
-	await page.locator('#purchase-net').fill('67');
-	await page.locator('#purchase-vat').fill('13,40');
-	await page.locator('#purchase-gross').fill('80,40');
-	const submitted = Promise.withResolvers<Route>();
-	await page.route('**/api/bank-movements/*/purchase', submitted.resolve, { times: 1 });
-	await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
-	const route = await submitted.promise;
-	const response = await route.fetch();
-	expect(response.ok()).toBe(true);
-	await page.goBack();
-	await start(/-12,50/);
-	const supplier = page.locator('#purchase-supplier');
-	await supplier.fill('Atelier Bleu');
-	await route.fulfill({ response });
-	await expect(page.locator('tr').filter({ hasText: /-80,40/ })).toContainText('AZ-2030');
-	await expect(supplier).toHaveValue('Atelier Bleu');
-	await expect(page.getByText('Débit à retrouver')).toContainText('12,50');
-});
+for (const nextDraft of [true, false]) {
+	test(
+		nextDraft
+			? 'a late purchase response keeps the next debit draft open'
+			: 'Forward after a late purchase response stays in Banque',
+		async ({ page, api }) => {
+			await importStatement(api);
+			await page.goto('/bank');
+			async function start(amount: RegExp) {
+				await page.getByRole('row').filter({ hasText: amount }).getByRole('combobox').click();
+				await page.getByRole('option', { name: 'Créer une dépense' }).click();
+			}
+			await start(/-80,40/);
+			await fillPurchase(page, await page.locator('#purchase-payment_date').inputValue());
+			await page.locator('#purchase-net').fill('67');
+			await page.locator('#purchase-vat').fill('13,40');
+			await page.locator('#purchase-gross').fill('80,40');
+			const submitted = Promise.withResolvers<Route>();
+			await page.route('**/api/bank-movements/*/purchase', submitted.resolve, { times: 1 });
+			await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+			const route = await submitted.promise;
+			const response = await route.fetch();
+			expect(response.ok()).toBe(true);
+			await page.goBack();
+			const supplier = page.locator('#purchase-supplier');
+			if (nextDraft) {
+				await start(/-12,50/);
+				await supplier.fill('Atelier Bleu');
+			}
+			await route.fulfill({ response });
+			await expect(page.locator('tr').filter({ hasText: /-80,40/ })).toContainText('AZ-2030');
+			if (!nextDraft) {
+				await page.goForward();
+				await expect(page).toHaveURL('/bank');
+				await expect(page.getByRole('searchbox')).toBeVisible();
+				await expect(supplier).toHaveCount(0);
+				return;
+			}
+			await expect(supplier).toHaveValue('Atelier Bleu');
+			await expect(page.getByText('Débit à retrouver')).toContainText('12,50');
+		}
+	);
+}

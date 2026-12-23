@@ -139,6 +139,12 @@
 
 	const saving = $derived(autosave.status === 'saving');
 	const debit = $derived(rows.find((row) => row.id === page.state.bankDebit && canPurchase(row)));
+	// Forward can restore a purchase entry after its debit has been classified.
+	$effect(() => {
+		if (bank && page.state.bankDebit !== undefined && !debit) {
+			void goto(resolve('/bank'), { shallow: true, replace: true });
+		}
+	});
 	async function create(row: Transaction) {
 		selected = undefined;
 		await goto(resolve('/accounting?tab=purchases'), {
