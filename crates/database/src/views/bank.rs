@@ -387,6 +387,86 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn bank_import_rejects_movements_out_of_date_order() {
+        struct Reversed;
+
+        impl StatementFormat for Reversed {
+            type Document = Pdf;
+
+            fn parse(document: &Pdf) -> Result<Vec<Statement>, StatementError> {
+                let mut sections = RevolutFormat::parse(document)?;
+
+                sections[0].movements.reverse();
+
+                Ok(sections)
+            }
+        }
+
+        let pdf = Pdf::load(MONTH).unwrap();
+        let sections = RevolutFormat::parse(&pdf).unwrap();
+        let movements = &sections[0].movements;
+        let earlier = movements
+            .iter()
+            .rposition(|m| m.date < movements[movements.len() - 1].date)
+            .unwrap();
+
+        assert!(matches!(
+            BankImport::parse::<Reversed>(&pdf, vec![1; 32]),
+            Err(StatementError::Rejected(source)) if source == movements[earlier].source
+        ));
+    }
+
+    #[test]
+    fn an_adjacent_period_overlaps_only_when_its_balance_does_not_chain() {
+        let date = |day| Date::from_calendar_date(2030, time::Month::February, day).unwrap();
+
+        let period = Period {
+            file_id: FileId(7),
+            content_hash: vec![1; 32],
+            start_date: date(2),
+            end_date: date(2),
+            opening: Decimal::from(370),
+            closing: Decimal::from(345),
+        };
+
+        let statement = |day, opening: i64, closing: i64| Statement {
+            iban: "FR4900000000000000000000001".to_owned(),
+            currency: "EUR",
+            start: date(day),
+            end: date(day),
+            opening: Decimal::from(opening),
+            closing: Decimal::from(closing),
+            incoming: Decimal::ZERO,
+            outgoing: Decimal::ZERO,
+            movements: Vec::new(),
+        };
+
+        let agrees = |statement| period.compare(&statement, &[]).map(|overlap| overlap.agrees);
+
+        assert_eq!(
+            agrees(statement(3, 345, 345)),
+            None,
+            "the next day opens at the closing"
+        );
+        assert_eq!(
+            agrees(statement(3, 344, 344)),
+            Some(false),
+            "the next day opens elsewhere"
+        );
+        assert_eq!(
+            agrees(statement(1, 370, 370)),
+            None,
+            "the previous day closes at the opening"
+        );
+        assert_eq!(
+            agrees(statement(1, 371, 371)),
+            Some(false),
+            "the previous day closes elsewhere"
+        );
+        assert_eq!(agrees(statement(4, 1, 1)), None, "a later day is not adjacent");
+    }
+
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn bank_history_respects_the_account_filter(pool: PgPool) {
         let pdf = Pdf::load(MONTH).unwrap();
