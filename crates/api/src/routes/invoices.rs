@@ -7,10 +7,7 @@ use acebau_database::{
         Receipt,
     },
 };
-use acebau_financial::{
-    invoice::Invoice as PrintedInvoice,
-    pdf::{Pdf, PdfOptions},
-};
+use acebau_financial::{invoice::Invoice as PrintedInvoice, pdf::Pdf};
 use axum::{
     extract::{FromRef, FromRequest, Request, State},
     http::StatusCode,
@@ -67,15 +64,19 @@ pub enum InvoicePreview {
 
 impl InvoicePdf {
     async fn preview(self) -> Result<InvoicePreview, ErrorResponse> {
-        spawn_blocking(
-            move || match Pdf::load(&self.0).ok().as_ref().and_then(PrintedInvoice::from_pdf) {
+        spawn_blocking(move || {
+            match Pdf::load_with_options(&self.0, PrintedInvoice::pdf_options())
+                .ok()
+                .as_ref()
+                .and_then(PrintedInvoice::from_pdf)
+            {
                 Some(invoice) => InvoicePreview::Parsed {
                     totals_agree: invoice.totals_agree(),
                     invoice,
                 },
                 None => InvoicePreview::ManualEntry,
-            },
-        )
+            }
+        })
         .await
         .map_err(|_| ErrorResponse::unavailable())
     }
@@ -89,7 +90,7 @@ where
 
     async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
         let limit = FileLibrary::from_ref(state)
-            .limited_to(PdfOptions::default().max_file_size)
+            .limited_to(PrintedInvoice::pdf_options().max_file_size)
             .file_limit();
 
         let body: JsonFile = JsonFile::read(request, limit).await?;
@@ -135,7 +136,7 @@ pub async fn register_invoice(
     ))
 }
 
-/// Previews an Indy invoice PDF without saving the file or recording an invoice or payment.
+/// Previews a supported invoice PDF without saving the file or recording an invoice or payment.
 #[utoipa::path(
     post, path = "/api/invoices/preview", tag = "invoices",
     request_body = JsonFile,
@@ -306,16 +307,39 @@ mod tests {
 450 TVA|675 7,00 €
 450 Total TTC|675 42,00 €";
 
-    fn pdf(content: &str) -> String {
+    const SHOPIFY_ROWS: &str = "250 Date d'émission
+250 4 février 2032
+250 Numéro de facture|610 Total de la facture
+40 FACTURE
+250 INV-FR-902|690 27,60 €
+250 Date de fourniture
+250 6 février 2032
+40 Facturer à|250 Expédier à
+40 Boutique Azur|250 Dépôt
+40 8 rue du Lys
+40 Description|360 Quantité|460 Prix unitaire|560 Taux de TVA|710 Montant
+40 Vase|405 2|490 8,00 €|610 20 %|720 16,00 €
+710 -1,00 €
+40 Tasse|405 1|490 5,00 €|610 20 %|720 5,00 €
+440 Sous-total|720 20,00 €
+440 TVA|475 (20 %)|720 4,00 €
+440 Expédition|720 3,00 €
+440 Expédition TVA|540 (20 %)|720 0,60 €
+440 Total|720 27,60 €";
+
+    fn pdf(content: &str, creator: &str, fonts: usize) -> String {
+        let aliases = (1..=fonts).map(|id| format!("/F{id} 4 0 R ")).collect::<String>();
         let contents = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
         let objects = [
             "<< /Type /Catalog /Pages 2 0 R >>",
             "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] \
-             /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+            &format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] \
+             /Resources << /Font << {aliases} >> >> /Contents 5 0 R >>"
+            ),
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
             &contents,
-            "<< /Creator (indy.fr) >>",
+            &format!("<< /Creator ({creator}) >>"),
         ];
         let mut pdf = String::from("%PDF-1.7\n");
         let mut xref = String::from("xref\n0 7\n0000000000 65535 f \n");
@@ -337,6 +361,10 @@ mod tests {
     }
 
     fn indy_pdf(rows: &str) -> String {
+        invoice_pdf(rows, "indy.fr", 1)
+    }
+
+    fn invoice_pdf(rows: &str, creator: &str, fonts: usize) -> String {
         let mut content = String::new();
 
         for (index, row) in rows.lines().enumerate() {
@@ -357,7 +385,7 @@ mod tests {
             }
         }
 
-        pdf(&content)
+        pdf(&content, creator, fonts)
     }
 
     async fn preview(app: &TestApp, bytes: &[u8]) -> (StatusCode, Value) {
@@ -635,6 +663,76 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn shopify_invoice_preview_checks_shipping_and_discounts_without_saving(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "8 KiB");
+        let document = |rows: &str| invoice_pdf(rows, "Chrome", 12);
+        let (status, body) = preview(&app, document(SHOPIFY_ROWS).as_bytes()).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({"status":"parsed", "totals_agree":true, "invoice":{
+                "source":"Shopify", "reference":"INV-FR-902", "customer":"Boutique Azur",
+                "issued":"2032-02-04", "supplied":"2032-02-06", "due":null,
+                "lines":[
+                    {"description":"Vase","quantity":"2","unit_price":"8.00","vat_rate":"0.20","total":"16.00","discount":"-1.00"},
+                    {"description":"Tasse","quantity":"1","unit_price":"5.00","vat_rate":"0.20","total":"5.00"}
+                ],
+                "subtotal":"20.00", "discount":null, "net":"23.00", "vat":"4.60", "total":"27.60",
+                "breakdown":{"header_total":"27.60","merchandise_vat":"4.00","merchandise_vat_rate":"0.20",
+                             "shipping_net":"3.00","shipping_vat":"0.60","shipping_vat_rate":"0.20"}
+            }})
+        );
+
+        let free = SHOPIFY_ROWS
+            .replace("3,00 €", "0,00 €")
+            .replace("0,60 €", "0,00 €")
+            .replace("27,60 €", "24,00 €")
+            .replace("4 février", "31 février")
+            .replace("40 Boutique Azur|", "")
+            .replace("INV-FR-902", "INV-FR-?");
+
+        let (_, body) = preview(&app, document(&free).as_bytes()).await;
+
+        assert_eq!(body["totals_agree"], true);
+        assert_eq!(body["invoice"]["net"], "20.00");
+        assert_eq!(body["invoice"]["breakdown"]["shipping_vat"], "0.00");
+        assert_eq!(body["invoice"]["supplied"], "2032-02-06");
+
+        for field in ["issued", "customer", "reference", "due"] {
+            assert_eq!(body["invoice"].get(field), Some(&Value::Null), "{field}");
+        }
+
+        for amount in ["16,00", "-1,00", "20,00", "4,00", "3,00", "0,60", "27,60"] {
+            let changed = SHOPIFY_ROWS.replacen(amount, if amount.starts_with('-') { "-0,01" } else { "0,01" }, 1);
+            let (_, body) = preview(&app, document(&changed).as_bytes()).await;
+
+            assert_eq!(body["totals_agree"], false, "{amount}");
+            assert_eq!(body["invoice"]["total"], "27.60");
+        }
+
+        for rows in [
+            SHOPIFY_ROWS.replace("INV-FR-", "OTHER-"),
+            SHOPIFY_ROWS.replace("Montant", "Prix"),
+            SHOPIFY_ROWS.replace("Total de la facture", "Solde"),
+            SHOPIFY_ROWS.replace("Expédition TVA", "Remise"),
+            SHOPIFY_ROWS.replace("3,00 €", "3,00 USD"),
+            SHOPIFY_ROWS.replace("-1,00", "1,00"),
+            SHOPIFY_ROWS.replace("20 %", "101 %"),
+            format!("{SHOPIFY_ROWS}\n440 Autre|720 1,00 €"),
+        ] {
+            assert_eq!(
+                preview(&app, document(&rows).as_bytes()).await,
+                (StatusCode::OK, json!({"status":"manual_entry"}))
+            );
+        }
+
+        assert_eq!(app.get("/api/invoices").await, (StatusCode::OK, json!([])));
+        assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 0);
+        assert_eq!(app.get("/api/files").await, (StatusCode::OK, json!([])));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn invoice_originals_remain_downloadable_after_replacement(pool: PgPool) {
         let app = TestApp::new(pool);
         let created = app.create("/api/invoices", &invoice()).await;
@@ -721,7 +819,11 @@ mod tests {
             assert_eq!(body["invoice"].get(field), Some(&Value::Null), "{field}");
         }
 
-        let scan = pdf("q 100 0 0 100 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /G ID A EI Q");
+        let scan = pdf(
+            "q 100 0 0 100 0 0 cm BI /W 1 /H 1 /BPC 8 /CS /G ID A EI Q",
+            "indy.fr",
+            1,
+        );
         let unknown = indy_pdf(&INDY_ROWS.replace("Libellé", "Produit"));
 
         for document in [scan.as_bytes(), unknown.as_bytes(), b"%PDF-1.7 invalid"] {

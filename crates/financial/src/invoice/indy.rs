@@ -1,10 +1,8 @@
-use std::ops::RangeInclusive;
-
 use acebau_unit::Decimal;
 use time::{Date, macros::format_description};
 
 use crate::{
-    invoice::{Invoice, InvoiceFormat, Line, Source},
+    invoice::{FrenchNumber, Invoice, InvoiceFormat, Line, Source},
     pdf::{Cell, Layout, Pdf},
 };
 
@@ -35,12 +33,6 @@ trait StrExt {
 
     /// A calendar date written as day, month and year.
     fn date(&self) -> Option<Date>;
-
-    /// A decimal with the expected number of fractional digits.
-    fn number(&self, places: RangeInclusive<usize>) -> Option<Decimal>;
-
-    /// An amount in euros with two decimal places.
-    fn money(&self) -> Option<Decimal>;
 }
 
 impl InvoiceFormat for IndyFormat {
@@ -193,6 +185,8 @@ impl Indy<'_> {
             customer: self.customer(),
             issued: self.header_value("Émise le ").and_then(StrExt::date),
             due: self.due(),
+            supplied: None,
+            breakdown: None,
             lines,
             subtotal,
             discount,
@@ -221,6 +215,7 @@ impl RowExt for Row<'_> {
 
         Some(Line {
             description: description.1.clone(),
+            discount: None,
             quantity: quantity.1.number(0..=4)?,
             unit_price: price.1.strip_suffix('€')?.trim_end().number(2..=4)?,
             vat_rate: vat / Decimal::ONE_HUNDRED,
@@ -236,39 +231,6 @@ impl StrExt for str {
 
     fn date(&self) -> Option<Date> {
         Date::parse(self, format_description!("[day]/[month]/[year]")).ok()
-    }
-
-    fn number(&self, places: RangeInclusive<usize>) -> Option<Decimal> {
-        let unsigned = self.strip_prefix('-').unwrap_or(self);
-        let (whole, fraction) = unsigned.split_once(',').unwrap_or((unsigned, ""));
-
-        if whole.is_empty()
-            || self.ends_with(',')
-            || !places.contains(&fraction.len())
-            || !fraction.bytes().all(|b| b.is_ascii_digit())
-        {
-            return None;
-        }
-
-        let mut groups = whole.split([' ', '\u{a0}', '\u{202f}']);
-        let first = groups.next()?;
-
-        if first.is_empty()
-            || whole.bytes().filter(u8::is_ascii_digit).count() > 15
-            || !first.bytes().all(|b| b.is_ascii_digit())
-            || (first.len() > 3 && groups.clone().next().is_some())
-            || !groups.all(|group| group.len() == 3 && group.bytes().all(|b| b.is_ascii_digit()))
-        {
-            return None;
-        }
-
-        let digits = self.replace([' ', '\u{a0}', '\u{202f}'], "");
-
-        Decimal::from_str_exact(&digits.replace(',', ".")).ok()
-    }
-
-    fn money(&self) -> Option<Decimal> {
-        self.strip_suffix('€')?.trim_end().number(2..=2)
     }
 }
 
@@ -383,6 +345,7 @@ mod tests {
             invoice.lines[0],
             Line {
                 description: "Vase - sable".into(),
+                discount: None,
                 quantity: Decimal::from(3),
                 unit_price: Decimal::new(123456, 4),
                 vat_rate: Decimal::new(2, 1),
