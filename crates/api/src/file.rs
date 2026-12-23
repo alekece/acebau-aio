@@ -1,6 +1,7 @@
 //! Files, such as the 3MF models of printed pieces: their metadata in the database and their content in the
 //! storage.
 
+pub mod bank;
 mod download;
 
 use std::{collections::HashMap, convert::Infallible};
@@ -72,6 +73,23 @@ pub struct FileLibrary {
 pub struct ReceivedFile {
     pub name: FileName,
     pub content: Upload,
+}
+
+impl ReceivedFile {
+    fn metadata(&self, key: &StorageKey, file_type: Option<FileType>) -> File {
+        let extension = self.name.extension();
+
+        File {
+            protected: false,
+            file_type: file_type.unwrap_or_else(|| FileType::from_extension(extension.as_deref())),
+            extension,
+            content_hash: Some(self.content.digest()),
+            name: self.name.clone(),
+            size: DataSize::from_bytes(Decimal::from(self.content.size())),
+            added_at: OffsetDateTime::now_utc(),
+            storage_key: key.to_string(),
+        }
+    }
 }
 
 /// A library entry, including whether another available upload has the same contents.
@@ -152,12 +170,16 @@ impl FileLibrary {
 
         let (name, bytes) = file.into_bytes()?;
 
+        self.receive_bytes(name, &bytes).await
+    }
+
+    async fn receive_bytes(&self, name: FileName, bytes: &[u8]) -> Result<ReceivedFile, ErrorResponse> {
         if DataSize::from_bytes(bytes.len()) > self.max_file_size {
             return Err(ErrorResponse::file_too_large());
         }
 
         let mut content = self.storage.upload()?;
-        content.write(&bytes).await?;
+        content.write(bytes).await?;
 
         Ok(ReceivedFile { name, content })
     }
@@ -193,18 +215,7 @@ impl FileLibrary {
         document: Option<FinancialDocument>,
     ) -> Result<Record<File>, ErrorResponse> {
         let key = StorageKey::generate();
-        let extension = file.name.extension();
-
-        let new = File {
-            protected: false,
-            file_type: file_type.unwrap_or_else(|| FileType::from_extension(extension.as_deref())),
-            extension,
-            content_hash: Some(file.content.digest()),
-            name: file.name,
-            size: DataSize::from_bytes(Decimal::from(file.content.size())),
-            added_at: OffsetDateTime::now_utc(),
-            storage_key: key.to_string(),
-        };
+        let new = file.metadata(&key, file_type);
 
         let mut transaction = database.begin().await?;
 

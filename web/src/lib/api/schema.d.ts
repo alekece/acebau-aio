@@ -4,6 +4,43 @@
  */
 
 export interface paths {
+	'/api/bank-statements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Confirms all accounts together. A fresh preview of a retained PDF returns the same file on confirmation. */
+		post: operations['confirm_statement'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/bank-statements/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/**
+		 * Checks every account in a Revolut Pro EUR PDF without retaining it.
+		 *     A rejected document reports its first error. Only a consistent preview has a confirmation.
+		 */
+		post: operations['preview_statement'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/declarations': {
 		parameters: {
 			query?: never;
@@ -1803,6 +1840,11 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
 	schemas: {
+		/** @description A statement and the history it would overlap. */
+		AccountPreview: {
+			overlaps: components['schemas']['Overlap'][];
+			statement: components['schemas']['Statement'];
+		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
 		/**
@@ -1821,6 +1863,11 @@ export interface components {
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
 		 */
 		Code: string;
+		Confirmation: {
+			/** @description The confirmation from the preview of this PDF against the current history. */
+			confirmation: string;
+			file: components['schemas']['JsonFile'];
+		};
 		/** @description A variant's manufacturing cost, the one the settings show, split by what it pays for. */
 		CostSplit: {
 			labour: components['schemas']['Price'];
@@ -2449,6 +2496,19 @@ export interface components {
 			| 'piece_without_profile'
 			| 'no_machine_can_print'
 			| 'too_large';
+		/** @description One change to the account balance, in the statement currency. */
+		Movement: {
+			/** @description Credits are positive and debits negative. */
+			amount: string;
+			/** @description Account balance immediately after the movement. */
+			balance: string;
+			/** Format: date */
+			date: string;
+			description: string;
+			/** @description Fee already included in the signed amount, when shown separately. */
+			fee?: string | null;
+			source: components['schemas']['Source'];
+		};
 		/** @description A filament to create. */
 		NewFilament: {
 			brand: components['schemas']['NonBlank'];
@@ -2687,6 +2747,15 @@ export interface components {
 			material_id: components['schemas']['MaterialId'] | null;
 			unit_price: components['schemas']['Price'] | null;
 		};
+		/** @description Rows in a matching period have already been counted. A disagreement blocks the entire file. */
+		Overlap: {
+			agrees: boolean;
+			/** Format: date */
+			end: string;
+			file_id: components['schemas']['FileId'];
+			/** Format: date */
+			start: string;
+		};
 		/** @description A payment to a supplier. Gross includes VAT and other taxes. */
 		PaidPurchase: {
 			activity?: components['schemas']['NonBlank'] | null;
@@ -2802,6 +2871,30 @@ export interface components {
 		 * @enum {string}
 		 */
 		PreferredPowerUnit: 'W' | 'kW';
+		Preview:
+			| (components['schemas']['StatementPreview'] & {
+					/** @enum {string} */
+					status: 'parsed';
+			  })
+			| {
+					/** @enum {string} */
+					status: 'unsupported';
+			  }
+			| {
+					source: components['schemas']['Source'];
+					/** @enum {string} */
+					status: 'rejected';
+			  }
+			| {
+					source: components['schemas']['Source'];
+					/** @enum {string} */
+					status: 'balance';
+			  }
+			| {
+					page: number;
+					/** @enum {string} */
+					status: 'totals';
+			  };
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €.
@@ -3555,6 +3648,11 @@ export interface components {
 			/** @description The variant's values, at most one of each option of the version that uses values. */
 			values: components['schemas']['ProductVariantValue'][];
 		};
+		/** @description One-based physical page and transaction row on that page. */
+		Source: {
+			page: number;
+			row: number;
+		};
 		/** @description The lowest and the highest of several values. */
 		Span_Margin: {
 			/** @description The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price. */
@@ -3597,6 +3695,30 @@ export interface components {
 		StartingRecipe: {
 			copy_recipe_from?: components['schemas']['ProductVariantId'] | null;
 			price?: components['schemas']['NonNegative_Price'] | null;
+		};
+		/**
+		 * @description A single account and period, with movements in statement order.
+		 *     Incoming and outgoing totals include fees as reported in the account summary.
+		 */
+		Statement: {
+			closing: string;
+			currency: string;
+			/** Format: date */
+			end: string;
+			iban: string;
+			incoming: string;
+			movements: components['schemas']['Movement'][];
+			opening: string;
+			outgoing: string;
+			/** Format: date */
+			start: string;
+		};
+		/** @description The complete import or the periods that prevent its confirmation. */
+		StatementPreview: {
+			/** @description Absent when a period disagrees with recorded history. */
+			confirmation?: string | null;
+			original?: components['schemas']['FileId'] | null;
+			sections: components['schemas']['AccountPreview'][];
 		};
 		/** @description The lowest positive public price excluding VAT meeting both margin targets, or why none is available. */
 		SuggestedPrice:
@@ -3693,6 +3815,108 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	confirm_statement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Confirmation'];
+			};
+		};
+		responses: {
+			/** @description The protected original's library identifier */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['FileId'];
+				};
+			};
+			/** @description The upload exceeds the size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid statement, missing or stale confirmation, or conflicting history */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_statement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['JsonFile'];
+			};
+		};
+		responses: {
+			/** @description Accounts and overlapping history or the first discrepancy */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Preview'];
+				};
+			};
+			/** @description The upload exceeds the size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid file name or JSON content */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_declarations: {
 		parameters: {
 			query?: never;

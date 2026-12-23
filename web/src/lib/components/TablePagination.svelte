@@ -6,7 +6,9 @@
 	import type { TableView } from '#lib/table-view.svelte.js';
 
 	const names = {
+		invoices: [m.invoices_one, m.invoices_other],
 		receipts: [m.receipts_one, m.receipts_other],
+		purchases: [m.purchases_one, m.purchases_other],
 		declarations: [m.declarations_one, m.declarations_other],
 		products: [m.list_products_one, m.list_products_other],
 		variants: [m.list_variants_one, m.list_variants_other],

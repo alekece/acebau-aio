@@ -1,0 +1,183 @@
+import { created } from './seed.js';
+import { expect, test } from './services.js';
+
+test('records an overdue invoice and collects it in two payments despite a lost response', async ({
+	page,
+	api
+}) => {
+	await page.setContent('<h1>Facture F-120</h1>');
+	const proof = { name: 'facture.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
+	await page.goto('/accounting');
+	await page.getByRole('link', { name: 'Factures' }).click();
+	const add = page.getByRole('button', { name: 'Ajouter une facture' });
+	await add.click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Source').fill('Orbit');
+	await dialog.getByLabel('Référence').fill('F-120');
+	await dialog.getByLabel('Client').fill('Atelier');
+	await dialog.getByLabel('Activité').fill('Design');
+	await dialog.getByLabel('Date d’émission').fill('2020-03-03');
+	await dialog.getByLabel('Échéance').fill('2020-03-31');
+	await dialog.getByRole('button', { name: 'Ajouter une ligne' }).click();
+	for (const [i, [name, net, vat]] of [
+		['Cadre', '70', '14'],
+		['Socle', '30', '6']
+	].entries()) {
+		await dialog.getByLabel('Désignation').nth(i).fill(name);
+		await dialog.getByRole('textbox', { name: 'HT', exact: true }).nth(i).fill(net);
+		await dialog.getByRole('textbox', { name: 'TVA', exact: true }).nth(i).fill(vat);
+	}
+	await dialog.getByLabel('HT (€)').fill('100,00');
+	await dialog.getByLabel('TVA (€)').fill('20');
+	await dialog.getByLabel('TTC (€)').fill('120');
+	const save = dialog.getByRole('button', { name: 'Enregistrer' });
+	await save.click();
+	await expect(page.getByText('En retard')).toBeVisible();
+	await expect(page.getByText('31/03/2020')).toBeVisible();
+	await expect(page.getByText('Aucun encaissement')).toBeVisible();
+	const upload = page.getByLabel('Joindre l’original');
+	await upload.setInputFiles({ ...proof, buffer: Buffer.from('bad') });
+	await expect(page.getByRole('alert')).toBeVisible();
+	await upload.setInputFiles(proof);
+	const frame = page.locator('iframe');
+	await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
+	const width = await frame.evaluate((el) => el.clientWidth);
+	await page.getByRole('button', { name: 'Agrandir' }).click();
+	expect(await frame.evaluate((el) => el.clientWidth)).toBeGreaterThan(width);
+	await page.getByRole('button', { name: 'Ajuster' }).click();
+	await expect(frame).toHaveJSProperty('clientWidth', width);
+	const print = page.getByRole('button', { name: 'Imprimer' });
+	await frame.evaluate((el: HTMLIFrameElement) => {
+		el.contentWindow!.print = () => (el.dataset.printed = 'yes');
+	});
+	await print.click();
+	await expect(frame).toHaveAttribute('data-printed', 'yes');
+	const [invoice] = created(await api.GET('/api/invoices'));
+	expect(invoice.outstanding).toBe('120');
+	expect(created(await api.GET('/api/receipts')).page.total).toBe(0);
+	const submit = page.getByRole('button', { name: 'Enregistrer l’encaissement' });
+	async function payment(date: string, net: string, vat: string, gross: string) {
+		await page.getByLabel('Date d’encaissement').fill(date);
+		await page.getByLabel('Origine').fill('Boutique');
+		await page.getByLabel('Nature').fill('Vente');
+		await page.getByLabel('Mode de paiement').fill('Carte');
+		await page.getByRole('textbox', { name: 'HT', exact: true }).fill(net);
+		await page.getByRole('textbox', { name: 'TVA', exact: true }).fill(vat);
+		await page.getByLabel('TTC').fill(gross);
+		await submit.click();
+	}
+	await page.route(
+		'**/payments',
+		async (route) => {
+			const result = await route.fetch();
+			expect(result.ok()).toBe(true);
+			await route.abort();
+		},
+		{ times: 1 }
+	);
+	await payment('2020-04-04', '33,33', '6,67', '40');
+	await expect(page.getByRole('alert')).toBeVisible();
+	await page.reload();
+	await expect(page.getByText('04/04/2020 · Carte')).toBeVisible();
+	await expect(page.getByText(/Vérifiez les encaissements/)).toBeVisible();
+	await payment('2020-04-04', '33,33', '6,67', '40');
+	await expect(page.getByLabel('Enregistré', { exact: true })).toBeVisible();
+	await expect(page.getByText('80,00 €')).toBeVisible();
+	await expect(page.getByText('04/04/2020 · Carte')).toBeVisible();
+	await expect(page.getByLabel('TTC')).toHaveValue('80');
+	await page.reload();
+	await expect(page.getByText(/Vérifiez les encaissements/)).toHaveCount(0);
+	await payment('2020-04-12', '66,67', '13,33', '81');
+	await expect(page.getByRole('alert')).toContainText('invalide');
+	await expect(page.getByText(/Vérifiez les encaissements/)).toHaveCount(0);
+	await page.getByLabel('TTC').fill('80');
+	await submit.click();
+	await expect(page.getByText('Soldée')).toBeVisible();
+	await expect(page.getByText('0,00 €', { exact: true })).toBeVisible();
+	await expect(submit).toHaveCount(0);
+	await page.getByRole('link', { name: 'Factures' }).last().click();
+	await add.click();
+	await dialog.getByLabel('Source').fill('Orbit');
+	await dialog.getByLabel('Référence').fill('F-120');
+	await expect(dialog.getByRole('alert')).toContainText('existe déjà');
+	await expect(save).toBeDisabled();
+	await page.keyboard.press('Escape');
+	await page.getByRole('link', { name: /F-120/ }).click();
+	await expect(page.getByText('12/04/2020 · Carte')).toBeVisible();
+	await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
+	expect(created(await api.GET('/api/invoices'))).toMatchObject([
+		{ issued: invoice.issued, original_ids: invoice.original_ids, outstanding: '0' }
+	]);
+	const book = created(await api.GET('/api/receipts'));
+	expect(book.page.records).toMatchObject([
+		{ reference: 'F-120', collection_date: '2020-04-12', gross: '80', vat_date: null },
+		{ reference: 'F-120', collection_date: '2020-04-04', gross: '40', vat_date: null }
+	]);
+	expect(book.totals.gross).toBe('120');
+	const image = await page.evaluate(() => {
+		const canvas = document.createElement('canvas');
+		canvas.getContext('2d')!.fillText('F-120', 20, 30);
+		return canvas.toDataURL().split(',')[1];
+	});
+	await page.getByLabel('Remplacer l’original').setInputFiles({
+		name: 'original.png',
+		mimeType: 'image/png',
+		buffer: Buffer.from(image, 'base64')
+	});
+	await expect(page.getByRole('img', { name: 'F-120' })).toBeVisible();
+	await page.evaluate(() => (window.print = () => (document.title = 'printed')));
+	await print.click();
+	await expect(page).toHaveTitle('printed');
+	await page.getByText('Originaux précédents').click();
+	await expect(page.getByRole('link', { name: 'Version 1' })).toHaveAttribute(
+		'href',
+		'/api/files/' + invoice.original_ids[0] + '/content'
+	);
+	await page.emulateMedia({ media: 'print' });
+	await expect(page.getByText('Soldée')).toBeHidden();
+	await expect(page.getByRole('img', { name: 'F-120' })).toBeVisible();
+});
+
+test('filters overdue invoices, pages through them and returns to the same selection', async ({
+	api,
+	page
+}) => {
+	for (let i = 0; i < 7; i++) {
+		created(
+			await api.POST('/api/invoices', {
+				body: {
+					source: 'Orbit',
+					reference: 'F-' + i,
+					customer: 'Atelier ' + i,
+					activity: 'Design',
+					issue_date: '2020-03-03',
+					due_date: i === 6 ? '2099-03-31' : '2020-03-31',
+					lines: [{ description: 'Cadre', net: '100', vat: '20' }],
+					net: '100',
+					vat: '20',
+					gross: '120'
+				}
+			})
+		);
+	}
+	await page.goto('/invoices');
+	await page.getByRole('searchbox').fill('atelier');
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await page.getByRole('combobox', { name: 'Statut' }).click();
+	await page.getByRole('option', { name: 'En retard' }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByText('6 factures')).toBeVisible();
+	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
+	await page.getByRole('option', { name: '5 par page', exact: true }).click();
+	await page.getByTitle('Page suivante').click();
+	await page.setViewportSize({ width: 390, height: 844 });
+	const reference = page.getByRole('link', { name: /F-5/ });
+	await reference.focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByText('Atelier 5')).toBeVisible();
+	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
+	await page.getByRole('link', { name: 'Factures' }).click();
+	await expect(reference).toBeVisible();
+	await expect(page.getByRole('searchbox')).toHaveValue('atelier');
+	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
+});
