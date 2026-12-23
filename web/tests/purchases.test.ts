@@ -23,6 +23,111 @@ const purchase = {
 	catch_up_reason: 'Retard'
 } as const;
 
+const bookNames = {
+	fr: {
+		accounting: 'Comptabilité',
+		receipts: 'Livre des recettes',
+		purchases: 'Registre des achats'
+	},
+	en: {
+		accounting: 'Accounting',
+		receipts: 'Receipts book',
+		purchases: 'Purchase register'
+	}
+};
+
+for (const viewport of [
+	{ width: 1440, height: 900 },
+	{ width: 390, height: 844 }
+]) {
+	for (const [locale, names] of Object.entries(bookNames)) {
+		test(`keeps accounting book names readable in ${locale} at ${viewport.width} × ${viewport.height}`, async ({
+			page,
+			api
+		}, testInfo) => {
+			await page.setViewportSize(viewport);
+			await page.addInitScript((value) => localStorage.setItem('PARAGLIDE_LOCALE', value), locale);
+			created(await api.POST('/api/purchases', { body: purchase }));
+			created(
+				await api.POST('/api/receipts', {
+					body: {
+						collection_date: '2025-12-12',
+						customer: 'Camille Martin',
+						origin: 'Orbit',
+						activity: 'Design',
+						nature: 'Plan',
+						payment_method: 'Carte',
+						net: '10',
+						vat: '2',
+						gross: '12'
+					}
+				})
+			);
+
+			const receipts = page.getByRole('tab', { name: names.receipts, exact: true });
+			const purchases = page.getByRole('tab', { name: names.purchases, exact: true });
+			const breadcrumb = page.locator('header').getByRole('navigation');
+			const supplier = page.getByRole('link', { name: purchase.supplier, exact: true });
+			const tabList = page.getByRole('tablist');
+
+			async function capture(name: string) {
+				if (process.env.PLAYWRIGHT_EVIDENCE)
+					await page.screenshot({
+						path: testInfo.outputPath(name + '.png'),
+						animations: 'disabled'
+					});
+			}
+
+			async function expectBook(book: 'receipts' | 'purchases') {
+				const active = book === 'receipts' ? receipts : purchases;
+				await expect(active).toHaveAttribute('aria-selected', 'true');
+				await expect(
+					breadcrumb.getByRole('link', { name: names[book], exact: true })
+				).toHaveAttribute('aria-current', 'page');
+				await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(
+					`${names.accounting} — ${names[book]}`
+				);
+				await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
+				for (const tab of [receipts, purchases]) await expect(tab).toBeInViewport({ ratio: 1 });
+				await expect(tabList).toHaveJSProperty(
+					'scrollWidth',
+					await tabList.evaluate((list) => list.clientWidth)
+				);
+			}
+
+			await page.goto('/accounting');
+			await expectBook('receipts');
+			await expect(page.getByRole('button', { name: 'Camille Martin', exact: true })).toBeVisible();
+			await capture('receipts');
+
+			await receipts.press('ArrowRight');
+			await expect(purchases).toBeFocused();
+			await expectBook('purchases');
+			await expect(page).toHaveURL(/\/accounting\?tab=purchases$/);
+			await expect(supplier).toBeVisible();
+			await capture('purchases');
+
+			await supplier.press('Enter');
+			const returnLink = breadcrumb.getByRole('link', { name: names.purchases, exact: true });
+			await expect(returnLink).toHaveAttribute('href', '/accounting?tab=purchases');
+			await expect(returnLink).toBeInViewport({ ratio: 1 });
+			await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName(purchase.supplier);
+			await capture('purchase');
+
+			await page.goBack();
+			await expectBook('purchases');
+			await expect(supplier).toBeVisible();
+			await purchases.press('ArrowLeft');
+			await expect(receipts).toBeFocused();
+			await expectBook('receipts');
+
+			await page.goto('/accounting?tab=purchases');
+			await expectBook('purchases');
+			await expect(supplier).toBeVisible();
+		});
+	}
+}
+
 test('retains April VAT on a shared December payment and keeps the original proof and correction', async ({
 	page,
 	api
@@ -30,7 +135,7 @@ test('retains April VAT on a shared December payment and keeps the original proo
 	await page.setContent('<h1>Facture F-2</h1>');
 	const proof = { name: 'facture.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
 	await page.goto('/accounting');
-	await page.getByRole('tab', { name: 'Livre des dépenses' }).click();
+	await page.getByRole('tab', { name: bookNames.fr.purchases }).click();
 	await page.getByRole('button', { name: 'Ajouter une dépense' }).click();
 	const dialog = page.getByRole('dialog');
 	for (const [name, value] of Object.entries({
@@ -79,7 +184,7 @@ test('retains April VAT on a shared December payment and keeps the original proo
 	await expect(page.locator('iframe')).toBeVisible();
 	await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:.*#view=Fit/);
 	const original = await download.getAttribute('href');
-	await page.getByRole('link', { name: 'Livre des dépenses' }).click();
+	await page.getByRole('link', { name: bookNames.fr.purchases }).click();
 	await expect(page.getByText('0 dépenses', { exact: true })).toBeVisible();
 	await page.getByRole('button', { name: /^Filtres/ }).click();
 	await page.getByRole('combobox', { name: 'Justificatif' }).click();
@@ -222,7 +327,7 @@ test('filters by deduction month separately from payment and selects shared cost
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('1 dépense', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Dossier ZIP' })).toHaveCount(0);
-	await page.getByRole('tab', { name: 'Livre de recettes' }).click();
+	await page.getByRole('tab', { name: bookNames.fr.receipts }).click();
 	await expect(page.getByRole('button', { name: 'Ajouter une recette' })).toBeVisible();
 });
 
@@ -441,7 +546,7 @@ for (const viewport of [
 		await expect(page.getByRole('dialog')).toHaveCount(0);
 		await expect(page.getByText('preuve.pdf')).toBeVisible();
 		await capture('purchase');
-		await page.getByRole('link', { name: 'Livre des dépenses' }).click();
+		await page.getByRole('link', { name: bookNames.fr.purchases }).click();
 		await expect(page.getByRole('row')).toHaveCount(2);
 		await expect(total).toHaveAttribute('aria-sort', 'ascending');
 		await expect(page.getByRole('searchbox')).toHaveValue(' Archive- ');
