@@ -12109,38 +12109,75 @@
         }
       },
       "InvoiceBreakdown": {
-        "type": "object",
-        "description": "Merchandise VAT and shipping charges shown separately on the invoice.",
-        "required": [
-          "header_total",
-          "merchandise_vat",
-          "merchandise_vat_rate",
-          "shipping_net",
-          "shipping_vat",
-          "shipping_vat_rate"
-        ],
-        "properties": {
-          "header_total": {
-            "type": "string",
-            "description": "Total including VAT repeated at the top of the invoice."
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Shipping is added to the printed subtotal.",
+            "required": [
+              "merchandise_vat",
+              "shipping_net",
+              "shipping_vat"
+            ],
+            "properties": {
+              "header_total": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Grand total repeated at the top of the invoice."
+              },
+              "merchandise_vat": {
+                "type": "string"
+              },
+              "merchandise_vat_rate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "shipping_net": {
+                "type": "string"
+              },
+              "shipping_vat": {
+                "type": "string"
+              },
+              "shipping_vat_rate": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
           },
-          "merchandise_vat": {
-            "type": "string"
-          },
-          "merchandise_vat_rate": {
-            "type": "string"
-          },
-          "shipping_net": {
-            "type": "string"
-          },
-          "shipping_vat": {
-            "type": "string"
-          },
-          "shipping_vat_rate": {
-            "type": "string",
-            "description": "VAT rate on shipping, e.g. 0.2 for 20 %."
+          {
+            "type": "object",
+            "description": "The subtotal and VAT already include any shipping charges.",
+            "required": [
+              "merchandise_vat",
+              "merchandise_vat_rate",
+              "included_shipping"
+            ],
+            "properties": {
+              "included_shipping": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceShipping"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "merchandise_vat": {
+                "type": "string"
+              },
+              "merchandise_vat_rate": {
+                "type": "string"
+              }
+            }
           }
-        }
+        ],
+        "description": "How the invoice accounts for shipping and VAT."
       },
       "InvoiceConfirmation": {
         "type": "object",
@@ -12330,12 +12367,33 @@
           }
         ]
       },
+      "InvoiceShipping": {
+        "type": "object",
+        "description": "Shipping charges already included in the printed totals.",
+        "required": [
+          "net",
+          "vat",
+          "vat_rate"
+        ],
+        "properties": {
+          "net": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string"
+          },
+          "vat_rate": {
+            "type": "string"
+          }
+        }
+      },
       "InvoiceSource": {
         "type": "string",
         "description": "The application that issued the invoice.",
         "enum": [
           "Indy",
-          "Shopify"
+          "Shopify",
+          "Ankorstore"
         ]
       },
       "IssuedInvoice": {
@@ -14373,7 +14431,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/InvoiceBreakdown",
-                "description": "Printed amounts when shipping is listed separately."
+                "description": "Printed VAT and shipping details, when itemized."
               },
               {
                 "type": "null"
@@ -14428,7 +14486,7 @@
           },
           "subtotal": {
             "type": "string",
-            "description": "Merchandise after line discounts, before any invoice-level discount, excluding VAT."
+            "description": "Printed subtotal excluding VAT, after line discounts and before any invoice-level discount."
           },
           "supplied": {
             "type": [

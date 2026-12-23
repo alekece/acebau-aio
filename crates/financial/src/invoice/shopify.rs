@@ -108,12 +108,12 @@ impl InvoiceFormat for ShopifyFormat {
             subtotal,
             net: subtotal.checked_add(shipping_net)?,
             vat: merchandise_vat.amount.checked_add(shipping_vat.amount)?,
-            breakdown: Some(Box::new(Breakdown {
-                header_total: header.value("Total de la facture")?.money()?,
+            breakdown: Some(Box::new(Breakdown::Additional {
+                header_total: Some(header.value("Total de la facture")?.money()?),
                 merchandise_vat: merchandise_vat.amount,
-                merchandise_vat_rate: merchandise_vat.rate,
+                merchandise_vat_rate: Some(merchandise_vat.rate),
                 shipping_net,
-                shipping_vat_rate: shipping_vat.rate,
+                shipping_vat_rate: Some(shipping_vat.rate),
                 shipping_vat: shipping_vat.amount,
             })),
             total,

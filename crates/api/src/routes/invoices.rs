@@ -327,22 +327,65 @@ mod tests {
 440 Expédition TVA|540 (20 %)|720 0,60 €
 440 Total|720 27,60 €";
 
+    const ANKORSTORE_HEADER: &str = "400 Commande n°54 du 03/02/2032
+400 N° de facture : FR2032XY-901
+400 Date de facture : 04/02/2032
+400 Date d'échéance : 04/03/2032
+40 Facture émise au nom et pour le compte de :|400 Adresse de facturation :
+40 Atelier Mauve|400 Boutique Azur
+40 3 rue Bleue|400 8 rue du Lys";
+
+    const ANKORSTORE_ITEMS: &str = "40 Description|340 Prix unitaire HT|440 Quantité|520 Total HT
+40 Vase
+40 Origine: France
+40 SKU: VAS|360 8,00 €|480 2|530 16,00 €
+40 TVA: 20%
+40 HS Code: -
+40 Tasse
+40 Origine: France
+40 SKU: TAS|360 4,00 €|480 1|530 4,00 €
+40 TVA: 20%
+40 HS Code: -";
+
+    const ANKORSTORE_FOOTER: &str = "40 Facture éditée par Ankorstore, SAS";
+
+    #[derive(PartialEq, Eq)]
+    enum TextLayout {
+        Horizontal,
+        OffsetArray,
+        OffsetString,
+    }
+
     fn pdf(content: &str, creator: &str, fonts: usize) -> String {
-        let aliases = (1..=fonts).map(|id| format!("/F{id} 4 0 R ")).collect::<String>();
-        let contents = format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len());
-        let objects = [
-            "<< /Type /Catalog /Pages 2 0 R >>",
-            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>",
-            &format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] \
-             /Resources << /Font << {aliases} >> >> /Contents 5 0 R >>"
-            ),
-            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
-            &contents,
-            &format!("<< /Creator ({creator}) >>"),
+        pdf_pages(&[content], creator, fonts)
+    }
+
+    fn pdf_pages(pages: &[&str], creator: &str, fonts: usize) -> String {
+        let aliases = (1..=fonts).map(|id| format!("/F{id} 3 0 R ")).collect::<String>();
+
+        let kids = (0..pages.len())
+            .map(|i| format!("{} 0 R ", 5 + i * 2))
+            .collect::<String>();
+
+        let mut objects = vec![
+            "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
+            format!("<< /Type /Pages /Count {} /Kids [{kids}] >>", pages.len()),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>".to_owned(),
+            format!("<< /Creator ({creator}) >>"),
         ];
+
+        for content in pages {
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 842 595] \
+                /Resources << /Font << {aliases} >> >> /Contents {} 0 R >>",
+                objects.len() + 2
+            ));
+            objects.push(format!("<< /Length {} >>\nstream\n{content}\nendstream", content.len()));
+        }
+
+        let size = objects.len() + 1;
         let mut pdf = String::from("%PDF-1.7\n");
-        let mut xref = String::from("xref\n0 7\n0000000000 65535 f \n");
+        let mut xref = format!("xref\n0 {size}\n0000000000 65535 f \n");
 
         for (index, object) in objects.into_iter().enumerate() {
             writeln!(xref, "{:010} 00000 n ", pdf.len()).unwrap();
@@ -353,7 +396,7 @@ mod tests {
 
         write!(
             pdf,
-            "{xref}trailer\n<< /Size 7 /Root 1 0 R /Info 6 0 R >>\nstartxref\n{offset}\n%%EOF\n"
+            "{xref}trailer\n<< /Size {size} /Root 1 0 R /Info 4 0 R >>\nstartxref\n{offset}\n%%EOF\n"
         )
         .unwrap();
 
@@ -365,15 +408,27 @@ mod tests {
     }
 
     fn invoice_pdf(rows: &str, creator: &str, fonts: usize) -> String {
+        pdf(&invoice_content(rows, TextLayout::Horizontal), creator, fonts)
+    }
+
+    fn invoice_content(rows: &str, layout: TextLayout) -> String {
         let mut content = String::new();
 
         for (index, row) in rows.lines().enumerate() {
-            let y = 40 + index * 30;
+            let y = if layout == TextLayout::Horizontal {
+                40 + index * 30
+            } else {
+                800 - index * 20
+            };
 
             for cell in row.split('|') {
                 let (x, label) = cell.split_once(' ').unwrap();
 
-                write!(content, "BT /F1 9 Tf 1 0 0 -1 {x} {y} Tm <").unwrap();
+                match layout {
+                    TextLayout::Horizontal => write!(content, "BT /F1 9 Tf 1 0 0 -1 {x} {y} Tm <").unwrap(),
+                    TextLayout::OffsetArray => write!(content, "BT /F1 9 Tf {x} {y} Td [<").unwrap(),
+                    TextLayout::OffsetString => write!(content, "BT /F1 9 Tf ET BT {x} {y} Td <").unwrap(),
+                }
 
                 for glyph in label.chars() {
                     let code = if glyph == '€' { 0x80 } else { glyph as u8 };
@@ -381,11 +436,15 @@ mod tests {
                     write!(content, "{code:02X}").unwrap();
                 }
 
-                content.push_str("> Tj ET\n");
+                content.push_str(if layout == TextLayout::OffsetArray {
+                    ">] TJ ET\n"
+                } else {
+                    "> Tj ET\n"
+                });
             }
         }
 
-        pdf(&content, creator, fonts)
+        content
     }
 
     async fn preview(app: &TestApp, bytes: &[u8]) -> (StatusCode, Value) {
@@ -660,6 +719,157 @@ mod tests {
 
         assert_eq!(statuses, [StatusCode::OK, StatusCode::UNPROCESSABLE_ENTITY]);
         assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 1);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn ankorstore_invoice_preview_reads_shipping_after_the_subtotal_and_terms_on_page_two(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "12 KiB");
+
+        let rows = format!(
+            "{ANKORSTORE_HEADER}\n{ANKORSTORE_ITEMS}
+370 Montant total HT|530 20,00 €
+370 Montant total TVA|530 4,00 €
+370 Frais de livraison (HT)|530 3,00 €
+370 TVA sur les frais de livraison|530 0,60 €
+370 Montant total TTC|530 27,60 €"
+        );
+
+        let document = |rows: &str| {
+            pdf_pages(
+                &[
+                    &invoice_content(rows, TextLayout::OffsetArray),
+                    &invoice_content(ANKORSTORE_FOOTER, TextLayout::OffsetArray),
+                ],
+                "Print",
+                1,
+            )
+        };
+
+        let (status, body) = preview(&app, document(&rows).as_bytes()).await;
+
+        assert_eq!(status, StatusCode::OK, "{body}");
+        assert_eq!(
+            body,
+            json!({"status":"parsed", "totals_agree":true, "invoice":{
+                "source":"Ankorstore", "reference":"FR2032XY-901", "customer":"Boutique Azur",
+                "issued":"2032-02-04", "due":"2032-03-04",
+                "lines":[
+                    {"description":"Vase","quantity":"2","unit_price":"8.00","vat_rate":"0.20","total":"16.00"},
+                    {"description":"Tasse","quantity":"1","unit_price":"4.00","vat_rate":"0.20","total":"4.00"}
+                ],
+                "subtotal":"20.00", "discount":null, "net":"23.00", "vat":"4.60", "total":"27.60",
+                "breakdown":{"merchandise_vat":"4.00","shipping_net":"3.00","shipping_vat":"0.60"}
+            }})
+        );
+
+        let changed = rows
+            .replace("16,00", "15,99")
+            .replace("04/02/2032", "31/02/2032")
+            .replace("|400 Boutique Azur", "")
+            .replace("FR2032XY-901", "FR?");
+
+        let (_, body) = preview(&app, document(&changed).as_bytes()).await;
+
+        assert_eq!(body["totals_agree"], false);
+        assert_eq!(body["invoice"]["lines"][0]["total"], "15.99");
+
+        for field in ["issued", "customer", "reference"] {
+            assert_eq!(body["invoice"].get(field), Some(&Value::Null), "{field}");
+        }
+
+        for unsupported in [
+            rows.replace("FR2032", "XX2032"),
+            rows.replace("Facture émise au nom et pour le compte de :", "Facture fournisseur"),
+            rows.replace("Total HT", "Montant"),
+            rows.replace("TVA: 20%", "TVA: 101%"),
+            rows.replace("0,60 €", "0,60 USD"),
+            rows.replace("TVA sur les frais de livraison", "Autre"),
+            format!("{rows}\n370 Remise|530 2,00 €"),
+        ] {
+            assert_eq!(
+                preview(&app, document(&unsupported).as_bytes()).await,
+                (StatusCode::OK, json!({"status":"manual_entry"}))
+            );
+        }
+
+        assert_eq!(
+            preview(
+                &app,
+                pdf(&invoice_content(&rows, TextLayout::OffsetArray), "Print", 1).as_bytes()
+            )
+            .await
+            .1,
+            json!({"status":"manual_entry"})
+        );
+        assert_eq!(app.get("/api/invoices").await, (StatusCode::OK, json!([])));
+        assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 0);
+        assert_eq!(app.get("/api/files").await, (StatusCode::OK, json!([])));
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn ankorstore_invoice_preview_counts_included_shipping_and_vat_once(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "12 KiB");
+
+        let rows = format!(
+            "{ANKORSTORE_HEADER}
+340 Prix unitaire HT|440 Quantité|520 Total HT
+40 Description
+40 Vase|360 8,00 €|480 2|530 16,00 €
+40 Origine: France
+40 SKU: VAS
+40 TVA: 20%
+370 Frais de livraison (HT)|530 3,00 €
+370 Montant total HT|530 19,00 €
+370 Montant total TVA|530 3,80 €
+370 Dont TVA à 20%|530 3,20 €
+370 Dont TVA sur frais de livraison (20%)|530 0,60 €
+370 Montant total TTC|530 22,80 €
+{ANKORSTORE_FOOTER}"
+        );
+
+        let document = |rows: &str| pdf(&invoice_content(rows, TextLayout::OffsetString), "Print", 1);
+        let (_, body) = preview(&app, document(&rows).as_bytes()).await;
+
+        assert_eq!(body["totals_agree"], true, "{body}");
+        assert_eq!(body["invoice"]["subtotal"], "19.00");
+        assert_eq!(body["invoice"]["net"], "19.00");
+        assert_eq!(body["invoice"]["vat"], "3.80");
+        assert_eq!(
+            body["invoice"]["breakdown"],
+            json!({
+                "merchandise_vat":"3.20","merchandise_vat_rate":"0.20",
+                "included_shipping":{"net":"3.00","vat":"0.60","vat_rate":"0.20"}
+            })
+        );
+
+        for value in ["3,00", "3,20", "0,60", "19,00", "3,80", "22,80"] {
+            let changed = rows.replace(value, "0,01");
+
+            assert_eq!(
+                preview(&app, document(&changed).as_bytes()).await.1["totals_agree"],
+                false,
+                "{value}"
+            );
+        }
+
+        for detail in ["", "370 Dont TVA à 20%|530 4,00 €\n"] {
+            let products = format!(
+                "{ANKORSTORE_HEADER}\n{ANKORSTORE_ITEMS}
+370 Montant total HT|530 20,00 €
+370 Montant total TVA|530 4,00 €
+{detail}370 Montant total TTC|530 24,00 €
+{ANKORSTORE_FOOTER}"
+            );
+
+            let (_, body) = preview(
+                &app,
+                pdf(&invoice_content(&products, TextLayout::OffsetArray), "Print", 1).as_bytes(),
+            )
+            .await;
+
+            assert_eq!(body["totals_agree"], true, "{body}");
+            assert_eq!(body["invoice"]["net"], "20.00");
+        }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

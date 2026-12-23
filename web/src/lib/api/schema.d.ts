@@ -2393,17 +2393,22 @@ export interface components {
 			/** Format: date */
 			filing_date: string;
 		};
-		/** @description Merchandise VAT and shipping charges shown separately on the invoice. */
-		InvoiceBreakdown: {
-			/** @description Total including VAT repeated at the top of the invoice. */
-			header_total: string;
-			merchandise_vat: string;
-			merchandise_vat_rate: string;
-			shipping_net: string;
-			shipping_vat: string;
-			/** @description VAT rate on shipping, e.g. 0.2 for 20 %. */
-			shipping_vat_rate: string;
-		};
+		/** @description How the invoice accounts for shipping and VAT. */
+		InvoiceBreakdown:
+			| {
+					/** @description Grand total repeated at the top of the invoice. */
+					header_total?: string | null;
+					merchandise_vat: string;
+					merchandise_vat_rate?: string | null;
+					shipping_net: string;
+					shipping_vat: string;
+					shipping_vat_rate?: string | null;
+			  }
+			| {
+					included_shipping: components['schemas']['InvoiceShipping'] | null;
+					merchandise_vat: string;
+					merchandise_vat_rate: string;
+			  };
 		/** @description A reviewed sales invoice and its PDF, JPEG or PNG original. */
 		InvoiceConfirmation: {
 			file: components['schemas']['JsonFile'];
@@ -2457,11 +2462,17 @@ export interface components {
 		} & {
 			id: components['schemas']['InvoiceId'];
 		};
+		/** @description Shipping charges already included in the printed totals. */
+		InvoiceShipping: {
+			net: string;
+			vat: string;
+			vat_rate: string;
+		};
 		/**
 		 * @description The application that issued the invoice.
 		 * @enum {string}
 		 */
-		InvoiceSource: 'Indy' | 'Shopify';
+		InvoiceSource: 'Indy' | 'Shopify' | 'Ankorstore';
 		/** @description An external invoice. Its lines must add up to its totals. */
 		IssuedInvoice: {
 			activity: components['schemas']['NonBlank'];
@@ -3176,7 +3187,7 @@ export interface components {
 			net: string;
 			reference?: string | null;
 			source: components['schemas']['InvoiceSource'];
-			/** @description Merchandise after line discounts, before any invoice-level discount, excluding VAT. */
+			/** @description Printed subtotal excluding VAT, after line discounts and before any invoice-level discount. */
 			subtotal: string;
 			/**
 			 * Format: date

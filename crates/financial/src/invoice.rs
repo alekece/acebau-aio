@@ -1,11 +1,13 @@
 //! Local previews of issued invoices.
 
+mod ankorstore;
 mod indy;
 mod shopify;
 
 use std::ops::RangeInclusive;
 
 use acebau_unit::Decimal;
+pub use ankorstore::AnkorstoreFormat;
 pub use indy::IndyFormat;
 pub use shopify::ShopifyFormat;
 use time::Date;
@@ -19,6 +21,7 @@ use crate::pdf::{Pdf, PdfOptions};
 pub enum Source {
     Indy,
     Shopify,
+    Ankorstore,
 }
 
 /// Printed values for review, in euros. Missing details need manual entry.
@@ -36,7 +39,7 @@ pub struct Invoice {
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub supplied: Option<Date>,
     pub lines: Vec<Line>,
-    /// Merchandise after line discounts, before any invoice-level discount, excluding VAT.
+    /// Printed subtotal excluding VAT, after line discounts and before any invoice-level discount.
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub subtotal: Decimal,
     /// Signed adjustment excluding VAT, when printed.
@@ -47,7 +50,7 @@ pub struct Invoice {
     pub net: Decimal,
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub vat: Decimal,
-    /// Printed amounts when shipping is listed separately.
+    /// Printed VAT and shipping details, when itemized.
     #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
     pub breakdown: Option<Box<Breakdown>>,
     /// Total including VAT.
@@ -55,25 +58,52 @@ pub struct Invoice {
     pub total: Decimal,
 }
 
-/// Merchandise VAT and shipping charges shown separately on the invoice.
+/// How the invoice accounts for shipping and VAT.
+#[derive(Debug, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(untagged))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(as = InvoiceBreakdown))]
+pub enum Breakdown {
+    /// Shipping is added to the printed subtotal.
+    Additional {
+        /// Grand total repeated at the top of the invoice.
+        #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+        #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
+        header_total: Option<Decimal>,
+        #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+        merchandise_vat: Decimal,
+        #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+        #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
+        merchandise_vat_rate: Option<Decimal>,
+        #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+        shipping_net: Decimal,
+        #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+        shipping_vat: Decimal,
+        #[cfg_attr(feature = "serde", serde(skip_serializing_if = "Option::is_none"))]
+        #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
+        shipping_vat_rate: Option<Decimal>,
+    },
+    /// The subtotal and VAT already include any shipping charges.
+    Included {
+        #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+        merchandise_vat: Decimal,
+        #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+        merchandise_vat_rate: Decimal,
+        #[cfg_attr(feature = "utoipa", schema(required = true))]
+        included_shipping: Option<Shipping>,
+    },
+}
+
+/// Shipping charges already included in the printed totals.
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
-#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(as = InvoiceBreakdown))]
-pub struct Breakdown {
-    /// Total including VAT repeated at the top of the invoice.
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(as = InvoiceShipping))]
+pub struct Shipping {
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
-    pub header_total: Decimal,
+    pub net: Decimal,
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
-    pub merchandise_vat: Decimal,
+    pub vat: Decimal,
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
-    pub merchandise_vat_rate: Decimal,
-    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
-    pub shipping_net: Decimal,
-    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
-    pub shipping_vat: Decimal,
-    /// VAT rate on shipping, e.g. 0.2 for 20 %.
-    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
-    pub shipping_vat_rate: Decimal,
+    pub vat_rate: Decimal,
 }
 
 /// One printed line before any invoice-level discount, excluding VAT.
@@ -126,30 +156,46 @@ impl Invoice {
 
     /// Reads the printed details of a supported invoice, or returns None when it needs manual entry.
     pub fn from_pdf(pdf: &Pdf) -> Option<Self> {
-        IndyFormat::parse(pdf).or_else(|| ShopifyFormat::parse(pdf))
+        IndyFormat::parse(pdf)
+            .or_else(|| ShopifyFormat::parse(pdf))
+            .or_else(|| AnkorstoreFormat::parse(pdf))
     }
 
     /// Whether the printed line totals, discount, net, VAT and grand total add up.
     pub fn totals_agree(&self) -> bool {
-        let subtotal = self.lines.iter().try_fold(Decimal::ZERO, |sum, line| {
+        let mut subtotal = self.lines.iter().try_fold(Decimal::ZERO, |sum, line| {
             sum.checked_add(line.total)?
                 .checked_add(line.discount.unwrap_or_default())
         });
 
-        let shipping = self
-            .breakdown
-            .as_ref()
-            .map_or(Decimal::ZERO, |amounts| amounts.shipping_net);
+        let mut net = self.subtotal.checked_add(self.discount.unwrap_or_default());
 
-        let net = self
-            .subtotal
-            .checked_add(self.discount.unwrap_or_default())
-            .and_then(|amount| amount.checked_add(shipping));
+        let breakdown_agrees = match self.breakdown.as_deref() {
+            Some(Breakdown::Additional {
+                header_total,
+                merchandise_vat,
+                shipping_net,
+                shipping_vat,
+                ..
+            }) => {
+                net = net.and_then(|amount| amount.checked_add(*shipping_net));
 
-        let breakdown_agrees = self.breakdown.as_ref().is_none_or(|amounts| {
-            amounts.header_total == self.total
-                && amounts.merchandise_vat.checked_add(amounts.shipping_vat) == Some(self.vat)
-        });
+                header_total.is_none_or(|amount| amount == self.total)
+                    && merchandise_vat.checked_add(*shipping_vat) == Some(self.vat)
+            }
+            Some(Breakdown::Included {
+                merchandise_vat,
+                included_shipping,
+                ..
+            }) => {
+                let shipping = included_shipping.as_ref();
+
+                subtotal = subtotal.and_then(|amount| amount.checked_add(shipping.map_or(Decimal::ZERO, |s| s.net)));
+
+                merchandise_vat.checked_add(shipping.map_or(Decimal::ZERO, |s| s.vat)) == Some(self.vat)
+            }
+            None => true,
+        };
 
         subtotal == Some(self.subtotal)
             && net == Some(self.net)
