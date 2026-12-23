@@ -1,9 +1,9 @@
 //! Bounded extraction of positioned text from PDF documents.
 
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, slice::from_ref};
 
 use acebau_unit::DataSize;
-use lopdf::{Document, Error as LopdfError, LoadOptions, ObjectId, content::Content, decode_text_string};
+use lopdf::{Document, Error as LopdfError, LoadOptions, Object, ObjectId, content::Content, decode_text_string};
 use thiserror::Error;
 
 /// A document or page is unreadable, exceeds a limit or uses unsupported text positioning.
@@ -24,6 +24,17 @@ pub enum Layout {
     Absolute,
     /// Each text object holds one horizontal run of glyphs, with the origin at the top left.
     Horizontal,
+    /// One string or glyph array per text object, offset from the bottom left.
+    Offset,
+}
+
+#[derive(Default)]
+enum Offset {
+    #[default]
+    Outside,
+    Started,
+    Positioned(i32, i32),
+    Shown,
 }
 
 /// Limits for one PDF and the pages read from it.
@@ -184,11 +195,48 @@ impl Pdf {
         let mut font = None;
         let mut position = None;
         let mut run = String::new();
+        let mut offset = Offset::Outside;
         let mut remaining = self.max_page_text_size;
 
         for operation in Content::decode_strict(&bytes)?.operations {
             match (operation.operator.as_str(), operation.operands.as_slice()) {
                 ("Tf", [name, _]) => font = encodings.get(name.as_name()?),
+                ("BT", []) if layout == Layout::Offset && matches!(offset, Offset::Outside) => {
+                    offset = Offset::Started;
+                }
+                ("Td", [x, y]) if matches!(offset, Offset::Started) => {
+                    offset = Offset::Positioned(x.as_float()?.round() as i32, y.as_float()?.round() as i32);
+                }
+                (operator @ ("TJ" | "Tj"), [text]) if layout == Layout::Offset => {
+                    let Offset::Positioned(x, y) = offset else {
+                        return Err(PdfError);
+                    };
+
+                    let parts = if operator == "TJ" {
+                        text.as_array()?.as_slice()
+                    } else {
+                        text.as_str()?;
+
+                        from_ref(text)
+                    };
+
+                    for part in parts {
+                        if matches!(part, Object::Integer(_) | Object::Real(_)) {
+                            continue;
+                        }
+
+                        let text = Document::decode_text(font.ok_or(PdfError)?, part.as_str()?)?;
+
+                        remaining = remaining.checked_sub(text.len()).ok_or(PdfError)?;
+                        run.push_str(&text);
+                    }
+
+                    page.insert(x, y, &run);
+                    run.clear();
+                    offset = Offset::Shown;
+                }
+                ("ET", []) if matches!(offset, Offset::Started | Offset::Shown) => offset = Offset::Outside,
+                ("BT" | "ET" | "Td" | "TD" | "T*" | "Tm", _) if layout == Layout::Offset => return Err(PdfError),
                 ("Tm", [a, b, c, d, x, y]) => {
                     let x = x.as_float()?.round() as i32;
                     let y = y.as_float()?.round() as i32;
@@ -219,6 +267,7 @@ impl Pdf {
                             page.insert(x, y, &text);
                         }
                         Layout::Horizontal => run.push_str(&text),
+                        Layout::Offset => return Err(PdfError),
                     }
                 }
                 ("ET", []) if layout == Layout::Horizontal => {
@@ -232,7 +281,7 @@ impl Pdf {
             }
         }
 
-        if !run.is_empty() {
+        if !matches!(offset, Offset::Outside) || !run.is_empty() {
             return Err(PdfError);
         }
 
@@ -336,6 +385,38 @@ mod tests {
         pdf.max_page_text_size = 2;
 
         assert!(matches!(pdf.pages(Layout::Horizontal).next(), Some(Err(PdfError))));
+    }
+
+    #[test]
+    fn reads_one_positioned_array_and_charges_every_string_to_the_page_limit() {
+        let mut pdf = document(b"BT /F1 9 Tf 42 100 Td [(A) 10 ( ) -5 (B)] TJ ET");
+        let page = pdf.pages(Layout::Offset).next().unwrap().unwrap();
+        let (y, cells) = page.lines().next().unwrap();
+
+        assert_eq!((cells[0].0, y, cells[0].1.as_str()), (42, 100, "A B"));
+
+        for layout in [Layout::Absolute, Layout::Horizontal] {
+            assert!(matches!(pdf.pages(layout).next(), Some(Err(PdfError))));
+        }
+
+        pdf.max_page_text_size = 2;
+
+        assert!(matches!(pdf.pages(Layout::Offset).next(), Some(Err(PdfError))));
+    }
+
+    #[test]
+    fn rejects_ambiguous_or_incomplete_arrays() {
+        for run in [
+            "[(A)] TJ",
+            "[(A)] TJ 2 0 Td [(B)] TJ ET",
+            "[(A)] TJ [(B)] TJ ET",
+            "[(A) null] TJ ET",
+            "[(A)] TJ (B) Tj ET",
+        ] {
+            let pdf = document(format!("BT /F1 9 Tf 42 100 Td {run}").as_bytes());
+
+            assert!(matches!(pdf.pages(Layout::Offset).next(), Some(Err(PdfError))));
+        }
     }
 
     #[test]
