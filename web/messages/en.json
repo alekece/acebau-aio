@@ -111,6 +111,7 @@
 	"purchase_deduction": "Deduction month",
 	"purchase_catch_up": "Reason for later deduction",
 	"purchase_evidence": "Evidence",
+	"purchase_attached": "Evidence attached",
 	"purchase_missing": "Missing evidence",
 	"purchase_attach": "Attach evidence",
 	"purchase_replace": "Replace evidence",

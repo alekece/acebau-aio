@@ -213,6 +213,47 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchase_filters_apply_to_the_whole_selection_before_paging(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for reference in ["A%_1", "A%_2", "ABC3", "A%_4"] {
+            let mut payment = purchase();
+
+            payment["reference"] = json!(reference);
+
+            let created = app.create("/api/purchases", &payment).await;
+
+            if reference == "A%_4" {
+                let path = format!("/api/purchases/{}/evidence", created["id"]);
+
+                assert_eq!(
+                    app.upload("POST", &path, "proof.pdf", b"%PDF-1.7").await.0,
+                    StatusCode::CREATED
+                );
+            }
+        }
+
+        let (_, book) = app
+            .get("/api/purchases?search=a%25_&missing_evidence=true&vat_status=retained&deduction_month=2026-04-01&limit=1&offset=1")
+            .await;
+
+        assert_eq!(book["page"]["records"].as_array().unwrap().len(), 1);
+        assert_eq!(book["page"]["total"], 2);
+        assert_eq!(book["totals"]["gross"], "120");
+        assert_eq!(book["totals"]["retained_vat"], "10");
+
+        let (_, attached) = app.get("/api/purchases?search=ODg&missing_evidence=false").await;
+
+        assert_eq!(attached["page"]["total"], 1);
+        assert_eq!(attached["page"]["records"][0]["payment"]["reference"], "A%_4");
+        assert_eq!(app.get("/api/purchases?vat_status=pending").await.1["page"]["total"], 0);
+        assert_eq!(
+            app.get("/api/purchases?search=%00").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn purchases_count_spending_and_deductions_in_separate_months(pool: PgPool) {
         let app = TestApp::new(pool);
         let mut pending = purchase();

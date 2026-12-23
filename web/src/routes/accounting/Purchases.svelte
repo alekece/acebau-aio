@@ -5,6 +5,7 @@
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
+	import SearchInput from '#lib/components/SearchInput.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { m } from '#lib/paraglide/messages.js';
@@ -14,7 +15,14 @@
 	import BookFilter from './BookFilter.svelte';
 	import PurchaseDetail from './PurchaseDetail.svelte';
 	import PurchaseForm from './PurchaseForm.svelte';
-	import { fields, isAmount, totals, valueOfPurchase, type PurchaseRow } from './purchases.js';
+	import {
+		fields,
+		isAmount,
+		statuses,
+		totals,
+		valueOfPurchase,
+		type PurchaseRow
+	} from './purchases.js';
 
 	const columns = [
 		'payment_date',
@@ -31,8 +39,11 @@
 	] as const;
 	const bounds = ['from', 'to'] as const;
 	const filters = ['activity', 'category', 'payment_method', 'deduction_month'] as const;
+	let search = $state('');
 	let selected = $state<
-		Partial<Record<(typeof filters)[number] | 'from' | 'to' | 'shared', string>>
+		Partial<
+			Record<(typeof filters)[number] | 'from' | 'to' | 'shared' | 'missing_evidence', string>
+		> & { vat_status?: keyof typeof statuses }
 	>({});
 	let revision = $state(0);
 	let book = $state.raw<components['schemas']['PurchaseBook']>();
@@ -71,14 +82,16 @@
 	}
 	$effect(() => {
 		void revision;
-		const { from, to, shared, ...rest } = selected;
+		const { from, to, shared, missing_evidence, ...rest } = selected;
 		const query = {
 			...rest,
+			search: search.trim() || undefined,
+			missing_evidence: missing_evidence ? missing_evidence === 'true' : undefined,
 			from: from || undefined,
 			to: to || undefined,
 			shared: shared ? shared === 'true' : undefined
 		};
-		const unfiltered = !active;
+		const unfiltered = !query.search && !active;
 		const controller = new AbortController();
 		const signal = controller.signal;
 		error = '';
@@ -109,11 +122,27 @@
 		? totals.map((key) => fields[key]() + ' ' + money(book!.totals[key])).join(' · ')
 		: undefined}
 	onreset={reset}
-	onclear={active ? reset : undefined}
+	onclear={active || search
+		? () => {
+				search = '';
+				reset();
+			}
+		: undefined}
 	onadd={() => (editing = true)}
 	onopen={(row: PurchaseRow) => (opened = row)}
 	selectLabel={(row: PurchaseRow) => m.purchase_select({ reference: row.payment.reference })}
 >
+	{#snippet searchInput()}
+		<SearchInput
+			bind:value={
+				() => search,
+				(v) => {
+					search = v;
+					view.page = 1;
+				}
+			}
+		/>
+	{/snippet}
 	{#snippet filtersInput()}
 		{#each bounds as key (key)}
 			<label class="grid gap-1.5 text-xs font-medium">
@@ -121,6 +150,26 @@
 				<Input type="date" bind:value={selected[key]} oninput={() => (view.page = 1)} />
 			</label>
 		{/each}
+		<BookFilter
+			label={m.purchase_evidence()}
+			value={selected.missing_evidence}
+			choices={['true', 'false']}
+			display={(v: string) => (v === 'true' ? m.purchase_missing() : m.purchase_attached())}
+			onchange={(v: string | undefined) => {
+				selected.missing_evidence = v;
+				view.page = 1;
+			}}
+		/>
+		<BookFilter
+			label={m.purchase_status()}
+			value={selected.vat_status}
+			choices={Object.keys(statuses)}
+			display={(v: string) => statuses[v as keyof typeof statuses]()}
+			onchange={(v: string | undefined) => {
+				selected.vat_status = v as keyof typeof statuses | undefined;
+				view.page = 1;
+			}}
+		/>
 		<BookFilter
 			label={m.purchase_scope()}
 			value={selected.shared}

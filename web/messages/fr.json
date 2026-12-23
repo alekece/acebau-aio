@@ -111,6 +111,7 @@
 	"purchase_deduction": "Mois de déduction",
 	"purchase_catch_up": "Motif du rattrapage",
 	"purchase_evidence": "Justificatif",
+	"purchase_attached": "Justificatif joint",
 	"purchase_missing": "Justificatif manquant",
 	"purchase_attach": "Joindre un justificatif",
 	"purchase_replace": "Remplacer le justificatif",
