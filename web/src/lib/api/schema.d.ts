@@ -9384,6 +9384,8 @@ export interface operations {
 				/** @description First day of the deduction month, independent of payment dates. */
 				deduction_month?: string;
 				category?: components['schemas']['NonBlank'];
+				/** @description Language of the file name and labels. Defaults to English. Recorded values keep their original wording. */
+				language?: 'en' | 'fr';
 			};
 			header?: never;
 			path?: never;
@@ -9410,7 +9412,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Malformed filter */
+			/** @description Invalid filter or language */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -9444,6 +9446,8 @@ export interface operations {
 				/** @description First day of the deduction month, independent of payment dates. */
 				deduction_month?: string;
 				category?: components['schemas']['NonBlank'];
+				/** @description Language of the file name and labels. Defaults to English. Recorded values keep their original wording. */
+				language?: 'en' | 'fr';
 			};
 			header?: never;
 			path?: never;
@@ -9470,7 +9474,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Malformed filter or Excel row or text limit exceeded */
+			/** @description Invalid filter or language, or Excel row or text limit exceeded */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -9807,6 +9811,8 @@ export interface operations {
 				nature?: components['schemas']['NonBlank'];
 				/** @description Literal text in the customer, reference, origin or nature, ignoring case. */
 				search?: components['schemas']['NonBlank'];
+				/** @description Language of the file name and labels. Defaults to English. Recorded values keep their original wording. */
+				language?: 'en' | 'fr';
 			};
 			header?: never;
 			path?: never;
@@ -9833,7 +9839,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Malformed filter or Excel row or text limit exceeded */
+			/** @description Invalid filter or language, or Excel row or text limit exceeded */
 			422: {
 				headers: {
 					[name: string]: unknown;

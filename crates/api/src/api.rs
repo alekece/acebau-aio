@@ -17,6 +17,7 @@ use utoipa::OpenApi;
 
 use crate::{
     ApiConfig, Error,
+    export::ExportSlots,
     file::FileLibrary,
     routes::{Routes, declarations::Proof},
 };
@@ -29,11 +30,12 @@ use crate::{
 )]
 pub(crate) struct ApiDoc;
 
-/// What the routes share: the database and the file library.
+/// Resources shared by requests to one API.
 #[derive(Clone, FromRef)]
 pub(crate) struct ApiState {
     pub(crate) database: Database,
     pub(crate) file_library: FileLibrary,
+    pub(crate) exports: ExportSlots,
 }
 
 /// An API ready to serve requests.
@@ -49,6 +51,7 @@ impl Api {
         let mut database = Database::connect_with(&database_url, config.database.into()).await?;
 
         let file_library = FileLibrary::open(database.clone(), &config.files)?;
+        let exports = ExportSlots::new(config.max_book_exports, config.max_evidence_exports);
         let address = SocketAddr::new(config.host, config.port);
 
         let listener = TcpListener::bind(address)
@@ -59,7 +62,14 @@ impl Api {
             database.singleton::<Settings>().insert_if_new(&settings).await?;
         }
 
-        Ok(Self::new(listener, ApiState { database, file_library }))
+        Ok(Self::new(
+            listener,
+            ApiState {
+                database,
+                file_library,
+                exports,
+            },
+        ))
     }
 
     /// An API serving `state` on `listener`.
@@ -94,7 +104,7 @@ impl Api {
 
 #[cfg(test)]
 mod tests {
-    use std::error::Error;
+    use std::{error::Error, num::NonZeroU16};
 
     use acebau_database::types::NonNegative;
 
@@ -112,6 +122,8 @@ mod tests {
                 storage_dir: "storage".into(),
                 max_file_size: NonNegative::new("1 B".parse().unwrap()).unwrap(),
             },
+            max_book_exports: NonZeroU16::MIN,
+            max_evidence_exports: NonZeroU16::MIN,
             overhead_rate: None,
             lifetime_warning: None,
         };

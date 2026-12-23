@@ -6,7 +6,6 @@
 //! Each field is a type that holds only valid values, checked when it is built or deserialized with the `serde`
 //! feature. Database constraints keep stored values valid, so records are read without being checked again.
 
-mod book;
 mod builtin_referential;
 mod declaration;
 mod environment;
@@ -37,7 +36,6 @@ mod supplier;
 #[cfg(feature = "utoipa")]
 pub use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 pub use crate::models::{
-    book::BookEntry,
     builtin_referential::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },

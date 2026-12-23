@@ -199,6 +199,8 @@ mod tests {
         app.assert_workbook(
             "/api/receipts/export?from=2026-02-01&to=2026-02-28&limit=1&offset=1",
             &[
+                ("D1", "Correction reason"),
+                ("F1", "Collection date"),
                 ("E2", "ABC-123"),
                 ("L2", "Consulting"),
                 ("A3", "1"),
@@ -210,6 +212,11 @@ mod tests {
                 ("O4", "4.01"),
                 ("P4", "24.06"),
             ],
+        )
+        .await;
+        app.assert_workbook(
+            "/api/receipts/export?from=2026-02-01&to=2026-02-28&language=fr",
+            &[("F1", "Encaissement"), ("E2", "ABC-123"), ("P4", "24.06")],
         )
         .await;
 

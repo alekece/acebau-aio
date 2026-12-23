@@ -306,18 +306,30 @@ mod tests {
             "/api/purchases/export?deduction_month=2026-04-01&limit=1",
             &[
                 ("E2", "=1+1"),
-                ("J1", "Activité (vide si commune)"),
+                ("J1", "Activity (blank if shared)"),
                 ("J2", "Commune"),
                 ("A3", "1"),
                 ("B3", "2"),
                 ("D3", "Proof received"),
                 ("E3", "F-7"),
                 ("F3", "2025-12-18"),
+                ("N3", "Retained"),
                 ("Q3", "2026-04-01"),
                 ("S4", "98"),
                 ("T4", "20"),
                 ("U4", "2"),
                 ("V4", "120"),
+                ("W4", "10"),
+            ],
+        )
+        .await;
+
+        app.assert_workbook(
+            "/api/purchases/export?deduction_month=2026-04-01&language=fr",
+            &[
+                ("J1", "Activité (vide si commune)"),
+                ("D3", "Proof received"),
+                ("N3", "Retenue"),
                 ("W4", "10"),
             ],
         )

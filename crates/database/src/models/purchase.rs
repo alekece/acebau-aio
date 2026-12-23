@@ -12,9 +12,10 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
-    handle::AsRepository,
-    models::{BookEntry, FileId},
+    handle::{AsRepository, AsView},
+    models::FileId,
     types::{NonBlank, NonNegative, Percentage, Positive},
+    views::BookEntry,
 };
 
 type PurchasePage = Page<Record<Purchase>>;
@@ -352,16 +353,6 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         Ok(PurchaseBook { page, totals })
     }
 
-    /// The complete selection with its invoice and correction references and exact totals.
-    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
-    pub async fn entries(self, filter: PurchaseFilter) -> Result<(Vec<BookEntry<Purchase>>, PurchaseTotals), Error> {
-        let (page, totals) = self
-            .selection(filter, PageQuery::All, "*, reference AS invoice_reference")
-            .await?;
-
-        Ok((page.records, totals))
-    }
-
     async fn selection<T: for<'r> FromRow<'r, PgRow> + Send + Unpin>(
         mut self,
         filter: PurchaseFilter,
@@ -401,5 +392,21 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
                 retained_vat,
             },
         ))
+    }
+}
+
+impl<C: Connection> Handle<'_, C, BookEntry<Purchase>, AsView> {
+    /// The complete selection with its invoice and correction references and exact totals.
+    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
+    pub async fn with_totals(
+        mut self,
+        filter: PurchaseFilter,
+    ) -> Result<(Vec<BookEntry<Purchase>>, PurchaseTotals), Error> {
+        let (page, totals) = self
+            .repository::<Purchase>()
+            .selection(filter, PageQuery::All, "*, reference AS invoice_reference")
+            .await?;
+
+        Ok((page.records, totals))
     }
 }

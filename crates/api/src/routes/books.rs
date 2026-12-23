@@ -3,29 +3,28 @@
 use acebau_database::{
     Connection, Database,
     models::{Purchase, PurchaseFilter, Receipt, ReceiptFilter},
+    views::BookEntry,
 };
 use axum::{extract::State, response::Response};
-use tokio::sync::Semaphore;
 
 use crate::{
-    book::{Excel, Ledger},
+    book::{ExportFormat, Ledger},
     evidence::Evidence,
+    export::{BookSlot, EvidenceSlot, ExportOptions},
     file::{FileLibrary, FileRepr},
     json::JsonFile,
     query::Query,
     response::ErrorResponse,
 };
 
-static BOOKS: Semaphore = Semaphore::const_new(4);
-
 /// Downloads all matching collections with exact decimal amounts and totals.
 #[utoipa::path(
     get, path = "/api/receipts/export", tag = "receipts",
-    params(ReceiptFilter),
+    params(ReceiptFilter, ExportOptions),
     responses(
         (status = OK, description = "Excel receipts book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Malformed filter or Excel row or text limit exceeded", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or Excel row or text limit exceeded", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The book cannot be generated", body = ErrorResponse),
     ),
 )]
@@ -33,25 +32,25 @@ pub async fn export_receipts(
     State(mut database): State<Database>,
     State(library): State<FileLibrary>,
     Query(filter): Query<ReceiptFilter>,
+    Query(ExportOptions { language }): Query<ExportOptions>,
     repr: FileRepr,
+    slot: BookSlot,
 ) -> Result<Response, ErrorResponse> {
-    let permit = BOOKS.acquire().await.map_err(|_| ErrorResponse::unavailable())?;
-    let (entries, totals) = database.repository::<Receipt>().entries(filter).await?;
+    let (entries, totals) = database.view::<BookEntry<Receipt>>().with_totals(filter).await?;
 
-    library
-        .download(repr)
-        .book::<Excel>("recettes", Receipt::book(entries, totals), permit)
+    Receipt::book(entries, totals, language)
+        .download::<ExportFormat>(library.download(repr), slot)
         .await
 }
 
 /// Downloads all matching purchases with exact decimal amounts and totals.
 #[utoipa::path(
     get, path = "/api/purchases/export", tag = "purchases",
-    params(PurchaseFilter),
+    params(PurchaseFilter, ExportOptions),
     responses(
         (status = OK, description = "Excel purchases book", content((String = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Malformed filter or Excel row or text limit exceeded", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language, or Excel row or text limit exceeded", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The book cannot be generated", body = ErrorResponse),
     ),
 )]
@@ -59,14 +58,14 @@ pub async fn export_purchases(
     State(mut database): State<Database>,
     State(library): State<FileLibrary>,
     Query(filter): Query<PurchaseFilter>,
+    Query(ExportOptions { language }): Query<ExportOptions>,
     repr: FileRepr,
+    slot: BookSlot,
 ) -> Result<Response, ErrorResponse> {
-    let permit = BOOKS.acquire().await.map_err(|_| ErrorResponse::unavailable())?;
-    let (entries, totals) = database.repository::<Purchase>().entries(filter).await?;
+    let (entries, totals) = database.view::<BookEntry<Purchase>>().with_totals(filter).await?;
 
-    library
-        .download(repr)
-        .book::<Excel>("depenses", Purchase::book(entries, totals), permit)
+    Purchase::book(entries, totals, language)
+        .download::<ExportFormat>(library.download(repr), slot)
         .await
 }
 
@@ -74,11 +73,11 @@ pub async fn export_purchases(
 /// A storage failure after a binary download begins interrupts the stream.
 #[utoipa::path(
     get, path = "/api/purchases/evidence", tag = "purchases",
-    params(PurchaseFilter),
+    params(PurchaseFilter, ExportOptions),
     responses(
         (status = OK, description = "ZIP of current proofs and manifest.json", content((String = "application/zip"), (JsonFile = "application/json"))),
         (status = PAYLOAD_TOO_LARGE, description = "The export exceeds the maximum file size for a JSON response", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Malformed filter", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid filter or language", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "Storage, the database or a download slot is unavailable", body = ErrorResponse),
     ),
 )]
@@ -86,12 +85,15 @@ pub async fn export_evidence(
     State(database): State<Database>,
     State(library): State<FileLibrary>,
     Query(filter): Query<PurchaseFilter>,
+    Query(ExportOptions { language }): Query<ExportOptions>,
     repr: FileRepr,
+    slot: EvidenceSlot,
 ) -> Result<Response, ErrorResponse> {
     let download = library.download(repr);
-    let archive = Evidence::archive(database, filter, library).await?;
+    let archive = Evidence::archive(database, filter, library, slot).await?;
+    let filename = language.text("evidence.zip", "justificatifs.zip");
 
-    download.file("justificatifs.zip", "application/zip", archive).await
+    download.file(filename, "application/zip", archive).await
 }
 
 #[cfg(test)]
@@ -165,14 +167,57 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn export_language_selects_names_and_worksheets(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for (path, filename, sheet) in [
+            ("/api/receipts/export?language=fr", "recettes.xlsx", "Recettes"),
+            ("/api/purchases/export?language=fr", "depenses.xlsx", "Dépenses"),
+            ("/api/receipts/export?language=en", "receipts.xlsx", "Receipts"),
+            ("/api/purchases/export?language=en", "purchases.xlsx", "Purchases"),
+        ] {
+            let (status, headers, body) = app.send(Request::get(path).body(Body::empty()).unwrap()).await;
+            let mut workbook = ZipArchive::new(Cursor::new(body)).unwrap();
+            let mut xml = String::new();
+
+            workbook
+                .by_name("xl/workbook.xml")
+                .unwrap()
+                .read_to_string(&mut xml)
+                .unwrap();
+
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(
+                headers[header::CONTENT_DISPOSITION],
+                format!("attachment; filename={filename}")
+            );
+            assert!(xml.contains(&format!("name=\"{sheet}\"")));
+        }
+
+        let (status, _) = app.get("/api/purchases/evidence?language=unknown").await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn json_exports_have_the_download_name_and_respect_the_file_limit(pool: PgPool) {
         let app = TestApp::with_file_limit(pool.clone(), "64 KiB");
         let limited = TestApp::with_file_limit(pool, "64 B");
 
         for (path, filename, member) in [
-            ("/api/receipts/export", "recettes.xlsx", "xl/worksheets/sheet1.xml"),
-            ("/api/purchases/export", "depenses.xlsx", "xl/worksheets/sheet1.xml"),
-            ("/api/purchases/evidence", "justificatifs.zip", "manifest.json"),
+            ("/api/receipts/export", "receipts.xlsx", "xl/worksheets/sheet1.xml"),
+            ("/api/purchases/export", "purchases.xlsx", "xl/worksheets/sheet1.xml"),
+            ("/api/purchases/evidence", "evidence.zip", "manifest.json"),
+            (
+                "/api/purchases/evidence?language=fr",
+                "justificatifs.zip",
+                "manifest.json",
+            ),
+            (
+                "/api/purchases/export?language=fr",
+                "depenses.xlsx",
+                "xl/worksheets/sheet1.xml",
+            ),
         ] {
             let request = || {
                 Request::get(path)

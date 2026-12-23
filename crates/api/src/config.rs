@@ -1,4 +1,4 @@
-use std::{net::IpAddr, path::PathBuf};
+use std::{net::IpAddr, num::NonZeroU16, path::PathBuf};
 
 use acebau_database::{
     Apply, DatabaseOptions,
@@ -36,6 +36,14 @@ pub struct ApiConfig {
 
     #[command(flatten)]
     pub files: FilesConfig,
+
+    /// The most accounting books prepared at once.
+    #[arg(long, env = "ACEBAU_MAX_BOOK_EXPORTS", default_value = "4")]
+    pub max_book_exports: NonZeroU16,
+
+    /// The most archives of supporting documents prepared at once.
+    #[arg(long, env = "ACEBAU_MAX_EVIDENCE_EXPORTS", default_value = "4")]
+    pub max_evidence_exports: NonZeroU16,
 
     /// The overhead rate the shared settings start from, at least 0, such as `0.3` for 30 % more. Used only while no
     /// setting has been set; the settings change through the API.
@@ -166,6 +174,19 @@ mod tests {
         ] {
             assert!(TestApiConfig::parse(&invalid).is_err(), "{invalid:?}");
         }
+    }
+
+    #[test]
+    fn export_limits_are_positive_and_independent() {
+        let defaults = TestApiConfig::parse(&[]).unwrap();
+        let config = TestApiConfig::parse(&["--max-book-exports", "1", "--max-evidence-exports", "3"]).unwrap();
+
+        assert_eq!(defaults.max_book_exports.get(), 4);
+        assert_eq!(defaults.max_evidence_exports.get(), 4);
+        assert_eq!(config.max_book_exports.get(), 1);
+        assert_eq!(config.max_evidence_exports.get(), 3);
+        assert!(TestApiConfig::parse(&["--max-book-exports", "0"]).is_err());
+        assert!(TestApiConfig::parse(&["--max-evidence-exports", "0"]).is_err());
     }
 
     #[test]

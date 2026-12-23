@@ -7756,6 +7756,19 @@
             "schema": {
               "$ref": "#/components/schemas/NonBlank"
             }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Language of the file name and labels. Defaults to English. Recorded values keep their original wording.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "fr"
+              ]
+            }
           }
         ],
         "responses": {
@@ -7785,7 +7798,7 @@
             }
           },
           "422": {
-            "description": "Malformed filter",
+            "description": "Invalid filter or language",
             "content": {
               "application/json": {
                 "schema": {
@@ -7877,6 +7890,19 @@
             "schema": {
               "$ref": "#/components/schemas/NonBlank"
             }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Language of the file name and labels. Defaults to English. Recorded values keep their original wording.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "fr"
+              ]
+            }
           }
         ],
         "responses": {
@@ -7906,7 +7932,7 @@
             }
           },
           "422": {
-            "description": "Malformed filter or Excel row or text limit exceeded",
+            "description": "Invalid filter or language, or Excel row or text limit exceeded",
             "content": {
               "application/json": {
                 "schema": {
@@ -8445,6 +8471,19 @@
             "schema": {
               "$ref": "#/components/schemas/NonBlank"
             }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Language of the file name and labels. Defaults to English. Recorded values keep their original wording.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "fr"
+              ]
+            }
           }
         ],
         "responses": {
@@ -8474,7 +8513,7 @@
             }
           },
           "422": {
-            "description": "Malformed filter or Excel row or text limit exceeded",
+            "description": "Invalid filter or language, or Excel row or text limit exceeded",
             "content": {
               "application/json": {
                 "schema": {

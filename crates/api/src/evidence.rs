@@ -13,11 +13,11 @@ use axum::body::{Body, Bytes};
 use futures_util::{StreamExt, stream::once};
 use serde::Serialize;
 use serde_json::to_writer_pretty;
-use tokio::{io::duplex, runtime::Handle, sync::Semaphore, task::spawn_blocking};
+use tokio::{io::duplex, runtime::Handle, task::spawn_blocking};
 use tokio_util::io::{ReaderStream, SyncIoBridge};
 use zip::{CompressionMethod, ZipWriter, write::SimpleFileOptions};
 
-use crate::{file::FileLibrary, response::ErrorResponse};
+use crate::{export::EvidenceSlot, file::FileLibrary, response::ErrorResponse};
 
 #[derive(Serialize)]
 struct Manifest {
@@ -38,7 +38,7 @@ pub struct Evidence {
 }
 
 impl Evidence {
-    async fn selected(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
+    async fn for_purchases(mut database: Database, filter: PurchaseFilter) -> Result<Self, ErrorResponse> {
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
         let purchases = transaction.repository::<Purchase>().find(filter).await?;
 
@@ -60,20 +60,18 @@ impl Evidence {
         database: Database,
         filter: PurchaseFilter,
         library: FileLibrary,
+        slot: EvidenceSlot,
     ) -> Result<Body, ErrorResponse> {
-        static DOWNLOADS: Semaphore = Semaphore::const_new(4);
-
-        let permit = DOWNLOADS.try_acquire().map_err(|_| ErrorResponse::unavailable())?;
-        let evidence = Self::selected(database, filter).await?;
+        let evidence = Self::for_purchases(database, filter).await?;
 
         if !evidence.files.is_empty() {
-            library.check_storage().await?;
+            library.storage().check_access().await?;
         }
 
         let (reader, writer) = duplex(64 * 1024);
 
         let task = spawn_blocking(move || {
-            let _permit = permit;
+            let _slot = slot;
 
             evidence.write_archive(library, SyncIoBridge::new(writer))
         });
@@ -125,7 +123,7 @@ impl Evidence {
 
         if !self.files.is_empty() {
             runtime
-                .block_on(library.check_storage())
+                .block_on(library.storage().check_access())
                 .map_err(|_| Error::other("storage unavailable"))?;
         }
 

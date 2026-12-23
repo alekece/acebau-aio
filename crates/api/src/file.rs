@@ -1,6 +1,8 @@
 //! Files, such as the 3MF models of printed pieces: their metadata in the database and their content in the
 //! storage.
 
+mod download;
+
 use std::{collections::HashMap, convert::Infallible};
 
 use acebau_database::{
@@ -20,6 +22,7 @@ use axum::{
     http::{HeaderValue, header, request::Parts},
     response::{IntoResponse, Response},
 };
+pub use download::Download;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use time::OffsetDateTime;
 use tokio::{fs::File as FsFile, io::AsyncReadExt};
@@ -149,12 +152,20 @@ impl FileLibrary {
     }
 
     /// The largest whole number of bytes accepted for one file.
-    pub fn json_file_limit(&self) -> usize {
+    pub fn file_limit(&self) -> usize {
         self.max_file_size
             .canonicalize()
             .ok()
             .and_then(|size| usize::try_from(size.value().trunc()).ok())
             .unwrap_or(usize::MAX)
+    }
+
+    /// Prepares a download in the requested representation.
+    pub fn download(&self, repr: FileRepr) -> Download {
+        Download {
+            repr,
+            limit: self.file_limit(),
+        }
     }
 
     /// Saves a new library file, optionally retaining it as a financial original.
@@ -365,11 +376,9 @@ impl FileLibrary {
         Ok(FileDetail { file, missing_content })
     }
 
-    /// Fails if the storage holding the files is unavailable.
-    pub async fn check_storage(&self) -> Result<(), ErrorResponse> {
-        self.storage.check_access().await?;
-
-        Ok(())
+    /// Where the library keeps its file contents.
+    pub fn storage(&self) -> &Storage {
+        &self.storage
     }
 
     /// The stored content, absent when the file is missing. Fails when storage is unavailable.

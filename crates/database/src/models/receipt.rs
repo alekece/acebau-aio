@@ -12,9 +12,10 @@ use time::Date;
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record,
     SqlCompat,
-    handle::AsRepository,
-    models::{BookEntry, Invoice},
+    handle::{AsRepository, AsView},
+    models::Invoice,
     types::{NonBlank, NonNegative, Positive},
+    views::BookEntry,
 };
 
 type ReceiptPage = Page<Record<Receipt>>;
@@ -250,22 +251,6 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
         Ok(ReceiptBook { page, totals })
     }
 
-    /// The complete selection with invoice references, issue dates, corrections and exact totals.
-    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
-    pub async fn entries(self, filter: ReceiptFilter) -> Result<(Vec<BookEntry<Receipt>>, ReceiptTotals), Error> {
-        let (page, totals) = self
-            .selection(
-                filter,
-                PageQuery::All,
-                "id, entry_id, recorded_on, reason, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
-                 vat_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross,
-                 coalesce(reference, linked_reference) AS invoice_reference",
-            )
-            .await?;
-
-        Ok((page.records, totals))
-    }
-
     async fn selection<T: for<'r> FromRow<'r, PgRow> + Send + Unpin>(
         mut self,
         filter: ReceiptFilter,
@@ -299,5 +284,26 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
             Page::new(records, offset, usize::from_sql(count)?),
             ReceiptTotals { net, vat, gross },
         ))
+    }
+}
+
+impl<C: Connection> Handle<'_, C, BookEntry<Receipt>, AsView> {
+    /// The complete selection with invoice references, issue dates, corrections and exact totals.
+    /// Fails with [Error::IsolationLevel] inside a transaction weaker than repeatable read.
+    pub async fn with_totals(
+        mut self,
+        filter: ReceiptFilter,
+    ) -> Result<(Vec<BookEntry<Receipt>>, ReceiptTotals), Error> {
+        let (page, totals) = self.repository::<Receipt>()
+            .selection(
+                filter,
+                PageQuery::All,
+                "id, entry_id, recorded_on, reason, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
+                 vat_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross,
+                 coalesce(reference, linked_reference) AS invoice_reference",
+            )
+            .await?;
+
+        Ok((page.records, totals))
     }
 }

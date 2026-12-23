@@ -1,6 +1,6 @@
 //! The harness route tests send requests through.
 
-use std::path::Path;
+use std::{num::NonZeroU16, path::Path};
 
 use acebau_database::{Database, types::NonNegative};
 use axum::{
@@ -14,7 +14,7 @@ use sqlx::PgPool;
 use tempfile::TempDir;
 use tower::ServiceExt;
 
-use crate::{FilesConfig, api::ApiState, file::FileLibrary, routes::Routes};
+use crate::{FilesConfig, api::ApiState, export::ExportSlots, file::FileLibrary, routes::Routes};
 
 /// The API's router, answering requests in process, with its storage in a directory of its own.
 pub struct TestApp {
@@ -42,7 +42,11 @@ impl TestApp {
         .unwrap();
 
         Self {
-            router: Routes::default().into_router(ApiState { database, file_library }),
+            router: Routes::default().into_router(ApiState {
+                database,
+                file_library,
+                exports: ExportSlots::new(NonZeroU16::MIN, NonZeroU16::MIN),
+            }),
             storage_dir,
         }
     }

@@ -7,12 +7,24 @@ use std::fmt::Display;
 use acebau_database::{
     Identity,
     models::{
-        BookEntry, Purchase, PurchaseTotals, Receipt, ReceiptTotals,
+        Purchase, PurchaseTotals, Receipt, ReceiptTotals,
         VatBox::{Equipment, Other},
         VatStatus::{Excluded, Pending, Retained},
     },
+    views::BookEntry,
 };
-pub use excel::Excel;
+use axum::{body::Body, response::Response};
+use excel::Excel;
+use tokio::task::spawn_blocking;
+
+use self::BookError::{FormatLimit, Generation};
+use crate::{
+    export::{BookSlot, ExportLanguage},
+    file::Download,
+    response::ErrorResponse,
+};
+
+pub type ExportFormat = Excel;
 
 pub enum BookError {
     FormatLimit,
@@ -22,6 +34,7 @@ pub enum BookError {
 /// A book in display order, with a final row of totals aligned with the amounts.
 pub struct Book<Rows> {
     name: &'static str,
+    filename: &'static str,
     headings: Vec<&'static str>,
     rows: Rows,
     totals: Vec<String>,
@@ -40,19 +53,28 @@ where
     Self::Id: Display,
 {
     type Totals;
-    const NAME: &'static str;
-    const COLUMNS: &'static [&'static str];
-
-    fn cells(&self) -> Vec<String>;
+    fn title(language: ExportLanguage) -> &'static str;
+    fn filename(language: ExportLanguage) -> &'static str;
+    fn columns(language: ExportLanguage) -> Vec<&'static str>;
+    fn cells(&self, language: ExportLanguage) -> Vec<String>;
     fn totals(totals: Self::Totals) -> Vec<String>;
 
-    fn book(entries: Vec<BookEntry<Self>>, totals: Self::Totals) -> Book<impl ExactSizeIterator<Item = Vec<String>>> {
-        let headings = ["ID", "Écriture", "Date de saisie", "Motif de correction", "Référence"]
-            .into_iter()
-            .chain(Self::COLUMNS.iter().copied())
-            .collect::<Vec<_>>();
+    fn book(
+        entries: Vec<BookEntry<Self>>,
+        totals: Self::Totals,
+        language: ExportLanguage,
+    ) -> Book<impl ExactSizeIterator<Item = Vec<String>>> {
+        let mut headings = vec![
+            "ID",
+            language.text("Entry ID", "Écriture"),
+            language.text("Recorded on", "Date de saisie"),
+            language.text("Correction reason", "Motif de correction"),
+            language.text("Reference", "Référence"),
+        ];
 
-        let rows = entries.into_iter().map(|entry| {
+        headings.extend(Self::columns(language));
+
+        let rows = entries.into_iter().map(move |entry| {
             let metadata = [
                 entry.record.id.to_string(),
                 entry.entry_id.to_string(),
@@ -64,7 +86,7 @@ where
                     .unwrap_or_default(),
             ];
 
-            metadata.into_iter().chain(entry.record.cells()).collect()
+            metadata.into_iter().chain(entry.record.cells(language)).collect()
         });
 
         let amounts = Self::totals(totals);
@@ -74,7 +96,8 @@ where
         totals.extend(amounts);
 
         Book {
-            name: Self::NAME,
+            name: Self::title(language),
+            filename: Self::filename(language),
             headings,
             rows,
             totals,
@@ -82,24 +105,56 @@ where
     }
 }
 
+impl<Rows: ExactSizeIterator<Item = Vec<String>> + Send + 'static> Book<Rows> {
+    pub async fn download<F: BookFormat>(self, download: Download, slot: BookSlot) -> Result<Response, ErrorResponse> {
+        let filename = format!("{}.{}", self.filename, F::EXTENSION);
+
+        let bytes = spawn_blocking(move || {
+            let _slot = slot;
+
+            F::encode(self)
+        })
+        .await
+        .map_err(|_| ErrorResponse::unavailable())?
+        .map_err(|error| match error {
+            FormatLimit => {
+                ErrorResponse::invalid_input().with_context("the book exceeds the format's row or text limit")
+            }
+            Generation => ErrorResponse::unavailable(),
+        })?;
+
+        download.file(&filename, F::MEDIA_TYPE, Body::from(bytes)).await
+    }
+}
+
 impl Ledger for Receipt {
     type Totals = ReceiptTotals;
-    const NAME: &'static str = "Recettes";
-    const COLUMNS: &'static [&'static str] = &[
-        "Encaissement",
-        "Émission",
-        "Date de TVA",
-        "Client",
-        "Origine",
-        "Nature",
-        "Activité",
-        "Paiement",
-        "HT (€)",
-        "TVA (€)",
-        "TTC (€)",
-    ];
 
-    fn cells(&self) -> Vec<String> {
+    fn title(language: ExportLanguage) -> &'static str {
+        language.text("Receipts", "Recettes")
+    }
+
+    fn filename(language: ExportLanguage) -> &'static str {
+        language.text("receipts", "recettes")
+    }
+
+    fn columns(language: ExportLanguage) -> Vec<&'static str> {
+        vec![
+            language.text("Collection date", "Encaissement"),
+            language.text("Issue date", "Émission"),
+            language.text("VAT date", "Date de TVA"),
+            language.text("Customer", "Client"),
+            language.text("Origin", "Origine"),
+            "Nature",
+            language.text("Activity", "Activité"),
+            language.text("Payment method", "Paiement"),
+            language.text("Net (€)", "HT (€)"),
+            language.text("VAT (€)", "TVA (€)"),
+            language.text("Gross (€)", "TTC (€)"),
+        ]
+    }
+
+    fn cells(&self, _language: ExportLanguage) -> Vec<String> {
         vec![
             self.collection_date.to_string(),
             self.issue_date.map(|d| d.to_string()).unwrap_or_default(),
@@ -122,29 +177,39 @@ impl Ledger for Receipt {
 
 impl Ledger for Purchase {
     type Totals = PurchaseTotals;
-    const NAME: &'static str = "Dépenses";
-    const COLUMNS: &'static [&'static str] = &[
-        "Règlement",
-        "Émission",
-        "Fournisseur",
-        "Catégorie",
-        "Activité (vide si commune)",
-        "Paiement",
-        "Part professionnelle",
-        "Justification",
-        "Statut TVA",
-        "Case",
-        "Période initiale",
-        "Déduction",
-        "Motif de rattrapage",
-        "HT (€)",
-        "TVA (€)",
-        "Autres taxes (€)",
-        "TTC (€)",
-        "TVA retenue (€)",
-    ];
 
-    fn cells(&self) -> Vec<String> {
+    fn title(language: ExportLanguage) -> &'static str {
+        language.text("Purchases", "Dépenses")
+    }
+
+    fn filename(language: ExportLanguage) -> &'static str {
+        language.text("purchases", "depenses")
+    }
+
+    fn columns(language: ExportLanguage) -> Vec<&'static str> {
+        vec![
+            language.text("Payment date", "Règlement"),
+            language.text("Issue date", "Émission"),
+            language.text("Supplier", "Fournisseur"),
+            language.text("Category", "Catégorie"),
+            language.text("Activity (blank if shared)", "Activité (vide si commune)"),
+            language.text("Payment method", "Paiement"),
+            language.text("Business share", "Part professionnelle"),
+            language.text("Supporting note", "Justification"),
+            language.text("VAT status", "Statut TVA"),
+            language.text("VAT box", "Case"),
+            language.text("Original period", "Période initiale"),
+            language.text("Deduction month", "Déduction"),
+            language.text("Catch-up reason", "Motif de rattrapage"),
+            language.text("Net (€)", "HT (€)"),
+            language.text("VAT (€)", "TVA (€)"),
+            language.text("Other taxes (€)", "Autres taxes (€)"),
+            language.text("Gross (€)", "TTC (€)"),
+            language.text("Retained VAT (€)", "TVA retenue (€)"),
+        ]
+    }
+
+    fn cells(&self, language: ExportLanguage) -> Vec<String> {
         let payment = &self.payment;
 
         vec![
@@ -161,9 +226,9 @@ impl Ledger for Purchase {
                 .map(ToString::to_string)
                 .unwrap_or_default(),
             match payment.vat_status {
-                Pending => "En attente",
-                Excluded => "Exclue",
-                Retained => "Retenue",
+                Pending => language.text("Pending", "En attente"),
+                Excluded => language.text("Excluded", "Exclue"),
+                Retained => language.text("Retained", "Retenue"),
             }
             .to_owned(),
             match payment.vat_box {
