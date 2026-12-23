@@ -7,7 +7,9 @@ technical decisions in the [architecture](docs/ARCHITECTURE.md).
 Make the smallest change that fully solves the problem without sacrificing readability or useful tests. Follow
 existing abstractions; don't introduce speculative ones. A clear issue needs no separate brainstorming, design or
 plan approval: ask only when a missing decision would change the outcome. Screens are the exception: agree a
-screen's section of the specification with the maintainer before building it.
+screen's section of the specification with the maintainer before building it. For screen work, carry the
+[approved reference](docs/screens/README.md) and later decisions from the issue through implementation and review.
+Give delegated implementers and reviewers the same links and interaction to check.
 
 This file holds the rules shared by the whole repository. [`crates/AGENTS.md`](crates/AGENTS.md) adds the Rust
 commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web app.

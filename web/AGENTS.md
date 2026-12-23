@@ -11,6 +11,16 @@ Run them from the repository root, or drop `--dir web` inside `web/`.
 - Lint: `pnpm --dir web lint`
 - Check everything CI checks: `pnpm --dir web verify`
 
+## Match the approved screen
+
+Before changing a screen, open the relevant [reference states](../docs/screens/README.md) and read the issue
+and later decisions. Record the affected defaults, actions, navigation and return state in the issue if missing.
+Name any agreed differences. If a referenced design is unavailable, recover it or ask about the missing decision
+before guessing. For screens without a mockup, use the agreed specification and shared UI conventions.
+
+Exercise the same path in the running app with the [verification skill](../.agents/skills/verify/SKILL.md).
+An API limitation is a gap to address or raise with the maintainer before changing a promised interaction.
+
 ## Conventions
 
 - Build interfaces from shadcn-svelte components (`pnpm dlx shadcn-svelte@latest add <component>`). Compose them

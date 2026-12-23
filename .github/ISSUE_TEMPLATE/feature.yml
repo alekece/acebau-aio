@@ -10,6 +10,15 @@ body:
     validations:
       required: true
   - type: textarea
+    id: screen
+    attributes:
+      label: Screen reference
+      description: |
+        For a screen change, link the approved version and states from the
+        [screen references](https://github.com/alekece/acebau-aio/tree/main/docs/screens) or the agreed design.
+        Name later decisions that change them.
+      placeholder: Which columns and actions appear by default? What opens on click or keyboard activation? What should Back restore?
+  - type: textarea
     id: acceptance
     attributes:
       label: Acceptance criteria

@@ -35,7 +35,12 @@ convention violation, cite the rule and any observed effect.
 - The principles of the [repository](AGENTS.md#principles) and of the area it touches,
   [Rust](crates/AGENTS.md#principles) or [web](web/AGENTS.md#conventions): rules on the server, units in types,
   exact storage, transactions.
-- A screen matches its section of the specification.
+- A screen matches its section of the specification and the maintainer’s latest decisions.
+- For a screen change, open the [approved reference](docs/screens/README.md) and the matching evidence for the
+  reviewed commit. Independently compare the affected defaults, layout, actions and navigation on desktop and
+  narrow screens, including focus and return state where relevant. Check differences against later decisions.
+  Report a missing comparison or an unapproved departure introduced by the change as Important. Use the
+  agreed specification and shared conventions where no mockup exists. Distinguish pre-existing differences.
 - Documentation follows the [repository's rule](AGENTS.md#principles): a comment that describes its implementation
   or the issue that produced it, instead of the caller's contract, is a Nit.
 

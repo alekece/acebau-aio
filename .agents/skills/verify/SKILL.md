@@ -30,7 +30,13 @@ touches the database. They need PostgreSQL (`docker compose up -d --wait databas
    responds. Keep a scenario that covers lasting behavior as an end-to-end test: on the pull request, the evidence
    workflow runs the end-to-end tests it changes and records their screenshots, videos and traces as an artifact
    for that commit.
-3. Take a screenshot locally only to understand a failing step.
+3. For a screen change, open the [approved reference](../../../docs/screens/README.md) and reproduce the affected
+   states with comparable fictional data, language and viewport. Capture the running app on desktop and at a
+   narrow width, even when the test passes. Compare the two views side by side. If only a desktop reference
+   exists, check the narrow layout for readable content and reachable actions.
+4. Check the defaults, action order, hover and keyboard focus, the destination after activation and what survives
+   Back or reload, as relevant. Test the transition that would expose a wrong result, such as a dialog opening
+   instead of a page. Include empty, pending and error states when the change affects them.
 
 Stop the processes you started when you are done.
 
@@ -39,5 +45,8 @@ Stop the processes you started when you are done.
 For a feature or a fix, the description's Verification section summarizes in text what you verified and what you saw,
 names the revision you tested, and lists what you could not verify. For a visual or interaction change, it links the
 evidence artifact recorded for that revision, found in the evidence run's summary; it shows the state after the change,
-and describes the state before in words. For a calculation, it gives the business examples you measured as text, with no
-artifact. After each push, update the revision and the link, or mark the evidence as stale.
+and describes the state before in words. Link the reference beside the matching result, identify the state,
+viewport and test, and cite the decision for each intended difference. If the workflow produces no matching
+capture, include the missing evidence directly in the PR. Flag anything not compared.
+For a calculation, give the business examples you measured as text. After each push, update the revision and
+the link, or mark the evidence as stale.
