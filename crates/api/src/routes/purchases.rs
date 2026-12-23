@@ -189,6 +189,7 @@ mod tests {
         assert_eq!(status, StatusCode::CREATED);
 
         let mut purchase = purchase();
+
         purchase["payment_date"] = json!("2026-04-04");
         purchase["reference"] = json!("April missing");
         let missing = app.create("/api/purchases", &purchase).await;
@@ -197,6 +198,7 @@ mod tests {
         let unchecked = app.create("/api/purchases", &purchase).await;
 
         let unchecked_path = format!("/api/purchases/{}/evidence", unchecked["id"]);
+
         let (status, unchecked_file) = app
             .upload("POST", &unchecked_path, "unchecked.pdf", b"%PDF-1.7 unchecked")
             .await;
@@ -215,14 +217,17 @@ mod tests {
         );
 
         let path = "/api/purchases/evidence?deduction_month=2026-04-01&search=lodge&limit=1";
+
         let selection =
             json!({"purchase_ids":[december_payment["id"], missing["id"], may["id"], i64::MAX, missing["id"]]});
+
         let subset = || {
             Request::post(path)
                 .header(header::CONTENT_TYPE, "application/json")
                 .body(Body::from(selection.to_string()))
                 .unwrap()
         };
+
         let filename = format!("{}-{}.pdf", december_payment["id"], current["id"]);
         let mut purchases = vec![
             json!({"purchase_id":missing["id"], "reference":"April missing", "file":null}),
