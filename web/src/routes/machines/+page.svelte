@@ -229,6 +229,12 @@
 			}
 		})
 	};
+	for (const name of Object.keys(views) as Tab[]) {
+		views[name].rememberHiddenColumns(
+			name,
+			untrack(() => Object.keys(controls[name].columns))
+		);
+	}
 
 	const addLabels: Record<Tab, () => string> = {
 		machines: m.machines_add,

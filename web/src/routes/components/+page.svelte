@@ -253,6 +253,12 @@
 			note: (supplier) => supplier.note ?? ''
 		})
 	};
+	for (const kind of Object.keys(views) as Kind[]) {
+		views[kind].rememberHiddenColumns(
+			kind,
+			untrack(() => Object.keys(controls[kind].columns))
+		);
+	}
 
 	/** The page of an item, where all its fields are edited, found by its identifier. */
 	function recordPage(kind: Kind, record: { id: number }) {

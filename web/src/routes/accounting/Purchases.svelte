@@ -37,6 +37,7 @@
 		'issue_date',
 		...totals
 	] as const;
+	const primary = 'supplier';
 	const bounds = ['from', 'to'] as const;
 	const filters = ['activity', 'category', 'payment_method', 'deduction_month'] as const;
 	let search = $state('');
@@ -65,6 +66,11 @@
 			])
 		)
 	);
+	view.rememberHiddenColumns(
+		'purchases',
+		columns.filter((column) => column !== primary)
+	);
+
 	function choices(key: (typeof filters)[number]) {
 		return [...new SvelteSet(all.map(({ payment }) => payment[key] ?? ''))]
 			.filter(Boolean)
@@ -114,7 +120,7 @@
 	{view}
 	{columns}
 	{fields}
-	primary="supplier"
+	{primary}
 	{isAmount}
 	{active}
 	{error}
