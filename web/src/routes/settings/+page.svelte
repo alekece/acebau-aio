@@ -41,6 +41,7 @@
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 
+	import BusinessSettings from './BusinessSettings.svelte';
 	import {
 		DEFAULT_SHADE,
 		addEntry,
@@ -76,6 +77,7 @@
 
 	// Each change is sent as soon as it is made, by the field that makes it.
 	const autosave = new Autosave(() => Promise.resolve());
+	const businessAutosave = new Autosave(() => Promise.resolve());
 
 	const partLabels: Record<SkuPart, () => string> = {
 		collection: m.product_collection,
@@ -120,7 +122,8 @@
 		referentials: m.settings_tab_referentials,
 		products: m.settings_tab_products,
 		machines: m.settings_tab_machines,
-		display: m.settings_tab_display
+		display: m.settings_tab_display,
+		business: m.settings_tab_business
 	});
 
 	// A new entry stays apart until confirmed, so nothing half-filled is ever saved.
@@ -521,19 +524,24 @@
 	title={m.settings_title()}
 	href={resolve('/settings')}
 	{tab}
-	{autosave}
-	saveError={tab.current === 'products' && autosave.error instanceof ApiError && autosave.error.code
-		? ApiError.message(autosave.error)
-		: m.autosave_failed_hint()}
+	autosave={tab.current === 'business' ? businessAutosave : autosave}
+	saveError={tab.current === 'business'
+		? undefined
+		: tab.current === 'products' && autosave.error instanceof ApiError && autosave.error.code
+			? ApiError.message(autosave.error)
+			: m.autosave_failed_hint()}
 />
 
 <div class="flex min-w-0 flex-col gap-4 p-4 sm:p-6">
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>
-		<Tabs.List>
+		<Tabs.List
+			class="max-sm:flex-wrap max-sm:gap-x-4 max-sm:gap-y-0 max-sm:group-data-horizontal/tabs:h-auto max-sm:[&>[role=tab]]:h-10"
+		>
 			<Tabs.Trigger value="referentials">{m.settings_tab_referentials()}</Tabs.Trigger>
 			<Tabs.Trigger value="products">{m.settings_tab_products()}</Tabs.Trigger>
 			<Tabs.Trigger value="machines">{m.settings_tab_machines()}</Tabs.Trigger>
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
+			<Tabs.Trigger value="business">{m.settings_tab_business()}</Tabs.Trigger>
 		</Tabs.List>
 
 		<!-- A field saves when it is left or, for a choice, when it is picked; rows of a table save the same way. A row
@@ -893,6 +901,11 @@
 						{/each}
 					</div>
 				</Section>
+			</Tabs.Content>
+			<Tabs.Content value="business">
+				{#if tab.current === 'business'}
+					<BusinessSettings autosave={businessAutosave} />
+				{/if}
 			</Tabs.Content>
 		</form>
 	</Tabs.Root>
