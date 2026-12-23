@@ -14,6 +14,7 @@ export const columnHeadings = {
 	vat: m.settings_vat,
 	gross: m.receipt_gross,
 	due_date: m.invoice_due,
+	collection_date: m.receipt_collection,
 	status: m.invoice_status
 };
 export const columns = Object.keys(columnHeadings) as (keyof typeof columnHeadings)[];
@@ -52,6 +53,8 @@ export function shown(row: Invoice, key: keyof typeof headings) {
 		case 'issue_date':
 		case 'due_date':
 			return bookDate(row.issued[key]);
+		case 'collection_date':
+			return row.receipts.map((receipt) => bookDate(receipt.collection_date)).join(', ') || '—';
 		default:
 			return row.issued[key];
 	}

@@ -1,6 +1,177 @@
 import { created } from './seed.js';
 import { expect, test } from './services.js';
 
+for (const viewport of [
+	{ width: 1440, height: 900 },
+	{ width: 390, height: 844 }
+]) {
+	test(`sorts collection dates and returns to the invoice list after payment at ${viewport.width}px`, async ({
+		api,
+		page
+	}, testInfo) => {
+		const issued = {
+			source: 'Orbit',
+			activity: 'Design',
+			issue_date: '2020-03-05',
+			due_date: '2020-04-04',
+			net: '100',
+			vat: '20',
+			gross: '120',
+			lines: [{ description: 'Cadre', net: '100', vat: '20' }]
+		};
+		const receipt = {
+			activity: issued.activity,
+			origin: 'Boutique',
+			nature: 'Vente',
+			payment_method: 'Virement',
+			net: issued.net,
+			vat: issued.vat,
+			gross: issued.gross
+		};
+		for (const [reference, customer, collection_date] of [
+			['F-MARS', 'Atelier Nord', '2020-03-27'],
+			['F-AVRIL', 'Atelier Sud', '2020-04-02']
+		]) {
+			const entry = created(
+				await api.POST('/api/receipts', {
+					body: { ...receipt, customer, collection_date }
+				})
+			);
+			const invoice = created(
+				await api.POST('/api/invoices', {
+					body: { ...issued, reference, customer }
+				})
+			);
+			created(
+				await api.POST('/api/invoices/{invoice_id}/payments', {
+					params: { path: { invoice_id: invoice.id } },
+					body: { existing: { receipt_id: entry.id } }
+				})
+			);
+		}
+		const unpaid = created(
+			await api.POST('/api/invoices', {
+				body: { ...issued, reference: 'F-RETARD', customer: 'Atelier Est' }
+			})
+		);
+		await page.setContent(
+			'<article style="width:390px;height:500px;padding:24px"><h1>Facture F-RETARD</h1><p>Document fictif · Atelier Est</p><p>Émise le 05/03/2020</p><p>Total TTC 120,00 €</p></article>'
+		);
+		const original = new File(
+			[new Uint8Array(await page.locator('article').screenshot())],
+			'facture.png'
+		);
+		const form = new FormData();
+		form.append('file', original);
+		created(
+			await api.POST('/api/invoices/{invoice_id}/originals', {
+				params: { path: { invoice_id: unpaid.id } },
+				body: { file: original as unknown as string },
+				bodySerializer: () => form
+			})
+		);
+
+		async function capture(name: string) {
+			if (process.env.PLAYWRIGHT_EVIDENCE) {
+				await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
+			}
+		}
+
+		const collection = 'Date d’encaissement';
+		const heading = page.getByRole('columnheader', { name: collection });
+		const march = page.getByRole('row', { name: /Atelier Nord/ });
+		const overdue = page.getByRole('row', { name: /Atelier Est/ });
+		const due = page.getByRole('columnheader', { name: 'Échéance' });
+		await page.setViewportSize(viewport);
+		await page.goto('/invoices');
+		await expect(heading).toBeInViewport();
+		await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
+		await expect(due).toHaveCount(viewport.width === 390 ? 0 : 1);
+		await expect(march.getByText('Encaissée')).toBeInViewport();
+		await expect(march.getByRole('cell', { name: '27/03/2020', exact: true })).toBeInViewport();
+		await expect(overdue.getByText('À relancer')).toBeInViewport();
+		await expect(overdue.getByRole('cell', { name: '—', exact: true })).toBeInViewport();
+		await capture('01-list');
+
+		const columns = page.getByRole('button', { name: 'Colonnes' });
+		const choice = page.getByRole('menuitemcheckbox', { name: collection });
+		await columns.click();
+		await choice.click();
+		await page.keyboard.press('Escape');
+		await expect(heading).toHaveCount(0);
+		await expect(overdue.getByText('À relancer')).toBeVisible();
+		await page.reload();
+		await expect(overdue.getByText('À relancer')).toBeVisible();
+		await expect(heading).toHaveCount(0);
+		await columns.click();
+		await choice.click();
+		await page.keyboard.press('Escape');
+		await expect(heading).toBeVisible();
+
+		const search = page.getByRole('searchbox');
+		await search.fill('Atelier');
+		const sort = heading.getByRole('button');
+		await sort.click();
+		await expect(heading).toHaveAttribute('aria-sort', 'ascending');
+		const dated = page.getByRole('row').filter({ hasText: /27\/03\/2020|02\/04\/2020/ });
+		await expect(dated).toHaveText([/Atelier Nord/, /Atelier Sud/]);
+		await sort.press('Enter');
+		await expect(dated).toHaveText([/Atelier Sud/, /Atelier Nord/]);
+		await capture('02-sorted-list');
+		const rowLink = overdue.getByRole('link');
+		if (viewport.width === 1440) await page.keyboard.press('Tab'); // Statut
+		await page.keyboard.press('Tab');
+		await page.keyboard.press('Tab');
+		await page.keyboard.press('Tab');
+		await expect(rowLink).toBeFocused();
+		await expect(rowLink).toHaveCSS('box-shadow', /^(?!none$).+/);
+		await capture('03-row-focus');
+		await page.keyboard.press('Enter');
+
+		const preview = page.getByRole('img', { name: 'F-RETARD' });
+		await preview.scrollIntoViewIfNeeded();
+		await expect(preview).toBeInViewport();
+		const width = await preview.evaluate((img) => img.clientWidth);
+		await page.getByRole('button', { name: 'Agrandir' }).click();
+		await expect.poll(() => preview.evaluate((img) => img.clientWidth)).toBeGreaterThan(width);
+		await page.getByRole('button', { name: 'Ajuster' }).click();
+		await expect(preview).toHaveJSProperty('clientWidth', width);
+		await page.evaluate(() => (window.print = () => (document.title = 'printed')));
+		await page.getByRole('button', { name: 'Imprimer' }).click();
+		await expect(page).toHaveTitle('printed');
+		await capture('04-original');
+
+		await page.getByLabel(collection).fill('2020-04-15');
+		await page.getByLabel('Origine').fill(receipt.origin);
+		await page.getByLabel('Nature').fill(receipt.nature);
+		await page.getByLabel('Mode de paiement').fill(receipt.payment_method);
+		await page.getByRole('textbox', { name: 'HT', exact: true }).fill(receipt.net);
+		await page.getByRole('textbox', { name: 'TVA', exact: true }).fill(receipt.vat);
+		const submit = page.getByRole('button', { name: 'Enregistrer l’encaissement' });
+		await submit.scrollIntoViewIfNeeded();
+		await expect(submit).toBeInViewport();
+		await capture('05-payment-action');
+		await submit.click();
+		await expect(page.getByText('15/04/2020 · Virement')).toBeVisible();
+
+		await page.goBack();
+		await expect(search).toHaveValue('Atelier');
+		await expect(heading).toHaveAttribute('aria-sort', 'descending');
+		await expect(overdue.getByRole('cell', { name: '15/04/2020', exact: true })).toBeInViewport();
+		await expect(overdue.getByText('Encaissée')).toBeInViewport();
+		await capture('06-paid-after-back');
+		const book = created(await api.GET('/api/receipts'));
+		expect(book.page.records).toEqual(
+			expect.arrayContaining([
+				expect.objectContaining({ customer: 'Atelier Nord', collection_date: '2020-03-27' }),
+				expect.objectContaining({ customer: 'Atelier Est', collection_date: '2020-04-15' })
+			])
+		);
+		await march.getByRole('link').click();
+		await expect(page.getByText('27/03/2020 · Virement')).toBeVisible();
+	});
+}
+
 test('shows issued amounts and payment cues at both widths and preserves the filtered page after payment', async ({
 	api,
 	page
@@ -172,6 +343,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 		'TVA',
 		'TTC',
 		'Échéance',
+		'Date d’encaissement',
 		'Statut'
 	]);
 	await expect(headings.first()).toHaveAttribute('aria-sort', 'descending');
@@ -189,8 +361,12 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 		'96,00 €',
 		'576,00 €',
 		'18/01/2099',
+		'—',
 		'En attente'
 	]);
+	await expect(
+		page.getByRole('row', { name: /Maison Alba/ }).getByRole('cell', { name: '—', exact: true })
+	).toBeVisible();
 	await capture('01-list-desktop');
 	await page.getByRole('button', { name: 'Colonnes' }).click();
 	await expect(page.getByRole('menuitemcheckbox', { name: 'HT', exact: true })).toBeVisible();
@@ -206,7 +382,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	await page.getByRole('link', { name: 'Factures' }).last().click();
 
 	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(headings).toHaveText(['Émission', 'TTC']);
+	await expect(headings).toHaveText(['Émission', 'TTC', 'Date d’encaissement']);
 	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
 	await expect(pending.getByText('19/12/2026')).toBeInViewport();
 	await expect(pending.getByText('576,00 €')).toBeInViewport();
@@ -232,6 +408,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	await expect(page.getByTitle('Page suivante')).toBeDisabled();
 	const reference = pending.getByRole('link', { name: /Galerie Orme.*F-V19-1/ });
 	await grossHeading.getByRole('button').focus();
+	await page.keyboard.press('Tab');
 	await page.keyboard.press('Tab');
 	await page.keyboard.press('Tab');
 	await expect(reference).toBeFocused();
@@ -365,6 +542,11 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	await expect(page.getByText('0,00 €', { exact: true })).toBeVisible();
 	await expect(submit).toHaveCount(0);
 	await page.getByRole('link', { name: 'Factures' }).last().click();
+	await expect(
+		page
+			.getByRole('row', { name: /F-120/ })
+			.getByRole('cell', { name: '04/04/2020, 12/04/2020', exact: true })
+	).toBeVisible();
 	await add.click();
 	await dialog.getByLabel('Source').fill('Orbit');
 	await dialog.getByLabel('Référence').fill('F-120');
