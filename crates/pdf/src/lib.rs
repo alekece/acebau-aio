@@ -1,0 +1,315 @@
+//! Bounded extraction of positioned text from PDF documents.
+
+use std::collections::BTreeMap;
+
+use acebau_unit::DataSize;
+use lopdf::{Document, Error as LopdfError, LoadOptions, ObjectId, content::Content, decode_text_string};
+use thiserror::Error;
+
+/// A document or page is unreadable, exceeds a limit or uses unsupported text positioning.
+#[derive(Debug, PartialEq, Eq, Error)]
+#[error("unsupported or incomplete PDF")]
+pub struct PdfError;
+
+impl From<LopdfError> for PdfError {
+    fn from(_: LopdfError) -> Self {
+        Self
+    }
+}
+
+/// How the document positions text on a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// Each string starts at an absolute position, with the origin at the bottom left.
+    Absolute,
+    /// Each text object holds one horizontal run of glyphs, with the origin at the top left.
+    Horizontal,
+}
+
+/// Limits for one PDF and the pages read from it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PdfOptions {
+    /// Largest accepted file.
+    pub max_file_size: DataSize,
+    /// Maximum number of pages in the document.
+    pub max_pages: usize,
+    /// Maximum decompressed size of each page's content, font map or internal stream.
+    pub max_decompressed_size: DataSize,
+    /// Maximum number of font names on one page, including aliases.
+    pub max_page_fonts: usize,
+    /// Maximum size of the decoded text on one page, including whitespace.
+    pub max_page_text_size: DataSize,
+}
+
+/// Up to 16 MiB and 1,000 pages per file, 1 MiB per decompression,
+/// eight font names and 32 KiB of decoded text per page.
+impl Default for PdfOptions {
+    fn default() -> Self {
+        Self {
+            max_file_size: DataSize::from_mebibytes(16),
+            max_pages: 1_000,
+            max_decompressed_size: DataSize::from_mebibytes(1),
+            max_page_fonts: 8,
+            max_page_text_size: DataSize::from_kibibytes(32),
+        }
+    }
+}
+
+/// A PDF within the selected size and page limits.
+pub struct Pdf {
+    document: Document,
+    page_ids: Vec<ObjectId>,
+    max_decompressed_size: usize,
+    max_page_fonts: usize,
+    max_page_text_size: usize,
+}
+
+/// Text grouped by baseline in reading order.
+#[derive(Default)]
+pub struct Page(BTreeMap<i32, Vec<Cell>>);
+
+/// A horizontal position in whole PDF points and the text at that position.
+#[derive(PartialEq, Eq)]
+pub struct Cell(pub i32, pub String);
+
+impl Pdf {
+    /// Opens a PDF with the default size and page limits.
+    /// The same errors apply as for [Self::load_with_options].
+    pub fn load(bytes: &[u8]) -> Result<Self, PdfError> {
+        Self::load_with_options(bytes, PdfOptions::default())
+    }
+
+    /// Opens a PDF within the selected limits. Returns [PdfError]
+    /// if the document cannot be opened, exceeds a file limit or a page size
+    /// limit cannot be expressed in whole bytes. Page limits apply when each page is read.
+    pub fn load_with_options(bytes: &[u8], options: PdfOptions) -> Result<Self, PdfError> {
+        if DataSize::from_bytes(bytes.len()) > options.max_file_size {
+            return Err(PdfError);
+        }
+
+        let whole_bytes = |size: DataSize| {
+            let bytes = size.canonicalize().map_err(|_| PdfError)?.value();
+
+            if bytes != bytes.trunc() {
+                return Err(PdfError);
+            }
+
+            usize::try_from(bytes).map_err(|_| PdfError)
+        };
+
+        let max_decompressed_size = whole_bytes(options.max_decompressed_size)?;
+        let max_page_text_size = whole_bytes(options.max_page_text_size)?;
+
+        let document = Document::load_mem_with_options(
+            bytes,
+            LoadOptions {
+                strict: true,
+                max_decompressed_size: Some(max_decompressed_size),
+                ..Default::default()
+            },
+        )?;
+
+        let count = document
+            .catalog()?
+            .get_deref(b"Pages", &document)?
+            .as_dict()?
+            .get_deref(b"Count", &document)?
+            .as_i64()?;
+
+        let count = usize::try_from(count).map_err(|_| PdfError)?;
+
+        if count == 0 || count > options.max_pages {
+            return Err(PdfError);
+        }
+
+        // A broken page reference can disappear from the list of readable pages.
+        let page_ids = document.page_iter().try_fold(Vec::new(), |mut ids, id| {
+            if ids.len() == count {
+                return Err(PdfError);
+            }
+
+            ids.push(id);
+
+            Ok(ids)
+        })?;
+
+        if page_ids.len() != count {
+            return Err(PdfError);
+        }
+
+        Ok(Self {
+            document,
+            page_ids,
+            max_decompressed_size,
+            max_page_fonts: options.max_page_fonts,
+            max_page_text_size,
+        })
+    }
+
+    /// The creator and producer names declared by the document, when available.
+    pub fn applications(&self) -> impl Iterator<Item = String> {
+        let doc = &self.document;
+        let info = doc.trailer.get_deref(b"Info", doc).and_then(|obj| obj.as_dict()).ok();
+
+        [b"Creator".as_slice(), b"Producer"]
+            .into_iter()
+            .filter_map(move |key| decode_text_string(info?.get_deref(key, doc).ok()?).ok())
+    }
+
+    /// Reads pages in document order. An unreadable page, unsupported text
+    /// position or exceeded page limit yields [PdfError].
+    pub fn pages(&self, layout: Layout) -> impl ExactSizeIterator<Item = Result<Page, PdfError>> {
+        self.page_ids.iter().map(move |&id| self.page(id, layout))
+    }
+
+    fn page(&self, id: ObjectId, layout: Layout) -> Result<Page, PdfError> {
+        let document = &self.document;
+        let fonts = document.get_page_fonts(id)?;
+
+        // Each alias can expand into a separate Unicode map, even for one shared font.
+        if fonts.len() > self.max_page_fonts {
+            return Err(PdfError);
+        }
+
+        let encodings = fonts
+            .into_iter()
+            .map(|(name, font)| {
+                font.get_font_encoding_with_limit(document, self.max_decompressed_size)
+                    .map(|encoding| (name, encoding))
+            })
+            .collect::<Result<BTreeMap<_, _>, _>>()?;
+
+        let bytes = document.get_page_content_with_limit(id, self.max_decompressed_size)?;
+        let mut page = Page::default();
+        let mut font = None;
+        let mut position = None;
+        let mut run = String::new();
+        let mut remaining = self.max_page_text_size;
+
+        for operation in Content::decode_strict(&bytes)?.operations {
+            match (operation.operator.as_str(), operation.operands.as_slice()) {
+                ("Tf", [name, _]) => font = encodings.get(name.as_name()?),
+                ("Tm", [a, b, c, d, x, y]) => {
+                    let x = x.as_float()?.round() as i32;
+                    let y = y.as_float()?.round() as i32;
+
+                    if layout == Layout::Horizontal {
+                        if !run.is_empty()
+                            || [a.as_float()?, b.as_float()?, c.as_float()?, d.as_float()?] != [1., 0., 0., -1.]
+                        {
+                            return Err(PdfError);
+                        }
+
+                        position = Some((x, y.checked_neg().ok_or(PdfError)?));
+                    } else {
+                        position = Some((x, y));
+                    }
+                }
+                ("Td", [x, y]) if layout == Layout::Horizontal && x.as_float()? >= 0. && y.as_float()? == 0. => {}
+                ("Td" | "TD" | "T*", _) if layout == Layout::Horizontal => return Err(PdfError),
+                ("Tj", [value]) => {
+                    let (x, y) = position.ok_or(PdfError)?;
+                    let text = Document::decode_text(font.ok_or(PdfError)?, value.as_str()?)?;
+
+                    remaining = remaining.checked_sub(text.len()).ok_or(PdfError)?;
+
+                    match layout {
+                        Layout::Absolute => {
+                            position = None;
+                            page.insert(x, y, &text);
+                        }
+                        Layout::Horizontal => run.push_str(&text),
+                    }
+                }
+                ("ET", []) if layout == Layout::Horizontal => {
+                    if let Some((x, y)) = position.take() {
+                        page.insert(x, y, &run);
+                        run.clear();
+                    }
+                }
+                ("TJ" | "'" | "\"" | "Tj" | "Tm" | "Tf", _) => return Err(PdfError),
+                _ => {}
+            }
+        }
+
+        if !run.is_empty() {
+            return Err(PdfError);
+        }
+
+        for cells in page.0.values_mut() {
+            cells.sort_by_key(|cell| cell.0);
+        }
+
+        Ok(page)
+    }
+}
+
+impl Page {
+    fn insert(&mut self, x: i32, y: i32, text: &str) {
+        if !text.trim().is_empty() {
+            self.0.entry(y).or_default().push(Cell(x, text.trim().to_owned()));
+        }
+    }
+
+    /// Lines from top to bottom and cells from left to right, in whole PDF points.
+    pub fn lines(&self) -> impl Iterator<Item = (i32, &[Cell])> {
+        self.0.iter().rev().map(|(&y, cells)| (y, cells.as_slice()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use lopdf::{Document, Stream, dictionary};
+
+    use crate::{Layout, Pdf, PdfError};
+
+    fn document(content: &[u8]) -> Pdf {
+        let mut document = Document::with_version("1.7");
+
+        let font = document.add_object(dictionary! {
+            "Type" => "Font", "Subtype" => "Type1",
+            "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding"
+        });
+
+        let stream = document.add_object(Stream::new(dictionary! {}, content.to_vec()));
+
+        let page = document.add_object(dictionary! {
+            "Type" => "Page", "Contents" => stream,
+            "Resources" => dictionary! { "Font" => dictionary! { "F1" => font } }
+        });
+
+        Pdf {
+            document,
+            page_ids: vec![page],
+            max_decompressed_size: 1024,
+            max_page_fonts: 1,
+            max_page_text_size: 3,
+        }
+    }
+
+    #[test]
+    fn only_horizontal_runs_join_glyphs_and_count_spaces_toward_the_limit() {
+        let mut pdf = document(b"BT /F1 9 Tf 1 0 0 -1 42 100 Tm (A) Tj 5 0 Td ( ) Tj 5 0 Td (B) Tj ET");
+        let page = pdf.pages(Layout::Horizontal).next().unwrap().unwrap();
+
+        assert_eq!(page.lines().next().unwrap().1[0].1, "A B");
+        assert!(matches!(pdf.pages(Layout::Absolute).next(), Some(Err(PdfError))));
+
+        pdf.max_page_text_size = 2;
+
+        assert!(matches!(pdf.pages(Layout::Horizontal).next(), Some(Err(PdfError))));
+    }
+
+    #[test]
+    fn rejects_vertical_moves_rotations_and_unfinished_runs() {
+        for content in [
+            "BT /F1 9 Tf 1 0 0 -1 42 100 Tm (A) Tj 5 1 Td (B) Tj ET",
+            "BT /F1 9 Tf 0 1 -1 0 42 100 Tm (A) Tj ET",
+            "BT /F1 9 Tf 1 0 0 -1 42 100 Tm (A) Tj",
+        ] {
+            let pdf = document(content.as_bytes());
+
+            assert!(matches!(pdf.pages(Layout::Horizontal).next(), Some(Err(PdfError))));
+        }
+    }
+}

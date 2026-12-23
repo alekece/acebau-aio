@@ -1,4 +1,4 @@
-use lopdf::Error as PdfError;
+use acebau_pdf::PdfError;
 use thiserror::Error as ThisError;
 
 use crate::Source;

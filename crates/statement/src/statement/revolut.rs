@@ -34,6 +34,10 @@ trait TransactionRows {
     fn movements(self) -> Result<Vec<Movement>, Error>;
 }
 
+trait RevolutAmount {
+    fn signed_amount(&self) -> Option<Decimal>;
+}
+
 trait RevolutText {
     /// An amount written in euros with two decimal places.
     fn money(&self) -> Option<Decimal>;
@@ -299,7 +303,7 @@ impl Row<'_> {
     }
 }
 
-impl Cell {
+impl RevolutAmount for Cell {
     fn signed_amount(&self) -> Option<Decimal> {
         let Cell(column, text) = self;
         let amount = text.money().filter(|amount| *amount > Decimal::ZERO)?;

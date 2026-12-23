@@ -64,6 +64,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "acebau-invoice"
+version = "0.1.0"
+dependencies = [
+ "acebau-pdf",
+ "acebau-unit",
+ "lopdf",
+ "time",
+]
+
+[[package]]
 name = "acebau-mcp"
 version = "0.1.0"
 dependencies = [
@@ -85,9 +95,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "acebau-pdf"
+version = "0.1.0"
+dependencies = [
+ "acebau-unit",
+ "lopdf",
+ "thiserror",
+]
+
+[[package]]
 name = "acebau-statement"
 version = "0.1.0"
 dependencies = [
+ "acebau-pdf",
  "acebau-unit",
  "derive_more",
  "lopdf",

@@ -1,0 +1,15 @@
+[package]
+name = "acebau-pdf"
+description = "Read positioned text from PDF documents within limits"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+acebau-unit.workspace = true
+lopdf.workspace = true
+thiserror.workspace = true

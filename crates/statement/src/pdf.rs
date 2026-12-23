@@ -1,54 +1,10 @@
-use std::collections::BTreeMap;
+pub use acebau_pdf::{Cell, Page, PdfOptions};
+use acebau_pdf::{Layout, Pdf as Document};
 
-use acebau_unit::DataSize;
-use lopdf::{Document, LoadOptions, ObjectId, content::Content};
+use crate::Error;
 
-use crate::{Error, Error::Unsupported};
-
-/// Limits for one PDF and the pages read from it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct PdfOptions {
-    /// Largest accepted file.
-    pub max_file_size: DataSize,
-    /// Maximum number of pages in the document.
-    pub max_pages: usize,
-    /// Maximum decompressed size of each page's content, font map or internal stream.
-    pub max_decompressed_size: DataSize,
-    /// Maximum number of font names on one page, including aliases.
-    pub max_page_fonts: usize,
-    /// Maximum size of the decoded text on one page, including whitespace.
-    pub max_page_text_size: DataSize,
-}
-
-/// Up to 16 MiB and 1,000 pages per file, 1 MiB per decompression,
-/// eight font names and 32 KiB of decoded text per page.
-impl Default for PdfOptions {
-    fn default() -> Self {
-        Self {
-            max_file_size: DataSize::from_mebibytes(16),
-            max_pages: 1_000,
-            max_decompressed_size: DataSize::from_mebibytes(1),
-            max_page_fonts: 8,
-            max_page_text_size: DataSize::from_kibibytes(32),
-        }
-    }
-}
-
-/// A PDF within the selected size and page limits.
-pub struct Pdf {
-    document: Document,
-    page_ids: Vec<ObjectId>,
-    max_decompressed_size: usize,
-    max_page_fonts: usize,
-    max_page_text_size: usize,
-}
-
-#[derive(Default)]
-pub(crate) struct Page(BTreeMap<i32, Vec<Cell>>);
-
-/// A horizontal position in whole PDF points and the text at that position.
-#[derive(PartialEq, Eq)]
-pub(crate) struct Cell(pub i32, pub String);
+/// A bank statement PDF within the selected size and page limits.
+pub struct Pdf(Document);
 
 impl Pdf {
     /// Opens a PDF with the default size and page limits.
@@ -61,129 +17,13 @@ impl Pdf {
     /// if the document cannot be opened, exceeds a file limit or a page size
     /// limit cannot be expressed in whole bytes. Page limits apply when each page is read.
     pub fn load_with_options(bytes: &[u8], options: PdfOptions) -> Result<Self, Error> {
-        if DataSize::from_bytes(bytes.len()) > options.max_file_size {
-            return Err(Unsupported);
-        }
-
-        let whole_bytes = |size: DataSize| {
-            let bytes = size.canonicalize().map_err(|_| Unsupported)?.value();
-
-            if bytes != bytes.trunc() {
-                return Err(Unsupported);
-            }
-
-            usize::try_from(bytes).map_err(|_| Unsupported)
-        };
-
-        let max_decompressed_size = whole_bytes(options.max_decompressed_size)?;
-        let max_page_text_size = whole_bytes(options.max_page_text_size)?;
-
-        let document = Document::load_mem_with_options(
-            bytes,
-            LoadOptions {
-                strict: true,
-                max_decompressed_size: Some(max_decompressed_size),
-                ..Default::default()
-            },
-        )?;
-
-        let count = document
-            .catalog()?
-            .get_deref(b"Pages", &document)?
-            .as_dict()?
-            .get_deref(b"Count", &document)?
-            .as_i64()?;
-
-        let count = usize::try_from(count).map_err(|_| Unsupported)?;
-
-        if count == 0 || count > options.max_pages {
-            return Err(Unsupported);
-        }
-
-        // A broken page reference can disappear from the list of readable pages.
-        let page_ids = document.page_iter().try_fold(Vec::new(), |mut ids, id| {
-            if ids.len() == count {
-                return Err(Unsupported);
-            }
-
-            ids.push(id);
-
-            Ok(ids)
-        })?;
-
-        if page_ids.len() != count {
-            return Err(Unsupported);
-        }
-
-        Ok(Self {
-            document,
-            page_ids,
-            max_decompressed_size,
-            max_page_fonts: options.max_page_fonts,
-            max_page_text_size,
-        })
+        Document::load_with_options(bytes, options)
+            .map(Self)
+            .map_err(Error::from)
     }
 
     pub(crate) fn pages(&self) -> impl Iterator<Item = Result<Page, Error>> {
-        self.page_ids.iter().map(|&id| self.page(id))
-    }
-
-    fn page(&self, id: ObjectId) -> Result<Page, Error> {
-        let document = &self.document;
-        let fonts = document.get_page_fonts(id)?;
-
-        // Each alias can expand into a separate Unicode map, even for one shared font.
-        if fonts.len() > self.max_page_fonts {
-            return Err(Unsupported);
-        }
-
-        let encodings = fonts
-            .into_iter()
-            .map(|(name, font)| {
-                font.get_font_encoding_with_limit(document, self.max_decompressed_size)
-                    .map(|encoding| (name, encoding))
-            })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
-
-        let bytes = document.get_page_content_with_limit(id, self.max_decompressed_size)?;
-        let mut page = Page::default();
-        let mut font = None;
-        let mut position = None;
-        let mut remaining = self.max_page_text_size;
-
-        for operation in Content::decode_strict(&bytes)?.operations {
-            match (operation.operator.as_str(), operation.operands.as_slice()) {
-                ("Tf", [name, _]) => font = encodings.get(name.as_name()?),
-                ("Tm", [_, _, _, _, x, y]) => {
-                    position = Some((x.as_float()?.round() as i32, y.as_float()?.round() as i32))
-                }
-                ("Tj", [value]) => {
-                    let (x, y) = position.take().ok_or(Unsupported)?;
-                    let text = Document::decode_text(font.ok_or(Unsupported)?, value.as_str()?)?;
-
-                    remaining = remaining.checked_sub(text.len()).ok_or(Unsupported)?;
-
-                    if !text.trim().is_empty() {
-                        page.0.entry(y).or_default().push(Cell(x, text.trim().to_owned()));
-                    }
-                }
-                ("TJ" | "'" | "\"" | "Tj" | "Tm" | "Tf", _) => return Err(Unsupported),
-                _ => {}
-            }
-        }
-
-        for cells in page.0.values_mut() {
-            cells.sort_by_key(|cell| cell.0);
-        }
-
-        Ok(page)
-    }
-}
-
-impl Page {
-    /// Lines from top to bottom and cells from left to right, in whole PDF points.
-    pub(crate) fn lines(&self) -> impl Iterator<Item = (i32, &[Cell])> {
-        self.0.iter().rev().map(|(&y, cells)| (y, cells.as_slice()))
+        self.0.pages(Layout::Absolute).map(|page| page.map_err(Error::from))
     }
 }
 
