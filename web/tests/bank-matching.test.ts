@@ -17,6 +17,25 @@ async function importStatement(api: Client) {
 	);
 }
 
+async function receipt(api: Client, reference: string) {
+	return created(
+		await api.POST('/api/receipts', {
+			body: {
+				reference,
+				activity: 'Design',
+				customer: 'Atelier Lune',
+				net: '100',
+				vat: '20',
+				gross: '120',
+				collection_date: '2030-02-01',
+				origin: 'Boutique',
+				nature: 'Affiche',
+				payment_method: 'Virement'
+			}
+		})
+	);
+}
+
 for (const viewport of [
 	{ width: 1440, height: 900 },
 	{ width: 390, height: 844 }
@@ -27,24 +46,7 @@ for (const viewport of [
 	}, testInfo) => {
 		await page.setViewportSize(viewport);
 		await importStatement(api);
-		for (const reference of ['RL-01', 'RL-02']) {
-			created(
-				await api.POST('/api/receipts', {
-					body: {
-						reference,
-						activity: 'Design',
-						customer: 'Atelier Lune',
-						net: '100',
-						vat: '20',
-						gross: '120',
-						collection_date: '2030-02-01',
-						origin: 'Boutique',
-						nature: 'Affiche',
-						payment_method: 'Virement'
-					}
-				})
-			);
-		}
+		for (const reference of ['RL-01', 'RL-02']) await receipt(api, reference);
 		created(
 			await api.POST('/api/purchases', {
 				body: {
@@ -223,4 +225,38 @@ test('keeps the original line available to retry a failed classification', async
 	await page.getByRole('button', { name: /FAC-100/ }).click();
 	await page.getByRole('dialog').getByRole('button', { name: 'Rétablir la transaction' }).click();
 	await expect(page.locator('tbody')).toContainText('À classer');
+});
+
+test('keeps a proposed receipt in À classer until confirmed and allows matching it again after undo', async ({
+	api,
+	page
+}) => {
+	await importStatement(api);
+	const payment = await receipt(api, 'RL-03');
+	await page.goto('/bank');
+	await page.getByRole('searchbox').fill('fac-100');
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await page.getByRole('combobox', { name: 'Statut' }).click();
+	await page.getByRole('option', { name: 'À classer' }).click();
+	await page.keyboard.press('Escape');
+	const row = page.locator('tbody tr');
+	await expect(row).toContainText('Suggestion');
+	await row.getByRole('button', { name: /FAC-100/ }).press('Enter');
+	const dialog = page.getByRole('dialog', { name: 'Transaction', exact: true });
+	await expect(dialog.getByRole('link', { name: 'Ouvrir la recette' })).toHaveAttribute(
+		'href',
+		'/accounting/receipts/' + payment.id
+	);
+	await dialog.getByRole('button', { name: 'Valider la suggestion' }).press('Enter');
+	await expect(row).toContainText('Aucun résultat');
+	await page.getByRole('button', { name: 'À classer', exact: true }).click();
+	await expect(row).toContainText('Classée');
+	const selector = row.getByRole('combobox');
+	await selector.press('Enter');
+	await page.getByRole('option', { name: 'À classer' }).click();
+	await expect(row).toContainText('À classer');
+	await selector.press('Enter');
+	await page.getByRole('option', { name: /RL-03/ }).click();
+	await expect(row).toContainText('Classée');
+	await expect(selector).toHaveText('Recette · RL-03');
 });
