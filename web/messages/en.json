@@ -85,7 +85,7 @@
 	"invoice_zoom_in": "Zoom in",
 	"invoice_zoom_out": "Zoom out",
 	"invoice_print": "Print",
-	"purchases": "Purchases book",
+	"purchases": "Purchase register",
 	"purchases_one": "{count} purchase",
 	"purchases_other": "{count} purchases",
 	"purchase_add": "Add purchase",

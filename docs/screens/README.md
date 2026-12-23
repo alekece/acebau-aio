@@ -26,6 +26,9 @@ being changed. Compare the affected controls and transitions, including what hap
 
 ### Decisions since V19
 
+- [Accounting book names](https://github.com/alekece/acebau-aio/issues/656) use « Livre des recettes » and
+  « Registre des achats » across tabs, breadcrumbs and accessible headings. The English names are “Receipts book”
+  and “Purchase register”.
 - [Receipts and invoice lists](https://github.com/alekece/acebau-aio/issues/637) preserve correction history
   and keep the outstanding balance out of the V1 invoice table. The original and the payment history remain accessible.
 - [Column preferences](https://github.com/alekece/acebau-aio/issues/638) survive reload separately per table.
