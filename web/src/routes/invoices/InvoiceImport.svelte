@@ -7,9 +7,10 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import { encodeOriginal, PDF_PREVIEW_LIMIT } from '#lib/files.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import InvoiceForm from './InvoiceForm.svelte';
-	import { encodeOriginal, type Invoice, type InvoiceReview } from './invoices.js';
+	import { type Invoice, type InvoiceReview } from './invoices.js';
 
 	let {
 		invoices,
@@ -44,7 +45,7 @@
 		try {
 			// Limit browser allocations to the API's default upload size. Only previews have a 16 MiB ceiling.
 			if (current.size > 256 * 1024 * 1024) throw new ApiError('file_too_large');
-			if (current.size > 16 * 1024 * 1024) {
+			if (current.size > PDF_PREVIEW_LIMIT) {
 				review = { file: current, preview: { status: 'manual_entry' } };
 				return;
 			}

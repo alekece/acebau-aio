@@ -16,6 +16,19 @@ export type FileType = components['schemas']['FileType'];
 export type FilePatch = components['schemas']['FilePatch'];
 export type FileUse = components['schemas']['FileUse'];
 
+/** The document parser's default PDF preview size limit, in bytes. */
+export const PDF_PREVIEW_LIMIT = 16 * 1024 * 1024;
+
+export function encodeOriginal(file: File) {
+	return new Promise<components['schemas']['JsonFile']>((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () =>
+			resolve({ name: file.name, content: (reader.result as string).split(',')[1] });
+		reader.onerror = reject;
+		reader.readAsDataURL(file);
+	});
+}
+
 export const FILE_TYPES: readonly FileType[] = ['model', 'image', 'file'];
 
 /** The formats a field's file system picker offers, as a file input accepts them. */

@@ -3,6 +3,7 @@
 	import XIcon from '@lucide/svelte/icons/x';
 	import { onMount } from 'svelte';
 	import { ApiError } from '#lib/api/errors.js';
+	import { Autosave } from '#lib/autosave.svelte.js';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ListControls from '#lib/components/ListControls.svelte';
 	import PageHeader from '#lib/components/PageHeader.svelte';
@@ -20,7 +21,9 @@
 	import type { Snapshot } from './$types';
 	import { loadBank, amount, account, statuses, type Bank, type Transaction } from './bank.js';
 	import TransactionDetail from './TransactionDetail.svelte';
+	import StatementImport from './StatementImport.svelte';
 
+	const autosave = new Autosave(() => Promise.resolve());
 	let bank = $state.raw<Bank>();
 	let error = $state('');
 	let selected = $state<number>();
@@ -42,6 +45,15 @@
 		);
 		return () => controller.abort();
 	});
+
+	async function imported(signal: AbortSignal) {
+		view.search = '';
+		view.resetFilters();
+		view.filter('status', 'unclassified');
+		await autosave.save(async () => {
+			bank = await loadBank(signal);
+		});
+	}
 
 	function capture() {
 		return {
@@ -75,7 +87,7 @@
 {/snippet}
 
 <svelte:head><title>{m.bank()} · {m.app_name()}</title></svelte:head>
-<PageHeader><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
+<PageHeader {autosave}><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
 <div class="flex min-w-0 flex-col gap-6 p-4 md:p-6 md:pt-12">
 	{#if error}<p role="alert">{error}</p>
 	{:else if bank}
@@ -120,6 +132,7 @@
 						onchange={(value: string | undefined) => view.filter('status', value ?? '')}
 					/>
 				</ListControls>
+				<StatementImport onimported={imported} />
 				{#each Object.entries(view.filters) as [key, value] (key)}
 					<Button
 						size="sm"
