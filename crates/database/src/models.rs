@@ -8,6 +8,7 @@
 
 mod bank_movement;
 mod builtin_referential;
+mod business_settings;
 mod declaration;
 mod environment;
 mod filament;
@@ -41,6 +42,7 @@ pub use crate::models::{
     builtin_referential::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
+    business_settings::{ActivityCategory, BusinessSettings, BusinessSettingsPatch, FiscalCategory, VatLiability},
     declaration::{
         Authority, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DeclarationStatus, DeclaredFigure,
         Deduction, Filing, Settlement, SupportingLines,

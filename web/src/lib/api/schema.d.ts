@@ -1902,6 +1902,24 @@ export interface paths {
 		patch: operations['update_settings'];
 		trace?: never;
 	};
+	'/api/settings/business': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the business dates and the fiscal categories of named activities. */
+		get: operations['get_business_settings'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/** Changes only the supplied business settings and named activities. */
+		patch: operations['update_business_settings'];
+		trace?: never;
+	};
 	'/api/suppliers': {
 		parameters: {
 			query?: never;
@@ -1984,6 +2002,11 @@ export interface components {
 		AccountPreview: {
 			overlaps: components['schemas']['Overlap'][];
 			statement: components['schemas']['Statement'];
+		};
+		/** @description A named activity and its category, null when unassigned. */
+		ActivityCategory: {
+			activity: components['schemas']['NonBlank'];
+			category: components['schemas']['FiscalCategory'] | null;
 		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
@@ -2085,6 +2108,23 @@ export interface components {
 		 */
 		BuiltinReferential:
 			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
+		/** @description Dates are unknown until supplied. Every current receipt activity is included, even without a category. */
+		BusinessSettings: {
+			activities: components['schemas']['ActivityCategory'][];
+			/** Format: date */
+			business_start: string | null;
+			vat_liability: components['schemas']['VatLiability'] | null;
+		};
+		/**
+		 * @description Omitted fields and activities keep their values. Null clears a date, VAT status or category.
+		 *     An activity may appear at most once.
+		 */
+		BusinessSettingsPatch: {
+			activities?: components['schemas']['ActivityCategory'][];
+			/** Format: date */
+			business_start?: string | null;
+			vat_liability?: components['schemas']['VatLiability'] | null;
+		};
 		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
 		 *     or deserializing one trims its surrounding whitespace; one read from the database keeps the stored text exactly.
@@ -2441,6 +2481,11 @@ export interface components {
 			/** Format: date */
 			filing_date: string;
 		};
+		/**
+		 * @description The category under which turnover is declared.
+		 * @enum {string}
+		 */
+		FiscalCategory: 'bic_goods' | 'bic_services' | 'bnc_services';
 		/** @description How the invoice accounts for shipping and VAT. */
 		InvoiceBreakdown:
 			| {
@@ -4122,6 +4167,13 @@ export interface components {
 		 * @enum {string}
 		 */
 		VatBox: '19' | '20';
+		/** @description Whether the business is exempt or the date its VAT liability begins. */
+		VatLiability:
+			| 'exempt'
+			| {
+					/** Format: date */
+					from: string;
+			  };
 		/**
 		 * @description Whether the purchase is awaiting review, excluded from deduction or partly or fully retained.
 		 * @enum {string}
@@ -11700,6 +11752,77 @@ export interface operations {
 				};
 			};
 			/** @description The body is malformed, names an unknown setting, or a value breaks its rule */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_business_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The business settings */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessSettings'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_business_settings: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BusinessSettingsPatch'];
+			};
+		};
+		responses: {
+			/** @description The business settings as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BusinessSettings'];
+				};
+			};
+			/** @description Invalid settings or a repeated activity */
 			422: {
 				headers: {
 					[name: string]: unknown;

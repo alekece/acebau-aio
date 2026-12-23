@@ -10488,6 +10488,86 @@
         }
       }
     },
+    "/api/settings/business": {
+      "get": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Reads the business dates and the fiscal categories of named activities.",
+        "operationId": "get_business_settings",
+        "responses": {
+          "200": {
+            "description": "The business settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessSettings"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "settings"
+        ],
+        "summary": "Changes only the supplied business settings and named activities.",
+        "operationId": "update_business_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BusinessSettingsPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The business settings as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BusinessSettings"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid settings or a repeated activity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/suppliers": {
       "get": {
         "tags": [
@@ -10917,6 +10997,30 @@
           }
         }
       },
+      "ActivityCategory": {
+        "type": "object",
+        "description": "A named activity and its category, null when unassigned.",
+        "required": [
+          "activity",
+          "category"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FiscalCategory"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "Authority": {
         "type": "string",
         "enum": [
@@ -11225,6 +11329,70 @@
           "filament_kind",
           "file_type"
         ]
+      },
+      "BusinessSettings": {
+        "type": "object",
+        "description": "Dates are unknown until supplied. Every current receipt activity is included, even without a category.",
+        "required": [
+          "business_start",
+          "vat_liability",
+          "activities"
+        ],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityCategory"
+            }
+          },
+          "business_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "vat_liability": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VatLiability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "BusinessSettingsPatch": {
+        "type": "object",
+        "description": "Omitted fields and activities keep their values. Null clears a date, VAT status or category.\nAn activity may appear at most once.",
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityCategory"
+            }
+          },
+          "business_start": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "vat_liability": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VatLiability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "Code": {
         "type": "string",
@@ -12414,6 +12582,15 @@
             "format": "date"
           }
         }
+      },
+      "FiscalCategory": {
+        "type": "string",
+        "description": "The category under which turnover is declared.",
+        "enum": [
+          "bic_goods",
+          "bic_services",
+          "bnc_services"
+        ]
       },
       "InvoiceBreakdown": {
         "oneOf": [
@@ -17683,6 +17860,29 @@
           "19",
           "20"
         ]
+      },
+      "VatLiability": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "exempt"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "from"
+            ],
+            "properties": {
+              "from": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          }
+        ],
+        "description": "Whether the business is exempt or the date its VAT liability begins."
       },
       "VatStatus": {
         "type": "string",

@@ -221,6 +221,10 @@ impl Default for Routes {
                 ))
                 .routes(routes!(referentials::get_entry_deletion_impact))
                 .routes(routes!(settings::get_settings, settings::update_settings))
+                .routes(routes!(
+                    settings::get_business_settings,
+                    settings::update_business_settings
+                ))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(
                     suppliers::get_supplier,
