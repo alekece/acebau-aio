@@ -10,16 +10,6 @@ export type InvoiceReview = {
 	preview: components['schemas']['InvoicePreview'];
 };
 
-export function encodeOriginal(file: File) {
-	return new Promise<components['schemas']['JsonFile']>((resolve, reject) => {
-		const reader = new FileReader();
-		reader.onload = () =>
-			resolve({ name: file.name, content: (reader.result as string).split(',')[1] });
-		reader.onerror = reject;
-		reader.readAsDataURL(file);
-	});
-}
-
 export const columnHeadings = {
 	issue_date: m.invoice_issue,
 	reference: m.receipt_reference,
