@@ -164,6 +164,12 @@ test('filters by deduction month separately from payment and selects shared cost
 	await page.getByRole('button', { name: 'Atelier' }).click();
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('TTC 72,00 € · TVA retenue 12,00 €')).toBeVisible();
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await page.getByRole('combobox', { name: 'Mois de déduction' }).click();
+	await page.getByRole('option', { name: '2026-05' }).click();
+	await page.keyboard.press('Escape');
+	await expect(page.getByText('1 dépense', { exact: true })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Sélection \(/ })).toHaveCount(0);
 	await page.getByRole('tab', { name: 'Livre de recettes' }).click();
 	await expect(page.getByRole('button', { name: 'Ajouter une recette' })).toBeVisible();
 });

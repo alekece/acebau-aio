@@ -65,8 +65,8 @@
 	>
 		{@render filtersInput()}
 	</ListControls>
-	{#if selected.size}<Button variant="secondary" onclick={() => selected.clear()}>
-			{m.receipt_selected({ count: selected.size })} ×
+	{#if count}<Button variant="secondary" onclick={() => selected.clear()}>
+			{m.receipt_selected({ count })} ×
 		</Button>{/if}
 	<Button class="ml-auto" onclick={onadd}>
 		<PlusIcon />{list === 'receipts' ? m.receipt_add() : m.purchase_add()}
