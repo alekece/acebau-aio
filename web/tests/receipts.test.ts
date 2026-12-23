@@ -25,6 +25,22 @@ for (const width of [1440, 390]) {
 
 		const vat = page.getByRole('columnheader', { name: 'TVA', exact: true });
 		const activity = page.getByRole('columnheader', { name: 'Activité' });
+		const gross = page.getByRole('columnheader', { name: 'TTC', exact: true });
+		async function expectReceiptColumns() {
+			await expect(activity).toBeVisible();
+			await expect(gross).toBeVisible();
+			await expect(vat).toHaveCount(0);
+		}
+		const hiddenInvoiceColumn = width === 390 ? 'TTC' : 'Activité';
+		const visibleInvoiceColumn = width === 390 ? 'Émission' : 'Facture';
+		const hiddenInvoiceHeader = page.getByRole('columnheader', {
+			name: hiddenInvoiceColumn,
+			exact: true
+		});
+		const visibleInvoiceHeader = page.getByRole('columnheader', {
+			name: visibleInvoiceColumn,
+			exact: true
+		});
 		const columns = page.getByRole('button', { name: 'Colonnes' });
 		async function openInvoices() {
 			if (width === 390) {
@@ -40,54 +56,65 @@ for (const width of [1440, 390]) {
 			}
 		}
 		await expect(vat).toBeVisible();
+		await expect(activity).toBeVisible();
+		await expect(gross).toBeVisible();
 		await columns.click();
 		await page.getByRole('menuitemcheckbox', { name: 'TVA', exact: true }).click();
 		await page.keyboard.press('Escape');
 		await expect(vat).toHaveCount(0);
 
 		await openInvoices();
-		await expect(activity).toBeVisible();
+		await expect(visibleInvoiceHeader).toBeVisible();
+		await expect(hiddenInvoiceHeader).toBeVisible();
 		await columns.click();
-		await page.getByRole('menuitemcheckbox', { name: 'Activité' }).click();
+		await page.getByRole('menuitemcheckbox', { name: hiddenInvoiceColumn, exact: true }).click();
 		await page.keyboard.press('Escape');
-		await expect(activity).toHaveCount(0);
+		await expect(hiddenInvoiceHeader).toHaveCount(0);
+		await expect(visibleInvoiceHeader).toBeVisible();
 
 		await page.goBack();
 		await expect(page.getByRole('button', { name: 'Lodge' })).toBeVisible();
-		await expect(activity).toBeVisible();
-		await expect(vat).toHaveCount(0);
+		await expectReceiptColumns();
 		await page.reload();
-		await expect(activity).toBeVisible();
-		await expect(vat).toHaveCount(0);
+		await expectReceiptColumns();
 
 		await openInvoices();
-		const reference = page.getByRole('columnheader', { name: 'Référence' });
-		await expect(reference).toBeVisible();
-		await expect(activity).toHaveCount(0);
+		await expect(visibleInvoiceHeader).toBeVisible();
+		await expect(hiddenInvoiceHeader).toHaveCount(0);
 		await page.reload();
-		await expect(reference).toBeVisible();
-		await expect(activity).toHaveCount(0);
+		await expect(visibleInvoiceHeader).toBeVisible();
+		await expect(hiddenInvoiceHeader).toHaveCount(0);
 
 		await page.goto('about:blank');
 		await page.goto('/invoices');
-		await expect(reference).toBeVisible();
-		await expect(activity).toHaveCount(0);
+		await expect(visibleInvoiceHeader).toBeVisible();
+		await expect(hiddenInvoiceHeader).toHaveCount(0);
 		await page.goto('/accounting');
-		await expect(activity).toBeVisible();
-		await expect(vat).toHaveCount(0);
+		await expectReceiptColumns();
 		await columns.click();
 		await page.getByRole('menuitemcheckbox', { name: 'TVA', exact: true }).click();
 		await page.keyboard.press('Escape');
 		await page.reload();
 		await expect(vat).toBeVisible();
+		await expect(activity).toBeVisible();
+		await expect(gross).toBeVisible();
 
 		const fresh = await browser.newContext({ baseURL, viewport: { width, height: 900 } });
 		try {
 			const defaults = await fresh.newPage();
 			await defaults.goto('/accounting');
 			await expect(defaults.getByRole('columnheader', { name: 'TVA', exact: true })).toBeVisible();
+			await expect(
+				defaults.getByRole('columnheader', { name: 'Activité', exact: true })
+			).toBeVisible();
+			await expect(defaults.getByRole('columnheader', { name: 'TTC', exact: true })).toBeVisible();
 			await defaults.goto('/invoices');
-			await expect(defaults.getByRole('columnheader', { name: 'Activité' })).toBeVisible();
+			await expect(
+				defaults.getByRole('columnheader', { name: visibleInvoiceColumn, exact: true })
+			).toBeVisible();
+			await expect(
+				defaults.getByRole('columnheader', { name: hiddenInvoiceColumn, exact: true })
+			).toBeVisible();
 		} finally {
 			await fresh.close();
 		}

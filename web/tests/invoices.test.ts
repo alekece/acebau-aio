@@ -1,6 +1,275 @@
 import { created } from './seed.js';
 import { expect, test } from './services.js';
 
+test('shows issued amounts and payment cues at both widths and preserves the filtered page after payment', async ({
+	api,
+	page
+}, testInfo) => {
+	const examples = [
+		{
+			customer: 'Galerie Orme',
+			date: '2026-12-19',
+			net: '480',
+			vat: '96',
+			gross: '576',
+			state: 'En attente'
+		},
+		{
+			customer: 'Camille Martin',
+			date: '2026-12-18',
+			net: '152',
+			vat: '30.40',
+			gross: '182.40',
+			state: 'Encaissée'
+		},
+		{
+			customer: 'Studio Noro',
+			date: '2026-12-15',
+			net: '1800',
+			vat: '360',
+			gross: '2160',
+			state: 'En attente'
+		},
+		{
+			customer: 'Studio Brume',
+			date: '2026-12-09',
+			net: '320',
+			vat: '0',
+			gross: '320',
+			state: 'Encaissée'
+		},
+		{
+			customer: 'Atelier Lune',
+			date: '2026-12-06',
+			net: '200',
+			vat: '40',
+			gross: '240',
+			state: 'Partiellement encaissée'
+		},
+		{
+			customer: 'Maison Alba',
+			date: '2026-12-01',
+			net: '400',
+			vat: '80',
+			gross: '480',
+			state: 'Soldée avec avoir'
+		},
+		{
+			customer: 'Maison Céleste',
+			date: '2020-11-28',
+			net: '360',
+			vat: '72',
+			gross: '432',
+			state: 'À relancer'
+		},
+		{
+			customer: 'Atelier Azur',
+			date: '2026-11-18',
+			net: '200',
+			vat: '80',
+			gross: '280',
+			state: 'Soldée avec avoir'
+		}
+	];
+	const source = 'Orbit';
+	let originalInvoiceId = 0;
+	for (const [index, example] of examples.entries()) {
+		const { customer, date, net, vat, gross, state } = example;
+		const invoice = created(
+			await api.POST('/api/invoices', {
+				body: {
+					reference: 'F-V19-' + (index + 1),
+					source,
+					customer,
+					activity: index === 2 ? 'Services informatiques' : 'Vente de produits',
+					issue_date: date,
+					due_date: index === 6 ? '2020-12-12' : '2099-01-18',
+					net,
+					vat,
+					gross,
+					lines: [{ description: 'Vase Irisé', net, vat }]
+				}
+			})
+		);
+		if (index === 0) originalInvoiceId = invoice.id;
+		const params = { path: { invoice_id: invoice.id } };
+		const mixed = customer === 'Atelier Azur';
+		if (state === 'Encaissée' || state === 'Partiellement encaissée' || mixed) {
+			const partial = state !== 'Encaissée';
+			created(
+				await api.POST('/api/invoices/{invoice_id}/payments', {
+					params,
+					body: {
+						new: {
+							key: 'v19-payment-' + index,
+							receipt: {
+								customer,
+								activity: invoice.issued.activity,
+								collection_date: '2026-12-21',
+								origin: 'Boutique',
+								nature: 'Vente',
+								payment_method: 'Virement',
+								net: partial ? '100' : net,
+								vat: partial ? '20' : vat,
+								gross: partial ? '120' : gross
+							}
+						}
+					}
+				})
+			);
+		}
+		if (state === 'Soldée avec avoir') {
+			created(
+				await api.POST('/api/invoices/{invoice_id}/credits', {
+					params,
+					body: {
+						reference: 'AV-V19-' + (index + 1),
+						issue_date: '2026-12-21',
+						net: mixed ? '100' : net,
+						vat: mixed ? '60' : vat,
+						gross: mixed ? '160' : gross
+					}
+				})
+			);
+		}
+	}
+
+	await page.setContent(`<article style="box-sizing:border-box;width:460px;height:560px;padding:32px;font:16px sans-serif">
+		<h1>Acebau</h1><p>Document fictif</p><hr>
+		<h2>Facture F-V19-1</h2><p>Émise le 19/12/2026</p><p>Galerie Orme</p><hr>
+		<p>Vase Irisé</p><p>HT 480,00 €</p><p>TVA 96,00 €</p><strong>Total TTC 576,00 €</strong>
+	</article>`);
+	const original = new File(
+		[new Uint8Array(await page.locator('article').screenshot())],
+		'facture.png'
+	);
+	const form = new FormData();
+	form.append('file', original);
+	created(
+		await api.POST('/api/invoices/{invoice_id}/originals', {
+			params: { path: { invoice_id: originalInvoiceId } },
+			body: { file: original as unknown as string },
+			bodySerializer: () => form
+		})
+	);
+
+	async function capture(name: string) {
+		if (process.env.PLAYWRIGHT_EVIDENCE) {
+			await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
+		}
+	}
+
+	const headings = page.getByRole('columnheader');
+	const pending = page.getByRole('row', { name: /Galerie Orme/ });
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await page.goto('/invoices');
+	await expect(headings).toHaveText([
+		'Émission',
+		'Facture',
+		'Client',
+		'Activité',
+		'HT',
+		'TVA',
+		'TTC',
+		'Échéance',
+		'Statut'
+	]);
+	await expect(headings.first()).toHaveAttribute('aria-sort', 'descending');
+	for (const { customer, state } of examples) {
+		await expect(
+			page.getByRole('row', { name: new RegExp(customer) }).getByText(state, { exact: true })
+		).toBeInViewport();
+	}
+	await expect(pending.getByRole('cell')).toHaveText([
+		'19/12/2026',
+		'F-V19-1',
+		'Galerie Orme',
+		'Vente de produits',
+		'480,00 €',
+		'96,00 €',
+		'576,00 €',
+		'18/01/2099',
+		'En attente'
+	]);
+	await capture('01-list-desktop');
+	await page.getByRole('button', { name: 'Colonnes' }).click();
+	await expect(page.getByRole('menuitemcheckbox', { name: 'HT', exact: true })).toBeVisible();
+	await expect(
+		page.getByRole('menuitemcheckbox', { name: /Source|Reste à encaisser TTC/ })
+	).toHaveCount(0);
+	await page.keyboard.press('Escape');
+	await pending.getByRole('cell', { name: 'Galerie Orme' }).click();
+	await expect(page.getByRole('img', { name: 'F-V19-1' })).toBeVisible();
+	await expect(page.getByText('Reste à encaisser TTC')).toBeVisible();
+	await expect(page.getByText(source, { exact: true })).toBeVisible();
+	await capture('02-awaiting-payment-desktop');
+	await page.getByRole('link', { name: 'Factures' }).last().click();
+
+	await page.setViewportSize({ width: 390, height: 844 });
+	await expect(headings).toHaveText(['Émission', 'TTC']);
+	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
+	await expect(pending.getByText('19/12/2026')).toBeInViewport();
+	await expect(pending.getByText('576,00 €')).toBeInViewport();
+	for (const { customer, state } of examples) {
+		await expect(
+			page.getByRole('row', { name: new RegExp(customer) }).getByText(state, { exact: true })
+		).toBeInViewport();
+	}
+	await capture('03-list-narrow');
+	const search = page.getByRole('searchbox');
+	await search.fill('f-v19');
+	const filters = page.getByRole('button', { name: 'Filtres' });
+	await filters.click();
+	await page.getByRole('combobox', { name: 'Source' }).click();
+	await page.getByRole('option', { name: source }).click();
+	await page.keyboard.press('Escape');
+	const grossHeading = page.getByRole('columnheader', { name: 'TTC' });
+	await grossHeading.getByRole('button').click();
+	await expect(grossHeading).toHaveAttribute('aria-sort', 'ascending');
+	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
+	await page.getByRole('option', { name: '5 par page', exact: true }).click();
+	await page.getByTitle('Page suivante').click();
+	await expect(page.getByTitle('Page suivante')).toBeDisabled();
+	const reference = pending.getByRole('link', { name: /Galerie Orme.*F-V19-1/ });
+	await grossHeading.getByRole('button').focus();
+	await page.keyboard.press('Tab');
+	await page.keyboard.press('Tab');
+	await expect(reference).toBeFocused();
+	await expect(reference).toHaveCSS('box-shadow', /^(?!none$).+/);
+	await capture('04-keyboard-focus-narrow');
+	await page.keyboard.press('Enter');
+	const preview = page.getByRole('img', { name: 'F-V19-1' });
+	await expect(preview).toBeVisible();
+	await capture('05-awaiting-payment-narrow');
+	await preview.scrollIntoViewIfNeeded();
+	await expect(preview).toBeInViewport();
+	await capture('05-original-narrow');
+	await page.getByLabel('Date d’encaissement').fill('2026-12-21');
+	await page.getByLabel('Origine').fill('Boutique');
+	await page.getByLabel('Nature').fill('Vente');
+	await page.getByLabel('Mode de paiement').fill('Virement');
+	await page.getByRole('textbox', { name: 'HT', exact: true }).fill('480');
+	await page.getByRole('textbox', { name: 'TVA', exact: true }).fill('96');
+	await page.getByRole('button', { name: 'Enregistrer l’encaissement' }).click();
+	await expect(page.getByText('Encaissée', { exact: true })).toBeVisible();
+	await expect(page.getByText('21/12/2026 · Virement')).toBeVisible();
+	await page.goBack();
+	await expect(search).toHaveValue('f-v19');
+	await expect(grossHeading).toHaveAttribute('aria-sort', 'ascending');
+	await expect(page.getByTitle('Page suivante')).toBeDisabled();
+	await expect(page.getByTitle('Page précédente')).toBeEnabled();
+	await expect(pending.getByText('Encaissée', { exact: true })).toBeVisible();
+	await expect(pending.getByText('576,00 €')).toBeVisible();
+	await expect(filters.getByText('1', { exact: true })).toBeVisible();
+	await capture('06-paid-after-back-narrow');
+	await page.getByRole('button', { name: 'Colonnes' }).click();
+	await page.getByRole('menuitemcheckbox', { name: 'Statut' }).click();
+	await page.reload();
+	await expect(pending.getByRole('link')).toBeVisible();
+	await expect(pending.getByText('Encaissée', { exact: true })).toHaveCount(0);
+	await expect(pending.getByText('576,00 €')).toBeInViewport();
+});
+
 test('records an overdue invoice and collects it in two payments despite a lost response', async ({
 	page,
 	api
@@ -32,7 +301,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	await dialog.getByLabel('TTC (€)').fill('120');
 	const save = dialog.getByRole('button', { name: 'Enregistrer' });
 	await save.click();
-	await expect(page.getByText('En retard')).toBeVisible();
+	await expect(page.getByText('À relancer')).toBeVisible();
 	await expect(page.getByText('31/03/2020')).toBeVisible();
 	await expect(page.getByText('Aucun encaissement')).toBeVisible();
 	const upload = page.getByLabel('Joindre l’original');
@@ -92,7 +361,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	await expect(page.getByText(/Vérifiez les encaissements/)).toHaveCount(0);
 	await page.getByLabel('TTC').fill('80');
 	await submit.click();
-	await expect(page.getByText('Soldée')).toBeVisible();
+	await expect(page.getByText('Encaissée', { exact: true })).toBeVisible();
 	await expect(page.getByText('0,00 €', { exact: true })).toBeVisible();
 	await expect(submit).toHaveCount(0);
 	await page.getByRole('link', { name: 'Factures' }).last().click();
@@ -134,7 +403,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 		'/api/files/' + invoice.original_ids[0] + '/content'
 	);
 	await page.emulateMedia({ media: 'print' });
-	await expect(page.getByText('Soldée')).toBeHidden();
+	await expect(page.getByText('Encaissée', { exact: true })).toBeHidden();
 	await expect(page.getByRole('img', { name: 'F-120' })).toBeVisible();
 });
 
@@ -164,7 +433,7 @@ test('filters overdue invoices, pages through them and returns to the same selec
 	await page.getByRole('searchbox').fill('atelier');
 	await page.getByRole('button', { name: 'Filtres' }).click();
 	await page.getByRole('combobox', { name: 'Statut' }).click();
-	await page.getByRole('option', { name: 'En retard' }).click();
+	await page.getByRole('option', { name: 'À relancer' }).click();
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('6 factures')).toBeVisible();
 	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
@@ -205,7 +474,10 @@ test('restores valid column preferences without reviving an old invoice selectio
 	);
 	await page.goto('/invoices');
 	await page.evaluate(() => {
-		localStorage.setItem('acebau.columns.invoices', '["due_date","reference","retired",null]');
+		localStorage.setItem(
+			'acebau.columns.invoices',
+			'["due_date","reference","source","outstanding","retired",null]'
+		);
 	});
 	await page.reload();
 
@@ -327,7 +599,7 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	);
 	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
 	await links.click();
-	await expect(page.getByText('Soldée')).toBeVisible();
+	await expect(page.getByText('Encaissée', { exact: true })).toBeVisible();
 	await expect(existing).toHaveCount(0);
 	await page.reload();
 	await expect(page.getByText('04/04/2020 · Virement')).toBeVisible();
@@ -401,7 +673,7 @@ test('keeps a draft when a correction makes an open choice exceed the invoice ba
 		{ id: invoice.id, outstanding: '120', receipt_ids: [] }
 	]);
 	await page.getByRole('button', { name: 'Associer Virement #' + valid.id }).click();
-	await expect(page.getByText('Soldée')).toBeVisible();
+	await expect(page.getByText('Encaissée', { exact: true })).toBeVisible();
 	expect(created(await api.GET('/api/invoices'))).toMatchObject([
 		{ id: invoice.id, outstanding: '0', receipt_ids: [valid.id] }
 	]);
