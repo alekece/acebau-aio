@@ -587,6 +587,152 @@ test('picker filters by format, search and type, pins imports first, and support
 	await expect(picker).not.toContainText('delta.pdf');
 });
 
+async function importPieceModel(page: Page, pieceId: number) {
+	await page.goto(`/components/pieces/${pieceId}`);
+	const add = page.getByRole('button', { name: 'Ajouter un modèle' });
+	await add.click();
+	const picker = page.getByRole('dialog', { name: 'Choisir un fichier' });
+	await expect(picker.getByText('Aucun fichier trouvé')).toBeVisible();
+	const chooser = page.waitForEvent('filechooser');
+	await picker.getByRole('button', { name: 'Importer un fichier' }).click();
+	await (
+		await chooser
+	).setFiles({
+		name: 'socle.3mf',
+		mimeType: 'application/octet-stream',
+		buffer: Buffer.from('model')
+	});
+	return { add, picker };
+}
+
+test('reports a failed library refresh after import without selecting or declaring a misfit', async ({
+	page,
+	api
+}) => {
+	const piece = created(await api.POST('/api/printed-pieces', { body: { reference: 'SOCLE-A' } }));
+	let lists = 0;
+	await page.route(
+		(url) => url.pathname === '/api/files' && url.searchParams.has('field'),
+		(route) => {
+			if (route.request().method() !== 'GET' || ++lists !== 2) return route.continue();
+			return route.fulfill({ status: 503, json: { code: 'unavailable' } });
+		}
+	);
+
+	const { picker } = await importPieceModel(page, piece.id);
+
+	await expect(
+		page.getByText("L'API ne peut pas répondre pour l'instant ; réessayez plus tard.")
+	).toBeVisible();
+	await expect(page.getByText(/socle\.3mf a été ajouté à la bibliothèque/)).toHaveCount(0);
+	await expect(picker.getByRole('button', { name: 'Sélectionner', exact: true })).toBeDisabled();
+});
+
+for (const order of ['older first', 'newer first'] as const) {
+	test(`ignores an import refresh after reopening the picker, ${order}`, async ({ page, api }) => {
+		const piece = created(
+			await api.POST('/api/printed-pieces', { body: { reference: 'SOCLE-A' } })
+		);
+		let lists = 0;
+		const refresh = Promise.withResolvers<void>();
+		const started = Promise.withResolvers<void>();
+		const opening = Promise.withResolvers<void>();
+		const reopened = Promise.withResolvers<void>();
+		await page.addInitScript(() => {
+			new MutationObserver(() => {
+				if (document.body?.textContent?.includes('socle.3mf a été ajouté à la bibliothèque'))
+					document.documentElement.dataset.misfit = 'true';
+			}).observe(document, { childList: true, subtree: true, characterData: true });
+		});
+		await page.route(
+			(url) => url.pathname === '/api/files' && url.searchParams.has('field'),
+			async (route) => {
+				if (route.request().method() !== 'GET') return route.continue();
+				const list = ++lists;
+				if (list === 3 && order === 'older first') {
+					reopened.resolve();
+					await opening.promise;
+					return route.continue();
+				}
+				if (list !== 2) return route.continue();
+				const response = await route.fetch();
+				started.resolve();
+				await refresh.promise;
+				await route.fulfill({ response });
+			}
+		);
+
+		const { add, picker } = await importPieceModel(page, piece.id);
+		await started.promise;
+		try {
+			await picker.getByRole('button', { name: 'Annuler' }).click();
+			await expect(picker).toBeHidden();
+			await add.click();
+			const imported = picker.getByRole('checkbox', { name: 'Sélectionner socle.3mf' });
+			if (order === 'older first') await reopened.promise;
+			else await expect(imported).toBeVisible();
+			const response = page.waitForResponse(
+				(response) =>
+					response.url().includes('/api/files?field=') && response.request().method() === 'GET'
+			);
+			refresh.resolve();
+			await (await response).finished();
+			// Let the browser process the completed request and update the picker.
+			await page.evaluate(
+				() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+			);
+			opening.resolve();
+			await expect(imported).toBeVisible();
+			await expect(imported).not.toBeChecked();
+			await expect(
+				picker.getByRole('button', { name: 'Sélectionner', exact: true })
+			).toBeDisabled();
+			await expect(page.locator('html')).not.toHaveAttribute('data-misfit');
+		} finally {
+			refresh.resolve();
+			opening.resolve();
+		}
+	});
+}
+
+test('ignores an upload completed after reopening the picker', async ({ page, api }) => {
+	const piece = created(await api.POST('/api/printed-pieces', { body: { reference: 'SOCLE-A' } }));
+	const stored = Promise.withResolvers<void>();
+	const upload = Promise.withResolvers<void>();
+	await page.route(
+		(url) => url.pathname === '/api/files',
+		async (route) => {
+			if (route.request().method() !== 'POST') return route.continue();
+			const response = await route.fetch();
+			stored.resolve();
+			await upload.promise;
+			await route.fulfill({ response });
+		}
+	);
+
+	const { add, picker } = await importPieceModel(page, piece.id);
+	await stored.promise;
+	try {
+		await picker.getByRole('button', { name: 'Annuler' }).click();
+		await expect(picker).toBeHidden();
+		await add.click();
+		const imported = picker.getByRole('checkbox', { name: 'Sélectionner socle.3mf' });
+		await expect(imported).toBeVisible();
+		const response = page.waitForResponse(
+			(response) => response.url().includes('/api/files?') && response.request().method() === 'POST'
+		);
+		upload.resolve();
+		await (await response).finished();
+		await page.evaluate(
+			() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve()))
+		);
+		await expect(imported).not.toBeChecked();
+		await expect(picker.getByRole('button', { name: 'Sélectionner', exact: true })).toBeDisabled();
+	} finally {
+		upload.resolve();
+	}
+});
+
 test('shows successful attachments when a later attachment fails', async ({ page, api }) => {
 	await upload(api, 'alpha.png', 'png-bytes');
 	const rejected = await upload(api, 'beta.pdf', 'pdf-bytes');

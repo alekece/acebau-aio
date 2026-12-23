@@ -50,6 +50,7 @@
 	let type = $state<FileType | ''>('');
 	let chosen = $state<number[]>([]);
 	let importedIds = $state<number[]>([]);
+	let session = $state(0);
 
 	const candidates = $derived.by(() => {
 		const excluded = new Set(exclude);
@@ -86,10 +87,11 @@
 
 	/** Lists the library again; on failure, shows why and resolves to `false`. */
 	function reload() {
+		const current = session;
 		return files.load().then(
-			() => true,
+			() => open && current === session,
 			(error: unknown) => {
-				toast.error(ApiError.message(error));
+				if (open && current === session) toast.error(ApiError.message(error));
 
 				return false;
 			}
@@ -108,6 +110,10 @@
 			view.page = 1;
 			void reload();
 		});
+
+		return () => {
+			session++;
+		};
 	});
 
 	function toggle(file: LibraryEntry) {
@@ -116,8 +122,8 @@
 	}
 
 	/** Shows the imported file first in the table, checked, or says it joined the library without fitting the field. */
-	async function imported(file: FileRecord) {
-		if (!(await reload())) return;
+	async function imported(current: number, file: FileRecord) {
+		if (!open || current !== session || !(await reload())) return;
 		if (!files.items.some((item) => item.id === file.id)) {
 			toast.warning(m.file_library_misfit({ name: file.name }));
 
@@ -149,7 +155,7 @@
 					variant="outline"
 					accept={FILE_FIELD_ACCEPT[field]}
 					fileType={FILE_FIELD_TYPE[field]}
-					onimported={imported}
+					onimported={imported.bind(null, session)}
 				/>
 			</div>
 		</div>
