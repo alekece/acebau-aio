@@ -2,14 +2,15 @@
 
 use acebau_database::{
     Connection, Database, Record,
-    models::{BankClassification, BankMovement, BankMovementFilter, BankMovementId},
+    models::{BankClassification, BankMovement, BankMovementFilter, BankMovementId, PaidPurchase, Purchase},
     views::BankCandidate,
 };
-use axum::extract::State;
+use axum::{extract::State, http::StatusCode};
 
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 type BankMovementRecord = Record<BankMovement>;
+type PurchaseRecord = Record<Purchase>;
 
 /// Lists imported movements by descending booking date, including their original statement and row.
 #[utoipa::path(
@@ -69,6 +70,32 @@ pub async fn classify_bank_movement(
             .classify(id, classification)
             .await?,
     ))
+}
+
+/// Records a purchase and matches it to an unclassified euro debit for its exact total including taxes.
+#[utoipa::path(
+    post, path = "/api/bank-movements/{movement_id}/purchase", tag = "bank",
+    params(("movement_id" = BankMovementId, Path, description = "The imported debit")),
+    request_body = PaidPurchase,
+    responses(
+        (status = CREATED, description = "The purchase matched to the debit", body = PurchaseRecord),
+        (status = NOT_FOUND, description = "Unknown movement", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid or duplicate purchase, classified movement or unmatched euro debit", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented the match", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn create_bank_purchase(
+    State(mut database): State<Database>,
+    Path(id): Path<BankMovementId>,
+    Json(purchase): Json<PaidPurchase>,
+) -> Result<(StatusCode, Json<PurchaseRecord>), ErrorResponse> {
+    let record = database
+        .repository::<BankMovement>()
+        .record_purchase(id, &purchase)
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(record)))
 }
 
 #[cfg(test)]
@@ -388,5 +415,69 @@ mod tests {
             assert_eq!(app.get(&uri).await, before);
             classify(&app, &transfers[index], json!("unclassified"), StatusCode::OK).await;
         }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_purchase_and_its_debit_are_recorded_together(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool.clone(), "16 KiB");
+
+        import_month(&app).await;
+        sqlx::query("UPDATE bank_movements SET amount = sign(amount) * 80.40 WHERE description LIKE '%VIR-001%'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let transfers = movements(&app, "search=vir-001").await;
+        let credit = format!("{MOVEMENTS}/{}/purchase", transfers[0]["id"]);
+        let debit = format!("{MOVEMENTS}/{}/purchase", transfers[1]["id"]);
+
+        let rejected = async |uri: &str, purchase: &Value| {
+            let book = app.get("/api/purchases").await;
+            let before = movements(&app, "search=vir-001").await;
+            let (status, error) = app.json("POST", uri, purchase).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+            assert_eq!(error["code"], "invalid_input");
+            assert_eq!(app.get("/api/purchases").await, book);
+            assert_eq!(movements(&app, "search=vir-001").await, before);
+        };
+
+        let mut purchase = json!({
+            "supplier":"Azur","reference":"A27","issue_date":"2030-02-27","payment_date":"2030-02-27",
+            "category":"Supplies","payment_method":"Transfer","net":"67","vat":"13","other_taxes":"0",
+            "gross":"80","professional_share":"1","vat_status":"pending","retained_vat":"0"
+        });
+
+        assert_eq!(transfers[0]["amount"], "80.40");
+        assert_eq!(transfers[1]["amount"], "-80.40");
+        rejected(&debit, &purchase).await;
+
+        purchase["gross"] = json!("80.40");
+        purchase["vat"] = json!("13.40");
+
+        for field in ["net", "vat"] {
+            let mut incomplete = purchase.clone();
+
+            incomplete.as_object_mut().unwrap().remove(field);
+            rejected(&debit, &incomplete).await;
+        }
+
+        purchase["other_taxes"] = json!("0.01");
+        rejected(&debit, &purchase).await;
+        purchase["other_taxes"] = json!("0");
+
+        rejected(&credit, &purchase).await;
+
+        let entry = app.create(&debit, &purchase).await;
+        let book = app.get("/api/purchases").await;
+        let mut matched = transfers;
+
+        matched[1]["classification"] = json!({"purchase":entry["id"]});
+        assert_eq!(book.1["page"]["records"], json!([entry]));
+        assert_eq!(movements(&app, "search=vir-001").await, matched);
+
+        rejected(&debit, &purchase).await;
+        purchase["reference"] = json!("A28");
+        rejected(&debit, &purchase).await;
     }
 }

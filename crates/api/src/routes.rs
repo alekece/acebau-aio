@@ -49,6 +49,7 @@ impl Default for Routes {
                 .routes(routes!(bank_movements::list_bank_movements))
                 .routes(routes!(bank_movements::list_bank_candidates))
                 .routes(routes!(bank_movements::classify_bank_movement))
+                .routes(routes!(bank_movements::create_bank_purchase))
                 .routes(routes!(
                     declarations::list_declarations,
                     declarations::prepare_declarations
