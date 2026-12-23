@@ -1,7 +1,7 @@
-use acebau_pdf::PdfError;
 use thiserror::Error as ThisError;
 
 use super::Source;
+use crate::pdf::PdfError;
 
 /// A statement that cannot be read and reconciled in full.
 #[derive(Debug, PartialEq, Eq, ThisError)]

@@ -23,10 +23,8 @@ All Rust code lives under `crates/` in one Cargo workspace.
 - `acebau-database`: the data model, its persistence and the migrations. A rule the schema can hold, such as a
   field taking the entries of one referential only, is held by the schema. An entity is read alone or expanded with
   what is read beside it, such as a machine with its model and environment.
-- `acebau-financials` reads invoices and bank statements locally before import. Invoices keep their printed
+- `acebau-financial` reads invoices and bank statements locally before import. Invoices keep their printed
   amounts for review. Each bank statement must reconcile in full and preserve the source of every movement.
-- `acebau-pdf` reads positioned text within shared size and page limits. Each document format decides which
-  layout it accepts.
 - `acebau-storage`: the content of files, kept under opaque keys. It is independent of PostgreSQL, so it can move to
   another storage system, such as an object store, if needs evolve. The database holds only the files' metadata, and
   the API coordinates both: it keeps the content before the metadata referring to it commits.

@@ -1,10 +1,12 @@
 use std::ops::RangeInclusive;
 
-use acebau_pdf::{Cell, Layout, Pdf};
 use acebau_unit::Decimal;
 use time::{Date, macros::format_description};
 
-use crate::invoice::{Invoice, InvoiceFormat, Line, Source};
+use crate::{
+    invoice::{Invoice, InvoiceFormat, Line, Source},
+    pdf::{Cell, Layout, Pdf},
+};
 
 type Row<'a> = &'a [Cell];
 
@@ -274,12 +276,14 @@ impl StrExt for str {
 mod tests {
     use std::fmt::Write;
 
-    use acebau_pdf::Pdf;
     use acebau_unit::Decimal;
     use lopdf::{Document, Object, Stream, dictionary, text_string};
     use time::macros::date;
 
-    use crate::invoice::{IndyFormat, Invoice, InvoiceFormat, Line, Source};
+    use crate::{
+        invoice::{IndyFormat, Invoice, InvoiceFormat, Line, Source},
+        pdf::Pdf,
+    };
 
     const ITEMS: &str = "0 Coordonnées|240 Conditions
 140 Atelier Mauve|505 Boutique Étoile

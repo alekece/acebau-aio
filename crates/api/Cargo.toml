@@ -11,8 +11,7 @@ workspace = true
 
 [dependencies]
 acebau-database = { workspace = true, features = ["serde", "utoipa"] }
-acebau-financials.workspace = true
-acebau-pdf.workspace = true
+acebau-financial.workspace = true
 acebau-storage.workspace = true
 acebau-unit = { workspace = true, features = ["serde", "utoipa"] }
 axum = { workspace = true, features = ["macros", "multipart"] }

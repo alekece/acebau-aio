@@ -1,11 +1,13 @@
-use acebau_pdf::{Cell, Layout, Page, Pdf};
 use acebau_unit::Decimal;
 use time::{Date, Month};
 
-use crate::statement::{
-    Error,
-    Error::{Balance, Rejected, Totals, Unsupported},
-    Movement, Source, Statement, StatementFormat,
+use crate::{
+    pdf::{Cell, Layout, Page, Pdf},
+    statement::{
+        Error,
+        Error::{Balance, Rejected, Totals, Unsupported},
+        Movement, Source, Statement, StatementFormat,
+    },
 };
 
 /// French Revolut Pro PDF statements in euros, with a French IBAN.
@@ -462,15 +464,17 @@ impl RunningTotals {
 mod tests {
     use std::fmt::Write;
 
-    use acebau_pdf::Pdf;
     use acebau_unit::Decimal;
     use lopdf::{Document, Object, Stream, dictionary};
     use time::{Date, Month};
 
-    use crate::statement::{
-        Error,
-        Error::{Balance, Rejected, Totals, Unsupported},
-        RevolutFormat, Source, Statement, StatementFormat,
+    use crate::{
+        pdf::Pdf,
+        statement::{
+            Error,
+            Error::{Balance, Rejected, Totals, Unsupported},
+            RevolutFormat, Source, Statement, StatementFormat,
+        },
     };
 
     const SUMMARY: &str = "665 353 IBAN

@@ -262,7 +262,7 @@ mod tests {
     use acebau_unit::{DataSize, Decimal};
     use lopdf::{Document, Object::Null, Stream, dictionary};
 
-    use crate::{Layout, Pdf, PdfError, PdfOptions};
+    use super::{Layout, Pdf, PdfError, PdfOptions};
 
     const CONTENT: &[u8] = b"BT /F1 9 Tf 1 0 0 1 43 400 Tm ( A ) Tj ET";
 
