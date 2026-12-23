@@ -8419,6 +8419,174 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Downloads current proofs for the requested purchases that match the filters and a manifest\nlisting and counting missing files. A storage failure after a binary download begins interrupts the stream.",
+        "operationId": "export_selected_evidence",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Latest payment date, inclusive.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "payment_method",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "shared",
+            "in": "query",
+            "description": "True for shared costs only, false for activity-specific costs only.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "deduction_month",
+            "in": "query",
+            "description": "First day of the deduction month, independent of payment dates.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "category",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Literal text in the supplier or reference, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "missing_evidence",
+            "in": "query",
+            "description": "True for purchases without attached proof, false for those with proof.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "vat_status",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/VatStatus"
+            }
+          },
+          {
+            "name": "language",
+            "in": "query",
+            "description": "Overrides the preferred language for labels and file names. Defaults to English when no supported\nlanguage is requested. Recorded values keep their original wording.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "en",
+                "fr"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseSelection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "ZIP of current proofs and manifest.json",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JsonFile"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The export exceeds the maximum file size for a JSON response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter, language or purchase selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Too many exports are in progress or supporting documents cannot be retrieved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/purchases/export": {
@@ -15719,6 +15887,22 @@
             "type": "integer",
             "description": "How many values the whole list holds.",
             "minimum": 0
+          }
+        }
+      },
+      "PurchaseSelection": {
+        "type": "object",
+        "description": "Identifiers of purchases selected for an evidence download.",
+        "required": [
+          "purchase_ids"
+        ],
+        "properties": {
+          "purchase_ids": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseId"
+            },
+            "minItems": 1
           }
         }
       },

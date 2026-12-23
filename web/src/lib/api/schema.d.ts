@@ -1533,7 +1533,11 @@ export interface paths {
 		 */
 		get: operations['export_evidence'];
 		put?: never;
-		post?: never;
+		/**
+		 * Downloads current proofs for the requested purchases that match the filters and a manifest
+		 *     listing and counting missing files. A storage failure after a binary download begins interrupts the stream.
+		 */
+		post: operations['export_selected_evidence'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -3533,6 +3537,10 @@ export interface components {
 			records: components['schemas']['PurchaseRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;
+		};
+		/** @description Identifiers of purchases selected for an evidence download. */
+		PurchaseSelection: {
+			purchase_ids: components['schemas']['PurchaseId'][];
 		};
 		/** @description Exact decimal amounts in euros across the whole selection, zero when empty. */
 		PurchaseTotals: {
@@ -10217,6 +10225,80 @@ export interface operations {
 				};
 			};
 			/** @description Invalid filter or language */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Too many exports are in progress or supporting documents cannot be retrieved */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	export_selected_evidence: {
+		parameters: {
+			query?: {
+				/** @description Earliest payment date, inclusive. */
+				from?: string;
+				/** @description Latest payment date, inclusive. */
+				to?: string;
+				activity?: components['schemas']['NonBlank'];
+				payment_method?: components['schemas']['NonBlank'];
+				/** @description True for shared costs only, false for activity-specific costs only. */
+				shared?: boolean;
+				/** @description First day of the deduction month, independent of payment dates. */
+				deduction_month?: string;
+				category?: components['schemas']['NonBlank'];
+				/** @description Literal text in the supplier or reference, ignoring case. */
+				search?: components['schemas']['NonBlank'];
+				/** @description True for purchases without attached proof, false for those with proof. */
+				missing_evidence?: boolean;
+				vat_status?: components['schemas']['VatStatus'];
+				/**
+				 * @description Overrides the preferred language for labels and file names. Defaults to English when no supported
+				 *     language is requested. Recorded values keep their original wording.
+				 */
+				language?: 'en' | 'fr';
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PurchaseSelection'];
+			};
+		};
+		responses: {
+			/** @description ZIP of current proofs and manifest.json */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/zip': string;
+					'application/json': components['schemas']['JsonFile'];
+				};
+			};
+			/** @description The export exceeds the maximum file size for a JSON response */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid filter, language or purchase selection */
 			422: {
 				headers: {
 					[name: string]: unknown;

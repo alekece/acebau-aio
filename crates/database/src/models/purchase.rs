@@ -174,6 +174,10 @@ pub struct PurchaseEntry {
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct PurchaseFilter {
+    /// Only these purchases when present. An empty list selects none.
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "utoipa", param(ignore))]
+    pub ids: Option<Vec<PurchaseId>>,
     /// Earliest payment date, inclusive.
     pub from: Option<Date>,
     /// Latest payment date, inclusive.
@@ -204,7 +208,8 @@ impl PurchaseFilter {
           AND ($8::text IS NULL OR strpos(lower(supplier), lower($8)) > 0
               OR strpos(lower(reference), lower($8)) > 0)
           AND ($9::boolean IS NULL OR (cardinality(evidence_ids) = 0) = $9)
-          AND ($10::vat_status IS NULL OR vat_status = $10)";
+          AND ($10::vat_status IS NULL OR vat_status = $10)
+          AND ($11::bigint[] IS NULL OR id = ANY($11))";
 
     pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Purchase>, PgArguments> {
         self.records("*, reference AS invoice_reference", None, 0)
@@ -240,7 +245,7 @@ impl PurchaseFilter {
     ) -> QueryAs<'_, Postgres, T, PgArguments> {
         self.query(
             columns,
-            &format!("ORDER BY {} LIMIT $11 OFFSET $12", Purchase::ORDER_BY),
+            &format!("ORDER BY {} LIMIT $12 OFFSET $13", Purchase::ORDER_BY),
         )
         .bind(limit)
         .bind(offset.to_sql())
@@ -261,6 +266,7 @@ impl PurchaseFilter {
             .bind(&self.search)
             .bind(self.missing_evidence)
             .bind(self.vat_status)
+            .bind(self.ids.as_deref())
     }
 }
 

@@ -155,7 +155,7 @@ mod tests {
 
     use axum::{
         body::Body,
-        http::{Request, StatusCode},
+        http::{Request, StatusCode, header},
     };
     use serde_json::{Value, from_reader, json};
     use sqlx::PgPool;
@@ -171,6 +171,115 @@ mod tests {
             "vat_status":"retained", "retained_vat":"5", "vat_box":"20", "original_month":"2025-12-01",
             "deduction_month":"2026-04-01","catch_up_reason":"Late evidence"
         })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn selected_evidence_includes_only_requested_purchases_matching_the_filters(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let december_payment = app.create("/api/purchases", &purchase()).await;
+        let proof_path = format!("/api/purchases/{}/evidence", december_payment["id"]);
+
+        assert_eq!(
+            app.upload("POST", &proof_path, "old.pdf", b"%PDF-1.7 old").await.0,
+            StatusCode::CREATED
+        );
+
+        let (status, current) = app.upload("POST", &proof_path, "current.pdf", b"%PDF-1.7 new").await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        let mut purchase = purchase();
+        purchase["payment_date"] = json!("2026-04-04");
+        purchase["reference"] = json!("April missing");
+        let missing = app.create("/api/purchases", &purchase).await;
+
+        purchase["reference"] = json!("April unchecked");
+        let unchecked = app.create("/api/purchases", &purchase).await;
+
+        let unchecked_path = format!("/api/purchases/{}/evidence", unchecked["id"]);
+        let (status, unchecked_file) = app
+            .upload("POST", &unchecked_path, "unchecked.pdf", b"%PDF-1.7 unchecked")
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED);
+
+        purchase["reference"] = json!("May");
+        purchase["deduction_month"] = json!("2026-05-01");
+        let may = app.create("/api/purchases", &purchase).await;
+
+        let may_path = format!("/api/purchases/{}/evidence", may["id"]);
+
+        assert_eq!(
+            app.upload("POST", &may_path, "may.pdf", b"%PDF-1.7 May").await.0,
+            StatusCode::CREATED
+        );
+
+        let path = "/api/purchases/evidence?deduction_month=2026-04-01&search=lodge&limit=1";
+        let selection =
+            json!({"purchase_ids":[december_payment["id"], missing["id"], may["id"], i64::MAX, missing["id"]]});
+        let subset = || {
+            Request::post(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(selection.to_string()))
+                .unwrap()
+        };
+        let filename = format!("{}-{}.pdf", december_payment["id"], current["id"]);
+        let mut purchases = vec![
+            json!({"purchase_id":missing["id"], "reference":"April missing", "file":null}),
+            json!({"purchase_id":december_payment["id"], "reference":"F-7", "file":filename}),
+        ];
+
+        let mut archive = app.download_archive(subset(), "application/zip").await;
+        let manifest: Value = from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+        let mut content = Vec::new();
+
+        archive.by_name(&filename).unwrap().read_to_end(&mut content).unwrap();
+        assert_eq!(content, b"%PDF-1.7 new");
+        assert_eq!(archive.len(), 2);
+        assert_eq!(manifest, json!({"missing":1, "purchases":purchases}));
+
+        let unchecked_filename = format!("{}-{}.pdf", unchecked["id"], unchecked_file["id"]);
+
+        purchases.insert(
+            0,
+            json!({"purchase_id":unchecked["id"], "reference":"April unchecked", "file":unchecked_filename}),
+        );
+
+        let mut archive = app.archive(path, "application/zip").await;
+        let manifest: Value = from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+
+        assert_eq!(archive.len(), 3);
+        assert!(archive.by_name(&filename).is_ok());
+        assert!(archive.by_name(&unchecked_filename).is_ok());
+        assert_eq!(manifest, json!({"missing":1, "purchases":purchases}));
+
+        let request = Request::post("/api/purchases/evidence?deduction_month=2026-04-01&search=wrong")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(selection.to_string()))
+            .unwrap();
+
+        let mut archive = app.download_archive(request, "application/zip").await;
+        let manifest: Value = from_reader(archive.by_name("manifest.json").unwrap()).unwrap();
+
+        assert_eq!(manifest, json!({"missing":0, "purchases":[]}));
+
+        remove_dir_all(app.storage_dir()).unwrap();
+        let (status, _, error) = app.send_json(subset()).await;
+
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(error["code"], "unavailable");
+    }
+
+    #[tokio::test]
+    async fn selected_evidence_requires_a_nonempty_list_of_purchase_ids() {
+        let app = TestApp::without_database();
+
+        for selection in [json!({"purchase_ids":[]}), json!({}), json!({"purchase_ids":["1"]})] {
+            let (status, error) = app.json("POST", "/api/purchases/evidence", &selection).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+            assert_eq!(error["code"], "invalid_input");
+        }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

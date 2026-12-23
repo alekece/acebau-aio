@@ -63,7 +63,7 @@ impl Default for Routes {
                 .routes(routes!(purchases::list_purchases, purchases::create_purchase))
                 .routes(routes!(books::export_receipts))
                 .routes(routes!(books::export_purchases))
-                .routes(routes!(books::export_evidence))
+                .routes(routes!(books::export_evidence, books::export_selected_evidence))
                 .routes(routes!(purchases::get_purchase))
                 .routes(routes!(purchases::purchase_history))
                 .routes(routes!(purchases::correct_purchase))
