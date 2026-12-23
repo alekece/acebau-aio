@@ -579,12 +579,16 @@ mod tests {
         assert_eq!(created["overdue"], true);
         assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 0);
 
-        let first = json!({"new":{"key":"P1","receipt":receipt("2020-04-04","33","7","40")}});
+        let first = json!({"new":{"key":"P1","receipt":receipt("2020-04-04","16","4","20")}});
         let (status, partial) = app.json("POST", &payments, &first).await;
 
         assert_eq!(status, StatusCode::OK, "{partial}");
-        assert_eq!(partial["outstanding"], "80");
+        assert_eq!(partial["outstanding"], "100");
         assert_eq!(app.json("POST", &payments, &first).await.1, partial);
+
+        let same_day = json!({"new":{"key":"P2","receipt":receipt("2020-04-04","17","3","20")}});
+
+        assert_eq!(app.json("POST", &payments, &same_day).await.1["outstanding"], "80");
 
         let note = json!({"reference":"C1","issue_date":"2020-04-06","net":"17","vat":"3","gross":"20"});
         let credits = format!("{uri}/credits");
@@ -605,7 +609,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY
         );
 
-        let last = json!({"new":{"key":"P2","receipt":receipt("2020-05-01","50","10","60")}});
+        let last = json!({"new":{"key":"P3","receipt":receipt("2020-05-01","50","10","60")}});
         let (_, paid) = app.json("POST", &payments, &last).await;
 
         assert_eq!(paid["outstanding"], "0");
@@ -617,36 +621,62 @@ mod tests {
         let (_, book) = app.get("/api/receipts").await;
         let receipts = &book["page"]["records"];
 
-        assert_eq!(book["page"]["total"], 2);
+        assert_eq!(book["page"]["total"], 3);
         assert_eq!(book["totals"]["gross"], "100");
         assert_eq!(receipts[0]["reference"], "F1");
         assert_eq!(receipts[0]["issue_date"], "2020-03-03");
         assert_eq!(receipts[0]["collection_date"], "2020-05-01");
         assert_eq!(receipts[1]["collection_date"], "2020-04-04");
-        assert_eq!(paid["receipt_ids"], json!([receipts[1]["id"], receipts[0]["id"]]));
+        assert_eq!(
+            paid["receipt_ids"],
+            json!([receipts[2]["id"], receipts[1]["id"], receipts[0]["id"]])
+        );
+        assert_eq!(
+            paid["receipts"],
+            json!([
+                {"receipt_id": receipts[2]["id"], "collection_date": receipts[2]["collection_date"]},
+                {"receipt_id": receipts[1]["id"], "collection_date": receipts[1]["collection_date"]},
+                {"receipt_id": receipts[0]["id"], "collection_date": receipts[0]["collection_date"]},
+            ])
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn linking_a_historical_invoice_preserves_the_receipt_and_checks_later_corrections(pool: PgPool) {
         let app = TestApp::new(pool);
-        let original = receipt("2020-04-04", "100", "20", "120");
+        let original = receipt("2020-03-27", "100", "20", "120");
+        let mut issued = invoice();
+
+        issued["issue_date"] = json!("2020-03-05");
+        issued["due_date"] = json!("2020-04-04");
+
         let entry = app.create("/api/receipts", &original).await;
         let book = app.get("/api/receipts").await;
-        let created = app.create("/api/invoices", &invoice()).await;
+        let created = app.create("/api/invoices", &issued).await;
         let uri = format!("/api/invoices/{}", created["id"]);
         let link = json!({"existing":{"receipt_id":entry["id"]}});
         let payments = format!("{uri}/payments");
+
+        assert_eq!(created["receipts"], json!([]));
+        assert_eq!(app.get("/api/invoices").await, (StatusCode::OK, json!([created])));
+
         let (status, paid) = app.json("POST", &payments, &link).await;
 
         assert_eq!(status, StatusCode::OK);
         assert_eq!(paid["outstanding"], "0");
+        assert_eq!(
+            paid["receipts"],
+            json!([{"receipt_id": entry["id"], "collection_date": "2020-03-27"}])
+        );
+        assert_eq!(app.get("/api/invoices").await, (StatusCode::OK, json!([paid])));
+        assert_eq!(app.get(&uri).await, (StatusCode::OK, paid.clone()));
         assert_eq!(app.json("POST", &payments, &link).await.1, paid);
         assert_eq!(app.get("/api/receipts").await, book);
         assert_eq!(app.get("/api/receipts?search=f1").await, book);
-        app.assert_workbook("/api/receipts/export?search=f1", &[("E2", "F1"), ("G2", "2020-03-03")])
+        app.assert_workbook("/api/receipts/export?search=f1", &[("E2", "F1"), ("G2", "2020-03-05")])
             .await;
 
-        let mut other = invoice();
+        let mut other = issued;
 
         other["reference"] = json!("F2");
 
@@ -671,11 +701,44 @@ mod tests {
         );
         assert_eq!(app.get("/api/receipts").await, book);
 
-        let correction = json!({"reason":"Deposit","receipt":receipt("2020-04-04","50","10","60")});
+        let correction = json!({"reason":"Deposit","receipt":receipt("2020-03-28","50","10","60")});
 
-        app.create(&corrections, &correction).await;
+        let corrected = app.create(&corrections, &correction).await;
+        let (status, updated) = app.get(&uri).await;
+        let history_uri = format!("/api/receipts/{}/history", entry["id"]);
+        let (history_status, history) = app.get(&history_uri).await;
 
-        assert_eq!(app.get(&uri).await.1["outstanding"], "60");
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(updated["outstanding"], "60");
+        assert_eq!(updated["receipt_ids"], paid["receipt_ids"]);
+        assert_eq!(
+            updated["receipts"],
+            json!([{"receipt_id": entry["id"], "collection_date": corrected["collection_date"]}])
+        );
+        assert_eq!(corrected["collection_date"], "2020-03-28");
+        assert_eq!(
+            app.get("/api/invoices").await,
+            (StatusCode::OK, json!([updated, second]))
+        );
+        assert_eq!(history_status, StatusCode::OK);
+        assert_eq!(history[0]["receipt"]["collection_date"], "2020-03-27");
+        assert_eq!(history[1]["receipt"]["collection_date"], "2020-03-28");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn invoices_settled_by_credit_have_no_collections(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let created = app.create("/api/invoices", &invoice()).await;
+        let uri = format!("/api/invoices/{}", created["id"]);
+        let note = json!({"reference":"C1","issue_date":"2020-04-06","net":"100","vat":"20","gross":"120"});
+        let (status, credited) = app.json("POST", &format!("{uri}/credits"), &note).await;
+
+        assert_eq!(status, StatusCode::OK, "{credited}");
+        assert_eq!(credited["outstanding"], "0");
+        assert_eq!(credited["receipt_ids"], json!([]));
+        assert_eq!(credited["receipts"], json!([]));
+        assert_eq!(app.get("/api/invoices").await, (StatusCode::OK, json!([credited])));
+        assert_eq!(app.get(&uri).await, (StatusCode::OK, credited));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
