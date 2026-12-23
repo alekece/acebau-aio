@@ -24,6 +24,7 @@
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import BookEntry from '../accounting/BookEntry.svelte';
+	import type { PurchaseRow } from '../accounting/purchases.js';
 	import PurchaseForm from '../accounting/PurchaseForm.svelte';
 	import BookFilter from '../accounting/BookFilter.svelte';
 	import { bookDate } from '../accounting/book.js';
@@ -32,6 +33,7 @@
 		classify,
 		canPurchase,
 		type Classification,
+		type Movement,
 		loadBank,
 		amount,
 		account,
@@ -139,7 +141,10 @@
 	const debit = $derived(rows.find((row) => row.id === page.state.bankDebit && canPurchase(row)));
 	async function create(row: Transaction) {
 		selected = undefined;
-		await goto(resolve('/bank'), { shallow: true, state: { bankDebit: row.id } });
+		await goto(resolve('/accounting?tab=purchases'), {
+			shallow: true,
+			state: { bankDebit: row.id }
+		});
 		document.getElementById('purchase-supplier')?.focus();
 	}
 	async function refresh() {
@@ -149,8 +154,8 @@
 			error = ApiError.message(reason);
 		}
 	}
-	function purchased() {
-		if (debit) history.back();
+	function purchased(_: PurchaseRow, source?: Movement) {
+		if (debit && debit.id === source?.id) history.back();
 		void autosave.save(refresh);
 	}
 	function save(row: Transaction, link: Classification) {

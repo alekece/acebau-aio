@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { created } from './seed.js';
+import type { Page, Route } from '@playwright/test';
+import { type Client, created } from './seed.js';
 import { expect, test } from './services.js';
 
 // Keep the statement's PDF offsets intact while changing the first debit and running balances.
@@ -13,6 +14,23 @@ const statement = readFileSync(
 	.replaceAll('345,00', '277,10');
 const file = { name: 'releve.pdf', content: Buffer.from(statement, 'latin1').toString('base64') };
 
+async function importStatement(api: Client) {
+	const preview = created(await api.POST('/api/bank-statements/preview', { body: file }));
+	if (preview.status !== 'parsed' || !preview.confirmation)
+		throw new Error('Expected a new statement');
+	created(
+		await api.POST('/api/bank-statements', { body: { file, confirmation: preview.confirmation } })
+	);
+}
+
+async function fillPurchase(page: Page, date: string) {
+	await page.locator('#purchase-reference').fill('AZ-2030');
+	await page.locator('#purchase-issue_date').fill(date);
+	await page.locator('#purchase-payment_method').fill('Carte');
+	await page.locator('#purchase-category').fill('Papier');
+	await page.locator('#activity').fill('Design');
+}
+
 for (const viewport of [
 	{ width: 1440, height: 900 },
 	{ width: 390, height: 844 }
@@ -22,12 +40,7 @@ for (const viewport of [
 		api
 	}, testInfo) => {
 		await page.setViewportSize(viewport);
-		const preview = created(await api.POST('/api/bank-statements/preview', { body: file }));
-		if (preview.status !== 'parsed' || !preview.confirmation)
-			throw new Error('Expected a new statement');
-		created(
-			await api.POST('/api/bank-statements', { body: { file, confirmation: preview.confirmation } })
-		);
+		await importStatement(api);
 		const movements = async () => created(await api.GET('/api/bank-movements'));
 		const purchases = async () => created(await api.GET('/api/purchases')).page.records;
 		const before = await movements();
@@ -38,6 +51,18 @@ for (const viewport of [
 			);
 			if (process.env.PLAYWRIGHT_EVIDENCE)
 				await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
+		}
+		async function activeSection(href: string, state: string) {
+			const narrow = viewport.width === 390;
+			if (narrow) await page.locator('[data-sidebar="trigger"]').click();
+			await expect(
+				page.locator('a[data-sidebar="menu-button"][data-active="true"]')
+			).toHaveAttribute('href', href);
+			if (narrow) {
+				await capture('sidebar-' + state);
+				await page.keyboard.press('Control+b');
+				await expect(page.getByRole('dialog')).toHaveCount(0);
+			}
 		}
 		await page.goto('/bank');
 		const search = page.getByRole('searchbox');
@@ -55,7 +80,9 @@ for (const viewport of [
 		await expect(supplier).toHaveValue('Papeterie Azur Carte : *0001');
 		await expect(supplier).toBeFocused();
 		await expect(page.getByRole('dialog')).toHaveCount(0);
+		await activeSection('/accounting', 'purchase');
 		await page.goBack();
+		await activeSection('/bank', 'back');
 		await expect(search).toHaveValue('Azur');
 		await label.press('Enter');
 		const create = page.getByRole('button', { name });
@@ -80,11 +107,7 @@ for (const viewport of [
 		await capture('purchase');
 		await page.locator('#purchase-gross').scrollIntoViewIfNeeded();
 		await capture('amounts');
-		await page.locator('#purchase-reference').fill('AZ-2030');
-		await page.locator('#purchase-issue_date').fill(debit.booked_on);
-		await page.locator('#purchase-payment_method').fill('Carte');
-		await page.locator('#purchase-category').fill('Papier');
-		await page.locator('#activity').fill('Design');
+		await fillPurchase(page, debit.booked_on);
 		const submit = page.getByRole('button', { name: 'Enregistrer', exact: true });
 		await page.locator('#purchase-net').fill('67');
 		await page.locator('#purchase-vat').fill('13');
@@ -102,6 +125,7 @@ for (const viewport of [
 		await expect(selector).toContainText('AZ-2030');
 		await expect(search).toHaveValue('Azur');
 		await capture('saved');
+		await activeSection('/bank', 'saved');
 		const book = await purchases();
 		expect(book).toHaveLength(1);
 		expect((await movements()).find((row) => row.id === debit.id)?.classification).toEqual({
@@ -120,3 +144,31 @@ for (const viewport of [
 		await expect(page.getByRole('dialog')).toContainText('AZ-2030');
 	});
 }
+
+test('a late purchase response keeps the next debit draft open', async ({ page, api }) => {
+	await importStatement(api);
+	await page.goto('/bank');
+	async function start(amount: RegExp) {
+		await page.getByRole('row').filter({ hasText: amount }).getByRole('combobox').click();
+		await page.getByRole('option', { name: 'Créer une dépense' }).click();
+	}
+	await start(/-80,40/);
+	await fillPurchase(page, await page.locator('#purchase-payment_date').inputValue());
+	await page.locator('#purchase-net').fill('67');
+	await page.locator('#purchase-vat').fill('13,40');
+	await page.locator('#purchase-gross').fill('80,40');
+	const submitted = Promise.withResolvers<Route>();
+	await page.route('**/api/bank-movements/*/purchase', submitted.resolve, { times: 1 });
+	await page.getByRole('button', { name: 'Enregistrer', exact: true }).click();
+	const route = await submitted.promise;
+	const response = await route.fetch();
+	expect(response.ok()).toBe(true);
+	await page.goBack();
+	await start(/-12,50/);
+	const supplier = page.locator('#purchase-supplier');
+	await supplier.fill('Atelier Bleu');
+	await route.fulfill({ response });
+	await expect(page.locator('tr').filter({ hasText: /-80,40/ })).toContainText('AZ-2030');
+	await expect(supplier).toHaveValue('Atelier Bleu');
+	await expect(page.getByText('Débit à retrouver')).toContainText('12,50');
+});

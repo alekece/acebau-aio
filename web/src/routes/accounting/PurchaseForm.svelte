@@ -33,7 +33,7 @@
 	}: {
 		row?: PurchaseRow;
 		debit?: Movement;
-		onsaved: (row: PurchaseRow) => void;
+		onsaved: (row: PurchaseRow, source?: Movement) => void;
 		onclose: () => void;
 	} = $props();
 
@@ -105,7 +105,7 @@
 							})
 						)
 					: await ApiError.unwrap(api.POST('/api/purchases', { body: purchase }));
-			onsaved(result);
+			onsaved(result, source);
 		} catch (e) {
 			error =
 				target && e instanceof ApiError && e.code === 'invalid_input'
