@@ -2012,6 +2012,12 @@ export interface components {
 			activity: components['schemas']['NonBlank'];
 			category: components['schemas']['FiscalCategory'] | null;
 		};
+		/** @description Exact turnover in euros excluding VAT collected for one activity, with its supporting receipts. */
+		ActivityTurnover: {
+			activity: components['schemas']['NonBlank'];
+			net: string;
+			receipt_ids: components['schemas']['ReceiptId'][];
+		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
 		/** @description One confirmed statement account and currency, including accounts with no movements. */
@@ -2128,6 +2134,12 @@ export interface components {
 			/** Format: date */
 			business_start?: string | null;
 			vat_liability?: components['schemas']['VatLiability'] | null;
+		};
+		/** @description Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review. */
+		CategoryTurnover: {
+			activities: components['schemas']['ActivityTurnover'][];
+			category: components['schemas']['FiscalCategory'] | null;
+			net: string;
 		};
 		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
@@ -4175,6 +4187,8 @@ export interface components {
 		SupportingLines: {
 			purchases: components['schemas']['Deduction'][];
 			receipts: components['schemas']['ReceiptRecord'][];
+			/** @description Empty without collections. Absent for TVA and filings made before categories were recorded. */
+			urssaf?: components['schemas']['CategoryTurnover'][] | null;
 		};
 		/**
 		 * @description The CA3 deduction box for equipment (19) or other purchases (20).
