@@ -16,14 +16,16 @@
 	let {
 		source,
 		calculation,
-		saved,
+		lines,
+		receiptId,
 		label,
 		review,
 		amount
 	}: {
 		source: Source;
 		calculation: Calculation;
-		saved?: Lines | null;
+		lines?: Lines | null;
+		receiptId?: receipts.RecordRow['id'] | null;
 		label?: string;
 		review?: Awaited<ReturnType<typeof readSource>>;
 		amount?: string;
@@ -63,10 +65,10 @@
 			{:then record}
 				{@const invoice = record.invoice}
 				{@const purchase =
-					saved?.purchases.find((r) => r.id === record.purchase?.id)?.payment ??
+					lines?.purchases.find((r) => r.id === record.purchase?.id)?.payment ??
 					record.purchase?.payment}
 				{@const receipt =
-					saved?.receipts.find((r) => r.id === record.receipt?.id) ?? record.receipt}
+					lines?.receipts.find((r) => r.id === (receiptId ?? record.receipt?.id)) ?? record.receipt}
 				<dl
 					class="grid gap-3 tabular-nums sm:grid-cols-2 [&_dd]:font-medium [&_dt]:text-muted-foreground"
 				>
@@ -84,7 +86,14 @@
 									<dd>{purchases.valueOfPurchase(purchase, key)}</dd>
 								</div>{/if}
 						{/each}
-					{:else if receipt}
+					{/if}
+					{#if receipt}
+						{#if invoice}
+							<div class="col-span-full border-t pt-3 font-semibold">
+								<dt class="inline">{m.bank_receipt()}</dt>
+								<dd class="inline">{receipt.id}</dd>
+							</div>
+						{/if}
 						{#each receipts.keys as key (key)}
 							{#if receipt[key]}<div>
 									<dt>{receipts.fields[key]()}</dt>

@@ -799,3 +799,110 @@ test('records a CA3 refund separately and carries only box 27 to the next month'
 	await expect(page.getByText('Crédit reporté', { exact: true })).toBeVisible();
 	await expect(receive).toHaveCount(0);
 });
+
+test('shows the invoice instalment behind current and filed CA3 amounts', async ({
+	api,
+	page
+}, testInfo) => {
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-04-01' } }
+		})
+	);
+	created(await api.POST('/api/declarations', { body: { period: '2025-04-01' } }));
+	const sale = { customer: 'Lodge', activity: 'Design' };
+	const invoice = created(
+		await api.POST('/api/invoices', {
+			body: {
+				...sale,
+				source: 'Orbit',
+				reference: 'F-25',
+				issue_date: '2025-04-20',
+				due_date: '2025-06-02',
+				net: '100',
+				vat: '20',
+				gross: '120',
+				lines: [{ description: 'Conseil', net: '100', vat: '20' }]
+			}
+		})
+	);
+	const params = { path: { invoice_id: invoice.id } };
+	created(
+		await api.PATCH('/api/invoices/{invoice_id}/sale', {
+			params,
+			body: { supply: 'services', sale_date: '2025-04-25', service_timing: 'collection' }
+		})
+	);
+	const april = {
+		...sale,
+		origin: 'Orbit',
+		nature: 'Conseil',
+		collection_date: '2025-04-24',
+		payment_method: 'Carte',
+		net: '25',
+		vat: '5',
+		gross: '30'
+	};
+	const receipt = created(await api.POST('/api/receipts', { body: april }));
+	created(
+		await api.POST('/api/invoices/{invoice_id}/payments', {
+			params,
+			body: { existing: { receipt_id: receipt.id } }
+		})
+	);
+	created(
+		await api.POST('/api/invoices/{invoice_id}/payments', {
+			params,
+			body: {
+				new: {
+					key: 'june',
+					receipt: {
+						...april,
+						collection_date: '2025-06-02',
+						payment_method: 'Virement',
+						net: '75',
+						vat: '15',
+						gross: '90'
+					}
+				}
+			}
+		})
+	);
+
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
+	const dialog = page.getByRole('dialog');
+	const inspect = async () => {
+		await page.getByRole('button', { name: /Facture 1/ }).click();
+		await expect(dialog).toContainText('F-25');
+		await expect(dialog).toContainText('100,00');
+		await expect(dialog).toContainText('Carte');
+		await expect(dialog).toContainText('25,00');
+		await expect(dialog).not.toContainText('Virement');
+	};
+	await page.getByRole('button', { name: /A1.*Ventes/ }).click();
+	await inspect();
+	await capture(page, testInfo, 'ca3-instalment');
+	await page.goBack();
+	await page.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await expect(page.getByText('À payer', { exact: true })).toBeVisible();
+	created(
+		await api.POST('/api/receipts/{receipt_id}/corrections', {
+			params: { path: { receipt_id: receipt.id } },
+			body: {
+				reason: 'Encaissement en mai',
+				receipt: { ...april, collection_date: '2025-05-01', payment_method: 'Virement' }
+			}
+		})
+	);
+	await page.reload();
+	await expect(page.getByText(/données ont changé/)).toBeVisible();
+	await page.setViewportSize(narrow);
+	await page.getByRole('button', { name: /08.*Taux/ }).click();
+	await inspect();
+	await dialog.getByText('Carte').scrollIntoViewIfNeeded();
+	await expect(dialog.getByText('24/04/2025', { exact: true })).toBeInViewport();
+	await expect(dialog.getByText(/25,00/)).toBeInViewport();
+});

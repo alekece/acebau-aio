@@ -91,10 +91,10 @@
 	{/if}
 	{#if ca3.sources_changed}<p role="status">{m.declaration_changed()}</p>{/if}
 	{#if row.filing_date}<h2 class="font-semibold">{m.ca3_current()}</h2>{/if}
-	<Boxes calculation={ca3.current} />
+	<Boxes calculation={ca3.current} lines={detail.current} />
 	<Review {ca3} />
 	{#if ca3.sources_changed && ca3.filed}
 		<h2 class="font-semibold">{m.declaration_filed()}</h2>
-		<Boxes calculation={ca3.filed} saved={detail.filed} filed />
+		<Boxes calculation={ca3.filed} lines={detail.filed} filed />
 	{/if}
 </div>

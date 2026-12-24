@@ -16,9 +16,9 @@
 
 	let {
 		calculation,
-		saved,
+		lines,
 		filed = false
-	}: { calculation: Calculation; saved?: Lines | null; filed?: boolean } = $props();
+	}: { calculation: Calculation; lines?: Lines | null; filed?: boolean } = $props();
 	const euro = new Intl.NumberFormat(getLocale(), {
 		style: 'currency',
 		currency: 'EUR',
@@ -54,8 +54,9 @@
 				{#each group.lines as line, i (i)}
 					<Source
 						source={line.source}
+						receiptId={line.receipt_id}
 						{calculation}
-						{saved}
+						{lines}
 						label={sourceName(line.source) + ' · ' + bookDate(line.tax_date)}
 						amount={money(line.net) +
 							(box.vat ? ' · ' + money(line.vat) + ' ' + m.settings_vat() : '')}
@@ -76,7 +77,7 @@
 					<Source
 						source={line}
 						{calculation}
-						{saved}
+						{lines}
 						label={sourceName(line) +
 							' · ' +
 							bookDate(line.payment_date) +
