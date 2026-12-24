@@ -61,7 +61,7 @@ pub struct DeclarationMonth {
 }
 
 impl DeclarationMonth {
-    fn obligations(&self, current: Date, settings: &BusinessSettings) -> Result<MonthlyObligations, Error> {
+    pub(crate) fn obligations(&self, current: Date, settings: &BusinessSettings) -> Result<MonthlyObligations, Error> {
         let period = self.period.unwrap_or(current);
 
         if period.day() != 1 || period.year() < 1 || period > current {
@@ -95,10 +95,10 @@ impl DeclarationMonth {
     }
 }
 
-struct MonthlyObligations {
+pub(crate) struct MonthlyObligations {
     period: Date,
-    authorities: Vec<Authority>,
-    missing_settings: Vec<MissingSetting>,
+    pub(crate) authorities: Vec<Authority>,
+    pub(crate) missing_settings: Vec<MissingSetting>,
 }
 
 /// An unknown business setting that can affect which returns are due.

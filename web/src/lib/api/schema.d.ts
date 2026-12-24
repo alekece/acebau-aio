@@ -4,6 +4,23 @@
  */
 
 export interface paths {
+	'/api/accounting': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Shows income, outstanding invoices, payments and global pending actions. */
+		get: operations['get_accounting'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/bank-accounts': {
 		parameters: {
 			query?: never;
@@ -2094,10 +2111,27 @@ export interface components {
 			overlaps: components['schemas']['Overlap'][];
 			statement: components['schemas']['Statement'];
 		};
+		/** @description The selected figures and up to five latest collections, with global reminders. */
+		AccountingOverview: {
+			actions: components['schemas']['PendingActions'];
+			monthly: components['schemas']['MonthlyIndicators'][];
+			recent: components['schemas']['ReceiptRecord'][];
+			totals: components['schemas']['Indicators'];
+		};
 		/** @description A named activity and its category, null when unassigned. */
 		ActivityCategory: {
 			activity: components['schemas']['NonBlank'];
 			category: components['schemas']['FiscalCategory'] | null;
+		};
+		/** @description Current collections alongside amounts attributable to the activity at filing. */
+		ActivityFigures: {
+			activity: components['schemas']['NonBlank'];
+			/** @description Unknown unless the filed supporting lines reconcile to the submitted category total. */
+			declared?: string | null;
+			social_contributions?: string | null;
+			training?: string | null;
+			turnover: string;
+			versement_liberatoire?: string | null;
 		};
 		/** @description Exact turnover in euros excluding VAT collected for one activity, with its supporting receipts. */
 		ActivityTurnover: {
@@ -2825,6 +2859,47 @@ export interface components {
 		 * @enum {string}
 		 */
 		FiscalCategory: 'bic_goods' | 'bic_services' | 'bnc_services';
+		/** @description Amounts in euros. Missing charges and unfiled months leave net income and its average unknown. */
+		Indicators: {
+			/** @description Net income for those months alone. Absent when none are complete. */
+			complete_income?: string | null;
+			/**
+			 * Format: int64
+			 * @description Number of months with all three Urssaf amounts reported.
+			 */
+			complete_months: number;
+			/** @description Social contributions divided by declared HT across filed months only. */
+			contribution_ratio?: string | null;
+			/** @description Professional share less retained VAT, by purchase payment date. */
+			costs: string;
+			declared?: string | null;
+			/** Format: int64 */
+			invoices: number;
+			monthly_average?: string | null;
+			/** Format: int64 */
+			months: number;
+			net_income?: string | null;
+			/** @description Current TTC balance of invoices issued in the selection. */
+			outstanding: string;
+			/** Format: int64 */
+			receipts: number;
+			/** @description Shared costs excluded from an activity's income. */
+			shared: string;
+			social_contributions?: string | null;
+			training?: string | null;
+			turnover: string;
+			/** Format: int64 */
+			unfiled: number;
+			/** @description Debited Urssaf payments overall, reported charges for one activity. */
+			urssaf?: string | null;
+			/** Format: int64 */
+			urssaf_payments?: number | null;
+			/** @description Debited VAT overall, collected VAT before deductions for one activity. */
+			vat: string;
+			/** Format: int64 */
+			vat_payments?: number | null;
+			versement_liberatoire?: string | null;
+		};
 		/** @description How the invoice accounts for shipping and VAT. */
 		InvoiceBreakdown:
 			| {
@@ -3167,6 +3242,12 @@ export interface components {
 		 * @enum {string}
 		 */
 		MissingSetting: 'business_start' | 'vat_liability';
+		MonthlyIndicators: {
+			activities: components['schemas']['ActivityFigures'][];
+			indicators: components['schemas']['Indicators'];
+			/** Format: date */
+			period: string;
+		};
 		/** @description One change to the account balance, in the statement currency. */
 		Movement: {
 			/** @description Credits are positive and debits negative. */
@@ -3469,6 +3550,22 @@ export interface components {
 			 */
 			id: number;
 			kind: components['schemas']['ItemKind'];
+		};
+		/** @description Outstanding work across all periods and activities. */
+		PendingActions: {
+			declarations: components['schemas']['PendingReturn'][];
+			missing_evidence: components['schemas']['PurchaseId'][];
+			missing_settings: components['schemas']['MissingSetting'][];
+			overdue: components['schemas']['InvoiceId'][];
+			unclassified: number;
+		};
+		/** @description A return to prepare, pay or follow up. A new current-month obligation has no record yet. */
+		PendingReturn: {
+			authority: components['schemas']['Authority'];
+			id?: components['schemas']['DeclarationId'] | null;
+			/** Format: date */
+			period: string;
+			status: components['schemas']['DeclarationStatus'];
 		};
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Scalar'];
@@ -4625,6 +4722,49 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+	get_accounting: {
+		parameters: {
+			query?: {
+				year?: number;
+				/** @description Calendar month, from 1 to 12. Requires a year. */
+				month?: number;
+				activity?: components['schemas']['NonBlank'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Selected months and outstanding work */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['AccountingOverview'];
+				};
+			};
+			/** @description Invalid period or activity */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_bank_accounts: {
 		parameters: {
 			query?: never;

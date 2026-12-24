@@ -10,6 +10,77 @@
     "version": "0.1.0"
   },
   "paths": {
+    "/api/accounting": {
+      "get": {
+        "tags": [
+          "accounting"
+        ],
+        "summary": "Shows income, outstanding invoices, payments and global pending actions.",
+        "operationId": "get_accounting",
+        "parameters": [
+          {
+            "name": "year",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32"
+            }
+          },
+          {
+            "name": "month",
+            "in": "query",
+            "description": "Calendar month, from 1 to 12. Requires a year.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "activity",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Selected months and outstanding work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountingOverview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid period or activity",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bank-accounts": {
       "get": {
         "tags": [
@@ -11424,6 +11495,36 @@
           }
         }
       },
+      "AccountingOverview": {
+        "type": "object",
+        "description": "The selected figures and up to five latest collections, with global reminders.",
+        "required": [
+          "totals",
+          "monthly",
+          "recent",
+          "actions"
+        ],
+        "properties": {
+          "actions": {
+            "$ref": "#/components/schemas/PendingActions"
+          },
+          "monthly": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthlyIndicators"
+            }
+          },
+          "recent": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReceiptRecord"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Indicators"
+          }
+        }
+      },
       "ActivityCategory": {
         "type": "object",
         "description": "A named activity and its category, null when unassigned.",
@@ -11447,6 +11548,47 @@
           }
         },
         "additionalProperties": false
+      },
+      "ActivityFigures": {
+        "type": "object",
+        "description": "Current collections alongside amounts attributable to the activity at filing.",
+        "required": [
+          "activity",
+          "turnover"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "declared": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Unknown unless the filed supporting lines reconcile to the submitted category total."
+          },
+          "social_contributions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "training": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnover": {
+            "type": "string"
+          },
+          "versement_liberatoire": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
       },
       "ActivityTurnover": {
         "type": "object",
@@ -13952,6 +14094,135 @@
           "bnc_services"
         ]
       },
+      "Indicators": {
+        "type": "object",
+        "description": "Amounts in euros. Missing charges and unfiled months leave net income and its average unknown.",
+        "required": [
+          "months",
+          "unfiled",
+          "turnover",
+          "receipts",
+          "outstanding",
+          "invoices",
+          "costs",
+          "shared",
+          "complete_months",
+          "vat"
+        ],
+        "properties": {
+          "complete_income": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Net income for those months alone. Absent when none are complete."
+          },
+          "complete_months": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of months with all three Urssaf amounts reported."
+          },
+          "contribution_ratio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Social contributions divided by declared HT across filed months only."
+          },
+          "costs": {
+            "type": "string",
+            "description": "Professional share less retained VAT, by purchase payment date."
+          },
+          "declared": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "invoices": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "monthly_average": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "months": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "net_income": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outstanding": {
+            "type": "string",
+            "description": "Current TTC balance of invoices issued in the selection."
+          },
+          "receipts": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shared": {
+            "type": "string",
+            "description": "Shared costs excluded from an activity's income."
+          },
+          "social_contributions": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "training": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "turnover": {
+            "type": "string"
+          },
+          "unfiled": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "urssaf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Debited Urssaf payments overall, reported charges for one activity."
+          },
+          "urssaf_payments": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "vat": {
+            "type": "string",
+            "description": "Debited VAT overall, collected VAT before deductions for one activity."
+          },
+          "vat_payments": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "versement_liberatoire": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
       "InvoiceBreakdown": {
         "oneOf": [
           {
@@ -14996,6 +15267,29 @@
           "vat_liability"
         ]
       },
+      "MonthlyIndicators": {
+        "type": "object",
+        "required": [
+          "period",
+          "indicators",
+          "activities"
+        ],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityFigures"
+            }
+          },
+          "indicators": {
+            "$ref": "#/components/schemas/Indicators"
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
       "Movement": {
         "type": "object",
         "description": "One change to the account balance, in the statement currency.",
@@ -16003,6 +16297,78 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ItemKind"
+          }
+        }
+      },
+      "PendingActions": {
+        "type": "object",
+        "description": "Outstanding work across all periods and activities.",
+        "required": [
+          "overdue",
+          "missing_evidence",
+          "unclassified",
+          "declarations",
+          "missing_settings"
+        ],
+        "properties": {
+          "declarations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PendingReturn"
+            }
+          },
+          "missing_evidence": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PurchaseId"
+            }
+          },
+          "missing_settings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MissingSetting"
+            }
+          },
+          "overdue": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          },
+          "unclassified": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "PendingReturn": {
+        "type": "object",
+        "description": "A return to prepare, pay or follow up. A new current-month obligation has no record yet.",
+        "required": [
+          "period",
+          "authority",
+          "status"
+        ],
+        "properties": {
+          "authority": {
+            "$ref": "#/components/schemas/Authority"
+          },
+          "id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DeclarationId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DeclarationStatus"
           }
         }
       },

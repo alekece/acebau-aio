@@ -25,7 +25,7 @@ impl<C: Connection> View<BookEntry<Receipt>> for C {
     type Filter = ReceiptFilter;
 
     async fn find(&mut self, filter: Self::Filter) -> Result<Vec<BookEntry<Receipt>>, Error> {
-        Ok(filter.book_entries().fetch_all(self.executor()).await?)
+        Ok(filter.book_entries(None).fetch_all(self.executor()).await?)
     }
 }
 

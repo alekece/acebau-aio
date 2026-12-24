@@ -106,12 +106,12 @@ impl ReceiptFilter {
               OR strpos(lower(origin), lower($7)) > 0
               OR strpos(lower(nature), lower($7)) > 0)";
 
-    pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Receipt>, PgArguments> {
+    pub(crate) fn book_entries(&self, limit: Option<i64>) -> QueryAs<'_, Postgres, BookEntry<Receipt>, PgArguments> {
         self.records(
             "id, entry_id, recorded_on, reason, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
                  vat_date, customer, reference, origin, nature, activity, payment_method, net, vat, gross,
                  coalesce(reference, linked_reference) AS invoice_reference",
-            None,
+            limit,
             0,
         )
     }
