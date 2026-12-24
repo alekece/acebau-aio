@@ -633,6 +633,58 @@
         }
       }
     },
+    "/api/declarations/{id}/ca3": {
+      "get": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Prepares the monthly CA3 alongside any filed calculation.",
+        "operationId": "get_declaration_ca3",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly TVA return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Copyable fields, estimates, reviews and filing history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ca3"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return or another authority",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/declarations/{id}/filing": {
       "post": {
         "tags": [
@@ -11792,6 +11844,60 @@
         },
         "additionalProperties": false
       },
+      "Ca3": {
+        "type": "object",
+        "description": "A monthly return with current review items. A filed return without a saved\ncalculation has no comparison. Settlement follows the declaration alone.",
+        "required": [
+          "declaration",
+          "current",
+          "sales_review",
+          "purchases_review",
+          "filing_warnings"
+        ],
+        "properties": {
+          "current": {
+            "$ref": "#/components/schemas/Ca3Calculation"
+          },
+          "declaration": {
+            "$ref": "#/components/schemas/DeclarationRecord"
+          },
+          "filed": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ca3Calculation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filing_warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3FilingWarning"
+            },
+            "description": "Submitted credit figures that cannot be reconciled with the filing."
+          },
+          "purchases_review": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedPurchase"
+            }
+          },
+          "sales_review": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedSale"
+            }
+          },
+          "sources_changed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
       "Ca3Activity": {
         "type": "object",
         "description": "Exact amounts for one activity before fiscal rounding.",
@@ -11818,6 +11924,307 @@
             "type": "string"
           }
         }
+      },
+      "Ca3Calculation": {
+        "type": "object",
+        "description": "Proposed amounts and their supporting inputs. Submitted amounts belong to the declaration.",
+        "required": [
+          "fields",
+          "sale_inputs",
+          "unresolved_sales",
+          "unresolved_purchase_entries",
+          "estimate",
+          "warnings"
+        ],
+        "properties": {
+          "estimate": {
+            "$ref": "#/components/schemas/Ca3Estimate"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3Field"
+            }
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ca3Filing"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sale_inputs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3SaleInput"
+            }
+          },
+          "unresolved_purchase_entries": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          "unresolved_sales": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SaleSource"
+            }
+          },
+          "vat_liability": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VatLiability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3Warning"
+            }
+          }
+        }
+      },
+      "Ca3CreditBox": {
+        "type": "string",
+        "enum": [
+          "22"
+        ]
+      },
+      "Ca3Estimate": {
+        "type": "object",
+        "description": "Rounded whole euros. A negative balance is a credit. The balance is absent\nwhen any input needs review, even if some subtotals are known.",
+        "properties": {
+          "available_credit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "balance": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "deductible_vat": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "vat_due": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Ca3Field": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Ca3SalesField"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "label",
+                  "unit"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "unit": {
+                    "$ref": "#/components/schemas/Ca3Unit"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "source"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "sales"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Ca3PurchaseField"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "label",
+                  "unit"
+                ],
+                "properties": {
+                  "label": {
+                    "type": "string"
+                  },
+                  "unit": {
+                    "$ref": "#/components/schemas/Ca3Unit"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "required": [
+                  "source"
+                ],
+                "properties": {
+                  "source": {
+                    "type": "string",
+                    "enum": [
+                      "purchases"
+                    ]
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "field",
+              "label",
+              "unit",
+              "amount",
+              "declaration_id",
+              "source"
+            ],
+            "properties": {
+              "amount": {
+                "type": "string"
+              },
+              "declaration_id": {
+                "$ref": "#/components/schemas/DeclarationId"
+              },
+              "field": {
+                "$ref": "#/components/schemas/Ca3CreditBox"
+              },
+              "label": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "credit"
+                ]
+              },
+              "unit": {
+                "$ref": "#/components/schemas/Ca3Unit"
+              }
+            }
+          }
+        ],
+        "description": "One copyable company amount in whole euros. Sales show HT and deductions and credit show VAT."
+      },
+      "Ca3Filing": {
+        "type": "object",
+        "description": "Submitted balance and credit allocation on a monthly filing.\nLines 26 and 27 are independent of any later settlement.",
+        "required": [
+          "id",
+          "period",
+          "filing_date",
+          "amount"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Price"
+          },
+          "carried": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "credit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "filing_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "id": {
+            "$ref": "#/components/schemas/DeclarationId"
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "refund": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unallocated_refund_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Receipt of a credit without a corresponding request on line 26."
+          },
+          "used": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Ca3FilingWarning": {
+        "type": "string",
+        "enum": [
+          "missing_calculation",
+          "unconfirmed_credit_use",
+          "uncertain_allocation"
+        ]
       },
       "Ca3Line": {
         "type": "object",
@@ -12083,6 +12490,22 @@
           }
         }
       },
+      "Ca3SaleInput": {
+        "type": "object",
+        "description": "Treatment and evidence of a sale at the time of preparation.",
+        "required": [
+          "source",
+          "facts"
+        ],
+        "properties": {
+          "facts": {
+            "$ref": "#/components/schemas/SaleFacts"
+          },
+          "source": {
+            "$ref": "#/components/schemas/SaleSource"
+          }
+        }
+      },
       "Ca3Sales": {
         "type": "object",
         "description": "Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside\nthe verified form years. Resolve the review list before relying on the total.",
@@ -12204,6 +12627,24 @@
               "unsupported_period"
             ]
           }
+        ]
+      },
+      "Ca3Unit": {
+        "type": "string",
+        "enum": [
+          "HT",
+          "VAT"
+        ]
+      },
+      "Ca3Warning": {
+        "type": "string",
+        "enum": [
+          "unsupported_period",
+          "unconfirmed_liability",
+          "missing_previous_return",
+          "uncertain_allocation",
+          "unresolved_sales",
+          "unresolved_purchases"
         ]
       },
       "CategoryTurnover": {
@@ -13427,7 +13868,8 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DeclaredFigure"
-            }
+            },
+            "description": "On CA3, report credit used (22), refund requested (26) and carry-forward (27)\nin whole euros. A negative balance includes both the refund and the carry-forward."
           },
           "filing_date": {
             "type": "string",

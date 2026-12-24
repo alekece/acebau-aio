@@ -1,9 +1,15 @@
 //! Monthly sales and deductions on the French 3310-CA3-SD return.
 
+mod calculation;
 mod purchases;
 
 use std::ops::RangeInclusive;
 
+pub(super) use calculation::Preparation;
+pub use calculation::{
+    Ca3, Ca3Calculation, Ca3CreditBox, Ca3Estimate, Ca3Field, Ca3Filing, Ca3FilingWarning, Ca3SaleInput, Ca3Unit,
+    Ca3Warning,
+};
 pub use purchases::{
     Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine, Ca3Purchases,
     UnresolvedPurchase,
@@ -62,7 +68,8 @@ pub enum Ca3SalesBox {
 }
 
 /// The company's HT base in whole euros. Only 08 has a corresponding VAT charge.
-#[derive(Debug, FromRow)]
+#[derive(Debug, FromRow, sqlx::Type)]
+#[sqlx(type_name = "ca3_sales_field")]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Ca3SalesField {
@@ -131,6 +138,9 @@ pub struct Ca3Sales {
     #[cfg_attr(feature = "utoipa", schema(required))]
     pub vat_due: Option<String>,
     pub review: Vec<UnresolvedSale>,
+    #[cfg_attr(feature = "serde", serde(skip))]
+    #[cfg_attr(feature = "utoipa", schema(ignore))]
+    inputs: Vec<Ca3SaleInput>,
 }
 
 impl Ca3Sales {
@@ -157,6 +167,7 @@ impl Ca3Sales {
         .fetch_all(connection.executor())
         .await?;
 
+        let mut inputs = Vec::new();
         let mut accepted = Vec::new();
         let mut review = Vec::new();
 
@@ -174,6 +185,11 @@ impl Ca3Sales {
                 }),
                 None => accepted.push(source),
             }
+
+            inputs.push(Ca3SaleInput {
+                source,
+                facts: candidate.sale.data.facts,
+            });
         }
 
         let fields = sqlx::query_as::<_, Ca3SalesField>(
@@ -209,6 +225,7 @@ impl Ca3Sales {
         Ok(Self {
             period,
             fields,
+            inputs,
             vat_due,
             review,
         })

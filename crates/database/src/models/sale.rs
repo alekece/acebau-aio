@@ -79,7 +79,8 @@ enum SaleVat {
 }
 
 /// Confirmed facts only. Null leaves a fact unknown.
-#[derive(Debug, PartialEq, Eq, FromRow, Patch)]
+#[derive(Debug, PartialEq, Eq, FromRow, Patch, sqlx::Type)]
+#[sqlx(type_name = "ca3_sale_facts")]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 #[patch(attribute(cfg_attr(feature = "serde", serde_with::apply(

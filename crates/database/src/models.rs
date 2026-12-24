@@ -46,8 +46,10 @@ pub use crate::models::{
     },
     business_settings::{ActivityCategory, BusinessSettings, BusinessSettingsPatch, FiscalCategory, VatLiability},
     ca3::{
-        Ca3Activity, Ca3Line, Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine,
-        Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, UnresolvedPurchase, UnresolvedSale,
+        Ca3, Ca3Activity, Ca3Calculation, Ca3CreditBox, Ca3Estimate, Ca3Field, Ca3Filing, Ca3FilingWarning, Ca3Line,
+        Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine, Ca3Purchases,
+        Ca3SaleInput, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, Ca3Unit, Ca3Warning, UnresolvedPurchase,
+        UnresolvedSale,
     },
     declaration::{
         ActivityTurnover, Authority, CategoryTurnover, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
