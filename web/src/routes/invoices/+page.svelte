@@ -1,4 +1,6 @@
 <script lang="ts">
+	import XIcon from '@lucide/svelte/icons/x';
+	import { page } from '$app/state';
 	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import UploadIcon from '@lucide/svelte/icons/upload';
 	import Big from 'big.js';
@@ -23,7 +25,7 @@
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import type { Snapshot } from './$types';
-	import { columnHeadings, columns, shown, status, type Invoice } from './invoices.js';
+	import { columnHeadings, columns, shown, status, settled, type Invoice } from './invoices.js';
 	import InvoiceImport from './InvoiceImport.svelte';
 
 	let adding = $state(false);
@@ -44,7 +46,15 @@
 	const optionalColumns = columns.filter((column) => column !== 'reference');
 	const compact = new MediaQuery('(width < 75rem)');
 	const compactColumns = ['customer', 'issue_date', 'gross', 'status', 'collection_date'] as const;
-	const view = new TableView<Invoice>(() => records ?? [], {
+	const query = page.url.searchParams;
+	let outstanding = $state(query.has('outstanding'));
+	const period = query.get('period') ?? '';
+	const invoices = $derived(
+		outstanding
+			? records?.filter((row) => !settled(row) && row.issued.issue_date.startsWith(period))
+			: records
+	);
+	const view = new TableView<Invoice>(() => invoices ?? [], {
 		reference: (r) => r.issued.reference,
 		customer: (r) => r.issued.customer,
 		activity: (r) => r.issued.activity,
@@ -62,6 +72,9 @@
 	});
 	const defaultSort = { column: 'issue_date', descending: true };
 	view.sort = defaultSort;
+	if (query.has('overdue')) view.filter('status', m.invoice_overdue());
+	const activity = query.get('activity');
+	if (activity) view.filter('activity', activity);
 	view.rememberHiddenColumns('invoices', optionalColumns);
 	const compactStart = $derived(
 		!view.hidden.has('issue_date')
@@ -90,6 +103,7 @@
 
 	function capture() {
 		return {
+			outstanding,
 			search: view.search,
 			filters: $state.snapshot(view.filters),
 			page: view.page,
@@ -101,6 +115,7 @@
 	export const snapshot: Snapshot<ReturnType<typeof capture>> = {
 		capture,
 		restore: (state) => {
+			outstanding = state.outstanding;
 			view.search = state.search;
 			view.filters = state.filters;
 			view.perPage = state.perPage;
@@ -130,6 +145,18 @@
 	{:else if records}
 		<div class="flex flex-wrap items-center gap-2">
 			<SearchInput bind:value={view.search} />
+			{#if outstanding}
+				<Button
+					variant="secondary"
+					onclick={() => {
+						outstanding = false;
+						view.page = 1;
+					}}
+				>
+					{m.overview_outstanding()}
+					{period}<XIcon />
+				</Button>
+			{/if}
 			<ListControls
 				{view}
 				{filters}

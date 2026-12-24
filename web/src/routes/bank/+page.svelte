@@ -102,6 +102,8 @@
 		}
 	}
 
+	if (page.url.searchParams.has('unclassified')) view.filter('status', 'unclassified');
+
 	async function imported() {
 		view.search = '';
 		view.resetFilters();

@@ -4,6 +4,7 @@
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
 
+	import { page } from '$app/state';
 	import { goto, snapshot } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.js';
@@ -75,7 +76,11 @@
 		Partial<
 			Record<(typeof filters)[number] | 'from' | 'to' | 'shared' | 'missing_evidence', string>
 		> & { vat_status?: keyof typeof statuses }
-	>({});
+	>({
+		missing_evidence: (page.shallow?.url ?? page.url).searchParams.has('missing_evidence')
+			? 'true'
+			: undefined
+	});
 	const checked = new SvelteSet<number>();
 	let book = $state.raw<components['schemas']['PurchaseBook']>();
 	let all = $state.raw<PurchaseRow[]>();
