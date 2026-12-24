@@ -10,6 +10,12 @@ export const load: PageLoad = async ({ params }) => {
 		const detail = await ApiError.unwrap(
 			api.GET('/api/declarations/{id}', { params: { path: { id } } })
 		);
+		if (detail.declaration.authority === 'tva') {
+			const ca3 = await ApiError.unwrap(
+				api.GET('/api/declarations/{id}/ca3', { params: { path: { id } } })
+			);
+			return { detail, ca3 };
+		}
 		return { detail };
 	} catch (error) {
 		return { error };

@@ -11,6 +11,7 @@ declare global {
 		interface PageState {
 			bankDebit?: number;
 			declarationReceipt?: { id: number; filed: boolean };
+			ca3Source?: string;
 		}
 		// interface Platform {}
 	}

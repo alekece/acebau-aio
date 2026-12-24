@@ -1,6 +1,5 @@
 <script lang="ts">
 	import CopyIcon from '@lucide/svelte/icons/copy';
-	import { toast } from 'svelte-sonner';
 	import { pushState } from '$app/navigation';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -11,7 +10,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { bookDate, money } from '../../accounting/book.js';
 	import type { RecordRow } from '../../accounting/receipts.js';
-	import type { Declaration } from '../declarations.js';
+	import { copyAmount, type Declaration } from '../declarations.js';
 	import { categories, type Lines } from './urssaf.js';
 
 	let {
@@ -27,15 +26,6 @@
 	const receipts = $derived(new Map(lines.receipts.map((row) => [row.id, row])));
 	const unassigned = $derived(lines.urssaf?.find((group) => group.category === null));
 	let expanded = $state<string>();
-
-	async function copy(amount: string) {
-		try {
-			await navigator.clipboard.writeText(amount);
-			toast.success(m.urssaf_copied());
-		} catch {
-			toast.error(m.urssaf_copy_failed());
-		}
-	}
 </script>
 
 {#snippet source(row: RecordRow)}
@@ -119,8 +109,8 @@
 							<Button
 								variant="ghost"
 								size="icon-sm"
-								aria-label={m.urssaf_copy({ category: category.label() })}
-								onclick={() => copy(amount)}
+								aria-label={m.declaration_copy({ category: category.label() })}
+								onclick={() => copyAmount(amount)}
 							>
 								<CopyIcon />
 							</Button>

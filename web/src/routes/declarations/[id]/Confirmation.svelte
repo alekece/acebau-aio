@@ -11,10 +11,19 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { shown, type Declaration } from '../declarations.js';
 	import { categories, charges, type Charges, type Lines } from './urssaf.js';
-
-	let { row, lines }: { row: Declaration; lines: Lines } = $props();
+	import { boxes, order, type Calculation } from './ca3.js';
+	import { money } from '../../accounting/book.js';
+	let {
+		row,
+		lines,
+		calculation,
+		refund
+	}: { row: Declaration; lines: Lines; calculation?: Calculation; refund?: string | null } =
+		$props();
 	const filing = $derived(row.status === 'preparing');
-	const title = $derived(filing ? m.declaration_file() : m.declaration_pay());
+	const title = $derived(
+		filing ? m.declaration_file() : refund ? m.ca3_receive() : m.declaration_pay()
+	);
 	const activities = $derived(
 		lines.urssaf?.flatMap((group) => group.activities.map((item) => item.activity)) ?? []
 	);
@@ -34,7 +43,17 @@
 		};
 		const params = { path: { id: row.id } };
 		try {
-			if (filing) {
+			if (filing && calculation) {
+				const figures = order
+					.map((field) => ({ field, amount: read(field) }))
+					.filter((item) => item.amount);
+				await ApiError.unwrap(
+					api.POST('/api/declarations/{id}/filing', {
+						params,
+						body: { filing_date: read('date'), amount: read('amount'), figures }
+					})
+				);
+			} else if (filing) {
 				const reported: Charges[] = [];
 				[undefined, ...activities].forEach((activity, index) => {
 					const entry: Charges = { activity };
@@ -57,7 +76,10 @@
 				);
 			} else {
 				await ApiError.unwrap(
-					api.POST('/api/declarations/{id}/settlement', { params, body: { payment: read('date') } })
+					api.POST('/api/declarations/{id}/settlement', {
+						params,
+						body: refund ? { credit: read('date') } : { payment: read('date') }
+					})
 				);
 			}
 			open = false;
@@ -111,11 +133,24 @@
 		<form onsubmit={save} class="grid gap-4" aria-busy={saving}>
 			<Field.Field>
 				<Field.Label for="date" required>
-					{filing ? m.declaration_filing_date() : m.declaration_debit()}
+					{filing ? m.declaration_filing_date() : refund ? m.ca3_received() : m.declaration_debit()}
 				</Field.Label>
 				<Input type="date" id="date" name="date" required />
 			</Field.Field>
-			{#if filing}
+			{#if filing && calculation}
+				<h3 class="font-semibold">{m.declaration_figures()}</h3>
+				<div class="grid gap-3 sm:grid-cols-2">
+					{#each order as field (field)}
+						{@render amount(
+							field,
+							field + ' · ' + boxes[field](),
+							calculation.fields.find((item) => item.field === field)?.amount
+						)}
+					{/each}
+				</div>
+				{@render amount('amount', m.ca3_amount(), calculation.estimate.balance ?? '')}
+				<p class="text-muted-foreground">{m.ca3_negative()}</p>
+			{:else if filing}
 				<h3 class="font-semibold">{m.urssaf_declared()}</h3>
 				<div class="grid gap-3 sm:grid-cols-3">
 					{#each categories as category (category.field)}
@@ -128,7 +163,7 @@
 				</div>
 				{@render amount('amount', m.declaration_due(), '')}
 				<div>
-					<h3 class="font-semibold">{m.urssaf_charges()} · {m.urssaf_company()}</h3>
+					<h3 class="font-semibold">{m.declaration_figures()} · {m.urssaf_company()}</h3>
 					<p class="text-muted-foreground">{m.urssaf_optional()}</p>
 				</div>
 				{@render breakdown(0)}
@@ -143,7 +178,8 @@
 					</details>
 				{/if}
 			{:else}
-				<p>{m.declaration_paid_amount()} · <strong>{shown(row, 'amount')}</strong></p>
+				{#if refund}<p>{m.ca3_refund()} · <strong>{money(refund)}</strong></p>{:else}
+					<p>{m.declaration_paid_amount()} · <strong>{shown(row, 'amount')}</strong></p>{/if}
 			{/if}
 			{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
 			<Dialog.Footer><Button type="submit" disabled={saving}>{title}</Button></Dialog.Footer>

@@ -1,3 +1,4 @@
+import { toast } from 'svelte-sonner';
 import type { components } from '#lib/api/schema.js';
 import { euros, exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -54,5 +55,14 @@ export function shown(declaration: Declaration, column: keyof typeof headings): 
 		}
 		case 'amount':
 			return declaration.amount == null ? '—' : exactly(euros(), declaration.amount);
+	}
+}
+
+export async function copyAmount(amount: string) {
+	try {
+		await navigator.clipboard.writeText(amount);
+		toast.success(m.declaration_copied());
+	} catch {
+		toast.error(m.declaration_copy_failed());
 	}
 }
