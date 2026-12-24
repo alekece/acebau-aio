@@ -87,7 +87,7 @@ impl ReceivedFile {
             name: self.name.clone(),
             size: DataSize::from_bytes(Decimal::from(self.content.size())),
             added_at: OffsetDateTime::now_utc(),
-            storage_key: key.to_string(),
+            storage_key: key.clone(),
         }
     }
 }
@@ -141,7 +141,7 @@ pub(crate) trait StorageExt {
 
 impl StorageExt for Storage {
     async fn content(&self, file: &File) -> Result<Option<FsFile>, ErrorResponse> {
-        match self.read(&file.storage_key.parse()?).await {
+        match self.read(&file.storage_key).await {
             Ok(content) => Ok(Some(content)),
             Err(StorageError::NotFound(_)) => Ok(None),
             Err(error) => Err(error.into()),
@@ -291,7 +291,7 @@ impl FileLibrary {
         }
 
         if owners.len() == 1 {
-            self.storage.delete(&file.storage_key.parse()?).await?;
+            self.storage.delete(&file.storage_key).await?;
         }
 
         transaction.repository::<File>().delete(id).await?;

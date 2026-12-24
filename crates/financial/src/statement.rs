@@ -1,6 +1,8 @@
+mod account;
 mod error;
 mod revolut;
 
+pub use account::{AccountError, CurrencyCode, Iban};
 use acebau_unit::Decimal;
 use derive_more::Display;
 pub use error::Error;
@@ -42,8 +44,8 @@ pub struct Movement {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Statement {
-    pub iban: String,
-    pub currency: &'static str,
+    pub iban: Iban,
+    pub currency: CurrencyCode,
     pub start: Date,
     pub end: Date,
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]

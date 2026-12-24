@@ -1,4 +1,4 @@
-use acebau_unit::{Decimal, Price};
+use acebau_unit::{Decimal, Price, ReportedPrice};
 #[cfg(feature = "serde")]
 use serde::Serialize;
 use time::Date;
@@ -192,10 +192,10 @@ pub enum Ca3Warning {
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Ca3Estimate {
-    pub vat_due: Option<String>,
-    pub deductible_vat: Option<String>,
+    pub vat_due: Option<ReportedPrice>,
+    pub deductible_vat: Option<ReportedPrice>,
     pub available_credit: Option<Price>,
-    pub balance: Option<String>,
+    pub balance: Option<ReportedPrice>,
 }
 
 #[derive(Debug, sqlx::Type)]
@@ -266,15 +266,11 @@ impl Preparation {
             warnings.push(Ca3Warning::UnresolvedPurchases);
         }
 
-        let balance = if warnings.is_empty() {
-            sqlx::query_scalar("SELECT ($1::text::numeric - $2::text::numeric - $3::numeric)::text")
-                .bind(&sales.vat_due)
-                .bind(&purchases.deductible_vat)
-                .bind(available_credit)
-                .fetch_one(connection.executor())
-                .await?
-        } else {
-            None
+        let balance = match (&sales.vat_due, &purchases.deductible_vat, available_credit) {
+            (Some(due), Some(deductible), Some(credit)) if warnings.is_empty() => {
+                Some(&(due - deductible) - &ReportedPrice::from(credit))
+            }
+            _ => None,
         };
 
         Ok(Self {
@@ -350,7 +346,7 @@ pub enum Ca3Field {
         field: Ca3CreditBox,
         label: &'static str,
         unit: Ca3Unit,
-        amount: String,
+        amount: Price,
         declaration_id: DeclarationId,
     },
 }
@@ -402,7 +398,7 @@ impl From<Calculation> for Ca3Calculation {
                 field: Ca3CreditBox::CarryForward,
                 label: "Report du crédit de TVA",
                 unit: Ca3Unit::Vat,
-                amount: amount.value().normalize().to_string(),
+                amount,
                 declaration_id: prior.id,
             });
 

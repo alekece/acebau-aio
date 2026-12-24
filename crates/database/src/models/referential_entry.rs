@@ -1000,7 +1000,7 @@ mod tests {
 
         let attachment_id: i64 = sqlx::query_scalar(
             "WITH file AS ( \
-                 INSERT INTO files (name, size, added_at, storage_key) VALUES ('notice.pdf', 1, now(), 'notice') \
+                 INSERT INTO files (name, size, added_at, storage_key) VALUES ('notice.pdf', 1, now(), '00000000000000000000000000000001') \
                  RETURNING id \
              ) \
              INSERT INTO product_version_files (file_id, product_version_id, file_type_id) \

@@ -11,8 +11,10 @@ use acebau_database::{
         VatBox::{Equipment, Other},
         VatStatus::{Excluded, Pending, Retained},
     },
+    types::NonNegative,
     views::BookEntry,
 };
+use acebau_unit::ReportedPrice;
 use axum::{body::Body, response::Response};
 use thiserror::Error;
 use tokio::task::spawn_blocking;
@@ -73,7 +75,7 @@ pub trait BookLayout<E> {
     fn cells(&self, entry: &E) -> Vec<String>;
 
     /// The exact totals in the same order as the amount columns.
-    fn totals(&self, totals: Self::Totals) -> Vec<String>;
+    fn totals(&self, totals: Self::Totals) -> Vec<NonNegative<ReportedPrice>>;
 }
 
 impl Ledger {
@@ -122,7 +124,7 @@ impl Ledger {
         let mut totals = vec!["Total".to_owned()];
 
         totals.resize(headings.len() - amounts.len(), String::new());
-        totals.extend(amounts);
+        totals.extend(amounts.iter().map(ToString::to_string));
 
         Book {
             name,
@@ -201,7 +203,7 @@ impl BookLayout<Receipt> for Ledger {
         ]
     }
 
-    fn totals(&self, totals: ReceiptTotals) -> Vec<String> {
+    fn totals(&self, totals: ReceiptTotals) -> Vec<NonNegative<ReportedPrice>> {
         vec![totals.net, totals.vat, totals.gross]
     }
 }
@@ -284,7 +286,7 @@ impl BookLayout<Purchase> for Ledger {
         ]
     }
 
-    fn totals(&self, totals: PurchaseTotals) -> Vec<String> {
+    fn totals(&self, totals: PurchaseTotals) -> Vec<NonNegative<ReportedPrice>> {
         vec![
             totals.net,
             totals.vat,

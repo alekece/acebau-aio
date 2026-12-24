@@ -1,6 +1,6 @@
 //! Collections, their corrections and the receipts book.
 
-use acebau_unit::{Exact, Price};
+use acebau_unit::{Exact, Price, ReportedPrice};
 use derive_more::Display;
 use sqlx::{
     AssertSqlSafe, FromRow, Postgres,
@@ -160,9 +160,9 @@ impl ReceiptFilter {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ReceiptTotals {
-    pub net: String,
-    pub vat: String,
-    pub gross: String,
+    pub net: NonNegative<ReportedPrice>,
+    pub vat: NonNegative<ReportedPrice>,
+    pub gross: NonNegative<ReportedPrice>,
 }
 
 /// A page of the book, newest collections first, and totals across all its pages.

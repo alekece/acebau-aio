@@ -308,6 +308,24 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn account_filters_reject_invalid_identifiers(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        for query in [
+            "iban=FR0000000000000000000000000",
+            "iban=invalid",
+            "iban=FR76+0000+0000+0000+0000+0000+000",
+            "currency=eur",
+            "currency=EU",
+            "currency=123",
+        ] {
+            let (status, body) = app.get(&format!("{MOVEMENTS}?{query}")).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{query}: {body}");
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn transfers_ignores_and_owner_movements_are_reversible_and_leave_both_books_empty(pool: PgPool) {
         let app = TestApp::with_file_limit(pool, "16 KiB");
         let file = import_month(&app).await;

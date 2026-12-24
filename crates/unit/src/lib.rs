@@ -19,6 +19,7 @@ mod exact;
 mod metric;
 mod ratio;
 mod rational;
+mod reported;
 mod unit;
 
 pub use rust_decimal::Decimal;
@@ -32,8 +33,14 @@ pub use crate::{
     },
     ratio::Ratio,
     rational::InexactError,
+    reported::Reported,
     unit::Unit,
 };
+
+/// A reported amount in euros.
+pub type ReportedPrice = Reported<Price>;
+/// A reported number without a unit.
+pub type ReportedScalar = Reported<Scalar>;
 
 /// A price of energy, stored in €/kWh.
 pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;

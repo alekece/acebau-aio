@@ -61,13 +61,19 @@ impl<C: Connection> SummarizedView<BookEntry<Purchase>> for C {
 mod tests {
     use std::cmp::Reverse;
 
+    use acebau_unit::ReportedPrice;
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
         Database,
         testing::{assert_summary_contract, assert_view_contract, name},
+        types::NonNegative,
     };
+
+    fn total(amount: &str) -> NonNegative<ReportedPrice> {
+        NonNegative::new(amount.parse().unwrap()).unwrap()
+    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn receipts_follow_the_view_contract_and_total_only_matching_entries(pool: PgPool) {
@@ -98,9 +104,9 @@ mod tests {
             filter,
             &entries[1..],
             ReceiptTotals {
-                net: "20.05".into(),
-                vat: "4.01".into(),
-                gross: "24.06".into(),
+                net: total("20.05"),
+                vat: total("4.01"),
+                gross: total("24.06"),
             },
         )
         .await;
@@ -113,9 +119,9 @@ mod tests {
             },
             &[],
             ReceiptTotals {
-                net: "0".into(),
-                vat: "0".into(),
-                gross: "0".into(),
+                net: total("0"),
+                vat: total("0"),
+                gross: total("0"),
             },
         )
         .await;
@@ -151,11 +157,11 @@ mod tests {
             filter,
             &entries[..2],
             PurchaseTotals {
-                net: "30".into(),
-                vat: "6".into(),
-                gross: "36".into(),
-                other_taxes: "0".into(),
-                retained_vat: "0".into(),
+                net: total("30"),
+                vat: total("6"),
+                gross: total("36"),
+                other_taxes: total("0"),
+                retained_vat: total("0"),
             },
         )
         .await;
@@ -168,11 +174,11 @@ mod tests {
             },
             &[],
             PurchaseTotals {
-                net: "0".into(),
-                vat: "0".into(),
-                gross: "0".into(),
-                other_taxes: "0".into(),
-                retained_vat: "0".into(),
+                net: total("0"),
+                vat: total("0"),
+                gross: total("0"),
+                other_taxes: total("0"),
+                retained_vat: total("0"),
             },
         )
         .await;

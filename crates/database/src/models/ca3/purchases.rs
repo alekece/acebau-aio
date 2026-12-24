@@ -1,6 +1,7 @@
+use acebau_unit::ReportedPrice;
 #[cfg(feature = "serde")]
 use serde::Serialize;
-use sqlx::FromRow;
+use sqlx::{FromRow, types::Text};
 use time::{Date, Month};
 
 use super::FORM_YEARS;
@@ -8,7 +9,7 @@ use crate::{
     Connection, Error, Handle, IsolationLevel,
     handle::AsRepository,
     models::{Authority, BusinessSettings, Declaration, DeclarationId, FileId, PurchaseId, VatBox, VatLiability},
-    types::NonBlank,
+    types::{NonBlank, Percentage},
 };
 
 /// Exact invoiced and retained VAT on one version of a purchase.
@@ -26,9 +27,11 @@ pub struct Ca3PurchaseLine {
     pub original_filing_date: Option<Date>,
     pub vat_box: VatBox,
     pub catch_up_reason: Option<NonBlank>,
-    pub vat: String,
-    pub professional_share: String,
-    pub retained_vat: String,
+    pub vat: ReportedPrice,
+    #[cfg_attr(feature = "serde", serde(serialize_with = "Percentage::serialize"))]
+    #[cfg_attr(feature = "utoipa", schema(value_type = Percentage))]
+    pub professional_share: Text<Percentage>,
+    pub retained_vat: ReportedPrice,
 }
 
 /// Exact deductible VAT in euros. Shared costs have no activity.
@@ -39,7 +42,7 @@ pub struct Ca3PurchaseLine {
 pub struct Ca3PurchaseActivity {
     #[cfg_attr(feature = "utoipa", schema(required))]
     pub activity: Option<NonBlank>,
-    pub vat: String,
+    pub vat: ReportedPrice,
     pub lines: Vec<Ca3PurchaseLine>,
 }
 
@@ -66,7 +69,7 @@ pub enum Ca3PurchaseBox {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Ca3PurchaseField {
     pub field: Ca3PurchaseBox,
-    pub amount: String,
+    pub amount: ReportedPrice,
     pub activities: Vec<Ca3PurchaseActivity>,
 }
 
@@ -173,7 +176,7 @@ pub struct Ca3Purchases {
     pub period: Date,
     pub fields: Vec<Ca3PurchaseField>,
     #[cfg_attr(feature = "utoipa", schema(required))]
-    pub deductible_vat: Option<String>,
+    pub deductible_vat: Option<ReportedPrice>,
     pub review: Vec<UnresolvedPurchase>,
 }
 
@@ -217,7 +220,7 @@ impl Ca3Purchases {
             }
         }
 
-        let (fields, total): (Vec<Ca3PurchaseField>, String) = sqlx::query_as(
+        let (fields, total): (Vec<Ca3PurchaseField>, ReportedPrice) = sqlx::query_as(
             "WITH activities AS (
                 SELECT CASE WHEN catch_up_reason IS NULL THEN vat_box::text ELSE '21' END AS field,
                        activity, sum(retained_vat) AS vat,

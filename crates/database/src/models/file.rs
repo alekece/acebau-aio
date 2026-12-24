@@ -1,5 +1,6 @@
 //! Files, such as the 3MF models of printed pieces: their metadata and the key their content is kept under.
 
+use acebau_storage::StorageKey;
 use acebau_unit::DataSize;
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -110,7 +111,8 @@ pub struct File {
     #[cfg_attr(feature = "serde", serde(skip))]
     #[cfg_attr(feature = "utoipa", schema(ignore))]
     #[patch(skip)]
-    pub storage_key: String,
+    #[sqlx(try_from = "String")]
+    pub storage_key: StorageKey,
 }
 
 impl File {
@@ -154,7 +156,7 @@ impl<C: Connection> Repository<File> for C {
                 .bind(&file.name)
                 .bind(file.size)
                 .bind(file.added_at)
-                .bind(&file.storage_key)
+                .bind(file.storage_key.as_str())
                 .bind(file.file_type)
                 .bind(&file.content_hash)
                 .bind(&file.extension)
@@ -222,24 +224,32 @@ impl<C: Connection> Handle<'_, C, File, AsRepository> {
 
 #[cfg(test)]
 mod tests {
-    use sqlx::PgPool;
+    use sqlx::{Error as SqlError, PgPool};
 
     use super::*;
-    use crate::{Database, testing::assert_repository_contract};
+    use crate::{
+        Database,
+        testing::{assert_repository_contract, file},
+    };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_malformed_storage_key_cannot_load_as_a_file(pool: PgPool) {
+        sqlx::query(
+            "INSERT INTO files (name, size, added_at, storage_key) VALUES ('notice.pdf', 1, now(), '../notice')",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let result = Database::from(pool).repository::<File>().fetch_all().await;
+
+        assert!(matches!(result, Err(Error::Query(SqlError::ColumnDecode { index, .. })) if index == "storage_key"));
+    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn follows_the_repository_contract(pool: PgPool) {
         let files = ["tmp", "base", "arm"].map(|label| {
-            let file = File {
-                protected: false,
-                name: FileName::new(label).unwrap(),
-                file_type: FileType::File,
-                extension: None,
-                content_hash: None,
-                storage_key: label.to_owned(),
-                size: DataSize::from_bytes(12),
-                added_at: OffsetDateTime::UNIX_EPOCH,
-            };
+            let file = file(label);
 
             (file.clone(), file)
         });

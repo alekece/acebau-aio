@@ -40,6 +40,14 @@ impl FromStr for StorageKey {
     }
 }
 
+impl TryFrom<String> for StorageKey {
+    type Error = Error;
+
+    fn try_from(text: String) -> Result<Self, Self::Error> {
+        text.parse()
+    }
+}
+
 /// The key as the name of a path component.
 impl AsRef<Path> for StorageKey {
     fn as_ref(&self) -> &Path {

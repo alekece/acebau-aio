@@ -50,6 +50,30 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn zero_declared_turnover_has_no_contribution_ratio(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        app.set_business_dates(json!({"business_start":"2025-11-02"})).await;
+
+        let returns = prepare(&app, "2025-11-01").await;
+
+        app.create(
+            &format!("/api/declarations/{}/filing", returns[0]["id"]),
+            &json!({
+                "filing_date":"2025-12-05", "amount":"0", "figures":[{"field":"bnc_services","amount":"0"}],
+                "urssaf_charges":[{"social_contributions":"0","training":"0","versement_liberatoire":"0"}]
+            }),
+        )
+        .await;
+
+        let overview = overview(&app, "?year=2025&month=11").await;
+
+        assert_eq!(overview["totals"]["declared"], "0");
+        assert_eq!(overview["totals"]["contribution_ratio"], Value::Null);
+        assert_eq!(overview["totals"]["net_income"], "0");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn accounting_distinguishes_charges_at_filing_from_debits_and_shared_costs(pool: PgPool) {
         let app = TestApp::new(pool);
 
@@ -145,6 +169,8 @@ mod tests {
         assert!(lamps["totals"]["urssaf"].is_null());
         assert!(lamps["totals"]["net_income"].is_null());
         assert_eq!(lamps["totals"]["social_contributions"], "58");
+        assert_eq!(lamps["totals"]["training"], Value::Null);
+        assert_eq!(activity["versement_liberatoire"], "0");
 
         for path in [vat, urssaf] {
             app.create(&format!("{path}/settlement"), &json!({"payment":"2025-06-02"}))
@@ -279,6 +305,7 @@ mod tests {
 
         assert_eq!(spending["monthly"][0]["activities"][1]["activity"], "Print");
         assert_eq!(spending["monthly"][0]["activities"][1]["turnover"], "0");
+        assert_eq!(spending["monthly"][0]["indicators"]["net_income"], "-10");
         assert_eq!(spending["totals"]["costs"], "10");
         assert_eq!(spending["totals"]["net_income"], "65");
         assert_eq!(spending["totals"]["monthly_average"], "32.5000000000000000");

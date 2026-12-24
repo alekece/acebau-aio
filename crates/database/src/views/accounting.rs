@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use acebau_unit::{ReportedPrice, ReportedScalar};
 use sqlx::FromRow;
 use time::{Date, Month};
 
@@ -13,7 +14,7 @@ use crate::{
         DeclarationMonth, DeclarationStatus, Invoice, InvoiceId, MissingSetting, Purchase, PurchaseFilter, PurchaseId,
         Receipt, ReceiptFilter,
     },
-    types::NonBlank,
+    types::{NonBlank, NonNegative},
     views::BankCandidate,
 };
 
@@ -79,31 +80,31 @@ impl History {
 pub struct Indicators {
     pub months: i64,
     pub unfiled: i64,
-    pub turnover: String,
+    pub turnover: NonNegative<ReportedPrice>,
     pub receipts: i64,
     /// Current TTC balance of invoices issued in the selection.
-    pub outstanding: String,
+    pub outstanding: NonNegative<ReportedPrice>,
     pub invoices: i64,
     /// Professional share less retained VAT, by purchase payment date.
-    pub costs: String,
+    pub costs: NonNegative<ReportedPrice>,
     /// Shared costs excluded from an activity's income.
-    pub shared: String,
-    pub social_contributions: Option<String>,
-    pub training: Option<String>,
-    pub versement_liberatoire: Option<String>,
-    pub declared: Option<String>,
+    pub shared: NonNegative<ReportedPrice>,
+    pub social_contributions: Option<NonNegative<ReportedPrice>>,
+    pub training: Option<NonNegative<ReportedPrice>>,
+    pub versement_liberatoire: Option<NonNegative<ReportedPrice>>,
+    pub declared: Option<ReportedPrice>,
     /// Social contributions divided by declared HT across filed months only.
-    pub contribution_ratio: Option<String>,
+    pub contribution_ratio: Option<ReportedScalar>,
     /// Number of months with all three Urssaf amounts reported.
     pub complete_months: i64,
     /// Net income for those months alone. Absent when none are complete.
-    pub complete_income: Option<String>,
-    pub net_income: Option<String>,
-    pub monthly_average: Option<String>,
+    pub complete_income: Option<ReportedPrice>,
+    pub net_income: Option<ReportedPrice>,
+    pub monthly_average: Option<ReportedPrice>,
     /// Debited VAT overall, collected VAT before deductions for one activity.
-    pub vat: String,
+    pub vat: NonNegative<ReportedPrice>,
     /// Debited Urssaf payments overall, reported charges for one activity.
-    pub urssaf: Option<String>,
+    pub urssaf: Option<NonNegative<ReportedPrice>>,
     pub vat_payments: Option<i64>,
     pub urssaf_payments: Option<i64>,
 }
@@ -113,12 +114,12 @@ pub struct Indicators {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ActivityFigures {
     pub activity: NonBlank,
-    pub turnover: String,
+    pub turnover: NonNegative<ReportedPrice>,
     /// Unknown unless the filed supporting lines reconcile to the submitted category total.
-    pub declared: Option<String>,
-    pub social_contributions: Option<String>,
-    pub training: Option<String>,
-    pub versement_liberatoire: Option<String>,
+    pub declared: Option<NonNegative<ReportedPrice>>,
+    pub social_contributions: Option<NonNegative<ReportedPrice>>,
+    pub training: Option<NonNegative<ReportedPrice>>,
+    pub versement_liberatoire: Option<NonNegative<ReportedPrice>>,
 }
 
 #[derive(FromRow)]
@@ -127,11 +128,11 @@ struct IndicatorRow {
     #[sqlx(flatten)]
     indicators: Indicators,
     activity: Option<NonBlank>,
-    activity_turnover: String,
-    activity_declared: Option<String>,
-    activity_social: Option<String>,
-    activity_training: Option<String>,
-    activity_tax: Option<String>,
+    activity_turnover: NonNegative<ReportedPrice>,
+    activity_declared: Option<NonNegative<ReportedPrice>>,
+    activity_social: Option<NonNegative<ReportedPrice>>,
+    activity_training: Option<NonNegative<ReportedPrice>>,
+    activity_tax: Option<NonNegative<ReportedPrice>>,
 }
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]

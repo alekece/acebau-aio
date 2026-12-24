@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use acebau_financial::statement::{Error as StatementError, Movement, Statement, StatementFormat};
+use acebau_financial::statement::{CurrencyCode, Error as StatementError, Iban, Movement, Statement, StatementFormat};
 use acebau_unit::Decimal;
 use sqlx::FromRow;
 use time::Date;
@@ -17,8 +17,10 @@ use crate::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct BankAccountSummary {
-    pub iban: String,
-    pub currency: String,
+    #[sqlx(try_from = "String")]
+    pub iban: Iban,
+    #[sqlx(try_from = "String")]
+    pub currency: CurrencyCode,
     /// All recorded movements for this account and currency, across every confirmed period.
     #[cfg_attr(feature = "utoipa", schema(minimum = 0))]
     pub movement_count: i64,
@@ -83,8 +85,8 @@ pub struct Overlap {
 
 #[derive(Default, Clone)]
 struct AccountFilter {
-    iban: Option<String>,
-    currency: Option<&'static str>,
+    iban: Option<Iban>,
+    currency: Option<CurrencyCode>,
     start: Option<Date>,
     end: Option<Date>,
 }
@@ -109,8 +111,8 @@ impl<C: Connection> View<Period> for C {
                AND ($3::date IS NULL OR end_date >= $3) AND ($4::date IS NULL OR start_date <= $4)
              ORDER BY file_id, iban, currency",
         )
-        .bind(filter.iban)
-        .bind(filter.currency)
+        .bind(filter.iban.as_ref().map(Iban::as_str))
+        .bind(filter.currency.as_ref().map(CurrencyCode::as_str))
         .bind(filter.start)
         .bind(filter.end)
         .fetch_all(self.executor())
@@ -137,8 +139,8 @@ impl<C: Connection> View<Entry> for C {
                AND ($3::date IS NULL OR booked_on >= $3) AND ($4::date IS NULL OR booked_on <= $4)
              ORDER BY iban, currency, booked_on, position",
         )
-        .bind(filter.iban)
-        .bind(filter.currency)
+        .bind(filter.iban.as_ref().map(Iban::as_str))
+        .bind(filter.currency.as_ref().map(CurrencyCode::as_str))
         .bind(filter.start)
         .bind(filter.end)
         .fetch_all(self.executor())
@@ -210,7 +212,7 @@ impl BankImport {
         let mut accounts = HashSet::new();
 
         for section in &sections {
-            if !accounts.insert((&section.iban, section.currency)) {
+            if !accounts.insert((section.iban, &section.currency)) {
                 return Err(StatementError::Unsupported);
             }
 
@@ -233,8 +235,8 @@ impl BankImport {
 
         for statement in self.sections {
             let mut account = AccountFilter {
-                iban: Some(statement.iban.clone()),
-                currency: Some(statement.currency),
+                iban: Some(statement.iban),
+                currency: Some(statement.currency.clone()),
                 start: statement.start.previous_day(),
                 end: statement.end.next_day(),
             };
@@ -338,8 +340,8 @@ impl AccountPreview {
             VALUES ($1,$2,$3,$4,$5,$6,$7)",
         )
         .bind(file_id)
-        .bind(&statement.iban)
-        .bind(statement.currency)
+        .bind(statement.iban.as_str())
+        .bind(statement.currency.as_str())
         .bind(statement.start)
         .bind(statement.end)
         .bind(statement.opening)
@@ -361,8 +363,8 @@ impl AccountPreview {
                 .bind(file_id)
                 .bind(movement.source.page as i32)
                 .bind(movement.source.row as i32)
-                .bind(&statement.iban)
-                .bind(statement.currency)
+                .bind(statement.iban.as_str())
+                .bind(statement.currency.as_str())
                 .bind(movement.date)
                 .bind(index as i32 + 1)
                 .bind(&movement.description)
@@ -459,8 +461,8 @@ mod tests {
         };
 
         let statement = |day, opening: i64, closing: i64| Statement {
-            iban: "FR4900000000000000000000001".to_owned(),
-            currency: "EUR",
+            iban: Iban::try_from("FR4900000000000000000000001".to_owned()).unwrap(),
+            currency: CurrencyCode::EUR,
             start: date(day),
             end: date(day),
             opening: Decimal::from(opening),
@@ -510,8 +512,8 @@ mod tests {
             .unwrap();
 
         let filter = AccountFilter {
-            iban: Some(preview.sections[0].statement.iban.clone()),
-            currency: Some("EUR"),
+            iban: Some(preview.sections[0].statement.iban),
+            currency: Some(CurrencyCode::EUR),
             ..Default::default()
         };
 
@@ -522,6 +524,7 @@ mod tests {
         assert_eq!(periods[1].closing, Decimal::from(542));
         assert_eq!(entries.len(), 18);
         assert_eq!(entries[4].amount, Decimal::from(120));
+        assert_eq!(entries[7].description, "Encaissement");
         assert_view_contract(&mut database, &periods, filter.clone(), &periods[1..]).await;
         assert_view_contract(&mut database, &entries, filter, &entries[4..]).await;
     }
