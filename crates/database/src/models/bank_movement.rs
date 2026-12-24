@@ -103,7 +103,7 @@ impl Identity for BankMovement {
 }
 
 impl BankMovement {
-    fn euros(&self) -> Option<Decimal> {
+    pub(crate) fn euros(&self) -> Option<Decimal> {
         (self.currency == "EUR").then_some(self.amount)
     }
 

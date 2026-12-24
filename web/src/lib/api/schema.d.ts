@@ -3557,6 +3557,8 @@ export interface components {
 			missing_evidence: components['schemas']['PurchaseId'][];
 			missing_settings: components['schemas']['MissingSetting'][];
 			overdue: components['schemas']['InvoiceId'][];
+			/** @description Unclassified bank movements with exactly one matching payment. */
+			suggestions: number;
 			unclassified: number;
 		};
 		/** @description A return to prepare, pay or follow up. A new current-month obligation has no record yet. */

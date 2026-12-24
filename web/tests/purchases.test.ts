@@ -95,7 +95,7 @@ for (const viewport of [
 				);
 			}
 
-			await page.goto('/accounting');
+			await page.goto('/accounting?tab=receipts');
 			await expectBook('receipts');
 			await expect(page.getByRole('link', { name: 'Camille Martin', exact: true })).toBeVisible();
 			await capture('receipts');

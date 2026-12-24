@@ -14,13 +14,15 @@
 	}: { book: 'receipts' | 'purchases'; title?: string; children: Snippet<[() => void]> } = $props();
 	const label = $derived(book === 'receipts' ? m.receipts() : m.purchases());
 	const href = $derived(
-		book === 'receipts' ? resolve('/accounting') : resolve('/accounting?tab=purchases')
+		book === 'receipts' ? resolve('/accounting?tab=receipts') : resolve('/accounting?tab=purchases')
 	);
 	let fromList = $state(false);
 
 	snapshot({ capture: () => fromList, restore: (value: boolean) => (fromList = value) });
-	afterNavigate(({ from, type }) => {
-		if (type !== 'enter' && type !== 'popstate') fromList = from?.route.id === '/accounting';
+	afterNavigate(({ from, to, type }) => {
+		if (type !== 'enter' && type !== 'popstate')
+			fromList =
+				from?.route.id === '/accounting' && to?.url.searchParams.get('from') !== 'overview';
 	});
 	function back() {
 		if (fromList) history.back();

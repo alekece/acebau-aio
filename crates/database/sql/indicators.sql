@@ -10,18 +10,24 @@ WITH months AS (
 ), collections AS (
     SELECT period, sum(turnover) AS turnover, sum(vat) AS vat, sum(receipts) AS receipts
     FROM activity_collections GROUP BY period
-), spending AS (
+), expenses AS (
     SELECT date_trunc('month', payment_date::timestamp)::date AS period,
-           sum(gross * professional_share - retained_vat) FILTER (WHERE $3 IS NULL OR activity = $3) AS costs,
-           sum(gross * professional_share - retained_vat) FILTER (WHERE $3 IS NOT NULL AND activity IS NULL) AS shared
+           activity, gross * professional_share - retained_vat AS cost
     FROM purchases WHERE payment_date >= $1 AND payment_date < $2::date + interval '1 month'
-    GROUP BY 1
-), balances AS (
-    SELECT date_trunc('month', issue_date::timestamp)::date AS period,
-           count(*) AS invoices, sum(outstanding::numeric) AS outstanding
+), spending AS (
+    SELECT period, sum(cost) FILTER (WHERE $3 IS NULL OR activity = $3) AS costs,
+           sum(cost) FILTER (WHERE $3 IS NOT NULL AND activity IS NULL) AS shared
+    FROM expenses GROUP BY period
+), unpaid AS (
+    SELECT date_trunc('month', issue_date::timestamp)::date AS period, activity, outstanding::numeric
     FROM invoices WHERE outstanding::numeric > 0 AND ($3 IS NULL OR activity = $3)
       AND issue_date >= $1 AND issue_date < $2::date + interval '1 month'
-    GROUP BY 1
+), balances AS (
+    SELECT period, count(*) AS invoices, sum(outstanding) AS outstanding
+    FROM unpaid GROUP BY period
+), other_activities AS (
+    SELECT period, activity FROM expenses WHERE activity IS NOT NULL
+    UNION SELECT period, activity FROM unpaid
 ), debits AS (
     SELECT date_trunc('month', payment_date::timestamp)::date AS period,
            sum(amount) FILTER (WHERE authority = 'tva') AS vat_paid,
@@ -48,6 +54,7 @@ WITH months AS (
     SELECT period, activity, turnover, declared, social_contributions, training, versement_liberatoire
     FROM activity_collections FULL JOIN attribution USING (period, activity)
     FULL JOIN (SELECT * FROM charges WHERE activity IS NOT NULL) c USING (period, activity)
+    FULL JOIN other_activities USING (period, activity)
     WHERE $3 IS NULL OR activity = $3
 ), filings AS (
     SELECT r.period, r.id, c.social_contributions, c.training, c.versement_liberatoire,

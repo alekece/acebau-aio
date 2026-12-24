@@ -14,6 +14,7 @@ use crate::{
         Receipt, ReceiptFilter,
     },
     types::NonBlank,
+    views::BankCandidate,
 };
 
 type ReceiptRecord = Record<Receipt>;
@@ -158,6 +159,8 @@ pub struct PendingActions {
     pub overdue: Vec<InvoiceId>,
     pub missing_evidence: Vec<PurchaseId>,
     pub unclassified: usize,
+    /// Unclassified bank movements with exactly one matching payment.
+    pub suggestions: usize,
     pub declarations: Vec<PendingReturn>,
     pub missing_settings: Vec<MissingSetting>,
 }
@@ -223,13 +226,27 @@ impl PendingActions {
                 unclassified: Some(true),
                 ..Default::default()
             })
-            .await?
-            .len();
+            .await?;
+
+        let mut matches = BTreeMap::new();
+
+        if !unclassified.is_empty() {
+            for candidate in connection.view::<BankCandidate>().find(None).await? {
+                *matches.entry(candidate.amount().value()).or_insert(0usize) += 1;
+            }
+        }
+
+        let suggestions = unclassified
+            .iter()
+            .filter_map(|movement| movement.euros())
+            .filter(|amount| matches.get(amount) == Some(&1))
+            .count();
 
         Ok(Self {
             overdue,
             missing_evidence,
-            unclassified,
+            unclassified: unclassified.len(),
+            suggestions,
             declarations,
             missing_settings: obligations.missing_settings,
         })

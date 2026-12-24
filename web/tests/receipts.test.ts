@@ -23,7 +23,7 @@ for (const width of [1440, 390]) {
 	}) => {
 		await page.setViewportSize({ width, height: 900 });
 		created(await api.POST('/api/receipts', { body: receipt }));
-		await page.goto('/accounting');
+		await page.goto('/accounting?tab=receipts');
 
 		const vat = page.getByRole('columnheader', { name: 'TVA', exact: true });
 		const activity = page.getByRole('columnheader', { name: 'Activité' });
@@ -91,7 +91,7 @@ for (const width of [1440, 390]) {
 		await page.goto('/invoices');
 		await expect(visibleInvoiceHeader).toBeVisible();
 		await expect(hiddenInvoiceHeader).toHaveCount(0);
-		await page.goto('/accounting');
+		await page.goto('/accounting?tab=receipts');
 		await expectReceiptColumns();
 		await columns.click();
 		await page.getByRole('menuitemcheckbox', { name: 'TVA', exact: true }).click();
@@ -104,7 +104,7 @@ for (const width of [1440, 390]) {
 		const fresh = await browser.newContext({ baseURL, viewport: { width, height: 900 } });
 		try {
 			const defaults = await fresh.newPage();
-			await defaults.goto('/accounting');
+			await defaults.goto('/accounting?tab=receipts');
 			await expect(defaults.getByRole('columnheader', { name: 'TVA', exact: true })).toBeVisible();
 			await expect(
 				defaults.getByRole('columnheader', { name: 'Activité', exact: true })
@@ -194,7 +194,7 @@ for (const viewport of [
 				}
 			})
 		);
-		await page.goto('/accounting');
+		await page.goto('/accounting?tab=receipts');
 		await expect(page.getByText('8 recettes')).toBeVisible();
 		await expect(page.getByRole('columnheader', { name: 'Origine' })).toHaveCount(0);
 		if (viewport.width === 1440)
@@ -370,7 +370,7 @@ test('shows and sorts by a later invoice without copying its reference into the 
 			body: { name: 'L-54.pdf', content: (await page.pdf()).toString('base64') }
 		})
 	);
-	await page.goto('/accounting');
+	await page.goto('/accounting?tab=receipts');
 	await page.getByRole('button', { name: 'Facture', exact: true }).click();
 	await expect(page.getByRole('row').last().getByText('L-54')).toBeVisible();
 	await page.getByRole('searchbox').fill('l-54');

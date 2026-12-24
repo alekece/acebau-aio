@@ -16307,6 +16307,7 @@
           "overdue",
           "missing_evidence",
           "unclassified",
+          "suggestions",
           "declarations",
           "missing_settings"
         ],
@@ -16334,6 +16335,11 @@
             "items": {
               "$ref": "#/components/schemas/InvoiceId"
             }
+          },
+          "suggestions": {
+            "type": "integer",
+            "description": "Unclassified bank movements with exactly one matching payment.",
+            "minimum": 0
           },
           "unclassified": {
             "type": "integer",
