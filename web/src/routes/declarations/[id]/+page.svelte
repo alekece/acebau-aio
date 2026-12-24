@@ -3,12 +3,12 @@
 	import { resolve } from '$app/paths';
 	import { ApiError } from '#lib/api/errors.js';
 	import PageHeader from '#lib/components/PageHeader.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import Vat from './Vat.svelte';
 	import * as Breadcrumb from '#lib/components/ui/breadcrumb/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import Urssaf from './Urssaf.svelte';
 	import type { PageProps } from './$types';
-	import { headings, shown, statuses } from '../declarations.js';
+	import { shown } from '../declarations.js';
 
 	let { data }: PageProps = $props();
 	const row = $derived(data.detail?.declaration);
@@ -16,7 +16,6 @@
 		row ? shown(row, 'authority') + ' · ' + shown(row, 'period') : m.declarations()
 	);
 	let fromList = $state(false);
-	const summary = ['status', 'filing_date', 'payment_date', 'amount'] as const;
 
 	snapshot({
 		capture: () => fromList,
@@ -48,7 +47,7 @@
 				<Breadcrumb.Separator />
 				<Breadcrumb.Item>
 					<Breadcrumb.Page>
-						{#if row.authority === 'urssaf'}{title}{:else}<h1>{title}</h1>{/if}
+						{title}
 					</Breadcrumb.Page>
 				</Breadcrumb.Item>
 			{/if}
@@ -58,21 +57,8 @@
 <div class="p-4 md:p-6">
 	{#if data.detail?.declaration.authority === 'urssaf'}
 		{#key data.detail.declaration.id}<Urssaf detail={data.detail} {title} />{/key}
-	{:else if row}
-		<dl class="grid gap-4 rounded-lg border p-4 sm:grid-cols-2 lg:grid-cols-4">
-			{#each summary as column (column)}
-				<div class="space-y-1">
-					<dt class="text-sm text-muted-foreground">{headings[column]()}</dt>
-					<dd class="font-medium tabular-nums">
-						{#if column === 'status'}
-							<Badge variant={statuses[row.status].variant}>{shown(row, column)}</Badge>
-						{:else}
-							{shown(row, column)}
-						{/if}
-					</dd>
-				</div>
-			{/each}
-		</dl>
+	{:else if data.ca3}
+		{#key data.ca3.declaration.id}<Vat ca3={data.ca3} detail={data.detail} />{/key}
 	{:else}
 		<p role="alert">{ApiError.message(data.error)}</p>
 	{/if}

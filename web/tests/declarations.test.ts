@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 
-import { created, setBusinessDates } from './seed.js';
+import { type Client, created, setBusinessDates } from './seed.js';
 import { expect, test } from './services.js';
 
 const desktop = { width: 1440, height: 900 };
@@ -219,7 +219,7 @@ test('opens the same pre-VAT return when adding a past month twice', async ({
 	await submit.click();
 	await expect(picker.getByRole('link', { name: 'Ouvrir la déclaration Urssaf' })).toBeVisible();
 	await picker.getByRole('link', { name: 'Ouvrir la déclaration TVA' }).click();
-	await expect(page.getByRole('heading', { name: 'TVA · juin 2020' })).toBeVisible();
+	await expect(page.getByRole('heading', { name: 'TVA · CA3 · juin 2020' })).toBeVisible();
 	await page.goBack();
 	await expect(page.getByText('5 déclarations', { exact: true })).toBeVisible();
 });
@@ -525,4 +525,428 @@ test('keeps unassigned receipts visible and records a quiet month without invent
 	await expect(page.getByRole('button', { name: 'Confirmer le paiement' })).toHaveCount(0);
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(narrow.width);
 	await capture(page, testInfo, 'zero');
+});
+
+const proof = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+	'base64'
+);
+function documentUpload() {
+	const form = new FormData();
+	form.append('file', new Blob([Uint8Array.from(proof)]), 'original.png');
+	return { body: { file: 'original.png' }, bodySerializer: () => form };
+}
+test('inspects CA3 sources, documents a sale, copies deductions and preserves filing and payment', async ({
+	api,
+	page,
+	context
+}, testInfo) => {
+	await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-04-01' } }
+		})
+	);
+	created(await api.POST('/api/declarations', { body: { period: '2025-04-01' } }));
+	for (const zero of [false, true]) {
+		const invoice = created(
+			await api.POST('/api/invoices', {
+				body: {
+					source: 'Orbit',
+					customer: zero ? 'Lodge' : 'Studio',
+					activity: 'Design',
+					reference: zero ? 'F-2' : 'F-1',
+					issue_date: '2025-04-10',
+					due_date: '2025-05-10',
+					...(zero
+						? {
+								net: '320',
+								vat: '0',
+								gross: '320',
+								lines: [{ description: 'Lampe', net: '320', vat: '0' }]
+							}
+						: {
+								net: '7470',
+								vat: '1494',
+								gross: '8964',
+								lines: Array.from({ length: 30 }, (_, i) => ({
+									description: 'Cadre ' + (i + 1),
+									net: '249',
+									vat: '49.80'
+								}))
+							})
+				}
+			})
+		);
+		const params = { path: { invoice_id: invoice.id } };
+		created(
+			await api.POST('/api/invoices/{invoice_id}/originals', { params, ...documentUpload() })
+		);
+		created(
+			await api.PATCH('/api/invoices/{invoice_id}/sale', {
+				params,
+				body: { supply: 'goods', sale_date: '2025-04-10' }
+			})
+		);
+	}
+	created(
+		await api.POST('/api/receipts', {
+			body: {
+				activity: 'Design',
+				collection_date: '2025-04-15',
+				origin: 'Site',
+				nature: 'Conseil',
+				customer: 'Atelier Sud',
+				payment_method: 'Virement',
+				net: '640',
+				vat: '0',
+				gross: '640'
+			}
+		})
+	);
+	for (const vat_box of ['19', '20'] as const) {
+		const item = created(
+			await api.POST('/api/purchases', {
+				body: {
+					supplier: 'Carton Nord',
+					reference: 'FA-' + vat_box,
+					issue_date: '2025-04-10',
+					payment_date: '2025-04-15',
+					activity: 'Design',
+					category: 'Atelier',
+					payment_method: 'Carte',
+					other_taxes: '0',
+					professional_share: '1',
+					vat_status: 'retained',
+					vat_box,
+					...(vat_box === '19'
+						? { net: '1250', vat: '250', gross: '1500', retained_vat: '250' }
+						: { net: '990', vat: '198', gross: '1188', retained_vat: '198' }),
+					original_month: '2025-04-01',
+					deduction_month: '2025-04-01'
+				}
+			})
+		);
+		created(
+			await api.POST('/api/purchases/{purchase_id}/evidence', {
+				params: { path: { purchase_id: item.id } },
+				...documentUpload()
+			})
+		);
+	}
+	await page.goto('/declarations');
+	const search = page.getByRole('searchbox');
+	await search.fill('avril 2025');
+	await page.getByRole('button', { name: 'Filtres' }).click();
+	await page.getByRole('combobox', { name: 'Organisme' }).click();
+	await page.getByRole('option', { name: 'TVA' }).click();
+	await page.keyboard.press('Escape');
+	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
+	const button = (name: RegExp | string) => page.getByRole('button', { name });
+	const dialog = page.getByRole('dialog');
+	const a1 = button(/A1.*Ventes/);
+	await expect(button('Lodge')).toBeVisible();
+	await capture(page, testInfo, 'ca3-review');
+	await a1.click();
+	await expect(page.getByText('Design', { exact: true })).toBeVisible();
+	for (const viewport of [desktop, narrow]) {
+		await page.setViewportSize(viewport);
+		const source = button(/Facture 1/);
+		await source.focus();
+		const prior = await source.boundingBox();
+		await source.press('Enter');
+		await expect(dialog.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+		await expect(dialog.getByRole('textbox')).toHaveCount(0);
+		await dialog.getByText('Cadre 30').scrollIntoViewIfNeeded();
+		await capture(page, testInfo, 'long-invoice-' + viewport.width);
+		await page.goBack();
+		await expect(source).toBeFocused();
+		await expect(a1).toHaveAttribute('aria-expanded', 'true');
+		expect((await source.boundingBox())?.y).toBe(prior?.y);
+		expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(viewport.width);
+	}
+	const complete = (party: string) =>
+		page
+			.getByRole('row')
+			.filter({ has: button(party) })
+			.getByRole('button', { name: 'Compléter la vente' });
+	await complete('Atelier Sud').click();
+	await dialog.getByLabel('Date de livraison ou de prestation').fill('2025-04-15');
+	await dialog.getByRole('combobox', { name: 'Nature de la vente' }).click();
+	await page.getByRole('option', { name: 'Services' }).click();
+	await dialog.getByRole('combobox', { name: 'Motif d’absence de TVA' }).click();
+	await page.getByRole('option', { name: 'Prestation hors de France' }).click();
+	await dialog.getByLabel('Élément justificatif').fill('Contrat BE');
+	await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+	await expect(button(/E2.*Autres/)).toBeVisible();
+	await complete('Lodge').click();
+	await dialog.getByRole('combobox', { name: 'Motif d’absence de TVA' }).click();
+	await page.getByRole('option', { name: /Livraisons intracommunautaires/ }).click();
+	await dialog.getByLabel('Élément justificatif').fill('Bon de livraison 12');
+	await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+	await expect(page.getByText('Aucune opération à vérifier.')).toBeVisible();
+	await a1.click();
+	await capture(page, testInfo, 'ca3-boxes');
+	await button(/F2.*Livraisons/).click();
+	await button(/Facture 2/).click();
+	await expect(dialog).toContainText('Bon de livraison 12');
+	await expect(dialog.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+	await page.keyboard.press('Escape');
+	await expect(button(/Facture 2/)).toBeFocused();
+	await button(/08.*Taux/).click();
+	await expect(page.getByRole('table').first()).toContainText(/1\s*494,00/);
+	await button(/19.*Immobilisations/).click();
+	await button(/Achat 1/).click();
+	await expect(dialog).toContainText('FA-19');
+	await page.goBack();
+	await button(/20.*Autres/).click();
+	await button(/Copier le montant · 20/).click();
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('198');
+	await capture(page, testInfo, 'ca3-deductions');
+	const attach = async (kind: string, name: string) => {
+		await dialog
+			.getByRole('button', { name: new RegExp('Justificatif de ' + kind) })
+			.setInputFiles({ name, mimeType: 'image/png', buffer: proof });
+		await expect(dialog.getByText(name, { exact: true })).toBeVisible();
+	};
+	await button('Joindre un document').click();
+	await attach('dépôt', 'depot.png');
+	await page.keyboard.press('Escape');
+	await button('Enregistrer le dépôt').click();
+	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
+	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('1046');
+	await dialog.getByLabel('Solde déclaré').fill('1047');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await expect(page.getByText('À payer', { exact: true })).toBeVisible();
+	await button('Confirmer le paiement').click();
+	await expect(dialog).toContainText(/1\s*047,00/);
+	await dialog.getByLabel('Date du prélèvement').fill('2025-05-14');
+	await dialog.getByRole('button', { name: 'Confirmer le paiement' }).click();
+	await expect(page.getByText('Payée', { exact: true })).toBeVisible();
+	await button('Justificatifs').click();
+	await attach('paiement', 'paiement.png');
+	await attach('dépôt', 'nouveau.png');
+	await page.keyboard.press('Escape');
+	created(
+		await api.PATCH('/api/invoices/{invoice_id}/sale', {
+			params: { path: { invoice_id: 1 } },
+			body: { sale_date: '2025-05-01' }
+		})
+	);
+	await page.reload();
+	await expect(page.getByText(/données ont changé/)).toBeVisible();
+	await expect(page.getByText('14/05/2025')).toBeVisible();
+	await expect(page.getByRole('table').last()).toContainText(/7\s*470/);
+	await capture(page, testInfo, 'ca3-filed');
+	await a1.click();
+	await button(/Facture 1/).click();
+	await expect(dialog).toContainText('10/04/2025');
+	await page.goBack();
+	await button('Justificatifs').click();
+	for (const kind of ['dépôt', 'paiement']) {
+		const region = dialog.getByRole('region', { name: 'Justificatif de ' + kind });
+		await expect(region).toContainText(kind === 'dépôt' ? 'nouveau.png' : 'paiement.png');
+		await region.getByRole('button', { name: 'Aperçu' }).click();
+		await expect(region.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+	}
+	await page.keyboard.press('Escape');
+	await page.goBack();
+	await expect(search).toHaveValue('avril 2025');
+	await expect(page.getByText('1 déclaration', { exact: true })).toBeVisible();
+});
+
+test('records a CA3 refund separately and carries only box 27 to the next month', async ({
+	api,
+	page
+}, testInfo) => {
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-03-01' } }
+		})
+	);
+	for (const period of ['2025-03-01', '2025-04-01'])
+		created(await api.POST('/api/declarations', { body: { period } }));
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /mars 2025 · TVA/ }).click();
+	const file = page.getByRole('button', { name: 'Enregistrer le dépôt' });
+	const receive = page.getByRole('button', { name: 'Confirmer le remboursement' });
+	const dialog = page.getByRole('dialog');
+	await file.click();
+	await dialog.getByLabel('Date de dépôt').fill('2025-04-10');
+	await dialog.getByLabel('Solde déclaré').fill('-800');
+	await dialog.getByLabel(/26 ·/).fill('785');
+	await dialog.getByLabel(/27 ·/).fill('15');
+	await capture(page, testInfo, 'ca3-split');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await receive.click();
+	await expect(dialog).toContainText(/785,00/);
+	await dialog.getByLabel('Date de réception').fill('2025-04-17');
+	await dialog.getByRole('button', { name: 'Confirmer le remboursement' }).click();
+	await expect(page.getByText('17/04/2025')).toBeVisible();
+	await capture(page, testInfo, 'ca3-refund');
+	await page.goBack();
+	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
+	await expect(page.getByRole('table').first()).toContainText(/15\s*€/);
+	await page.getByRole('button', { name: /22.*Report/ }).click();
+	await expect(page.getByRole('link', { name: /mars 2025 · 27/ })).toBeVisible();
+	await capture(page, testInfo, 'ca3-carry');
+	await file.click();
+	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
+	await expect(dialog.getByLabel(/22 ·/)).toHaveValue('15');
+	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('-15');
+	await dialog.getByLabel(/27 ·/).fill('15');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await expect(page.getByText('Crédit reporté', { exact: true })).toBeVisible();
+	await expect(receive).toHaveCount(0);
+});
+
+async function aprilServiceInvoice(api: Client) {
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-04-01' } }
+		})
+	);
+	created(await api.POST('/api/declarations', { body: { period: '2025-04-01' } }));
+	const sale = { customer: 'Lodge', activity: 'Design' };
+	const invoice = created(
+		await api.POST('/api/invoices', {
+			body: {
+				...sale,
+				source: 'Orbit',
+				reference: 'F-25',
+				issue_date: '2025-04-20',
+				due_date: '2025-06-02',
+				net: '100',
+				vat: '20',
+				gross: '120',
+				lines: [{ description: 'Conseil', net: '100', vat: '20' }]
+			}
+		})
+	);
+	return { sale, invoice };
+}
+
+test('keeps the debit date after a failed save and includes the service in CA3 box A1', async ({
+	api,
+	page,
+	context
+}) => {
+	await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+	const { invoice } = await aprilServiceInvoice(api);
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
+	await page.getByRole('button', { name: 'Compléter la vente' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Date de livraison ou de prestation').fill('2025-04-20');
+	await dialog.getByRole('combobox', { name: 'Nature de la vente' }).click();
+	await page.getByRole('option', { name: 'Services' }).click();
+	await dialog.getByRole('combobox', { name: 'Exigibilité de la TVA' }).click();
+	await page.getByRole('option', { name: 'Débits' }).click();
+	const date = dialog.getByLabel('Date du débit');
+	await date.fill('2025-04-25');
+	await page.route(
+		`**/api/invoices/${invoice.id}/sale`,
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	const save = dialog.getByRole('button', { name: 'Enregistrer' });
+	await save.click();
+	await expect(dialog.getByRole('alert')).toHaveText(/L'API ne peut pas répondre/);
+	await expect(date).toHaveValue('2025-04-25');
+	await save.click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByText('Aucune opération à vérifier.')).toBeVisible();
+	await page.getByRole('button', { name: /Copier le montant · A1/ }).click();
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('100');
+	await page.getByRole('button', { name: /A1.*Ventes/ }).click();
+	await page.getByRole('button', { name: /Facture 1/ }).click();
+	await expect(dialog.getByText('Débits', { exact: true })).toBeVisible();
+	await expect(dialog.getByText('25/04/2025', { exact: true })).toBeVisible();
+	await expect(dialog.locator('input')).toHaveCount(0);
+});
+
+test('shows the invoice instalment behind current and filed CA3 amounts', async ({
+	api,
+	page
+}, testInfo) => {
+	const { sale, invoice } = await aprilServiceInvoice(api);
+	const params = { path: { invoice_id: invoice.id } };
+	created(
+		await api.PATCH('/api/invoices/{invoice_id}/sale', {
+			params,
+			body: { supply: 'services', sale_date: '2025-04-25', service_timing: 'collection' }
+		})
+	);
+	const april = {
+		...sale,
+		origin: 'Orbit',
+		nature: 'Conseil',
+		collection_date: '2025-04-24',
+		payment_method: 'Carte',
+		net: '25',
+		vat: '5',
+		gross: '30'
+	};
+	const receipt = created(await api.POST('/api/receipts', { body: april }));
+	created(
+		await api.POST('/api/invoices/{invoice_id}/payments', {
+			params,
+			body: { existing: { receipt_id: receipt.id } }
+		})
+	);
+	created(
+		await api.POST('/api/invoices/{invoice_id}/payments', {
+			params,
+			body: {
+				new: {
+					key: 'june',
+					receipt: {
+						...april,
+						collection_date: '2025-06-02',
+						payment_method: 'Virement',
+						net: '75',
+						vat: '15',
+						gross: '90'
+					}
+				}
+			}
+		})
+	);
+
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
+	const dialog = page.getByRole('dialog');
+	const inspect = async () => {
+		await page.getByRole('button', { name: /Facture 1/ }).click();
+		await expect(dialog).toContainText('F-25');
+		await expect(dialog).toContainText('100,00');
+		await expect(dialog).toContainText('Carte');
+		await expect(dialog).toContainText('25,00');
+		await expect(dialog).not.toContainText('Virement');
+	};
+	await page.getByRole('button', { name: /A1.*Ventes/ }).click();
+	await inspect();
+	await capture(page, testInfo, 'ca3-instalment');
+	await page.goBack();
+	await page.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await expect(page.getByText('À payer', { exact: true })).toBeVisible();
+	created(
+		await api.POST('/api/receipts/{receipt_id}/corrections', {
+			params: { path: { receipt_id: receipt.id } },
+			body: {
+				reason: 'Encaissement en mai',
+				receipt: { ...april, collection_date: '2025-05-01', payment_method: 'Virement' }
+			}
+		})
+	);
+	await page.reload();
+	await expect(page.getByText(/données ont changé/)).toBeVisible();
+	await page.setViewportSize(narrow);
+	await page.getByRole('button', { name: /08.*Taux/ }).click();
+	await inspect();
+	await dialog.getByText('Carte').scrollIntoViewIfNeeded();
+	await expect(dialog.getByText('24/04/2025', { exact: true })).toBeInViewport();
+	await expect(dialog.getByText(/25,00/)).toBeInViewport();
 });

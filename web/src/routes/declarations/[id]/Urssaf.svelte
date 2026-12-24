@@ -66,17 +66,17 @@
 		</dl>
 	{/if}
 	{#if detail.sources_changed}
-		<p role="status" class="font-medium">{m.urssaf_changed()}</p>
+		<p role="status" class="font-medium">{m.declaration_changed()}</p>
 		<h2 class="font-semibold">{m.urssaf_current()}</h2>
 	{/if}
 	<Turnover lines={detail.current} figures={detail.sources_changed ? undefined : row.figures} />
 	{#if detail.sources_changed && detail.filed}
-		<h2 class="font-semibold">{m.urssaf_filed()}</h2>
+		<h2 class="font-semibold">{m.declaration_filed()}</h2>
 		<Turnover lines={detail.filed} figures={row.figures} filed />
 	{/if}
 	{#if row.filing_date}
 		<section class="space-y-2">
-			<h2 class="font-semibold">{m.urssaf_charges()}</h2>
+			<h2 class="font-semibold">{m.declaration_figures()}</h2>
 			<div class="divide-y rounded-lg border">
 				{#each [company, ...reported.filter((entry) => entry.activity)] as entry (entry?.activity)}
 					<div class="grid gap-2 p-4 sm:grid-cols-4">
@@ -85,7 +85,9 @@
 							{@const amount = entry?.[charge.field]}
 							<dl>
 								<dt class="text-muted-foreground">{charge.label()}</dt>
-								<dd class="tabular-nums">{amount == null ? m.urssaf_missing() : money(amount)}</dd>
+								<dd class="tabular-nums">
+									{amount == null ? m.declaration_missing() : money(amount)}
+								</dd>
 							</dl>
 						{/each}
 					</div>
