@@ -1,21 +1,5 @@
-import { readFileSync } from 'node:fs';
-import { created, setBusinessDates, type Client } from './seed.js';
+import { created, importStatement, setBusinessDates, type Client } from './seed.js';
 import { expect, test } from './services.js';
-
-const file = {
-	name: 'releve.pdf',
-	content: readFileSync(
-		new URL('../../crates/financial/tests/fixtures/revolut_pro_fr_eur.pdf', import.meta.url)
-	).toString('base64')
-};
-async function importStatement(api: Client) {
-	const preview = created(await api.POST('/api/bank-statements/preview', { body: file }));
-	if (preview.status !== 'parsed' || !preview.confirmation)
-		throw new Error('Expected a new statement');
-	created(
-		await api.POST('/api/bank-statements', { body: { file, confirmation: preview.confirmation } })
-	);
-}
 
 async function receipt(api: Client, reference: string) {
 	return created(
