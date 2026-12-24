@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 
-import { created, setBusinessDates } from './seed.js';
+import { type Client, created, setBusinessDates } from './seed.js';
 import { expect, test } from './services.js';
 
 const desktop = { width: 1440, height: 900 };
@@ -800,10 +800,7 @@ test('records a CA3 refund separately and carries only box 27 to the next month'
 	await expect(receive).toHaveCount(0);
 });
 
-test('shows the invoice instalment behind current and filed CA3 amounts', async ({
-	api,
-	page
-}, testInfo) => {
+async function aprilServiceInvoice(api: Client) {
 	created(
 		await api.PATCH('/api/settings/business', {
 			body: { business_start: '2025-01-01', vat_liability: { from: '2025-04-01' } }
@@ -826,6 +823,53 @@ test('shows the invoice instalment behind current and filed CA3 amounts', async 
 			}
 		})
 	);
+	return { sale, invoice };
+}
+
+test('keeps the debit date after a failed save and includes the service in CA3 box A1', async ({
+	api,
+	page,
+	context
+}) => {
+	await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+	const { invoice } = await aprilServiceInvoice(api);
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
+	await page.getByRole('button', { name: 'Compléter la vente' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Date de livraison ou de prestation').fill('2025-04-20');
+	await dialog.getByRole('combobox', { name: 'Nature de la vente' }).click();
+	await page.getByRole('option', { name: 'Services' }).click();
+	await dialog.getByRole('combobox', { name: 'Exigibilité de la TVA' }).click();
+	await page.getByRole('option', { name: 'Débits' }).click();
+	const date = dialog.getByLabel('Date du débit');
+	await date.fill('2025-04-25');
+	await page.route(
+		`**/api/invoices/${invoice.id}/sale`,
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	const save = dialog.getByRole('button', { name: 'Enregistrer' });
+	await save.click();
+	await expect(dialog.getByRole('alert')).toHaveText(/L'API ne peut pas répondre/);
+	await expect(date).toHaveValue('2025-04-25');
+	await save.click();
+	await expect(dialog).toBeHidden();
+	await expect(page.getByText('Aucune opération à vérifier.')).toBeVisible();
+	await page.getByRole('button', { name: /Copier le montant · A1/ }).click();
+	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('100');
+	await page.getByRole('button', { name: /A1.*Ventes/ }).click();
+	await page.getByRole('button', { name: /Facture 1/ }).click();
+	await expect(dialog.getByText('Débits', { exact: true })).toBeVisible();
+	await expect(dialog.getByText('25/04/2025', { exact: true })).toBeVisible();
+	await expect(dialog.locator('input')).toHaveCount(0);
+});
+
+test('shows the invoice instalment behind current and filed CA3 amounts', async ({
+	api,
+	page
+}, testInfo) => {
+	const { sale, invoice } = await aprilServiceInvoice(api);
 	const params = { path: { invoice_id: invoice.id } };
 	created(
 		await api.PATCH('/api/invoices/{invoice_id}/sale', {
