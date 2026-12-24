@@ -165,6 +165,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/declarations/{id}/ca3': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Prepares the monthly CA3 alongside any filed calculation. */
+		get: operations['get_declaration_ca3'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/declarations/{id}/filing': {
 		parameters: {
 			query?: never;
@@ -2205,6 +2222,20 @@ export interface components {
 			business_start?: string | null;
 			vat_liability?: components['schemas']['VatLiability'] | null;
 		};
+		/**
+		 * @description A monthly return with current review items. A filed return without a saved
+		 *     calculation has no comparison. Settlement follows the declaration alone.
+		 */
+		Ca3: {
+			current: components['schemas']['Ca3Calculation'];
+			declaration: components['schemas']['DeclarationRecord'];
+			filed?: components['schemas']['Ca3Calculation'] | null;
+			/** @description Submitted credit figures that cannot be reconciled with the filing. */
+			filing_warnings: components['schemas']['Ca3FilingWarning'][];
+			purchases_review: components['schemas']['UnresolvedPurchase'][];
+			sales_review: components['schemas']['UnresolvedSale'][];
+			sources_changed?: boolean | null;
+		};
 		/** @description Exact amounts for one activity before fiscal rounding. */
 		Ca3Activity: {
 			activity: components['schemas']['NonBlank'];
@@ -2212,6 +2243,77 @@ export interface components {
 			net: string;
 			vat: string;
 		};
+		/** @description Proposed amounts and their supporting inputs. Submitted amounts belong to the declaration. */
+		Ca3Calculation: {
+			estimate: components['schemas']['Ca3Estimate'];
+			fields: components['schemas']['Ca3Field'][];
+			previous?: components['schemas']['Ca3Filing'] | null;
+			sale_inputs: components['schemas']['Ca3SaleInput'][];
+			unresolved_purchase_entries: number[];
+			unresolved_sales: components['schemas']['SaleSource'][];
+			vat_liability?: components['schemas']['VatLiability'] | null;
+			warnings: components['schemas']['Ca3Warning'][];
+		};
+		/** @enum {string} */
+		Ca3CreditBox: '22';
+		/**
+		 * @description Rounded whole euros. A negative balance is a credit. The balance is absent
+		 *     when any input needs review, even if some subtotals are known.
+		 */
+		Ca3Estimate: {
+			available_credit?: components['schemas']['Price'] | null;
+			balance?: string | null;
+			deductible_vat?: string | null;
+			vat_due?: string | null;
+		};
+		/** @description One copyable company amount in whole euros. Sales show HT and deductions and credit show VAT. */
+		Ca3Field:
+			| (components['schemas']['Ca3SalesField'] & {
+					label: string;
+					unit: components['schemas']['Ca3Unit'];
+			  } & {
+					/** @enum {string} */
+					source: 'sales';
+			  })
+			| (components['schemas']['Ca3PurchaseField'] & {
+					label: string;
+					unit: components['schemas']['Ca3Unit'];
+			  } & {
+					/** @enum {string} */
+					source: 'purchases';
+			  })
+			| {
+					amount: string;
+					declaration_id: components['schemas']['DeclarationId'];
+					field: components['schemas']['Ca3CreditBox'];
+					label: string;
+					/** @enum {string} */
+					source: 'credit';
+					unit: components['schemas']['Ca3Unit'];
+			  };
+		/**
+		 * @description Submitted balance and credit allocation on a monthly filing.
+		 *     Lines 26 and 27 are independent of any later settlement.
+		 */
+		Ca3Filing: {
+			amount: components['schemas']['Price'];
+			carried?: components['schemas']['Price'] | null;
+			credit?: components['schemas']['Price'] | null;
+			/** Format: date */
+			filing_date: string;
+			id: components['schemas']['DeclarationId'];
+			/** Format: date */
+			period: string;
+			refund?: components['schemas']['Price'] | null;
+			/**
+			 * Format: date
+			 * @description Receipt of a credit without a corresponding request on line 26.
+			 */
+			unallocated_refund_date?: string | null;
+			used?: components['schemas']['Price'] | null;
+		};
+		/** @enum {string} */
+		Ca3FilingWarning: 'missing_calculation' | 'unconfirmed_credit_use' | 'uncertain_allocation';
 		/**
 		 * @description One tax point, in exact euros. The receipt identifies a collection or advance.
 		 *     The balance belongs to the sale itself.
@@ -2286,6 +2388,28 @@ export interface components {
 			period: string;
 			review: components['schemas']['UnresolvedPurchase'][];
 		};
+		/** @description Treatment and evidence of a sale at the time of preparation. */
+		Ca3SaleInput: {
+			facts: components['schemas']['SaleFacts'];
+			issue?: components['schemas']['Ca3SaleIssue'] | null;
+			/** @description Current receipt revisions supporting the sale, in ascending order. */
+			receipt_entries: number[];
+			source: components['schemas']['SaleSource'];
+		};
+		/** @description The reason a sale needed review when the return was prepared. */
+		Ca3SaleIssue: {
+			kind: components['schemas']['Ca3SaleIssueKind'];
+			review?: components['schemas']['SaleReview'] | null;
+		};
+		/** @enum {string} */
+		Ca3SaleIssueKind:
+			| 'facts'
+			| 'credit_note'
+			| 'unconfirmed_rate'
+			| 'conflicting_date'
+			| 'missing_invoice_date'
+			| 'before_liability'
+			| 'unsupported_period';
 		/**
 		 * @description Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside
 		 *     the verified form years. Resolve the review list before relying on the total.
@@ -2316,6 +2440,16 @@ export interface components {
 			| 'missing_invoice_date'
 			| 'before_liability'
 			| 'unsupported_period';
+		/** @enum {string} */
+		Ca3Unit: 'HT' | 'VAT';
+		/** @enum {string} */
+		Ca3Warning:
+			| 'unsupported_period'
+			| 'unconfirmed_liability'
+			| 'missing_previous_return'
+			| 'uncertain_allocation'
+			| 'unresolved_sales'
+			| 'unresolved_purchases';
 		/** @description Exact Urssaf turnover in euros excluding VAT. Activities without a category form a separate group for review. */
 		CategoryTurnover: {
 			activities: components['schemas']['ActivityTurnover'][];
@@ -2676,6 +2810,10 @@ export interface components {
 		/** @description The figures submitted to the authority. A negative balance represents a VAT credit. */
 		Filing: {
 			amount: components['schemas']['Price'];
+			/**
+			 * @description On CA3, report credit used (22), refund requested (26) and carry-forward (27)
+			 *     in whole euros. A negative balance includes both the refund and the carry-forward.
+			 */
 			figures: components['schemas']['DeclaredFigure'][];
 			/** Format: date */
 			filing_date: string;
@@ -4934,6 +5072,47 @@ export interface operations {
 				};
 			};
 			/** @description Unknown return */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_declaration_ca3: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly TVA return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Copyable fields, estimates, reviews and filing history */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ca3'];
+				};
+			};
+			/** @description Unknown return or another authority */
 			404: {
 				headers: {
 					[name: string]: unknown;

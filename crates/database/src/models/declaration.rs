@@ -10,8 +10,8 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     handle::AsRepository,
     models::{
-        ActivityCategory, BusinessSettings, Ca3Purchases, FileId, FiscalCategory, PaidPurchase, PurchaseId, Receipt,
-        ReceiptId, VatLiability,
+        ActivityCategory, BusinessSettings, FileId, FiscalCategory, PaidPurchase, PurchaseId, Receipt, ReceiptId,
+        VatLiability, ca3::Preparation,
     },
     types::{NonBlank, NonNegative},
 };
@@ -159,6 +159,8 @@ impl UrssafCharges {
 pub struct Filing {
     pub filing_date: Date,
     pub amount: Price,
+    /// On CA3, report credit used (22), refund requested (26) and carry-forward (27)
+    /// in whole euros. A negative balance includes both the refund and the carry-forward.
     pub figures: Vec<DeclaredFigure>,
     /// Omit when unknown. Supply at most one entry per activity and one company total, each with a reported amount.
     #[cfg_attr(feature = "utoipa", schema(min_items = 1))]
@@ -392,13 +394,10 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
 
         filing.validate(&declaration)?;
 
-        let deductions = match declaration.authority {
+        let preparation = match declaration.authority {
             Authority::Urssaf => None,
             Authority::Tva => {
-                let purchases =
-                    Ca3Purchases::prepare(&mut transaction, declaration.period, Some(filing.filing_date)).await?;
-
-                purchases.deductible_vat.map(|_| purchases.fields)
+                Some(Preparation::new(&mut transaction, declaration.period, Some(filing.filing_date)).await?)
             }
         };
 
@@ -406,7 +405,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
             "UPDATE monthly_returns r SET filing_date = $2, amount = $3, figures = $4,
                      receipt_entries = s.receipt_entries, purchase_entries = s.purchase_entries,
                      activity_categories = s.activity_categories, urssaf_charges = $5,
-                     deduction_entries = ca3_deducted_entries($6, $4)
+                     deduction_entries = ca3_deducted_entries($6, $4), ca3 = $7
                      FROM declaration_sources s WHERE r.id = $1 AND s.id = r.id",
         )
         .bind(id)
@@ -414,7 +413,8 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
         .bind(filing.amount)
         .bind(filing.figures)
         .bind(filing.urssaf_charges)
-        .bind(deductions)
+        .bind(preparation.as_ref().and_then(Preparation::deductions))
+        .bind(preparation.as_ref().map(|p| &p.calculation))
         .execute(transaction.executor())
         .await?;
 

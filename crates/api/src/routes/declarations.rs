@@ -3,8 +3,8 @@
 use acebau_database::{
     Connection, Database, Record,
     models::{
-        Ca3Purchases, Ca3Sales, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose, File,
-        Filing, FinancialDocument, PreparedDeclarations, Settlement,
+        Ca3, Ca3Purchases, Ca3Sales, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose,
+        File, Filing, FinancialDocument, PreparedDeclarations, Settlement,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -77,6 +77,23 @@ pub async fn get_declaration(
     Path(id): Path<DeclarationId>,
 ) -> Result<Json<DeclarationDetail>, ErrorResponse> {
     Ok(Json(database.repository::<Declaration>().detail(id).await?))
+}
+
+/// Prepares the monthly CA3 alongside any filed calculation.
+#[utoipa::path(
+    get, path = "/api/declarations/{id}/ca3", tag = "declarations",
+    params(("id" = DeclarationId, Path, description = "The monthly TVA return")),
+    responses(
+        (status = OK, description = "Copyable fields, estimates, reviews and filing history", body = Ca3),
+        (status = NOT_FOUND, description = "Unknown return or another authority", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_declaration_ca3(
+    State(mut database): State<Database>,
+    Path(id): Path<DeclarationId>,
+) -> Result<Json<Ca3>, ErrorResponse> {
+    Ok(Json(database.repository::<Declaration>().ca3(id).await?))
 }
 
 /// Prepares the current CA3 sales fields and sales still to check.

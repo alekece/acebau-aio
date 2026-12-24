@@ -178,13 +178,12 @@ pub struct Ca3Purchases {
 }
 
 impl Ca3Purchases {
-    pub(in crate::models) async fn prepare(
+    pub(super) async fn prepare(
         connection: &mut impl Connection,
         period: Date,
         filing_date: Option<Date>,
+        liability: Option<VatLiability>,
     ) -> Result<Self, Error> {
-        let settings = connection.singleton::<BusinessSettings>().fetch().await?;
-
         let filing = sqlx::query_scalar(
             "SELECT coalesce($1::date, greatest(current_date, ($2::date + interval '1 month')::date))",
         )
@@ -208,7 +207,7 @@ impl Ca3Purchases {
         let mut review = Vec::new();
 
         for candidate in candidates {
-            match candidate.issue(settings.vat_liability, filing) {
+            match candidate.issue(liability, filing) {
                 Some(issue) => review.push(UnresolvedPurchase {
                     purchase_id: candidate.id,
                     entry_id: candidate.entry_id,
@@ -259,7 +258,15 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
             return Err(Error::NotFound);
         }
 
-        let purchases = Ca3Purchases::prepare(&mut transaction, declaration.period, declaration.filing_date).await?;
+        let settings = transaction.singleton::<BusinessSettings>().fetch().await?;
+
+        let purchases = Ca3Purchases::prepare(
+            &mut transaction,
+            declaration.period,
+            declaration.filing_date,
+            settings.vat_liability,
+        )
+        .await?;
 
         transaction.commit().await?;
 
