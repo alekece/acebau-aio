@@ -227,10 +227,12 @@ for (const viewport of [
 			await bank.click();
 			await expect(page.getByRole('button', { name: 'À classer', exact: true })).toBeVisible();
 			await page.goBack();
-			await page.getByRole('link', { name: /Urssaf à régler/ }).click();
+			await page.getByRole('button', { name: 'Urssaf 2 déclarations' }).click();
+			await page.getByRole('menuitem', { name: /Urssaf à régler/ }).click();
 			await expect(page).toHaveURL('/declarations/' + id);
 			await page.goBack();
-			await page.getByRole('button', { name: /Urssaf à préparer/ }).click();
+			await page.getByRole('button', { name: 'Urssaf 2 déclarations' }).click();
+			await page.getByRole('menuitem', { name: /Urssaf à préparer/ }).click();
 			await expect(page.getByRole('heading', { name: /Urssaf ·/ })).toBeVisible();
 			await page.goBack();
 			const recent = page.getByRole('link', { name: 'Maison Céleste', exact: true });
@@ -242,6 +244,153 @@ for (const viewport of [
 			await expect(page.getByRole('tab', { name: 'Livre des recettes' })).toHaveAttribute(
 				'aria-selected',
 				'true'
+			);
+		}
+	);
+}
+
+for (const viewport of [
+	{ width: 1440, height: 900 },
+	{ width: 390, height: 844 }
+]) {
+	test(
+		'groups pending returns and restores focus at ' + viewport.width + 'px',
+		async ({ page, api }, info) => {
+			await page.setViewportSize(viewport);
+			const actions = page.locator('section').filter({
+				has: page.getByRole('heading', { name: 'À traiter' })
+			});
+			const chart = page
+				.locator('section')
+				.filter({ has: page.getByRole('tab', { name: 'CA HT' }) });
+			await page.goto('/accounting');
+			await expect(actions).toBeVisible();
+			await expect(actions.getByRole('button')).toHaveCount(0);
+			await expect(actions.getByRole('link', { name: /TVA à|Urssaf à|Crédit de/ })).toHaveCount(0);
+
+			created(
+				await api.PATCH('/api/settings/business', {
+					body: { business_start: '2025-01-01', vat_liability: 'exempt' }
+				})
+			);
+			await page.reload();
+			const singleton = actions.getByRole('button', { name: /Urssaf à préparer .+/ });
+			await expect(singleton).toBeVisible();
+			await expect(actions.getByRole('button')).toHaveCount(1);
+			await singleton.press('Enter');
+			await expect(page.getByRole('heading', { name: /Urssaf ·/ })).toBeVisible();
+			await page.goBack();
+			await expect(actions.getByRole('link', { name: /Urssaf à préparer .+/ })).toBeFocused();
+
+			const id = await seed(api);
+			await page.reload();
+			await expect(actions.getByRole('button', { name: /TVA à préparer .+/ })).toBeVisible();
+			const height = (await chart.boundingBox())!.height;
+			for (let month = 1; month <= 12; month++) {
+				if (month === 4) continue;
+				const period = '2025-' + String(month).padStart(2, '0') + '-01';
+				const { declarations } = created(await api.POST('/api/declarations', { body: { period } }));
+				if (month === 12) {
+					const vat = declarations.find((row) => row.authority === 'tva')!;
+					created(
+						await api.POST('/api/declarations/{id}/filing', {
+							params: { path: { id: vat.id } },
+							body: {
+								filing_date: '2026-01-05',
+								amount: '-10',
+								figures: [{ field: '26', amount: '10' }]
+							}
+						})
+					);
+				}
+			}
+			await page.reload();
+
+			const vat = actions.getByRole('button', { name: 'TVA 12 déclarations' });
+			const urssaf = actions.getByRole('button', { name: 'Urssaf 13 déclarations' });
+			await expect(actions.getByRole('button')).toHaveCount(2);
+			await expect(actions.getByRole('link')).toHaveCount(3);
+			await expect(vat).toBeVisible();
+			await expect(urssaf).toBeVisible();
+			expect((await chart.boundingBox())!.height).toBe(height);
+			await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
+
+			if (process.env.PLAYWRIGHT_EVIDENCE)
+				await page.screenshot({
+					path: info.outputPath('grouped.png'),
+					animations: 'disabled',
+					fullPage: viewport.width === 390
+				});
+			const april = chart.getByRole('button', { name: /^avril 2025/ });
+			await april.press('Enter');
+			await chart.getByRole('tab', { name: 'Règlements' }).click();
+			await expect(april).toHaveAttribute('aria-pressed', 'true');
+			await expect(april).toHaveAccessibleName(/Urssaf payée/);
+
+			const { actions: before } = created(await api.GET('/api/accounting'));
+			await urssaf.press('Enter');
+			const menu = page.getByRole('menu');
+			await expect(menu.getByRole('menuitem')).toHaveCount(13);
+			expect(await menu.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+			expect(created(await api.GET('/api/accounting')).actions.declarations).toEqual(
+				before.declarations
+			);
+			if (process.env.PLAYWRIGHT_EVIDENCE)
+				await page.screenshot({
+					path: info.outputPath('choose-month.png'),
+					animations: 'disabled'
+				});
+			await page.keyboard.press('Escape');
+			await expect(urssaf).toBeFocused();
+
+			await urssaf.press('ArrowDown');
+			const payment = menu.getByRole('menuitem', { name: /avril 2025.*Urssaf à régler/i });
+			for (
+				let i = 0;
+				i < 13 && !(await payment.evaluate((el) => el === document.activeElement));
+				i++
+			)
+				await page.keyboard.press('ArrowDown');
+			await expect(payment).toBeFocused();
+			await expect(payment).toBeInViewport();
+			await page.keyboard.press('Enter');
+			await expect(page).toHaveURL('/declarations/' + id);
+			await page.goBack();
+			await expect(urssaf).toBeFocused();
+			await expect(april).toHaveAttribute('aria-pressed', 'true');
+			await expect(april).toHaveAccessibleName(/Urssaf payée/);
+
+			const current = before.declarations.find((row) => row.authority === 'tva' && row.id == null)!;
+			const month = new Intl.DateTimeFormat('fr', {
+				month: 'long',
+				year: 'numeric',
+				timeZone: 'UTC'
+			}).format(new Date(current.period));
+			await vat.press('ArrowDown');
+			await expect(menu.getByRole('menuitem')).toHaveCount(12);
+			await expect(
+				menu.getByRole('menuitem', { name: /décembre 2025.*Crédit de TVA à suivre/i })
+			).toBeVisible();
+			const preparation = menu.getByRole('menuitem', {
+				name: new RegExp(month + '.*TVA à préparer', 'i')
+			});
+			await page.keyboard.press('Home');
+			await expect(preparation).toBeFocused();
+			await page.keyboard.press('Enter');
+			await expect(
+				page.getByRole('heading', { name: new RegExp('TVA · CA3 · ' + month, 'i') })
+			).toBeVisible();
+			await page.goBack();
+			await expect(vat).toBeFocused();
+			await expect(april).toHaveAttribute('aria-pressed', 'true');
+			await expect(april).toHaveAccessibleName(/Urssaf payée/);
+			const after = created(await api.GET('/api/accounting')).actions.declarations;
+			const prepared = after.find(
+				(row) => row.authority === 'tva' && row.period === current.period
+			)!;
+			expect(prepared.id).toBeTruthy();
+			expect(after.filter((row) => row.id !== prepared.id)).toEqual(
+				before.declarations.filter((row) => row !== current)
 			);
 		}
 	);
