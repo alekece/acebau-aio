@@ -3,8 +3,8 @@
 use acebau_database::{
     Connection, Database, Record,
     models::{
-        Ca3Sales, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose, File, Filing,
-        FinancialDocument, PreparedDeclarations, Settlement,
+        Ca3Purchases, Ca3Sales, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose, File,
+        Filing, FinancialDocument, PreparedDeclarations, Settlement,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -94,6 +94,23 @@ pub async fn get_declaration_sales(
     Path(id): Path<DeclarationId>,
 ) -> Result<Json<Ca3Sales>, ErrorResponse> {
     Ok(Json(database.repository::<Declaration>().sales(id).await?))
+}
+
+/// Prepares the current CA3 deductions and purchases still to check.
+#[utoipa::path(
+    get, path = "/api/declarations/{id}/purchases", tag = "declarations",
+    params(("id" = DeclarationId, Path, description = "The monthly TVA return")),
+    responses(
+        (status = OK, description = "Purchase fields, deductible VAT and unresolved purchases", body = Ca3Purchases),
+        (status = NOT_FOUND, description = "Unknown return or another authority", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn get_declaration_purchases(
+    State(mut database): State<Database>,
+    Path(id): Path<DeclarationId>,
+) -> Result<Json<Ca3Purchases>, ErrorResponse> {
+    Ok(Json(database.repository::<Declaration>().purchases(id).await?))
 }
 
 /// Records the filing and preserves the supporting lines.

@@ -199,6 +199,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/declarations/{id}/purchases': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Prepares the current CA3 deductions and purchases still to check. */
+		get: operations['get_declaration_purchases'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/declarations/{id}/sales': {
 		parameters: {
 			query?: never;
@@ -2206,6 +2223,68 @@ export interface components {
 			/** Format: date */
 			tax_date: string;
 			vat: string;
+		};
+		/** @description Exact deductible VAT in euros. Shared costs have no activity. */
+		Ca3PurchaseActivity: {
+			activity: components['schemas']['NonBlank'] | null;
+			lines: components['schemas']['Ca3PurchaseLine'][];
+			vat: string;
+		};
+		/** @enum {string} */
+		Ca3PurchaseBox: '19' | '20' | '21';
+		/** @description The company's deductible VAT for one box, rounded to whole euros. */
+		Ca3PurchaseField: {
+			activities: components['schemas']['Ca3PurchaseActivity'][];
+			amount: string;
+			field: components['schemas']['Ca3PurchaseBox'];
+		};
+		Ca3PurchaseIssue:
+			| 'pending'
+			| 'missing_evidence'
+			| {
+					/** Format: date */
+					already_claimed: string;
+			  }
+			| {
+					/** Format: date */
+					uncertain_claim: string;
+			  }
+			| 'unconfirmed_liability'
+			| 'unsupported_period'
+			| 'unconfirmed_omission'
+			| 'expired_omission'
+			| 'late_invoice';
+		/**
+		 * @description Exact invoiced and retained VAT on one version of a purchase.
+		 *     The original filing date identifies an omission on a previous return.
+		 */
+		Ca3PurchaseLine: {
+			catch_up_reason?: components['schemas']['NonBlank'] | null;
+			/** Format: int64 */
+			entry_id: number;
+			evidence_id: components['schemas']['FileId'];
+			/** Format: date */
+			original_filing_date?: string | null;
+			/** Format: date */
+			original_month: string;
+			/** Format: date */
+			payment_date: string;
+			professional_share: string;
+			purchase_id: components['schemas']['PurchaseId'];
+			retained_vat: string;
+			vat: string;
+			vat_box: components['schemas']['VatBox'];
+		};
+		/**
+		 * @description Monthly deductions from the register. The total sums the rounded fields and
+		 *     excludes purchases awaiting review. It is absent outside verified form years.
+		 */
+		Ca3Purchases: {
+			deductible_vat: string | null;
+			fields: components['schemas']['Ca3PurchaseField'][];
+			/** Format: date */
+			period: string;
+			review: components['schemas']['UnresolvedPurchase'][];
 		};
 		/**
 		 * @description Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside
@@ -4353,6 +4432,12 @@ export interface components {
 			/** @description Empty without collections. Absent for TVA and filings made before categories were recorded. */
 			urssaf?: components['schemas']['CategoryTurnover'][] | null;
 		};
+		UnresolvedPurchase: {
+			/** Format: int64 */
+			entry_id: number;
+			issue: components['schemas']['Ca3PurchaseIssue'];
+			purchase_id: components['schemas']['PurchaseId'];
+		};
 		UnresolvedSale: {
 			issue: components['schemas']['Ca3SalesIssue'];
 			source: components['schemas']['SaleSource'];
@@ -4987,6 +5072,47 @@ export interface operations {
 				};
 			};
 			/** @description The database or storage cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_declaration_purchases: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly TVA return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Purchase fields, deductible VAT and unresolved purchases */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['Ca3Purchases'];
+				};
+			};
+			/** @description Unknown return or another authority */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;

@@ -811,6 +811,58 @@
         }
       }
     },
+    "/api/declarations/{id}/purchases": {
+      "get": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Prepares the current CA3 deductions and purchases still to check.",
+        "operationId": "get_declaration_purchases",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly TVA return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Purchase fields, deductible VAT and unresolved purchases",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ca3Purchases"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return or another authority",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/declarations/{id}/sales": {
       "get": {
         "tags": [
@@ -11802,6 +11854,235 @@
           }
         }
       },
+      "Ca3PurchaseActivity": {
+        "type": "object",
+        "description": "Exact deductible VAT in euros. Shared costs have no activity.",
+        "required": [
+          "activity",
+          "vat",
+          "lines"
+        ],
+        "properties": {
+          "activity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3PurchaseLine"
+            }
+          },
+          "vat": {
+            "type": "string"
+          }
+        }
+      },
+      "Ca3PurchaseBox": {
+        "type": "string",
+        "enum": [
+          "19",
+          "20",
+          "21"
+        ]
+      },
+      "Ca3PurchaseField": {
+        "type": "object",
+        "description": "The company's deductible VAT for one box, rounded to whole euros.",
+        "required": [
+          "field",
+          "amount",
+          "activities"
+        ],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3PurchaseActivity"
+            }
+          },
+          "amount": {
+            "type": "string"
+          },
+          "field": {
+            "$ref": "#/components/schemas/Ca3PurchaseBox"
+          }
+        }
+      },
+      "Ca3PurchaseIssue": {
+        "oneOf": [
+          {
+            "type": "string",
+            "enum": [
+              "pending"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "missing_evidence"
+            ]
+          },
+          {
+            "type": "object",
+            "required": [
+              "already_claimed"
+            ],
+            "properties": {
+              "already_claimed": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "uncertain_claim"
+            ],
+            "properties": {
+              "uncertain_claim": {
+                "type": "string",
+                "format": "date"
+              }
+            }
+          },
+          {
+            "type": "string",
+            "enum": [
+              "unconfirmed_liability"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "unsupported_period"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "unconfirmed_omission"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "expired_omission"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "late_invoice"
+            ]
+          }
+        ]
+      },
+      "Ca3PurchaseLine": {
+        "type": "object",
+        "description": "Exact invoiced and retained VAT on one version of a purchase.\nThe original filing date identifies an omission on a previous return.",
+        "required": [
+          "purchase_id",
+          "entry_id",
+          "evidence_id",
+          "payment_date",
+          "original_month",
+          "vat_box",
+          "vat",
+          "professional_share",
+          "retained_vat"
+        ],
+        "properties": {
+          "catch_up_reason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "entry_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "evidence_id": {
+            "$ref": "#/components/schemas/FileId"
+          },
+          "original_filing_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "original_month": {
+            "type": "string",
+            "format": "date"
+          },
+          "payment_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "professional_share": {
+            "type": "string"
+          },
+          "purchase_id": {
+            "$ref": "#/components/schemas/PurchaseId"
+          },
+          "retained_vat": {
+            "type": "string"
+          },
+          "vat": {
+            "type": "string"
+          },
+          "vat_box": {
+            "$ref": "#/components/schemas/VatBox"
+          }
+        }
+      },
+      "Ca3Purchases": {
+        "type": "object",
+        "description": "Monthly deductions from the register. The total sums the rounded fields and\nexcludes purchases awaiting review. It is absent outside verified form years.",
+        "required": [
+          "period",
+          "fields",
+          "deductible_vat",
+          "review"
+        ],
+        "properties": {
+          "deductible_vat": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Ca3PurchaseField"
+            }
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "review": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UnresolvedPurchase"
+            }
+          }
+        }
+      },
       "Ca3Sales": {
         "type": "object",
         "description": "Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside\nthe verified form years. Resolve the review list before relying on the total.",
@@ -18682,6 +18963,26 @@
               "$ref": "#/components/schemas/CategoryTurnover"
             },
             "description": "Empty without collections. Absent for TVA and filings made before categories were recorded."
+          }
+        }
+      },
+      "UnresolvedPurchase": {
+        "type": "object",
+        "required": [
+          "purchase_id",
+          "entry_id",
+          "issue"
+        ],
+        "properties": {
+          "entry_id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "issue": {
+            "$ref": "#/components/schemas/Ca3PurchaseIssue"
+          },
+          "purchase_id": {
+            "$ref": "#/components/schemas/PurchaseId"
           }
         }
       },

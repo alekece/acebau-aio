@@ -1,5 +1,13 @@
-//! Monthly sales on the French 3310-CA3-SD return.
+//! Monthly sales and deductions on the French 3310-CA3-SD return.
 
+mod purchases;
+
+use std::ops::RangeInclusive;
+
+pub use purchases::{
+    Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine, Ca3Purchases,
+    UnresolvedPurchase,
+};
 #[cfg(feature = "serde")]
 use serde::Serialize;
 use sqlx::FromRow;
@@ -11,6 +19,8 @@ use crate::{
     models::{Authority, Declaration, DeclarationId, ReceiptId, Sale, SaleReview, SaleSource},
     types::NonBlank,
 };
+
+const FORM_YEARS: RangeInclusive<i32> = 2024..=2026;
 
 /// One tax point, in exact euros. The receipt identifies a collection or advance.
 /// The balance belongs to the sale itself.
@@ -125,7 +135,7 @@ pub struct Ca3Sales {
 
 impl Ca3Sales {
     async fn prepare(connection: &mut impl Connection, period: Date) -> Result<Self, Error> {
-        let supported = (2024..=2026).contains(&period.year());
+        let supported = FORM_YEARS.contains(&period.year());
 
         let candidates = sqlx::query_as::<_, Candidate>(
             "SELECT id, vat, sale_date, supply, service_timing, debit_date, zero_vat_reason, evidence,
