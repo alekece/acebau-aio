@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "acebau-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "acebau-database",
  "acebau-financial",
@@ -44,7 +44,7 @@ dependencies = [
 
 [[package]]
 name = "acebau-database"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "acebau-financial",
  "acebau-storage",
@@ -68,7 +68,7 @@ dependencies = [
 
 [[package]]
 name = "acebau-financial"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "acebau-unit",
  "derive_more",
@@ -82,7 +82,7 @@ dependencies = [
 
 [[package]]
 name = "acebau-mcp"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "acebau-api",
  "acebau-unit",
@@ -103,7 +103,7 @@ dependencies = [
 
 [[package]]
 name = "acebau-storage"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "fastrand",
  "sha2",
@@ -114,7 +114,7 @@ dependencies = [
 
 [[package]]
 name = "acebau-unit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bigdecimal",
  "num-bigint",
