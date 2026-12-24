@@ -11563,7 +11563,7 @@
           "declared": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice",
+                "$ref": "#/components/schemas/NonNegative_WidePrice",
                 "description": "Unknown unless the filed supporting lines reconcile to the submitted category total."
               },
               {
@@ -11574,7 +11574,7 @@
           "social_contributions": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
               },
               {
                 "type": "null"
@@ -11584,7 +11584,7 @@
           "training": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
               },
               {
                 "type": "null"
@@ -11592,12 +11592,12 @@
             ]
           },
           "turnover": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "versement_liberatoire": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
               },
               {
                 "type": "null"
@@ -11619,7 +11619,7 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "net": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "receipt_ids": {
             "type": "array",
@@ -12076,10 +12076,10 @@
             }
           },
           "net": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           },
           "vat": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           }
         }
       },
@@ -12174,7 +12174,7 @@
           "balance": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -12184,7 +12184,7 @@
           "deductible_vat": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -12194,7 +12194,7 @@
           "vat_due": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -12407,7 +12407,7 @@
         ],
         "properties": {
           "net": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           },
           "receipt_id": {
             "oneOf": [
@@ -12427,7 +12427,7 @@
             "format": "date"
           },
           "vat": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           }
         }
       },
@@ -12457,7 +12457,7 @@
             }
           },
           "vat": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           }
         }
       },
@@ -12485,7 +12485,7 @@
             }
           },
           "amount": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           },
           "field": {
             "$ref": "#/components/schemas/Ca3PurchaseBox"
@@ -12616,10 +12616,10 @@
             "$ref": "#/components/schemas/PurchaseId"
           },
           "retained_vat": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           },
           "vat": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           },
           "vat_box": {
             "$ref": "#/components/schemas/VatBox"
@@ -12639,7 +12639,7 @@
           "deductible_vat": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -12764,7 +12764,7 @@
           "vat_due": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -12798,7 +12798,7 @@
             }
           },
           "amount": {
-            "$ref": "#/components/schemas/ReportedPrice"
+            "$ref": "#/components/schemas/WidePrice"
           },
           "field": {
             "$ref": "#/components/schemas/Ca3SalesBox"
@@ -12806,7 +12806,7 @@
           "vat": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -12910,7 +12910,7 @@
             ]
           },
           "net": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           }
         }
       },
@@ -14161,7 +14161,7 @@
           "complete_income": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice",
+                "$ref": "#/components/schemas/WidePrice",
                 "description": "Net income for those months alone. Absent when none are complete."
               },
               {
@@ -14177,7 +14177,7 @@
           "contribution_ratio": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedScalar",
+                "$ref": "#/components/schemas/WideScalar",
                 "description": "Social contributions divided by declared HT across filed months only."
               },
               {
@@ -14186,13 +14186,13 @@
             ]
           },
           "costs": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice",
+            "$ref": "#/components/schemas/NonNegative_WidePrice",
             "description": "Professional share less retained VAT, by purchase payment date."
           },
           "declared": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -14206,7 +14206,7 @@
           "monthly_average": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -14220,7 +14220,7 @@
           "net_income": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               {
                 "type": "null"
@@ -14228,7 +14228,7 @@
             ]
           },
           "outstanding": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice",
+            "$ref": "#/components/schemas/NonNegative_WidePrice",
             "description": "Current TTC balance of invoices issued in the selection."
           },
           "receipts": {
@@ -14236,13 +14236,13 @@
             "format": "int64"
           },
           "shared": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice",
+            "$ref": "#/components/schemas/NonNegative_WidePrice",
             "description": "Shared costs excluded from an activity's income."
           },
           "social_contributions": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
               },
               {
                 "type": "null"
@@ -14252,7 +14252,7 @@
           "training": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
               },
               {
                 "type": "null"
@@ -14260,7 +14260,7 @@
             ]
           },
           "turnover": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "unfiled": {
             "type": "integer",
@@ -14269,7 +14269,7 @@
           "urssaf": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice",
+                "$ref": "#/components/schemas/NonNegative_WidePrice",
                 "description": "Debited Urssaf payments overall, reported charges for one activity."
               },
               {
@@ -14285,7 +14285,7 @@
             "format": "int64"
           },
           "vat": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice",
+            "$ref": "#/components/schemas/NonNegative_WidePrice",
             "description": "Debited VAT overall, collected VAT before deductions for one activity."
           },
           "vat_payments": {
@@ -14298,7 +14298,7 @@
           "versement_liberatoire": {
             "oneOf": [
               {
-                "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
               },
               {
                 "type": "null"
@@ -14573,7 +14573,7 @@
                 "description": "Library files, current original first, followed by earlier versions."
               },
               "outstanding": {
-                "$ref": "#/components/schemas/ReportedPrice"
+                "$ref": "#/components/schemas/WidePrice"
               },
               "overdue": {
                 "type": "boolean"
@@ -16040,14 +16040,6 @@
           "0.5"
         ]
       },
-      "NonNegative_ReportedPrice": {
-        "type": "string",
-        "format": "decimal",
-        "description": "An exact decimal number, in €.",
-        "examples": [
-          "0.5"
-        ]
-      },
       "NonNegative_Scalar": {
         "type": "string",
         "format": "decimal",
@@ -16060,6 +16052,14 @@
         "type": "string",
         "format": "decimal",
         "description": "An exact decimal number, in s.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "NonNegative_WidePrice": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €.",
         "examples": [
           "0.5"
         ]
@@ -18135,19 +18135,19 @@
         ],
         "properties": {
           "gross": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "net": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "other_taxes": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "retained_vat": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "vat": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           }
         }
       },
@@ -18410,13 +18410,13 @@
         ],
         "properties": {
           "gross": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "net": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "vat": {
-            "$ref": "#/components/schemas/NonNegative_ReportedPrice"
+            "$ref": "#/components/schemas/NonNegative_WidePrice"
           }
         }
       },
@@ -18871,22 +18871,6 @@
           "plain",
           "code",
           "colour"
-        ]
-      },
-      "ReportedPrice": {
-        "type": "string",
-        "format": "decimal",
-        "description": "An exact decimal number, in €.",
-        "examples": [
-          "0.5"
-        ]
-      },
-      "ReportedScalar": {
-        "type": "string",
-        "format": "decimal",
-        "description": "An exact decimal number, without unit.",
-        "examples": [
-          "0.5"
         ]
       },
       "ResellerDivider": {
@@ -20070,6 +20054,22 @@
         "type": "string",
         "format": "uri",
         "description": "The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,\nwith a host. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the\nstored text exactly."
+      },
+      "WidePrice": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, in €.",
+        "examples": [
+          "0.5"
+        ]
+      },
+      "WideScalar": {
+        "type": "string",
+        "format": "decimal",
+        "description": "An exact decimal number, without unit.",
+        "examples": [
+          "0.5"
+        ]
       },
       "ZeroVatReason": {
         "type": "string",

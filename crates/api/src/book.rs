@@ -14,7 +14,7 @@ use acebau_database::{
     types::NonNegative,
     views::BookEntry,
 };
-use acebau_unit::ReportedPrice;
+use acebau_unit::WidePrice;
 use axum::{body::Body, response::Response};
 use thiserror::Error;
 use tokio::task::spawn_blocking;
@@ -75,7 +75,7 @@ pub trait BookLayout<E> {
     fn cells(&self, entry: &E) -> Vec<String>;
 
     /// The exact totals in the same order as the amount columns.
-    fn totals(&self, totals: Self::Totals) -> Vec<NonNegative<ReportedPrice>>;
+    fn totals(&self, totals: Self::Totals) -> Vec<NonNegative<WidePrice>>;
 }
 
 impl Ledger {
@@ -203,7 +203,7 @@ impl BookLayout<Receipt> for Ledger {
         ]
     }
 
-    fn totals(&self, totals: ReceiptTotals) -> Vec<NonNegative<ReportedPrice>> {
+    fn totals(&self, totals: ReceiptTotals) -> Vec<NonNegative<WidePrice>> {
         vec![totals.net, totals.vat, totals.gross]
     }
 }
@@ -286,7 +286,7 @@ impl BookLayout<Purchase> for Ledger {
         ]
     }
 
-    fn totals(&self, totals: PurchaseTotals) -> Vec<NonNegative<ReportedPrice>> {
+    fn totals(&self, totals: PurchaseTotals) -> Vec<NonNegative<WidePrice>> {
         vec![
             totals.net,
             totals.vat,

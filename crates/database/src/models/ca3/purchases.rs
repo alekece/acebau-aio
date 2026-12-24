@@ -1,4 +1,4 @@
-use acebau_unit::ReportedPrice;
+use acebau_unit::WidePrice;
 #[cfg(feature = "serde")]
 use serde::Serialize;
 use sqlx::{FromRow, types::Text};
@@ -27,11 +27,11 @@ pub struct Ca3PurchaseLine {
     pub original_filing_date: Option<Date>,
     pub vat_box: VatBox,
     pub catch_up_reason: Option<NonBlank>,
-    pub vat: ReportedPrice,
+    pub vat: WidePrice,
     #[cfg_attr(feature = "serde", serde(serialize_with = "Percentage::serialize"))]
     #[cfg_attr(feature = "utoipa", schema(value_type = Percentage))]
     pub professional_share: Text<Percentage>,
-    pub retained_vat: ReportedPrice,
+    pub retained_vat: WidePrice,
 }
 
 /// Exact deductible VAT in euros. Shared costs have no activity.
@@ -42,7 +42,7 @@ pub struct Ca3PurchaseLine {
 pub struct Ca3PurchaseActivity {
     #[cfg_attr(feature = "utoipa", schema(required))]
     pub activity: Option<NonBlank>,
-    pub vat: ReportedPrice,
+    pub vat: WidePrice,
     pub lines: Vec<Ca3PurchaseLine>,
 }
 
@@ -69,7 +69,7 @@ pub enum Ca3PurchaseBox {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Ca3PurchaseField {
     pub field: Ca3PurchaseBox,
-    pub amount: ReportedPrice,
+    pub amount: WidePrice,
     pub activities: Vec<Ca3PurchaseActivity>,
 }
 
@@ -176,7 +176,7 @@ pub struct Ca3Purchases {
     pub period: Date,
     pub fields: Vec<Ca3PurchaseField>,
     #[cfg_attr(feature = "utoipa", schema(required))]
-    pub deductible_vat: Option<ReportedPrice>,
+    pub deductible_vat: Option<WidePrice>,
     pub review: Vec<UnresolvedPurchase>,
 }
 
@@ -220,7 +220,7 @@ impl Ca3Purchases {
             }
         }
 
-        let (fields, total): (Vec<Ca3PurchaseField>, ReportedPrice) = sqlx::query_as(
+        let (fields, total): (Vec<Ca3PurchaseField>, WidePrice) = sqlx::query_as(
             "WITH activities AS (
                 SELECT CASE WHEN catch_up_reason IS NULL THEN vat_box::text ELSE '21' END AS field,
                        activity, sum(retained_vat) AS vat,

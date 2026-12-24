@@ -1,6 +1,6 @@
 //! Issued invoices, their collections and credit notes.
 
-use acebau_unit::{Exact, Price, ReportedPrice};
+use acebau_unit::{Exact, Price, WidePrice};
 use sqlx::FromRow;
 use time::Date;
 
@@ -114,7 +114,7 @@ pub struct Invoice {
     /// Linked receipts in collection date and receipt ID order. Empty when there are no linked receipts.
     pub receipts: Vec<InvoiceReceipt>,
     pub credit_notes: Vec<CreditNote>,
-    pub outstanding: ReportedPrice,
+    pub outstanding: WidePrice,
     pub overdue: bool,
     #[cfg_attr(feature = "serde", serde(skip))]
     valid: bool,

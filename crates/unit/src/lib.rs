@@ -19,8 +19,8 @@ mod exact;
 mod metric;
 mod ratio;
 mod rational;
-mod reported;
 mod unit;
+mod wide_decimal;
 
 pub use rust_decimal::Decimal;
 
@@ -33,14 +33,14 @@ pub use crate::{
     },
     ratio::Ratio,
     rational::InexactError,
-    reported::Reported,
     unit::Unit,
+    wide_decimal::WideDecimal,
 };
 
-/// A reported amount in euros.
-pub type ReportedPrice = Reported<Price>;
-/// A reported number without a unit.
-pub type ReportedScalar = Reported<Scalar>;
+/// An amount in euros that can exceed the range or precision of a single [`Price`].
+pub type WidePrice = WideDecimal<Price>;
+/// A unitless number that can exceed the range or precision of a [`Scalar`].
+pub type WideScalar = WideDecimal<Scalar>;
 
 /// A price of energy, stored in €/kWh.
 pub type PricePerEnergy = Ratio<PriceUnit, EnergyUnit>;

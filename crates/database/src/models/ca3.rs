@@ -5,7 +5,7 @@ mod purchases;
 
 use std::ops::RangeInclusive;
 
-use acebau_unit::ReportedPrice;
+use acebau_unit::WidePrice;
 pub(super) use calculation::Preparation;
 pub use calculation::{
     Ca3, Ca3Calculation, Ca3CreditBox, Ca3Estimate, Ca3Field, Ca3Filing, Ca3FilingWarning, Ca3SaleInput, Ca3SaleIssue,
@@ -39,8 +39,8 @@ pub struct Ca3Line {
     pub source: SaleSource,
     pub receipt_id: Option<ReceiptId>,
     pub tax_date: Date,
-    pub net: ReportedPrice,
-    pub vat: ReportedPrice,
+    pub net: WidePrice,
+    pub vat: WidePrice,
 }
 
 /// Exact amounts for one activity before fiscal rounding.
@@ -50,8 +50,8 @@ pub struct Ca3Line {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Ca3Activity {
     pub activity: NonBlank,
-    pub net: ReportedPrice,
-    pub vat: ReportedPrice,
+    pub net: WidePrice,
+    pub vat: WidePrice,
     pub lines: Vec<Ca3Line>,
 }
 
@@ -75,8 +75,8 @@ pub enum Ca3SalesBox {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Ca3SalesField {
     pub field: Ca3SalesBox,
-    pub amount: ReportedPrice,
-    pub vat: Option<ReportedPrice>,
+    pub amount: WidePrice,
+    pub vat: Option<WidePrice>,
     pub activities: Vec<Ca3Activity>,
 }
 
@@ -138,7 +138,7 @@ pub struct Ca3Sales {
     pub period: Date,
     pub fields: Vec<Ca3SalesField>,
     #[cfg_attr(feature = "utoipa", schema(required))]
-    pub vat_due: Option<ReportedPrice>,
+    pub vat_due: Option<WidePrice>,
     pub review: Vec<UnresolvedSale>,
     #[cfg_attr(feature = "serde", serde(skip))]
     #[cfg_attr(feature = "utoipa", schema(ignore))]

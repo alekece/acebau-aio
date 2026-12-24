@@ -61,7 +61,7 @@ impl<C: Connection> SummarizedView<BookEntry<Purchase>> for C {
 mod tests {
     use std::cmp::Reverse;
 
-    use acebau_unit::ReportedPrice;
+    use acebau_unit::WidePrice;
     use sqlx::PgPool;
 
     use super::*;
@@ -71,7 +71,7 @@ mod tests {
         types::NonNegative,
     };
 
-    fn total(amount: &str) -> NonNegative<ReportedPrice> {
+    fn total(amount: &str) -> NonNegative<WidePrice> {
         NonNegative::new(amount.parse().unwrap()).unwrap()
     }
 

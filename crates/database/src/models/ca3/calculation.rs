@@ -1,4 +1,4 @@
-use acebau_unit::{Decimal, Price, ReportedPrice};
+use acebau_unit::{Decimal, Price, WidePrice};
 #[cfg(feature = "serde")]
 use serde::Serialize;
 use time::Date;
@@ -192,10 +192,10 @@ pub enum Ca3Warning {
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Ca3Estimate {
-    pub vat_due: Option<ReportedPrice>,
-    pub deductible_vat: Option<ReportedPrice>,
+    pub vat_due: Option<WidePrice>,
+    pub deductible_vat: Option<WidePrice>,
     pub available_credit: Option<Price>,
-    pub balance: Option<ReportedPrice>,
+    pub balance: Option<WidePrice>,
 }
 
 #[derive(Debug, sqlx::Type)]
@@ -268,7 +268,7 @@ impl Preparation {
 
         let balance = match (&sales.vat_due, &purchases.deductible_vat, available_credit) {
             (Some(due), Some(deductible), Some(credit)) if warnings.is_empty() => {
-                Some(&(due - deductible) - &ReportedPrice::from(credit))
+                Some(&(due - deductible) - &WidePrice::from(credit))
             }
             _ => None,
         };

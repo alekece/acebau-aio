@@ -4,15 +4,15 @@ use bigdecimal::BigDecimal;
 
 use crate::{ParseError, Price};
 
-/// A finite decimal quantity in the storage unit of `Q`. It keeps all reported
-/// decimal places, including trailing zeros, even beyond the range of one entry.
+/// A finite decimal in the storage unit of `Q` that can exceed the range or precision of [`crate::Decimal`].
+/// Parsing and displaying a value preserves all decimal places, including trailing zeros.
 #[derive(Debug, Clone, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct Reported<Q> {
+pub struct WideDecimal<Q> {
     value: BigDecimal,
     quantity: PhantomData<Q>,
 }
 
-impl<Q> Reported<Q> {
+impl<Q> WideDecimal<Q> {
     fn new(value: BigDecimal) -> Self {
         Self {
             value,
@@ -21,7 +21,7 @@ impl<Q> Reported<Q> {
     }
 }
 
-impl From<Price> for Reported<Price> {
+impl From<Price> for WideDecimal<Price> {
     fn from(price: Price) -> Self {
         let euros = price.value();
 
@@ -29,21 +29,21 @@ impl From<Price> for Reported<Price> {
     }
 }
 
-impl<Q> Sub for &Reported<Q> {
-    type Output = Reported<Q>;
+impl<Q> Sub for &WideDecimal<Q> {
+    type Output = WideDecimal<Q>;
 
     fn sub(self, other: Self) -> Self::Output {
-        Reported::new(&self.value - &other.value)
+        WideDecimal::new(&self.value - &other.value)
     }
 }
 
-impl<Q> fmt::Display for Reported<Q> {
+impl<Q> fmt::Display for WideDecimal<Q> {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         self.value.write_plain_string(formatter)
     }
 }
 
-impl<Q> FromStr for Reported<Q> {
+impl<Q> FromStr for WideDecimal<Q> {
     type Err = ParseError;
 
     fn from_str(text: &str) -> Result<Self, Self::Err> {
@@ -67,15 +67,15 @@ impl<Q> FromStr for Reported<Q> {
 mod serde {
     use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-    use super::Reported;
+    use super::WideDecimal;
 
-    impl<Q> Serialize for Reported<Q> {
+    impl<Q> Serialize for WideDecimal<Q> {
         fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
             serializer.collect_str(self)
         }
     }
 
-    impl<'de, Q> Deserialize<'de> for Reported<Q> {
+    impl<'de, Q> Deserialize<'de> for WideDecimal<Q> {
         fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
             String::deserialize(deserializer)?.parse().map_err(de::Error::custom)
         }
@@ -86,9 +86,9 @@ mod serde {
 mod sqlx {
     use sqlx::{Database, Decode, Encode, Type, encode::IsNull, error::BoxDynError};
 
-    use super::Reported;
+    use super::WideDecimal;
 
-    impl<Q, DB: Database> Type<DB> for Reported<Q>
+    impl<Q, DB: Database> Type<DB> for WideDecimal<Q>
     where
         String: Type<DB>,
     {
@@ -97,7 +97,7 @@ mod sqlx {
         }
     }
 
-    impl<'q, Q, DB: Database> Encode<'q, DB> for Reported<Q>
+    impl<'q, Q, DB: Database> Encode<'q, DB> for WideDecimal<Q>
     where
         String: Encode<'q, DB>,
     {
@@ -106,7 +106,7 @@ mod sqlx {
         }
     }
 
-    impl<'r, Q, DB: Database> Decode<'r, DB> for Reported<Q>
+    impl<'r, Q, DB: Database> Decode<'r, DB> for WideDecimal<Q>
     where
         &'r str: Decode<'r, DB>,
     {
@@ -125,17 +125,17 @@ mod utoipa {
         openapi::{RefOr, schema::Schema},
     };
 
-    use super::Reported;
+    use super::WideDecimal;
 
-    impl<Q: ToSchema> PartialSchema for Reported<Q> {
+    impl<Q: ToSchema> PartialSchema for WideDecimal<Q> {
         fn schema() -> RefOr<Schema> {
             Q::schema()
         }
     }
 
-    impl<Q: ToSchema> ToSchema for Reported<Q> {
+    impl<Q: ToSchema> ToSchema for WideDecimal<Q> {
         fn name() -> Cow<'static, str> {
-            format!("Reported{}", Q::name()).into()
+            format!("Wide{}", Q::name()).into()
         }
     }
 }
@@ -148,8 +148,10 @@ mod tests {
 
     #[test]
     fn amounts_keep_all_places_when_subtracted() {
-        let due = "80000000000000000000000000000.00".parse::<Reported<Price>>().unwrap();
-        let credit = Reported::from(Price::from_euros(1));
+        let due = "80000000000000000000000000000.00"
+            .parse::<WideDecimal<Price>>()
+            .unwrap();
+        let credit = WideDecimal::from(Price::from_euros(1));
 
         assert_eq!((&credit - &due).to_string(), "-79999999999999999999999999999.00");
         assert_eq!((&due - &due).to_string(), "0.00");
@@ -158,7 +160,7 @@ mod tests {
     #[test]
     fn only_plain_decimal_numbers_are_accepted() {
         for input in ["", " ", "NaN", "1_000", "1e100000000", "--1", "1.", "1.2.3"] {
-            assert!(input.parse::<Reported<Price>>().is_err());
+            assert!(input.parse::<WideDecimal<Price>>().is_err());
         }
     }
 
@@ -166,7 +168,7 @@ mod tests {
     #[test]
     fn small_ratios_keep_their_scale_without_exponents() {
         let json = r#""0.000000000000000000000000000010""#;
-        let ratio: Reported<Scalar> = serde_json::from_str(json).unwrap();
+        let ratio: WideDecimal<Scalar> = serde_json::from_str(json).unwrap();
 
         assert_eq!(serde_json::to_string(&ratio).unwrap(), json);
     }
