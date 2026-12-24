@@ -1,6 +1,6 @@
 //! Purchases, their corrections and the purchases book.
 
-use acebau_unit::{Exact, Price};
+use acebau_unit::{Exact, Price, WidePrice};
 use derive_more::Display;
 use sqlx::{
     AssertSqlSafe, FromRow, Postgres,
@@ -275,11 +275,11 @@ impl PurchaseFilter {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PurchaseTotals {
-    pub net: String,
-    pub vat: String,
-    pub gross: String,
-    pub other_taxes: String,
-    pub retained_vat: String,
+    pub net: NonNegative<WidePrice>,
+    pub vat: NonNegative<WidePrice>,
+    pub gross: NonNegative<WidePrice>,
+    pub other_taxes: NonNegative<WidePrice>,
+    pub retained_vat: NonNegative<WidePrice>,
 }
 
 /// A page of the book, latest payments first, and totals across all its pages.

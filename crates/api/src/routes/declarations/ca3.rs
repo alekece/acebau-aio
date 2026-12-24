@@ -574,7 +574,7 @@ async fn ca3_first_eligibility_and_omissions_use_distinct_fields(pool: PgPool) {
 
         equipment["activity"] = activity;
         equipment["vat_box"] = json!("19");
-        equipment["professional_share"] = json!("0.5");
+        equipment["professional_share"] = json!("0.50");
         equipment["retained_vat"] = json!("4.25");
 
         documented(&app, &equipment).await;
@@ -598,7 +598,7 @@ async fn ca3_first_eligibility_and_omissions_use_distinct_fields(pool: PgPool) {
     assert_eq!(equipment["amount"], "9");
     assert_eq!(equipment["activities"][0]["vat"], "4.25");
     assert_eq!(equipment["activities"][1]["activity"], Value::Null);
-    assert_eq!(equipment["activities"][1]["lines"][0]["professional_share"], "0.5");
+    assert_eq!(equipment["activities"][1]["lines"][0]["professional_share"], "0.50");
 
     let supplies = field(&draft, "20");
     let line = &supplies["activities"][0]["lines"][0];

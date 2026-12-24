@@ -4,9 +4,9 @@ use time::{Date, Month};
 use crate::{
     pdf::{Cell, Layout, Page, Pdf},
     statement::{
-        Error,
+        CurrencyCode, Error,
         Error::{Balance, Rejected, Totals, Unsupported},
-        Movement, Source, Statement, StatementFormat,
+        Iban, Movement, Source, Statement, StatementFormat,
     },
 };
 
@@ -128,7 +128,7 @@ impl RevolutPage {
         Ok(total)
     }
 
-    fn iban(&self) -> Result<String, Error> {
+    fn iban(&self) -> Result<Iban, Error> {
         let mut labels = self.rows().filter(Row::has_iban);
         let cells = labels.next().ok_or(Unsupported)?.cells;
 
@@ -141,29 +141,9 @@ impl RevolutPage {
             _ => return Err(Unsupported),
         };
 
-        let iban = value.replace(' ', "");
-        let bytes = iban.as_bytes();
+        let iban = Iban::try_from(value.replace(' ', "")).map_err(|_| Unsupported)?;
 
-        if bytes.len() != 27
-            || &bytes[..2] != b"FR"
-            || !bytes[2..14].iter().all(u8::is_ascii_digit)
-            || !bytes[14..25]
-                .iter()
-                .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
-            || !bytes[25..].iter().all(u8::is_ascii_digit)
-        {
-            return Err(Unsupported);
-        }
-
-        let remainder = bytes[4..].iter().chain(&bytes[..4]).fold(0u32, |remainder, &b| {
-            if b.is_ascii_digit() {
-                (remainder * 10 + u32::from(b - b'0')) % 97
-            } else {
-                (remainder * 100 + u32::from(b - b'A' + 10)) % 97
-            }
-        });
-
-        if remainder != 1 {
+        if !iban.as_str().starts_with("FR") {
             return Err(Unsupported);
         }
 
@@ -222,7 +202,7 @@ impl RevolutPage {
 
         Ok(Statement {
             iban,
-            currency: "EUR",
+            currency: CurrencyCode::EUR,
             start,
             end,
             opening: opening.money().ok_or(Unsupported)?,
@@ -590,8 +570,8 @@ mod tests {
         let statement = &sections[0];
         let movements = &statement.movements;
 
-        assert_eq!(statement.iban, "FR7600000000000000000000000");
-        assert_eq!(statement.currency, "EUR");
+        assert_eq!(statement.iban.as_str(), "FR7600000000000000000000000");
+        assert_eq!(statement.currency.as_str(), "EUR");
         assert_eq!(statement.opening, Decimal::from(100));
         assert_eq!(statement.closing, Decimal::new(8470, 2));
         assert_eq!(movements.len(), 3);

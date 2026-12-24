@@ -1,3 +1,5 @@
+use std::str::FromStr;
+
 use acebau_unit::{Decimal, Scalar};
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
@@ -7,6 +9,8 @@ use thiserror::Error;
 /// Why a share is not a percentage.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Error)]
 pub enum PercentageError {
+    #[error("the share is not an exact decimal")]
+    InvalidNumber,
     #[error("the share is outside 0 to 1")]
     OutOfBounds,
 }
@@ -28,6 +32,16 @@ impl Percentage {
     }
 }
 
+impl FromStr for Percentage {
+    type Err = PercentageError;
+
+    fn from_str(text: &str) -> Result<Self, Self::Err> {
+        let value = Decimal::from_str_exact(text).map_err(|_| PercentageError::InvalidNumber)?;
+
+        Self::new(Scalar::from_number(value))
+    }
+}
+
 impl TryFrom<Scalar> for Percentage {
     type Error = PercentageError;
 
@@ -41,6 +55,15 @@ mod tests {
     use rust_decimal::dec;
 
     use super::*;
+
+    #[test]
+    fn reported_shares_keep_their_scale_and_bounds() {
+        assert_eq!("0.50".parse::<Percentage>().unwrap().to_string(), "0.50");
+
+        for invalid in ["-0.1", "1.01", "Unknown", "0.00000000000000000000000000001"] {
+            assert!(invalid.parse::<Percentage>().is_err());
+        }
+    }
 
     #[test]
     fn percentages_are_between_0_and_1_inclusive() {

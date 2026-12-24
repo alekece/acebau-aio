@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use acebau_unit::Price;
+use acebau_unit::{Price, WidePrice};
 use sqlx::FromRow;
 use time::Date;
 
@@ -261,7 +261,7 @@ pub struct Deduction {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct ActivityTurnover {
     pub activity: NonBlank,
-    pub net: String,
+    pub net: NonNegative<WidePrice>,
     pub receipt_ids: Vec<ReceiptId>,
 }
 
@@ -272,7 +272,7 @@ pub struct ActivityTurnover {
 pub struct CategoryTurnover {
     #[cfg_attr(feature = "utoipa", schema(required))]
     pub category: Option<FiscalCategory>,
-    pub net: String,
+    pub net: NonNegative<WidePrice>,
     pub activities: Vec<ActivityTurnover>,
 }
 

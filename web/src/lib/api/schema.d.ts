@@ -2126,25 +2126,24 @@ export interface components {
 		/** @description Current collections alongside amounts attributable to the activity at filing. */
 		ActivityFigures: {
 			activity: components['schemas']['NonBlank'];
-			/** @description Unknown unless the filed supporting lines reconcile to the submitted category total. */
-			declared?: string | null;
-			social_contributions?: string | null;
-			training?: string | null;
-			turnover: string;
-			versement_liberatoire?: string | null;
+			declared?: components['schemas']['NonNegative_WidePrice'] | null;
+			social_contributions?: components['schemas']['NonNegative_WidePrice'] | null;
+			training?: components['schemas']['NonNegative_WidePrice'] | null;
+			turnover: components['schemas']['NonNegative_WidePrice'];
+			versement_liberatoire?: components['schemas']['NonNegative_WidePrice'] | null;
 		};
 		/** @description Exact turnover in euros excluding VAT collected for one activity, with its supporting receipts. */
 		ActivityTurnover: {
 			activity: components['schemas']['NonBlank'];
-			net: string;
+			net: components['schemas']['NonNegative_WidePrice'];
 			receipt_ids: components['schemas']['ReceiptId'][];
 		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
 		/** @description One confirmed statement account and currency, including accounts with no movements. */
 		BankAccountSummary: {
-			currency: string;
-			iban: string;
+			currency: components['schemas']['CurrencyCode'];
+			iban: components['schemas']['Iban'];
 			/**
 			 * Format: int64
 			 * @description All recorded movements for this account and currency, across every confirmed period.
@@ -2216,11 +2215,11 @@ export interface components {
 			/** Format: date */
 			booked_on: string;
 			classification: components['schemas']['BankClassification'];
-			currency: string;
+			currency: components['schemas']['CurrencyCode'];
 			description: string;
 			fee?: string | null;
 			file_id: components['schemas']['FileId'];
-			iban: string;
+			iban: components['schemas']['Iban'];
 			/** Format: int32 */
 			page: number;
 			/** Format: int32 */
@@ -2274,8 +2273,8 @@ export interface components {
 		Ca3Activity: {
 			activity: components['schemas']['NonBlank'];
 			lines: components['schemas']['Ca3Line'][];
-			net: string;
-			vat: string;
+			net: components['schemas']['WidePrice'];
+			vat: components['schemas']['WidePrice'];
 		};
 		/** @description Proposed amounts and their supporting inputs. Submitted amounts belong to the declaration. */
 		Ca3Calculation: {
@@ -2296,9 +2295,9 @@ export interface components {
 		 */
 		Ca3Estimate: {
 			available_credit?: components['schemas']['Price'] | null;
-			balance?: string | null;
-			deductible_vat?: string | null;
-			vat_due?: string | null;
+			balance?: components['schemas']['WidePrice'] | null;
+			deductible_vat?: components['schemas']['WidePrice'] | null;
+			vat_due?: components['schemas']['WidePrice'] | null;
 		};
 		/** @description One copyable company amount in whole euros. Sales show HT and deductions and credit show VAT. */
 		Ca3Field:
@@ -2317,7 +2316,7 @@ export interface components {
 					source: 'purchases';
 			  })
 			| {
-					amount: string;
+					amount: components['schemas']['Price'];
 					declaration_id: components['schemas']['DeclarationId'];
 					field: components['schemas']['Ca3CreditBox'];
 					label: string;
@@ -2353,25 +2352,25 @@ export interface components {
 		 *     The balance belongs to the sale itself.
 		 */
 		Ca3Line: {
-			net: string;
+			net: components['schemas']['WidePrice'];
 			receipt_id?: components['schemas']['ReceiptId'] | null;
 			source: components['schemas']['SaleSource'];
 			/** Format: date */
 			tax_date: string;
-			vat: string;
+			vat: components['schemas']['WidePrice'];
 		};
 		/** @description Exact deductible VAT in euros. Shared costs have no activity. */
 		Ca3PurchaseActivity: {
 			activity: components['schemas']['NonBlank'] | null;
 			lines: components['schemas']['Ca3PurchaseLine'][];
-			vat: string;
+			vat: components['schemas']['WidePrice'];
 		};
 		/** @enum {string} */
 		Ca3PurchaseBox: '19' | '20' | '21';
 		/** @description The company's deductible VAT for one box, rounded to whole euros. */
 		Ca3PurchaseField: {
 			activities: components['schemas']['Ca3PurchaseActivity'][];
-			amount: string;
+			amount: components['schemas']['WidePrice'];
 			field: components['schemas']['Ca3PurchaseBox'];
 		};
 		Ca3PurchaseIssue:
@@ -2405,10 +2404,10 @@ export interface components {
 			original_month: string;
 			/** Format: date */
 			payment_date: string;
-			professional_share: string;
+			professional_share: components['schemas']['Percentage'];
 			purchase_id: components['schemas']['PurchaseId'];
-			retained_vat: string;
-			vat: string;
+			retained_vat: components['schemas']['WidePrice'];
+			vat: components['schemas']['WidePrice'];
 			vat_box: components['schemas']['VatBox'];
 		};
 		/**
@@ -2416,7 +2415,7 @@ export interface components {
 		 *     excludes purchases awaiting review. It is absent outside verified form years.
 		 */
 		Ca3Purchases: {
-			deductible_vat: string | null;
+			deductible_vat: components['schemas']['WidePrice'] | null;
 			fields: components['schemas']['Ca3PurchaseField'][];
 			/** Format: date */
 			period: string;
@@ -2453,16 +2452,16 @@ export interface components {
 			/** Format: date */
 			period: string;
 			review: components['schemas']['UnresolvedSale'][];
-			vat_due: string | null;
+			vat_due: components['schemas']['WidePrice'] | null;
 		};
 		/** @enum {string} */
 		Ca3SalesBox: 'A1' | '08' | 'E2' | 'F2';
 		/** @description The company's HT base in whole euros. Only 08 has a corresponding VAT charge. */
 		Ca3SalesField: {
 			activities: components['schemas']['Ca3Activity'][];
-			amount: string;
+			amount: components['schemas']['WidePrice'];
 			field: components['schemas']['Ca3SalesBox'];
-			vat?: string | null;
+			vat?: components['schemas']['WidePrice'] | null;
 		};
 		Ca3SalesIssue:
 			| {
@@ -2488,7 +2487,7 @@ export interface components {
 		CategoryTurnover: {
 			activities: components['schemas']['ActivityTurnover'][];
 			category: components['schemas']['FiscalCategory'] | null;
-			net: string;
+			net: components['schemas']['NonNegative_WidePrice'];
 		};
 		/**
 		 * @description A short code that stands for a value in SKUs, such as `LUM`: text without whitespace or NUL character. Building
@@ -2529,6 +2528,8 @@ export interface components {
 			reference: components['schemas']['NonBlank'];
 			vat: components['schemas']['NonNegative_Price'];
 		};
+		/** @description A three-letter currency code in uppercase ASCII. */
+		CurrencyCode: string;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in B.
@@ -2859,46 +2860,45 @@ export interface components {
 		 * @enum {string}
 		 */
 		FiscalCategory: 'bic_goods' | 'bic_services' | 'bnc_services';
+		/** @description A bank account number in electronic format, without spaces. */
+		Iban: string;
 		/** @description Amounts in euros. Missing charges and unfiled months leave net income and its average unknown. */
 		Indicators: {
-			/** @description Net income for those months alone. Absent when none are complete. */
-			complete_income?: string | null;
+			complete_income?: components['schemas']['WidePrice'] | null;
 			/**
 			 * Format: int64
 			 * @description Number of months with all three Urssaf amounts reported.
 			 */
 			complete_months: number;
-			/** @description Social contributions divided by declared HT across filed months only. */
-			contribution_ratio?: string | null;
+			contribution_ratio?: components['schemas']['WideScalar'] | null;
 			/** @description Professional share less retained VAT, by purchase payment date. */
-			costs: string;
-			declared?: string | null;
+			costs: components['schemas']['NonNegative_WidePrice'];
+			declared?: components['schemas']['WidePrice'] | null;
 			/** Format: int64 */
 			invoices: number;
-			monthly_average?: string | null;
+			monthly_average?: components['schemas']['WidePrice'] | null;
 			/** Format: int64 */
 			months: number;
-			net_income?: string | null;
+			net_income?: components['schemas']['WidePrice'] | null;
 			/** @description Current TTC balance of invoices issued in the selection. */
-			outstanding: string;
+			outstanding: components['schemas']['NonNegative_WidePrice'];
 			/** Format: int64 */
 			receipts: number;
 			/** @description Shared costs excluded from an activity's income. */
-			shared: string;
-			social_contributions?: string | null;
-			training?: string | null;
-			turnover: string;
+			shared: components['schemas']['NonNegative_WidePrice'];
+			social_contributions?: components['schemas']['NonNegative_WidePrice'] | null;
+			training?: components['schemas']['NonNegative_WidePrice'] | null;
+			turnover: components['schemas']['NonNegative_WidePrice'];
 			/** Format: int64 */
 			unfiled: number;
-			/** @description Debited Urssaf payments overall, reported charges for one activity. */
-			urssaf?: string | null;
+			urssaf?: components['schemas']['NonNegative_WidePrice'] | null;
 			/** Format: int64 */
 			urssaf_payments?: number | null;
 			/** @description Debited VAT overall, collected VAT before deductions for one activity. */
-			vat: string;
+			vat: components['schemas']['NonNegative_WidePrice'];
 			/** Format: int64 */
 			vat_payments?: number | null;
-			versement_liberatoire?: string | null;
+			versement_liberatoire?: components['schemas']['NonNegative_WidePrice'] | null;
 		};
 		/** @description How the invoice accounts for shipping and VAT. */
 		InvoiceBreakdown:
@@ -2971,7 +2971,7 @@ export interface components {
 			issued: components['schemas']['IssuedInvoice'];
 			/** @description Library files, current original first, followed by earlier versions. */
 			original_ids: components['schemas']['FileId'][];
-			outstanding: string;
+			outstanding: components['schemas']['WidePrice'];
 			overdue: boolean;
 			receipt_ids: components['schemas']['ReceiptId'][];
 			/** @description Linked receipts in collection date and receipt ID order. Empty when there are no linked receipts. */
@@ -3459,6 +3459,12 @@ export interface components {
 		 * @example 0.5
 		 */
 		NonNegative_Time: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €.
+		 * @example 0.5
+		 */
+		NonNegative_WidePrice: string;
 		/** @description Where to buy a material or a filament and at what price, excluding VAT. */
 		Offer: {
 			brand?: components['schemas']['NonBlank'] | null;
@@ -4093,11 +4099,11 @@ export interface components {
 		};
 		/** @description Exact decimal amounts in euros across the whole selection, zero when empty. */
 		PurchaseTotals: {
-			gross: string;
-			net: string;
-			other_taxes: string;
-			retained_vat: string;
-			vat: string;
+			gross: components['schemas']['NonNegative_WidePrice'];
+			net: components['schemas']['NonNegative_WidePrice'];
+			other_taxes: components['schemas']['NonNegative_WidePrice'];
+			retained_vat: components['schemas']['NonNegative_WidePrice'];
+			vat: components['schemas']['NonNegative_WidePrice'];
 		};
 		/**
 		 * Format: int32
@@ -4172,9 +4178,9 @@ export interface components {
 		};
 		/** @description Exact decimal amounts in euros across the whole selection, zero when empty. */
 		ReceiptTotals: {
-			gross: string;
-			net: string;
-			vat: string;
+			gross: components['schemas']['NonNegative_WidePrice'];
+			net: components['schemas']['NonNegative_WidePrice'];
+			vat: components['schemas']['NonNegative_WidePrice'];
 		};
 		/** @description What a proposed recipe element would cost, without adding it to a recipe. */
 		RecipeCostPreview:
@@ -4578,10 +4584,10 @@ export interface components {
 		 */
 		Statement: {
 			closing: string;
-			currency: string;
+			currency: components['schemas']['CurrencyCode'];
 			/** Format: date */
 			end: string;
-			iban: string;
+			iban: components['schemas']['Iban'];
 			incoming: string;
 			movements: components['schemas']['Movement'][];
 			opening: string;
@@ -4711,6 +4717,18 @@ export interface components {
 		 */
 		WebAddress: string;
 		/**
+		 * Format: decimal
+		 * @description An exact decimal number, in €.
+		 * @example 0.5
+		 */
+		WidePrice: string;
+		/**
+		 * Format: decimal
+		 * @description An exact decimal number, without unit.
+		 * @example 0.5
+		 */
+		WideScalar: string;
+		/**
 		 * @description The documented reason for omitting VAT. Other reasons still need review.
 		 * @enum {string}
 		 */
@@ -4799,8 +4817,8 @@ export interface operations {
 	list_bank_movements: {
 		parameters: {
 			query?: {
-				iban?: components['schemas']['NonBlank'];
-				currency?: components['schemas']['NonBlank'];
+				iban?: components['schemas']['Iban'];
+				currency?: components['schemas']['CurrencyCode'];
 				/** @description Literal text in the description, ignoring case. */
 				search?: components['schemas']['NonBlank'];
 				unclassified?: boolean;

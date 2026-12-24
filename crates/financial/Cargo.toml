@@ -16,6 +16,7 @@ utoipa = ["dep:utoipa", "utoipa/time"]
 [dependencies]
 acebau-unit.workspace = true
 derive_more.workspace = true
+iban = { package = "iban_validate", version = "5.0.1" }
 lopdf = { version = "0.48.0", default-features = false }
 thiserror.workspace = true
 time = { workspace = true, features = ["macros", "parsing"] }

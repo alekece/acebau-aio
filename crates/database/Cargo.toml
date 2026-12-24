@@ -17,6 +17,7 @@ utoipa = ["acebau-financial/utoipa", "dep:utoipa", "dep:serde_with", "acebau-uni
 
 [dependencies]
 acebau-financial.workspace = true
+acebau-storage.workspace = true
 acebau-unit = { workspace = true, features = ["sqlx"] }
 deranged.workspace = true
 derive-where = "1.7.0"

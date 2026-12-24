@@ -15,6 +15,7 @@
 
 use std::{any::type_name, fmt::Debug, num::NonZeroUsize};
 
+use acebau_storage::StorageKey;
 use acebau_unit::{DataSize, Decimal, Price, PricePerEnergy, PricePerTime, Scalar, Time};
 use time::OffsetDateTime;
 
@@ -571,7 +572,7 @@ pub(crate) fn validated<E: Entity<Context = ()> + Clone>(entity: E) -> (Validate
     (entity.clone().validate(&Default::default()).unwrap(), entity)
 }
 
-/// A file named `label`, whose content the storage keeps under `label`.
+/// A file named `label` with its own storage key.
 pub(crate) fn file(label: &str) -> File {
     File {
         protected: false,
@@ -579,7 +580,7 @@ pub(crate) fn file(label: &str) -> File {
         extension: FileName::new(label).unwrap().extension(),
         content_hash: None,
         name: FileName::new(label).unwrap(),
-        storage_key: label.to_owned(),
+        storage_key: StorageKey::generate(),
         size: DataSize::from_bytes(12),
         added_at: OffsetDateTime::UNIX_EPOCH,
     }

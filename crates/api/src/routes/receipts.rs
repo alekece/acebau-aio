@@ -292,6 +292,15 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK, "{book}");
         assert_eq!(book["totals"]["gross"], "80000000000000000000000000000");
+
+        let (status, overview) = app.get("/api/accounting?year=2026&month=2").await;
+
+        assert_eq!(status, StatusCode::OK, "{overview}");
+        assert_eq!(overview["totals"]["turnover"], "80000000000000000000000000000");
+        assert_eq!(
+            overview["monthly"][0]["activities"][0]["turnover"],
+            overview["totals"]["turnover"]
+        );
         app.assert_workbook(
             "/api/receipts/export",
             &[

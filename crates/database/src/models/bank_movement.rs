@@ -1,5 +1,6 @@
 //! Imported bank movements and the owner's decisions about them.
 
+use acebau_financial::statement::{CurrencyCode, Iban};
 use acebau_unit::Decimal;
 use sqlx::{FromRow, Row, postgres::PgRow};
 use time::Date;
@@ -81,8 +82,10 @@ pub struct BankMovement {
     pub file_id: FileId,
     pub page: i32,
     pub row_number: i32,
-    pub iban: String,
-    pub currency: String,
+    #[sqlx(try_from = "String")]
+    pub iban: Iban,
+    #[sqlx(try_from = "String")]
+    pub currency: CurrencyCode,
     pub booked_on: Date,
     pub description: String,
     /// Credits are positive and debits negative, including fees.
@@ -104,7 +107,7 @@ impl Identity for BankMovement {
 
 impl BankMovement {
     pub(crate) fn euros(&self) -> Option<Decimal> {
-        (self.currency == "EUR").then_some(self.amount)
+        (self.currency == CurrencyCode::EUR).then_some(self.amount)
     }
 
     pub(super) fn check_amount(&self, euros: Decimal) -> Result<(), Error> {
@@ -121,8 +124,8 @@ impl BankMovement {
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::IntoParams), into_params(parameter_in = Query))]
 pub struct BankMovementFilter {
-    pub iban: Option<NonBlank>,
-    pub currency: Option<NonBlank>,
+    pub iban: Option<Iban>,
+    pub currency: Option<CurrencyCode>,
     /// Literal text in the description, ignoring case.
     pub search: Option<NonBlank>,
     pub unclassified: Option<bool>,
@@ -145,8 +148,8 @@ impl<C: Connection> ReadOnlyRepository<BankMovement> for C {
                AND ($7::bigint IS NULL OR declaration_id = $7)
              ORDER BY booked_on DESC, iban, currency, position DESC",
         )
-        .bind(filter.iban)
-        .bind(filter.currency)
+        .bind(filter.iban.as_ref().map(Iban::as_str))
+        .bind(filter.currency.as_ref().map(CurrencyCode::as_str))
         .bind(filter.search)
         .bind(filter.unclassified)
         .bind(filter.receipt_id)
