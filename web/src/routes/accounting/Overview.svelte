@@ -39,7 +39,9 @@
 			month,
 			activity,
 			metric,
-			focus: document.activeElement?.closest('[id^="overview-"]')?.id
+			focus:
+				document.activeElement?.closest('[id^="overview-"]')?.id ??
+				document.activeElement?.closest<HTMLElement>('[data-overview-focus]')?.dataset.overviewFocus
 		}),
 		restore: (state) => {
 			({ year, month, activity, metric } = state);
