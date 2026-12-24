@@ -20,6 +20,14 @@ LEFT JOIN monthly_returns original ON original.period = p.original_month AND ori
 LEFT JOIN LATERAL (
     SELECT period, confirmed FROM claimed_purchases
     WHERE id = p.id AND period <> p.deduction_month
+    UNION ALL
+    -- A manual deduction can include a purchase absent from the filed register,
+    -- in its original box or as an omission on a later return.
+    SELECT r.period, false FROM monthly_returns r
+    CROSS JOIN LATERAL unnest(r.figures) f
+    WHERE r.authority = 'tva' AND r.deduction_entries IS NULL
+      AND r.period >= p.original_month AND r.period < p.deduction_month
+      AND f.amount > 0 AND f.field = CASE WHEN r.period = p.original_month THEN p.vat_box::text ELSE '21' END
     ORDER BY confirmed DESC, period LIMIT 1
 ) prior ON true
 WHERE p.vat_status <> 'excluded';
