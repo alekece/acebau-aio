@@ -14,9 +14,16 @@ CREATE TYPE ca3_sale_facts AS (
     evidence text
 );
 
+CREATE TYPE ca3_sale_issue AS (
+    kind text,
+    review text
+);
+
 CREATE TYPE ca3_sale_input AS (
     source sale_source,
-    facts ca3_sale_facts
+    facts ca3_sale_facts,
+    issue ca3_sale_issue,
+    receipt_entries bigint[]
 );
 
 CREATE TYPE ca3_filing AS (

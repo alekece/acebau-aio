@@ -2391,8 +2391,25 @@ export interface components {
 		/** @description Treatment and evidence of a sale at the time of preparation. */
 		Ca3SaleInput: {
 			facts: components['schemas']['SaleFacts'];
+			issue?: components['schemas']['Ca3SaleIssue'] | null;
+			/** @description Current receipt revisions supporting the sale, in ascending order. */
+			receipt_entries: number[];
 			source: components['schemas']['SaleSource'];
 		};
+		/** @description The reason a sale needed review when the return was prepared. */
+		Ca3SaleIssue: {
+			kind: components['schemas']['Ca3SaleIssueKind'];
+			review?: components['schemas']['SaleReview'] | null;
+		};
+		/** @enum {string} */
+		Ca3SaleIssueKind:
+			| 'facts'
+			| 'credit_note'
+			| 'unconfirmed_rate'
+			| 'conflicting_date'
+			| 'missing_invoice_date'
+			| 'before_liability'
+			| 'unsupported_period';
 		/**
 		 * @description Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside
 		 *     the verified form years. Resolve the review list before relying on the total.

@@ -1114,3 +1114,87 @@ async fn ca3_keeps_incomplete_amounts_out_of_the_balance(pool: PgPool) {
         StatusCode::NOT_FOUND
     );
 }
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_moved_start_does_not_discard_previous_credit(pool: PgPool) {
+    let app = business(pool, "2025-03-01").await;
+    let march = declaration(&app, "2025-03-01").await;
+    let april = declaration(&app, "2025-04-01").await;
+
+    file(&app, &march, "2025-04-18", "-15", json!([{"field":"27","amount":"15"}])).await;
+    app.set_business_dates(json!({"business_start":"2022-01-01","vat_liability":{"from":"2025-04-01"}}))
+        .await;
+
+    let draft = ca3(&app, &april).await;
+
+    assert_eq!(draft["current"]["previous"]["carried"], "15");
+    assert_eq!(draft["current"]["warnings"], json!(["uncertain_allocation"]));
+    assert_eq!(draft["current"]["estimate"]["available_credit"], Value::Null);
+    assert_eq!(draft["current"]["estimate"]["balance"], Value::Null);
+
+    file(&app, &april, "2025-05-18", "-15", json!([])).await;
+    app.set_business_dates(json!({"business_start":"2022-01-01","vat_liability":{"from":"2025-05-01"}}))
+        .await;
+
+    let may = declaration(&app, "2025-05-01").await;
+    let uncertain = ca3(&app, &may).await;
+
+    assert_eq!(uncertain["current"]["warnings"], json!(["uncertain_allocation"]));
+    assert_eq!(uncertain["current"]["estimate"]["balance"], Value::Null);
+
+    file(&app, &may, "2025-06-18", "-15", json!([{"field":"26","amount":"15"}])).await;
+    app.set_business_dates(json!({"business_start":"2022-01-01","vat_liability":{"from":"2025-06-01"}}))
+        .await;
+
+    let june = ca3(&app, &declaration(&app, "2025-06-01").await).await;
+    assert_eq!(june["current"]["estimate"]["available_credit"], "0");
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_detects_corrections_to_an_unresolved_sale(pool: PgPool) {
+    let app = business(pool, "2025-04-01").await;
+    let entry = app
+        .create("/api/receipts", &receipt("2025-04-18", "100", "0", "100"))
+        .await;
+    let source = format!("/api/receipts/{}", entry["id"]);
+    let april = declaration(&app, "2025-04-01").await;
+
+    revise(&app, &source, json!({"sale_date":"2025-04-16","supply":"goods"})).await;
+
+    let draft = ca3(&app, &april).await;
+
+    assert_eq!(draft["sales_review"][0]["issue"], json!({"facts":"missing_reason"}));
+    file(&app, &april, "2025-05-15", "0", json!([])).await;
+
+    assert_eq!(
+        draft["current"]["sale_inputs"][0]["issue"],
+        json!({"kind":"facts","review":"missing_reason"})
+    );
+
+    let same_values = json!({"receipt":receipt("2025-04-18", "100", "0", "100"),"reason":"Checked receipt"});
+
+    assert_eq!(
+        app.json("POST", &format!("{source}/corrections"), &same_values).await.0,
+        StatusCode::CREATED
+    );
+    let revised = ca3(&app, &april).await;
+
+    assert_eq!(revised["sales_review"][0]["issue"], json!({"facts":"missing_reason"}));
+    assert_eq!(revised["sources_changed"], true);
+    assert_ne!(
+        revised["current"]["sale_inputs"][0]["receipt_entries"],
+        draft["current"]["sale_inputs"][0]["receipt_entries"]
+    );
+
+    let correction = json!({"receipt":receipt("2025-04-18", "100", "10", "110"),"reason":"VAT correction"});
+
+    assert_eq!(
+        app.json("POST", &format!("{source}/corrections"), &correction).await.0,
+        StatusCode::CREATED
+    );
+    let corrected = ca3(&app, &april).await;
+
+    assert_eq!(corrected["sales_review"][0]["issue"], "unconfirmed_rate");
+    assert_eq!(corrected["sources_changed"], true);
+    assert_eq!(corrected["filed"], draft["current"]);
+}

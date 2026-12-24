@@ -7,8 +7,8 @@ use std::ops::RangeInclusive;
 
 pub(super) use calculation::Preparation;
 pub use calculation::{
-    Ca3, Ca3Calculation, Ca3CreditBox, Ca3Estimate, Ca3Field, Ca3Filing, Ca3FilingWarning, Ca3SaleInput, Ca3Unit,
-    Ca3Warning,
+    Ca3, Ca3Calculation, Ca3CreditBox, Ca3Estimate, Ca3Field, Ca3Filing, Ca3FilingWarning, Ca3SaleInput, Ca3SaleIssue,
+    Ca3SaleIssueKind, Ca3Unit, Ca3Warning,
 };
 pub use purchases::{
     Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine, Ca3Purchases,
@@ -109,6 +109,7 @@ struct Candidate {
     conflicting_date: bool,
     missing_invoice_date: bool,
     before_liability: bool,
+    receipt_entries: Vec<i64>,
 }
 
 impl Candidate {
@@ -154,7 +155,9 @@ impl Ca3Sales {
                     bool_or(vat_date IS NOT NULL AND vat_date IS DISTINCT FROM tax_date) AS conflicting_date,
                     zero_vat_reason IS NOT DISTINCT FROM 'intra_community_supply'
                         AND balance_date IS NULL AS missing_invoice_date,
-                    coalesce(bool_or(least(balance_date, tax_date) < vat_start), false) AS before_liability
+                    coalesce(bool_or(least(balance_date, tax_date) < vat_start), false) AS before_liability,
+                    coalesce(array_agg(DISTINCT entry_id ORDER BY entry_id) FILTER (WHERE entry_id IS NOT NULL),
+                             '{}'::bigint[]) AS receipt_entries
              FROM sale_tax_points
              GROUP BY id, vat, sale_date, supply, service_timing, debit_date, zero_vat_reason, evidence,
                       vat_exempt, vat_start, credits, standard_rate, balance_date
@@ -177,19 +180,21 @@ impl Ca3Sales {
         {
             let source = candidate.sale.id;
 
-            match candidate.issue() {
-                Some(issue) => review.push(UnresolvedSale { source, issue }),
-                None if !supported => review.push(UnresolvedSale {
-                    source,
-                    issue: Ca3SalesIssue::UnsupportedPeriod,
-                }),
-                None => accepted.push(source),
-            }
+            let issue = candidate
+                .issue()
+                .or_else(|| (!supported).then_some(Ca3SalesIssue::UnsupportedPeriod));
 
             inputs.push(Ca3SaleInput {
                 source,
                 facts: candidate.sale.data.facts,
+                issue: issue.as_ref().map(Into::into),
+                receipt_entries: candidate.receipt_entries,
             });
+
+            match issue {
+                Some(issue) => review.push(UnresolvedSale { source, issue }),
+                None => accepted.push(source),
+            }
         }
 
         let fields = sqlx::query_as::<_, Ca3SalesField>(

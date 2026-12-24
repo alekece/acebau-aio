@@ -4,13 +4,15 @@ use serde::Serialize;
 use time::Date;
 
 use super::{
-    Ca3PurchaseBox, Ca3PurchaseField, Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, FORM_YEARS,
+    Ca3PurchaseBox, Ca3PurchaseField, Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, FORM_YEARS,
     UnresolvedPurchase, UnresolvedSale,
 };
 use crate::{
     Connection, Error, Executor, Handle, IsolationLevel, Record,
     handle::AsRepository,
-    models::{Authority, BusinessSettings, Declaration, DeclarationId, SaleFacts, SaleSource, VatLiability},
+    models::{
+        Authority, BusinessSettings, Declaration, DeclarationId, SaleFacts, SaleReview, SaleSource, VatLiability,
+    },
 };
 
 type DeclarationRecord = Record<Declaration>;
@@ -23,6 +25,57 @@ type DeclarationRecord = Record<Declaration>;
 pub struct Ca3SaleInput {
     pub source: SaleSource,
     pub facts: SaleFacts,
+    /// Absent for an accepted sale.
+    pub issue: Option<Ca3SaleIssue>,
+    /// Current receipt revisions supporting the sale, in ascending order.
+    pub receipt_entries: Vec<i64>,
+}
+
+/// The reason a sale needed review when the return was prepared.
+#[derive(Debug, sqlx::Type)]
+#[sqlx(type_name = "ca3_sale_issue")]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Ca3SaleIssue {
+    kind: Ca3SaleIssueKind,
+    /// The missing or inconsistent fact when the kind is facts.
+    review: Option<SaleReview>,
+}
+
+#[derive(Debug, sqlx::Type)]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+#[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum Ca3SaleIssueKind {
+    Facts,
+    CreditNote,
+    UnconfirmedRate,
+    ConflictingDate,
+    MissingInvoiceDate,
+    BeforeLiability,
+    UnsupportedPeriod,
+}
+
+impl From<&Ca3SalesIssue> for Ca3SaleIssue {
+    fn from(issue: &Ca3SalesIssue) -> Self {
+        let kind = match issue {
+            Ca3SalesIssue::Facts(_) => Ca3SaleIssueKind::Facts,
+            Ca3SalesIssue::CreditNote => Ca3SaleIssueKind::CreditNote,
+            Ca3SalesIssue::UnconfirmedRate => Ca3SaleIssueKind::UnconfirmedRate,
+            Ca3SalesIssue::ConflictingDate => Ca3SaleIssueKind::ConflictingDate,
+            Ca3SalesIssue::MissingInvoiceDate => Ca3SaleIssueKind::MissingInvoiceDate,
+            Ca3SalesIssue::BeforeLiability => Ca3SaleIssueKind::BeforeLiability,
+            Ca3SalesIssue::UnsupportedPeriod => Ca3SaleIssueKind::UnsupportedPeriod,
+        };
+
+        Self {
+            kind,
+            review: match issue {
+                Ca3SalesIssue::Facts(review) => Some(*review),
+                _ => None,
+            },
+        }
+    }
 }
 
 /// Submitted balance and credit allocation on a monthly filing.
@@ -78,7 +131,11 @@ impl Ca3Filing {
         let start = vat_start.ok_or(Ca3Warning::UnconfirmedLiability)?;
 
         if (start.year(), start.month()) == (period.year(), period.month()) {
-            return Ok(Decimal::ZERO);
+            return match previous {
+                None => Ok(Decimal::ZERO),
+                Some(prior) if prior.available() == Some(Decimal::ZERO) => Ok(Decimal::ZERO),
+                Some(_) => Err(Ca3Warning::UncertainAllocation),
+            };
         }
 
         if start > period {

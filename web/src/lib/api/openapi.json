@@ -12495,16 +12495,71 @@
         "description": "Treatment and evidence of a sale at the time of preparation.",
         "required": [
           "source",
-          "facts"
+          "facts",
+          "receipt_entries"
         ],
         "properties": {
           "facts": {
             "$ref": "#/components/schemas/SaleFacts"
           },
+          "issue": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ca3SaleIssue",
+                "description": "Absent for an accepted sale."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "receipt_entries": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Current receipt revisions supporting the sale, in ascending order."
+          },
           "source": {
             "$ref": "#/components/schemas/SaleSource"
           }
         }
+      },
+      "Ca3SaleIssue": {
+        "type": "object",
+        "description": "The reason a sale needed review when the return was prepared.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/Ca3SaleIssueKind"
+          },
+          "review": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SaleReview",
+                "description": "The missing or inconsistent fact when the kind is facts."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Ca3SaleIssueKind": {
+        "type": "string",
+        "enum": [
+          "facts",
+          "credit_note",
+          "unconfirmed_rate",
+          "conflicting_date",
+          "missing_invoice_date",
+          "before_liability",
+          "unsupported_period"
+        ]
       },
       "Ca3Sales": {
         "type": "object",
