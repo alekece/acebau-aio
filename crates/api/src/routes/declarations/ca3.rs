@@ -846,12 +846,11 @@ async fn ca3_pending_purchase_may_have_been_deducted_manually(pool: PgPool) {
     assert_eq!(draft["review"][0]["issue"], json!({"uncertain_claim":"2025-04-01"}));
 }
 
-#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-async fn ca3_manual_omission_can_precede_the_purchase_register_entry(pool: PgPool) {
+async fn check_manual_omission(pool: PgPool, filed_month: &str, filing_date: &str, draft_month: &str) {
     let app = business(pool, "2024-01-01").await;
     let april = declaration(&app, "2025-04-01").await;
-    let may = declaration(&app, "2025-05-01").await;
-    let june = declaration(&app, "2025-06-01").await;
+    let filed = declaration(&app, filed_month).await;
+    let draft = declaration(&app, draft_month).await;
 
     app.create(
         &format!("{april}/filing"),
@@ -859,20 +858,30 @@ async fn ca3_manual_omission_can_precede_the_purchase_register_entry(pool: PgPoo
     )
     .await;
     app.create(
-        &format!("{may}/filing"),
-        &json!({"filing_date":"2025-06-20","amount":"-10","figures":[{"field":"21","amount":"10"}]}),
+        &format!("{filed}/filing"),
+        &json!({"filing_date":filing_date,"amount":"-10","figures":[{"field":"21","amount":"10"}]}),
     )
     .await;
 
     let mut payment = purchase("Late entry");
 
-    payment["deduction_month"] = json!("2025-06-01");
+    payment["deduction_month"] = json!(draft_month);
     payment["catch_up_reason"] = json!("Invoice left out of April");
 
     documented(&app, &payment).await;
 
-    let draft = purchases(&app, &june).await;
+    let draft = purchases(&app, &draft).await;
 
     assert_eq!(draft["fields"], json!([]));
-    assert_eq!(draft["review"][0]["issue"], json!({"uncertain_claim":"2025-05-01"}));
+    assert_eq!(draft["review"][0]["issue"], json!({"uncertain_claim":filed_month}));
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_manual_omission_can_precede_the_purchase_register_entry(pool: PgPool) {
+    check_manual_omission(pool, "2025-05-01", "2025-06-20", "2025-06-01").await;
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_manual_omission_also_blocks_an_earlier_draft(pool: PgPool) {
+    check_manual_omission(pool, "2025-06-01", "2025-07-20", "2025-05-01").await;
 }
