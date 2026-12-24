@@ -274,6 +274,7 @@ impl<C: Connection> Handle<'_, C, AccountingOverview, AsView> {
             .bind(first)
             .bind(last)
             .bind(&filter.activity)
+            .bind(settings.business_start)
             .fetch_all(transaction.executor())
             .await?
             .into_iter();

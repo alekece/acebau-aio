@@ -232,6 +232,35 @@ mod tests {
         );
         assert_eq!(year["monthly"][1]["indicators"]["net_income"], "0");
         assert_eq!(year["actions"]["declarations"].as_array().unwrap().len(), 3);
+
+        app.create(
+            "/api/invoices",
+            &json!({
+                "source":"Orbit","customer":"Lodge","activity":"Design","reference":"F1",
+                "issue_date":"2025-10-03","due_date":"2025-11-30",
+                "lines":[{"description":"Frame","net":"100","vat":"20"}],
+                "net":"100","vat":"20","gross":"120"
+            }),
+        )
+        .await;
+
+        let october = overview(&app, "?year=2025&month=10").await;
+        let extended = overview(&app, "?year=2025").await;
+
+        assert_eq!(october["totals"]["outstanding"], "120");
+        assert_eq!(october["totals"]["unfiled"], 0);
+        assert!(october["totals"]["monthly_average"].is_null());
+        assert_eq!(extended["monthly"][0]["indicators"], october["totals"]);
+        assert_eq!(extended["totals"]["outstanding"], "120");
+        assert_eq!(extended["totals"]["months"], 2);
+        assert_eq!(extended["totals"]["unfiled"], 0);
+        assert_eq!(extended["totals"]["net_income"], "75");
+        assert_eq!(extended["totals"]["monthly_average"], "37.5000000000000000");
+
+        app.set_business_dates(json!({"business_start":"2025-12-01","vat_liability":{"from":"2025-12-01"}}))
+            .await;
+
+        assert_eq!(overview(&app, "?year=2025").await["totals"], extended["totals"]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -253,6 +282,11 @@ mod tests {
         let overview_before = overview(&app, "").await;
 
         assert_eq!(overview_before["totals"]["outstanding"], "120");
+        assert!(overview_before["totals"]["net_income"].is_null());
+        assert_eq!(
+            overview_before["totals"]["unfiled"],
+            overview_before["totals"]["months"]
+        );
         assert_eq!(overview_before["actions"]["overdue"], json!([invoice["id"]]));
 
         let movements = app.get("/api/bank-movements?search=vir-001").await.1;

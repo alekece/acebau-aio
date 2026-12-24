@@ -1,4 +1,4 @@
--- $1 and $2 are the first and last selected months. $3 is the optional activity.
+-- $1 and $2 are the first and last selected months. $3 is the optional activity. $4 is the business start date.
 WITH months AS (
     SELECT generate_series($1::date::timestamp, $2::date::timestamp, interval '1 month')::date AS period
 ), activity_collections AS (
@@ -62,7 +62,10 @@ WITH months AS (
     FROM months LEFT JOIN collections USING (period) LEFT JOIN spending USING (period)
     LEFT JOIN balances USING (period) LEFT JOIN debits USING (period) LEFT JOIN filings USING (period)
 ), totals AS (
-    SELECT period, count(*) AS months, count(id) AS filed,
+    SELECT period,
+           count(*) FILTER (WHERE id IS NOT NULL OR $4::date IS NULL
+                            OR period >= date_trunc('month', $4::timestamp)) AS months,
+           count(id) AS filed,
            coalesce(sum(turnover), 0) AS turnover, coalesce(sum(receipts), 0)::bigint AS receipts,
            coalesce(sum(costs), 0) AS costs, coalesce(sum(shared), 0) AS shared,
            coalesce(sum(outstanding), 0) AS outstanding,
@@ -75,7 +78,7 @@ WITH months AS (
            CASE WHEN count(social_contributions) = count(id) THEN sum(social_contributions) END AS social,
            CASE WHEN count(training) = count(id) THEN sum(training) END AS training,
            CASE WHEN count(versement_liberatoire) = count(id) THEN sum(versement_liberatoire) END AS tax,
-           CASE WHEN count(charges) = count(*) THEN sum(charges) END AS charges,
+           sum(charges) AS charges,
            count(charges) AS complete_months,
            sum(coalesce(turnover, 0) - coalesce(costs, 0) - charges) AS complete_income
     FROM monthly GROUP BY ROLLUP(period)
@@ -86,9 +89,9 @@ SELECT i.period, months, months - filed AS unfiled, i.turnover::text, receipts, 
        (social / nullif(i.declared, 0))::text AS contribution_ratio,
        complete_months, complete_income::text,
        CASE WHEN complete_months = months THEN complete_income END::text AS net_income,
-       CASE WHEN complete_months = months THEN complete_income / months END::text AS monthly_average,
+       CASE WHEN complete_months = months THEN complete_income / nullif(months, 0) END::text AS monthly_average,
        CASE WHEN $3 IS NULL THEN vat_paid ELSE vat END::text AS vat,
-       CASE WHEN $3 IS NULL THEN urssaf_paid ELSE charges END::text AS urssaf,
+       CASE WHEN $3 IS NULL THEN urssaf_paid WHEN complete_months = months THEN charges END::text AS urssaf,
        CASE WHEN $3 IS NULL THEN vat_payments END AS vat_payments,
        CASE WHEN $3 IS NULL THEN urssaf_payments END AS urssaf_payments,
        a.activity, coalesce(a.turnover, 0)::text AS activity_turnover, a.declared::text AS activity_declared,
