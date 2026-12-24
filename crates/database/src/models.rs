@@ -45,7 +45,10 @@ pub use crate::models::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
     business_settings::{ActivityCategory, BusinessSettings, BusinessSettingsPatch, FiscalCategory, VatLiability},
-    ca3::{Ca3Activity, Ca3Line, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, UnresolvedSale},
+    ca3::{
+        Ca3Activity, Ca3Line, Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine,
+        Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, UnresolvedPurchase, UnresolvedSale,
+    },
     declaration::{
         ActivityTurnover, Authority, CategoryTurnover, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
         DeclarationStatus, DeclaredFigure, Deduction, Filing, MissingSetting, PreparedDeclarations, Settlement,

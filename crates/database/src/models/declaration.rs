@@ -10,8 +10,8 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     handle::AsRepository,
     models::{
-        ActivityCategory, BusinessSettings, FileId, FiscalCategory, PaidPurchase, PurchaseId, Receipt, ReceiptId,
-        VatLiability,
+        ActivityCategory, BusinessSettings, Ca3Purchases, FileId, FiscalCategory, PaidPurchase, PurchaseId, Receipt,
+        ReceiptId, VatLiability,
     },
     types::{NonBlank, NonNegative},
 };
@@ -387,15 +387,26 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
     /// unknown return or [Error::InvalidValue] for a duplicate filing, filing before the period,
     /// repeated field, Urssaf credit, charges on a TVA return or empty or repeated charge entries.
     pub async fn file(mut self, id: DeclarationId, filing: Filing) -> Result<DeclarationRecord, Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
         let declaration = transaction.repository::<Declaration>().fetch_by_id(id).await?;
 
         filing.validate(&declaration)?;
 
+        let deductions = match declaration.authority {
+            Authority::Urssaf => None,
+            Authority::Tva => {
+                let purchases =
+                    Ca3Purchases::prepare(&mut transaction, declaration.period, Some(filing.filing_date)).await?;
+
+                purchases.deductible_vat.map(|_| purchases.fields)
+            }
+        };
+
         sqlx::query(
             "UPDATE monthly_returns r SET filing_date = $2, amount = $3, figures = $4,
                      receipt_entries = s.receipt_entries, purchase_entries = s.purchase_entries,
-                     activity_categories = s.activity_categories, urssaf_charges = $5
+                     activity_categories = s.activity_categories, urssaf_charges = $5,
+                     deduction_entries = ca3_deducted_entries($6, $4)
                      FROM declaration_sources s WHERE r.id = $1 AND s.id = r.id",
         )
         .bind(id)
@@ -403,6 +414,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
         .bind(filing.amount)
         .bind(filing.figures)
         .bind(filing.urssaf_charges)
+        .bind(deductions)
         .execute(transaction.executor())
         .await?;
 
