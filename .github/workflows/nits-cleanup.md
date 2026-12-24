@@ -21,7 +21,7 @@ concurrency:
   cancel-in-progress: false
 engine:
   id: copilot
-  model: claude-opus-5.5
+  model: mai-code-2
 network:
   allowed: [defaults, github, rust, node]
 checkout:
