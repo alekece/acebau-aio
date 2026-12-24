@@ -43,6 +43,14 @@ pub enum BankCandidate {
     },
 }
 
+impl BankCandidate {
+    pub(super) fn amount(&self) -> Price {
+        match self {
+            Self::Receipt { amount, .. } | Self::Purchase { amount, .. } | Self::Settlement { amount, .. } => *amount,
+        }
+    }
+}
+
 impl FromRow<'_, PgRow> for BankCandidate {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
         let date = row.try_get("date")?;

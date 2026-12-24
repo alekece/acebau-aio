@@ -20,6 +20,7 @@
 	const overdue = $derived(actions.overdue.length);
 	const missing = $derived(actions.missing_evidence.length);
 	const count = $derived(actions.unclassified);
+	const suggestions = $derived(actions.suggestions);
 	const invoice_id = $derived(overdue === 1 ? actions.overdue[0] : undefined);
 	const purchase_id = $derived(missing === 1 ? actions.missing_evidence[0] : undefined);
 	let customer = $state('');
@@ -123,7 +124,12 @@
 				'bank',
 				WalletIcon,
 				(count === 1 ? m.overview_movements_one : m.overview_movements_other)({ count }),
-				resolve('/bank?unclassified')
+				resolve('/bank?unclassified'),
+				suggestions
+					? (suggestions === 1 ? m.overview_suggestions_one : m.overview_suggestions_other)({
+							count: suggestions
+						})
+					: undefined
 			)}{/if}
 		{#each actions.declarations as row (row.period + row.authority)}
 			{@const title =

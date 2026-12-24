@@ -21,7 +21,9 @@ async function seed(api: Client) {
 	for (const year of ['2025', '2026'])
 		for (const month of ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12']) {
 			for (const name of [activity, 'Prestations']) {
-				const net = month === '04' ? '100' : name === activity ? month + '00' : '2500';
+				let net = name === activity ? month + '00' : '2500';
+				if (month === '04') net = '100';
+				if (year === '2025' && month === '01') net = name === activity ? '50' : '120';
 				created(
 					await api.POST('/api/receipts', {
 						body: {
@@ -40,14 +42,16 @@ async function seed(api: Client) {
 				);
 			}
 		}
-	for (const [reference, issue_date, due_date] of [
-		['F-1', '2025-04-04', '2099-01-01'],
-		['F-2', '2025-05-04', '2025-05-31']
+	for (const [reference, issue_date, due_date, name] of [
+		['F-1', '2025-04-04', '2099-01-01', activity],
+		['F-2', '2025-05-04', '2025-05-31', activity],
+		['F-3', '2025-04-04', '2099-01-01', 'Location']
 	]) {
 		created(
 			await api.POST('/api/invoices', {
 				body: {
 					...sale,
+					activity: name,
 					source: 'Orbit',
 					reference,
 					issue_date,
@@ -153,6 +157,9 @@ for (const viewport of [
 			await expect(page.getByRole('link', { name: /justificatif manquant/ })).toContainText(
 				'Carton Nord'
 			);
+			const bank = page.getByRole('link', { name: /transactions? à classer/ });
+			await expect(bank).toContainText('18 transactions à classer');
+			await expect(bank).toContainText('3 suggestions');
 			await net.hover();
 			await capture('overview');
 			await april.press('Enter');
@@ -184,6 +191,17 @@ for (const viewport of [
 			await page.goBack();
 			await expect(balance).toBeFocused();
 			await expect(april).toHaveAccessibleName(/Charges Urssaf 23,00/);
+			await select('Location');
+			await expect(page.locator('strong')).toHaveCount(6);
+			await expect(balance).toContainText('120,00');
+			await expect(bank).toContainText('3 suggestions');
+			await capture('before-first-collection');
+			await balance.press('Enter');
+			await expect(page.locator('tbody')).toContainText('F-3');
+			await expect(page.locator('tbody')).not.toContainText('F-1');
+			await page.goBack();
+			await expect(balance).toBeFocused();
+			await expect(activity).toContainText('Location');
 			await select('Prestations');
 			await expect(net).toContainText('Détail incomplet');
 			await net.click();
@@ -199,13 +217,14 @@ for (const viewport of [
 			await page.goBack();
 			const missing = page.getByRole('link', { name: /justificatif manquant/ });
 			await missing.press('Enter');
-			await expect(page.getByRole('link', { name: 'Carton Nord' })).toBeVisible();
+			await expect(page.locator('tbody').getByRole('link', { name: 'Carton Nord' })).toBeVisible();
+			await expect(page.getByText('En cours…')).toHaveCount(0);
 			await expect(page.getByRole('button', { name: /Filtres 1/ })).toBeVisible();
 			await capture('missing-proof');
 			await page.goBack();
 			await expect(missing).toBeFocused();
 			await expect(april).toHaveAttribute('aria-pressed', 'true');
-			await page.getByRole('link', { name: /transactions? à classer/ }).click();
+			await bank.click();
 			await expect(page.getByRole('button', { name: 'À classer', exact: true })).toBeVisible();
 			await page.goBack();
 			await page.getByRole('link', { name: /Urssaf à régler/ }).click();

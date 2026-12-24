@@ -247,6 +247,8 @@ mod tests {
         let october = overview(&app, "?year=2025&month=10").await;
         let extended = overview(&app, "?year=2025").await;
 
+        assert_eq!(october["monthly"][0]["activities"][0]["activity"], "Design");
+        assert_eq!(october["monthly"][0]["activities"][0]["turnover"], "0");
         assert_eq!(october["totals"]["outstanding"], "120");
         assert_eq!(october["totals"]["unfiled"], 0);
         assert!(october["totals"]["monthly_average"].is_null());
@@ -265,7 +267,7 @@ mod tests {
         app.create(
             "/api/purchases",
             &json!({
-                "supplier":"Lodge","reference":"F-8","issue_date":"2025-10-12","payment_date":"2025-10-13",
+                "supplier":"Lodge","activity":"Print","reference":"F-8","issue_date":"2025-10-12","payment_date":"2025-10-13",
                 "category":"Supplies","payment_method":"Card","net":"10","vat":"2","other_taxes":"0","gross":"12",
                 "professional_share":"1","vat_status":"retained","retained_vat":"2","vat_box":"20",
                 "original_month":"2025-10-01","deduction_month":"2025-10-01"
@@ -275,6 +277,8 @@ mod tests {
 
         let spending = overview(&app, "?year=2025").await;
 
+        assert_eq!(spending["monthly"][0]["activities"][1]["activity"], "Print");
+        assert_eq!(spending["monthly"][0]["activities"][1]["turnover"], "0");
         assert_eq!(spending["totals"]["costs"], "10");
         assert_eq!(spending["totals"]["net_income"], "65");
         assert_eq!(spending["totals"]["monthly_average"], "32.5000000000000000");
@@ -298,6 +302,24 @@ mod tests {
         assert_eq!(october["totals"]["net_income"], "10");
         assert!(october["totals"]["complete_income"].is_null());
         assert!(october["totals"]["monthly_average"].is_null());
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn accounting_counts_only_unique_bank_suggestions_across_activities(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "16 KiB");
+
+        import_month(&app).await;
+
+        let receipt = json!({
+            "collection_date":"2030-02-01","customer":"Lodge","activity":"Design","origin":"Store",
+            "nature":"Sale","payment_method":"Transfer","net":"100","vat":"20","gross":"120"
+        });
+
+        app.create("/api/receipts", &receipt).await;
+        assert_eq!(overview(&app, "?activity=Print").await["actions"]["suggestions"], 1);
+
+        app.create("/api/receipts", &receipt).await;
+        assert_eq!(overview(&app, "").await["actions"]["suggestions"], 0);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
