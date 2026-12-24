@@ -139,7 +139,9 @@ jobs:
           POSTGRES_DB: acebau
         ports:
           - 5432:5432
+        # Only the disposable PostgreSQL 19 test cluster lives in memory.
         options: >-
+          --tmpfs /var/lib/postgresql:rw,size=1024m
           --health-cmd "pg_isready -U acebau -d acebau"
           --health-interval 2s
           --health-timeout 5s
@@ -229,6 +231,9 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
+      # Playwright's setup still runs cargo build, which waits for the build lock and checks the result.
+      - name: Start building the API during web setup
+        run: cargo build --locked --bin acebau-api > "$RUNNER_TEMP/api-build.log" 2>&1 &
       - uses: pnpm/action-setup@v6
         with:
           package_json_file: web/package.json
