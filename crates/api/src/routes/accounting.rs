@@ -261,6 +261,43 @@ mod tests {
             .await;
 
         assert_eq!(overview(&app, "?year=2025").await["totals"], extended["totals"]);
+
+        app.create(
+            "/api/purchases",
+            &json!({
+                "supplier":"Lodge","reference":"F-8","issue_date":"2025-10-12","payment_date":"2025-10-13",
+                "category":"Supplies","payment_method":"Card","net":"10","vat":"2","other_taxes":"0","gross":"12",
+                "professional_share":"1","vat_status":"retained","retained_vat":"2","vat_box":"20",
+                "original_month":"2025-10-01","deduction_month":"2025-10-01"
+            }),
+        )
+        .await;
+
+        let spending = overview(&app, "?year=2025").await;
+
+        assert_eq!(spending["totals"]["costs"], "10");
+        assert_eq!(spending["totals"]["net_income"], "65");
+        assert_eq!(spending["totals"]["monthly_average"], "32.5000000000000000");
+        assert_eq!(spending["totals"]["complete_income"], "75");
+
+        app.create(
+            "/api/receipts",
+            &json!({
+                "collection_date":"2025-10-15","customer":"Lodge","origin":"Store","nature":"Work",
+                "payment_method":"Card","vat":"0","activity":"Design","net":"20","gross":"20"
+            }),
+        )
+        .await;
+
+        let collected = overview(&app, "?year=2025").await;
+        let october = overview(&app, "?year=2025&month=10").await;
+
+        assert_eq!(collected["totals"]["turnover"], "120");
+        assert_eq!(collected["totals"]["net_income"], "85");
+        assert_eq!(collected["totals"]["complete_income"], "75");
+        assert_eq!(october["totals"]["net_income"], "10");
+        assert!(october["totals"]["complete_income"].is_null());
+        assert!(october["totals"]["monthly_average"].is_null());
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

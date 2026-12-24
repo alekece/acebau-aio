@@ -82,14 +82,18 @@ WITH months AS (
            count(charges) AS complete_months,
            sum(coalesce(turnover, 0) - coalesce(costs, 0) - charges) AS complete_income
     FROM monthly GROUP BY ROLLUP(period)
+), income AS (
+    SELECT *, CASE WHEN months = 0 THEN turnover - costs
+                   WHEN complete_months = months THEN turnover - costs - charges END AS net_income
+    FROM totals
 )
 SELECT i.period, months, months - filed AS unfiled, i.turnover::text, receipts, outstanding::text, invoices,
        costs::text, shared::text, social::text AS social_contributions, i.training::text,
        tax::text AS versement_liberatoire, i.declared::text,
        (social / nullif(i.declared, 0))::text AS contribution_ratio,
        complete_months, complete_income::text,
-       CASE WHEN complete_months = months THEN complete_income END::text AS net_income,
-       CASE WHEN complete_months = months THEN complete_income / nullif(months, 0) END::text AS monthly_average,
+       net_income::text,
+       (net_income / nullif(months, 0))::text AS monthly_average,
        CASE WHEN $3 IS NULL THEN vat_paid ELSE vat END::text AS vat,
        CASE WHEN $3 IS NULL THEN urssaf_paid WHEN complete_months = months THEN charges END::text AS urssaf,
        CASE WHEN $3 IS NULL THEN vat_payments END AS vat_payments,
@@ -97,4 +101,4 @@ SELECT i.period, months, months - filed AS unfiled, i.turnover::text, receipts, 
        a.activity, coalesce(a.turnover, 0)::text AS activity_turnover, a.declared::text AS activity_declared,
        a.social_contributions::text AS activity_social, a.training::text AS activity_training,
        a.versement_liberatoire::text AS activity_tax
-FROM totals i LEFT JOIN activities a USING (period) ORDER BY i.period NULLS FIRST, a.activity
+FROM income i LEFT JOIN activities a USING (period) ORDER BY i.period NULLS FIRST, a.activity
