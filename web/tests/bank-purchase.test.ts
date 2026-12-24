@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { Page, Route } from '@playwright/test';
-import { type Client, created } from './seed.js';
+import { created, importStatement } from './seed.js';
 import { expect, test } from './services.js';
 
 // Keep the statement's PDF offsets intact while changing the first debit and running balances.
@@ -13,15 +13,6 @@ const statement = readFileSync(
 	.replace('357,50', '289,60')
 	.replaceAll('345,00', '277,10');
 const file = { name: 'releve.pdf', content: Buffer.from(statement, 'latin1').toString('base64') };
-
-async function importStatement(api: Client) {
-	const preview = created(await api.POST('/api/bank-statements/preview', { body: file }));
-	if (preview.status !== 'parsed' || !preview.confirmation)
-		throw new Error('Expected a new statement');
-	created(
-		await api.POST('/api/bank-statements', { body: { file, confirmation: preview.confirmation } })
-	);
-}
 
 async function fillPurchase(page: Page, date: string) {
 	await page.locator('#purchase-reference').fill('AZ-2030');
@@ -40,7 +31,7 @@ for (const viewport of [
 		api
 	}, testInfo) => {
 		await page.setViewportSize(viewport);
-		await importStatement(api);
+		await importStatement(api, file);
 		const movements = async () => created(await api.GET('/api/bank-movements'));
 		const purchases = async () => created(await api.GET('/api/purchases')).page.records;
 		const before = await movements();
@@ -163,7 +154,7 @@ for (const nextDraft of [true, false]) {
 			? 'a late purchase response keeps the next debit draft open'
 			: 'Forward after a late purchase response stays in Banque',
 		async ({ page, api }) => {
-			await importStatement(api);
+			await importStatement(api, file);
 			await page.goto('/bank');
 			async function start(amount: RegExp) {
 				await page.getByRole('row').filter({ hasText: amount }).getByRole('combobox').click();

@@ -11,7 +11,10 @@ const EVIDENCE = !!process.env.PLAYWRIGHT_EVIDENCE;
 export default defineConfig({
 	testDir: 'tests',
 	globalSetup: ['./tests/coverage-setup.ts', './tests/services-setup.ts'],
-	globalTeardown: './tests/coverage-teardown.ts',
+	// In CI, merge the raw coverage from all shards before counting untested sources.
+	globalTeardown: process.env.PLAYWRIGHT_DEFER_COVERAGE
+		? undefined
+		: './tests/coverage-teardown.ts',
 	fullyParallel: true,
 	forbidOnly: !!process.env.CI,
 	retries: process.env.CI ? 1 : 0,

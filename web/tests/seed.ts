@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import createClient from 'openapi-fetch';
 
 import type { paths } from '../src/lib/api/schema.js';
@@ -10,6 +11,24 @@ export function created<T>(result: { data?: T; error?: unknown }): T {
 		throw new Error(`The request failed: ${JSON.stringify(result.error)}`);
 
 	return result.data;
+}
+
+/** Imports a new statement through the same preview and confirmation as the bank screen. */
+export async function importStatement(
+	api: Client,
+	file = {
+		name: 'releve.pdf',
+		content: readFileSync(
+			new URL('../../crates/financial/tests/fixtures/revolut_pro_fr_eur.pdf', import.meta.url)
+		).toString('base64')
+	}
+) {
+	const preview = created(await api.POST('/api/bank-statements/preview', { body: file }));
+	if (preview.status !== 'parsed' || !preview.confirmation)
+		throw new Error('Expected a new statement');
+	created(
+		await api.POST('/api/bank-statements', { body: { file, confirmation: preview.confirmation } })
+	);
 }
 
 /** Makes both monthly returns applicable from January 2020. */

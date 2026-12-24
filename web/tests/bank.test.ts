@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { components } from '../src/lib/api/schema.js';
-import { created, setBusinessDates, upload } from './seed.js';
+import { created, importStatement, setBusinessDates, upload } from './seed.js';
 import { expect, test } from './services.js';
 
 const statement = readFileSync(
@@ -201,18 +201,7 @@ test('opens the purchase, its current proof and the settled return from a confir
 	api,
 	page
 }) => {
-	const file = {
-		name: 'releve.pdf',
-		content: readFileSync(
-			new URL('../../crates/financial/tests/fixtures/revolut_pro_fr_eur.pdf', import.meta.url)
-		).toString('base64')
-	};
-	const preview = created(await api.POST('/api/bank-statements/preview', { body: file }));
-	if (preview.status !== 'parsed' || !preview.confirmation)
-		throw new Error('Expected a new statement');
-	created(
-		await api.POST('/api/bank-statements', { body: { file, confirmation: preview.confirmation } })
-	);
+	await importStatement(api);
 	const purchase = created(
 		await api.POST('/api/purchases', {
 			body: {

@@ -1,5 +1,4 @@
-import { readFileSync } from 'node:fs';
-import { created, type Client } from './seed.js';
+import { created, importStatement, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 async function seed(api: Client) {
@@ -109,17 +108,7 @@ async function seed(api: Client) {
 			}
 		})
 	);
-	const file = {
-		name: 'releve.pdf',
-		content: readFileSync(
-			new URL('../../crates/financial/tests/fixtures/revolut_pro_fr_eur.pdf', import.meta.url)
-		).toString('base64')
-	};
-	const preview = created(await api.POST('/api/bank-statements/preview', { body: file }));
-	if (preview.status !== 'parsed' || !preview.confirmation) throw new Error('Statement not parsed');
-	created(
-		await api.POST('/api/bank-statements', { body: { file, confirmation: preview.confirmation } })
-	);
+	await importStatement(api);
 	return id;
 }
 

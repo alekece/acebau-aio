@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { created } from './seed.js';
+import { created, importStatement } from './seed.js';
 import { expect, test } from './services.js';
 
 const day = readFileSync(new URL('../../crates/api/tests/fixtures/debits.pdf', import.meta.url));
@@ -187,14 +187,7 @@ test('requires a new preview when bank history changes during review', async ({ 
 	await expect(confirm).toBeVisible();
 
 	const imported = { name: 'debits.pdf', content: day.toString('base64') };
-	const preview = created(await api.POST('/api/bank-statements/preview', { body: imported }));
-	if (preview.status !== 'parsed' || !preview.confirmation)
-		throw new Error('Expected a valid preview of the intervening statement');
-	created(
-		await api.POST('/api/bank-statements', {
-			body: { file: imported, confirmation: preview.confirmation }
-		})
-	);
+	await importStatement(api, imported);
 
 	const accounts = review.getByRole('heading', { name: /FR\d+ · EUR/ });
 	await expect(accounts).toHaveCount(2);

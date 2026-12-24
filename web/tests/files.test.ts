@@ -390,7 +390,12 @@ test('edits name and type on the file page and lists its uses', async ({ page, a
 	await expect(page.getByRole('heading', { name: 'socle-v2.3mf' })).toBeVisible();
 
 	await page.locator('#file-kind').click();
+	const saved = page.waitForResponse(
+		(response) =>
+			response.request().method() === 'PATCH' && response.url().endsWith(`/api/files/${model}`)
+	);
 	await page.getByRole('option', { name: 'Fichier' }).click();
+	expect((await saved).ok()).toBe(true);
 
 	await page.reload();
 	await expect(page.locator('#file-name')).toHaveValue('socle-v2.3mf');
