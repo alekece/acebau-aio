@@ -3,6 +3,7 @@
 //! suppliers with their items, what product variants cost to make, what they sell for and the margins they leave, and
 //! what their SKUs are made from.
 
+pub mod accounting;
 pub mod bank;
 mod bank_candidate;
 mod book;

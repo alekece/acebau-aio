@@ -98,6 +98,10 @@ pub struct Ca3Filing {
 }
 
 impl Ca3Filing {
+    pub(crate) fn fully_carried(record: &DeclarationRecord) -> bool {
+        Self::filed(record).is_some_and(|filing| filing.available() == Some(-filing.amount.value()))
+    }
+
     fn filed(record: &DeclarationRecord) -> Option<Self> {
         let figures = record.figures.as_ref()?;
         let amount = |field: &str| figures.iter().find(|f| f.field.as_str() == field).map(|f| f.amount);
