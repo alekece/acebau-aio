@@ -177,16 +177,8 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     {
         async move {
             let mut transaction = self.begin().await?;
-            let mut row = transaction.repository::<E>().lock(id).await?;
-
-            row.try_apply(patch)?;
-
-            let context = transaction.repository::<E>().context(Some(id), &row).await?;
-
-            let record = transaction
-                .repository::<E>()
-                .update(id, row.validate(&context)?)
-                .await?;
+            let row = transaction.repository::<E>().lock(id).await?;
+            let record = transaction.patch_locked(id, row, patch).await?;
 
             transaction.commit().await?;
 
@@ -229,5 +221,24 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
             transaction.repository::<E>().delete(id).await?;
             transaction.commit().await
         }
+    }
+}
+
+impl Transaction<'_> {
+    /// Applies a patch to the row locked at `id` in this transaction, with the errors of [`Repository::patch`].
+    pub(crate) async fn patch_locked<E: Entity>(
+        &mut self,
+        id: E::Id,
+        mut row: E,
+        patch: E::Patch,
+    ) -> Result<Record<E>, Error>
+    where
+        Self: Repository<E>,
+    {
+        row.try_apply(patch)?;
+
+        let context = self.repository::<E>().context(Some(id), &row).await?;
+
+        self.repository::<E>().update(id, row.validate(&context)?).await
     }
 }

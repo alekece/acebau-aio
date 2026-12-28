@@ -80,13 +80,13 @@ where
     pub async fn patch(self, id: E::Id, patch: E::Patch) -> Result<Record<E>, Error> {
         let mut transaction = self.connection.begin().await?;
 
-        transaction
+        let child = transaction
             .repository::<E>()
             .child::<P>(self.parent_id)
             .lock(id)
             .await?;
 
-        let record = transaction.repository::<E>().patch(id, patch).await?;
+        let record = transaction.patch_locked(id, child, patch).await?;
 
         transaction.commit().await?;
 
