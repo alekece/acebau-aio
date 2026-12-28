@@ -141,9 +141,23 @@ struct Production {
     labour_cost: Exact<Price>,
 }
 
+/// The selected variants and versions with the inputs for their costs and margins.
+pub(super) struct CostedVariants {
+    pub(super) variants: Vec<Record<ProductVariant>>,
+    pub(super) versions: Vec<Record<Expanded<ProductVersion>>>,
+    pub(super) basis: CostBasis,
+    pub(super) settings: Settings,
+}
+
+/// The cost shown for a variant and how many lines it leaves out.
+pub(super) struct ShownVariantCost {
+    pub(super) split: Option<CostSplit<Exact<Price>>>,
+    pub(super) unpriced_lines: usize,
+}
+
 /// What the costs of variants' recipe lines and labour are calculated from.
 #[derive(Debug)]
-pub(crate) struct CostBasis {
+pub(super) struct CostBasis {
     /// The recipe lines of each variant that has some, in the recipe's order.
     recipes: HashMap<ProductVariantId, Vec<Record<RecipeLine>>>,
     /// The share a filament's mass is increased by for the filament lost while printing.
@@ -347,31 +361,30 @@ impl CostBasis {
             .map(move |line| (line, self.line_cost(&line.element, environment_id)))
     }
 
-    /// How many lines of `variant`'s recipe have no cost.
-    pub(crate) fn unpriced_lines(&self, variant: &Record<ProductVariant>) -> usize {
-        self.line_costs(variant).filter(|(_, cost)| cost.is_err()).count()
-    }
-
-    /// The cost `shown_cost` picks of `variant`'s recipe lines that have a cost and its labour, split between its
-    /// printed pieces, its other materials, its packaging and its labour.
-    pub(crate) fn cost_split(
-        &self,
-        variant: &Record<ProductVariant>,
-        shown_cost: ShownCost,
-    ) -> Option<CostSplit<Exact<Price>>> {
+    /// The cost of the priced lines and labour, split by what they pay for, and the number of unpriced lines.
+    pub(super) fn shown_cost(&self, variant: &Record<ProductVariant>, shown_cost: ShownCost) -> ShownVariantCost {
         let zero = || Exact::from(Price::default());
-        let labour = self.productions.get(&variant.product_version_id)?.labour_cost.clone();
+        let mut unpriced_lines = 0;
 
-        let mut split = CostSplit {
-            total: labour.clone(),
-            printing: zero(),
-            materials: zero(),
-            packaging: zero(),
-            labour,
-        };
+        let mut split = self
+            .productions
+            .get(&variant.product_version_id)
+            .map(|production| CostSplit {
+                total: production.labour_cost.clone(),
+                printing: zero(),
+                materials: zero(),
+                packaging: zero(),
+                labour: production.labour_cost.clone(),
+            });
 
         for (line, cost) in self.line_costs(variant) {
-            let Ok(cost) = cost else { continue };
+            let Ok(cost) = cost else {
+                unpriced_lines += 1;
+                continue;
+            };
+
+            let Some(split) = &mut split else { continue };
+
             let cost = cost.shown(shown_cost);
 
             let part = match line.element {
@@ -384,7 +397,7 @@ impl CostBasis {
             split.total = split.total.clone() + cost;
         }
 
-        Some(split)
+        ShownVariantCost { split, unpriced_lines }
     }
 
     /// What `variant` costs, its labour included.
@@ -432,16 +445,19 @@ impl<C: Connection> View<ProductVariantCost> for C {
     /// offer. Fails with [`Error::IsolationLevel`] inside a transaction weaker than repeatable read.
     async fn find(&mut self, filter: ProductVariantCostFilter) -> Result<Vec<ProductVariantCost>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-        let settings = transaction.singleton::<Settings>().fetch().await?;
 
-        let (variants, basis) = transaction
+        let selection = transaction
             .view::<ProductVariantCost>()
-            .costed_variants(filter, &settings)
+            .costed_variants(filter, None)
             .await?;
 
         transaction.commit().await?;
 
-        Ok(variants.iter().map(|variant| basis.variant_cost(variant)).collect())
+        Ok(selection
+            .variants
+            .iter()
+            .map(|variant| selection.basis.variant_cost(variant))
+            .collect())
     }
 }
 
@@ -519,13 +535,15 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
         )
     }
 
-    /// The variants `filter` keeps, in their order, and what their costs are calculated from with `settings`. Read
-    /// them in one repeatable-read transaction so they agree.
-    pub(crate) async fn costed_variants(
+    /// The variants in order, with their versions and cost inputs from the same repeatable-read transaction.
+    /// Supply the selected versions to include those without variants.
+    pub(super) async fn costed_variants(
         mut self,
         filter: ProductVariantCostFilter,
-        settings: &Settings,
-    ) -> Result<(Vec<Record<ProductVariant>>, CostBasis), Error> {
+        versions: Option<Vec<Record<Expanded<ProductVersion>>>>,
+    ) -> Result<CostedVariants, Error> {
+        let settings = self.singleton::<Settings>().fetch().await?;
+
         let variants = match filter.product_variant {
             Some(id) if !filter.current => self.repository::<ProductVariant>().fetch_many(&[id]).await?,
             _ => {
@@ -545,13 +563,13 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             .filter(|variant| filter.product_version.is_none_or(|id| variant.product_version_id == id))
             .collect();
 
-        let version_ids: Vec<ProductVersionId> = variants.iter().map(|variant| variant.product_version_id).collect();
+        let versions = if let Some(versions) = versions {
+            versions
+        } else {
+            let ids: Vec<_> = variants.iter().map(|variant| variant.product_version_id).collect();
 
-        let versions = self
-            .repository::<ProductVersion>()
-            .expand()
-            .fetch_many(&version_ids)
-            .await?;
+            self.repository::<ProductVersion>().expand().fetch_many(&ids).await?
+        };
 
         let lines = self
             .repository::<RecipeLine>()
@@ -563,9 +581,9 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
             .await?;
 
         let elements: Vec<_> = lines.iter().map(|line| line.element).collect();
-        let mut basis = self.basis_for(&elements, settings).await?;
+        let mut basis = self.basis_for(&elements, &settings).await?;
 
-        for version in versions {
+        for version in &versions {
             basis.productions.insert(
                 version.id,
                 Production {
@@ -577,7 +595,13 @@ impl<C: Connection> Handle<'_, C, ProductVariantCost, AsView> {
         for line in lines {
             basis.recipes.entry(line.product_variant_id).or_default().push(line);
         }
-        Ok((variants, basis))
+
+        Ok(CostedVariants {
+            variants,
+            versions,
+            basis,
+            settings,
+        })
     }
 
     async fn basis_for(mut self, elements: &[RecipeElement], settings: &Settings) -> Result<CostBasis, Error> {
@@ -927,6 +951,7 @@ mod tests {
             (elsewhere, MissingCost::NoMachineCanPrint, without_piece),
         ] {
             let variant_cost = basis.variant_cost(&variant());
+            let shown = basis.shown_cost(&variant(), ShownCost::BestQuality);
 
             assert_eq!(
                 (variant_cost.manufacturing_cost, variant_cost.complete),
@@ -934,13 +959,13 @@ mod tests {
                 "{missing:?}"
             );
             assert_eq!(
-                basis
-                    .cost_split(&variant(), ShownCost::BestQuality)
+                shown
+                    .split
                     .and_then(|split| split.carried().ok())
                     .map(|split| split.total),
                 manufacturing_cost.map(|cost| cost.best_quality)
             );
-            assert_eq!(basis.unpriced_lines(&variant()), 1);
+            assert_eq!(shown.unpriced_lines, 1);
 
             for (index, line) in variant_cost.recipe_lines.iter().enumerate() {
                 let without_cost = index == missing_line;
@@ -961,7 +986,12 @@ mod tests {
 
         let lines = [line(1, pieces(2)), line(2, material(CABLE, dec!(1.5))), packaging];
         let basis = basis(&lines);
-        let split = |shown_cost| basis.cost_split(&variant(), shown_cost).unwrap().carried().unwrap();
+
+        let split = |shown_cost| {
+            let shown = basis.shown_cost(&variant(), shown_cost);
+
+            shown.split.unwrap().carried().unwrap()
+        };
 
         assert_eq!(
             split(ShownCost::BestQuality),
