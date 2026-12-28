@@ -363,7 +363,7 @@ impl<C: Connection> Repository<ProductVersion> for C {
         let source = match product.current_version_id {
             Some(id) => Some(Record {
                 id,
-                data: transaction.repository::<ProductVersion>().lock(id).await?,
+                data: transaction.repository::<ProductVersion>().lock(id).await?.into_inner(),
             }),
             None => None,
         };

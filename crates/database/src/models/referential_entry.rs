@@ -551,7 +551,11 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         let mut transaction = self.begin().await?;
 
         // Locking the referential lets one entry at a time take a code and a position among its entries.
-        let referential = transaction.repository::<Referential>().lock(referential_id).await?;
+        let referential = transaction
+            .repository::<Referential>()
+            .lock(referential_id)
+            .await?
+            .into_inner();
 
         let code = match &new.code {
             None if referential.shape != ReferentialShape::Plain => {
@@ -814,6 +818,55 @@ mod tests {
         assert_eq!(
             ReferentialEntryShape::new(Plain, None, Some(shade())),
             Err(ReferentialEntryError::UnexpectedShade)
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_failed_child_patch_leaves_the_transaction_free_to_patch_and_roll_back(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let parent = ReferentialId(colours.couleur);
+        let id = colours.values[0];
+        let original = database.repository::<ReferentialEntry>().fetch_by_id(id).await.unwrap();
+        let mut transaction = database.begin().await.unwrap();
+
+        let rename = |label| ReferentialEntryPatch {
+            name: Some(name(label)),
+            ..Default::default()
+        };
+
+        let duplicate = transaction
+            .repository::<ReferentialEntry>()
+            .child::<Referential>(parent)
+            .patch(id, rename("Blé"))
+            .await;
+
+        assert!(matches!(duplicate, Err(Error::UniqueViolation(_))));
+
+        let saved = transaction
+            .repository::<ReferentialEntry>()
+            .child::<Referential>(parent)
+            .expand()
+            .patch(id, rename("Sable"))
+            .await
+            .unwrap();
+
+        assert_eq!(saved.entity.name, name("Sable"));
+        assert_eq!(
+            transaction
+                .repository::<ReferentialEntry>()
+                .fetch_by_id(id)
+                .await
+                .unwrap()
+                .data,
+            saved.data.entity
+        );
+
+        transaction.rollback().await.unwrap();
+
+        assert_eq!(
+            database.repository::<ReferentialEntry>().fetch_by_id(id).await.unwrap(),
+            original
         );
     }
 

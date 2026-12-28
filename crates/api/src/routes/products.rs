@@ -1440,7 +1440,8 @@ pub async fn regenerate_product_variant_sku(
         .repository::<ProductVariant>()
         .child(product_version_id)
         .lock(product_variant_id)
-        .await?;
+        .await?
+        .into_inner();
 
     let inputs = VariantSku::read(
         &mut transaction,

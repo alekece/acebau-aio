@@ -7,7 +7,7 @@ use derive_more::{Deref, DerefMut};
 use crate::{
     Child, ChildOf, Connection, CopyFrom, DeletionImpact, Entity, Error, Expandable, Expanded, Identity,
     IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record, Repository, Selection, Singleton, SummarizedView,
-    Transaction, Validated, View,
+    Transaction, Validated, View, replacement::Replacement,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -153,14 +153,6 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         self.connection.update(id, row)
     }
 
-    /// See [`Repository::lock`].
-    pub fn lock(self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send
-    where
-        C: Connection,
-    {
-        self.connection.lock(id)
-    }
-
     /// See [`Repository::context`].
     pub fn context(self, id: Option<E::Id>, row: &E) -> impl Future<Output = Result<E::Context, Error>> + Send {
         self.connection.context(id, row)
@@ -196,6 +188,23 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         for<'t> Transaction<'t>: Repository<E>,
     {
         self.connection.replace(id, replacement_id)
+    }
+}
+
+impl<'a, 't, E: Entity> Handle<'a, Transaction<'t>, E, AsRepository>
+where
+    Transaction<'t>: Repository<E>,
+{
+    /// Locks the record until the transaction ends. Fails with [`Error::NotFound`] when it does not exist.
+    pub async fn lock(self, id: E::Id) -> Result<Locked<'a, 't, E>, Error> {
+        let row = Repository::<E>::lock(self.connection, id).await?;
+
+        Ok(Locked {
+            transaction: self.connection,
+            id,
+            row,
+            parent: PhantomData,
+        })
     }
 }
 
@@ -273,5 +282,92 @@ impl<C: Singleton<T>, T> Handle<'_, C, T, AsSingleton> {
     /// See [`Singleton::insert_if_new`].
     pub fn insert_if_new(self, value: &T) -> impl Future<Output = Result<(), Error>> + Send {
         self.connection.insert_if_new(value)
+    }
+}
+
+/// A record locked in the caller's transaction, optionally under a parent of type `P`.
+/// Writes use that transaction directly. To continue after a database error, begin a savepoint
+/// before locking and roll it back on failure.
+#[derive(Deref)]
+pub struct Locked<'a, 't, E: Entity, P = ()> {
+    transaction: &'a mut Transaction<'t>,
+    id: E::Id,
+    #[deref]
+    row: E,
+    parent: PhantomData<fn() -> P>,
+}
+
+impl<'a, 't, E: Entity> Locked<'a, 't, E> {
+    /// Narrows the lock to a child of `parent_id`, or fails with [`Error::NotFound`] for another parent.
+    pub(crate) fn under<P: Entity<Id: PartialEq>>(self, parent_id: P::Id) -> Result<Locked<'a, 't, E, P>, Error>
+    where
+        E: ChildOf<P>,
+    {
+        if self.row.parent_id() != Some(parent_id) {
+            return Err(Error::NotFound);
+        }
+
+        Ok(Locked {
+            transaction: self.transaction,
+            id: self.id,
+            row: self.row,
+            parent: PhantomData,
+        })
+    }
+}
+
+impl<'t, E: Entity, P> Locked<'_, 't, E, P>
+where
+    Transaction<'t>: Repository<E>,
+{
+    /// Returns the entity and frees the transaction for other operations. The row stays locked.
+    pub fn into_inner(self) -> E {
+        self.row
+    }
+
+    /// Changes the locked record as [`Repository::patch`] does.
+    pub async fn patch(mut self, patch: E::Patch) -> Result<Record<E>, Error> {
+        self.row.try_apply(patch)?;
+
+        let context = self
+            .transaction
+            .repository::<E>()
+            .context(Some(self.id), &self.row)
+            .await?;
+
+        self.transaction
+            .repository::<E>()
+            .update(self.id, self.row.validate(&context)?)
+            .await
+    }
+
+    /// Deletes the locked record as [`Repository::delete`] does.
+    pub async fn delete(self) -> Result<(), Error> {
+        self.transaction.repository::<E>().delete(self.id).await
+    }
+}
+
+impl<E, P> Locked<'_, '_, E, P>
+where
+    E: ChildOf<P, Id: PartialEq>,
+    P: Entity<Id: PartialEq>,
+    for<'t> Transaction<'t>: Repository<E> + Repository<P>,
+{
+    /// Replaces the locked child with another child of the same parent as [`Child::replace`] does.
+    pub async fn replace(self, replacement_id: E::Id) -> Result<(), Error> {
+        let parent_id = self.row.parent_id().ok_or(Error::NotFound)?;
+
+        let found = self
+            .transaction
+            .repository::<E>()
+            .child::<P>(parent_id)
+            .lock(replacement_id);
+
+        Replacement::check(self.id, replacement_id, found).await?;
+
+        self.transaction
+            .repository::<E>()
+            .replace(self.id, replacement_id)
+            .await
     }
 }

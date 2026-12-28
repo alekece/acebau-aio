@@ -177,16 +177,7 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     {
         async move {
             let mut transaction = self.begin().await?;
-            let mut row = transaction.repository::<E>().lock(id).await?;
-
-            row.try_apply(patch)?;
-
-            let context = transaction.repository::<E>().context(Some(id), &row).await?;
-
-            let record = transaction
-                .repository::<E>()
-                .update(id, row.validate(&context)?)
-                .await?;
+            let record = transaction.repository::<E>().lock(id).await?.patch(patch).await?;
 
             transaction.commit().await?;
 
