@@ -122,7 +122,7 @@ for (const viewport of [
 			await page.setViewportSize(viewport);
 			const id = await seed(api);
 			async function capture(name: string) {
-				if (process.env.PLAYWRIGHT_EVIDENCE)
+				if (info.project.use.screenshot === 'on')
 					await page.screenshot({
 						path: info.outputPath(name + '.png'),
 						animations: 'disabled',
@@ -304,7 +304,7 @@ for (const viewport of [
 			expect((await chart.boundingBox())!.height).toBe(height);
 			await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
 
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (info.project.use.screenshot === 'on')
 				await page.screenshot({
 					path: info.outputPath('grouped.png'),
 					animations: 'disabled',
@@ -324,7 +324,7 @@ for (const viewport of [
 			expect(created(await api.GET('/api/accounting')).actions.declarations).toEqual(
 				before.declarations
 			);
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (info.project.use.screenshot === 'on')
 				await page.screenshot({
 					path: info.outputPath('choose-month.png'),
 					animations: 'disabled'

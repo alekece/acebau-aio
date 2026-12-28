@@ -94,7 +94,7 @@ for (const viewport of [
 			page
 		}, testInfo) => {
 			const capture = async (name: string) => {
-				if (process.env.PLAYWRIGHT_EVIDENCE) {
+				if (testInfo.project.use.screenshot === 'on') {
 					await page.screenshot({
 						path: testInfo.outputPath(`${name}.png`),
 						animations: 'disabled'

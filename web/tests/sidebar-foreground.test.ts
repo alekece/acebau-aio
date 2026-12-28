@@ -43,7 +43,7 @@ for (const viewport of [
 			for (const part of ['label', 'icon'] as const)
 				expect(await color(invoices, part)).toBe(foreground);
 			expect(await color(invoices, 'background')).toBe(tint);
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (testInfo.project.use.screenshot === 'on')
 				await page.screenshot({
 					path: testInfo.outputPath(`invoices-${theme}-${viewport.width}.png`)
 				});
@@ -75,7 +75,7 @@ for (const viewport of [
 			expect(await color(files, 'background')).toBe(tint);
 			for (const part of ['label', 'icon'] as const)
 				expect(await color(files, part)).toBe(foreground);
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (testInfo.project.use.screenshot === 'on')
 				await page.screenshot({
 					path: testInfo.outputPath(`files-${theme}-${viewport.width}.png`)
 				});

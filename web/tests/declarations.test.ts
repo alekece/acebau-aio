@@ -9,7 +9,7 @@ const narrow = { width: 390, height: 844 };
 test.use({ viewport: desktop, locale: 'fr-FR' });
 
 async function capture(page: Page, testInfo: TestInfo, name: string) {
-	if (!process.env.PLAYWRIGHT_EVIDENCE) return;
+	if (testInfo.project.use.screenshot !== 'on') return;
 	const previous = page.viewportSize() ?? desktop;
 	for (const viewport of [desktop, narrow]) {
 		await page.setViewportSize(viewport);

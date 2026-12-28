@@ -72,7 +72,7 @@ for (const viewport of [
 		);
 
 		async function capture(name: string) {
-			if (process.env.PLAYWRIGHT_EVIDENCE) {
+			if (testInfo.project.use.screenshot === 'on') {
 				await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
 			}
 		}
@@ -325,7 +325,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	);
 
 	async function capture(name: string) {
-		if (process.env.PLAYWRIGHT_EVIDENCE) {
+		if (testInfo.project.use.screenshot === 'on') {
 			await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
 		}
 	}

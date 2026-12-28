@@ -113,7 +113,7 @@ for (const viewport of [
 		await page.route('**/api/bank-movements', (route) => route.fulfill({ json: rows }));
 		await page.route('**/api/bank-movements/*/candidates', (route) => route.fulfill({ json: [] }));
 		async function capture(name: string) {
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (testInfo.project.use.screenshot === 'on')
 				await page.screenshot({
 					path: testInfo.outputPath(name + '.png'),
 					animations: 'disabled'

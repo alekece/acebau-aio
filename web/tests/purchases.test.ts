@@ -71,7 +71,7 @@ for (const viewport of [
 			const tabList = page.getByRole('tablist');
 
 			async function capture(name: string) {
-				if (process.env.PLAYWRIGHT_EVIDENCE)
+				if (testInfo.project.use.screenshot === 'on')
 					await page.screenshot({
 						path: testInfo.outputPath(name + '.png'),
 						animations: 'disabled'
@@ -342,7 +342,7 @@ for (const viewport of [
 		await page.setViewportSize(viewport);
 		async function capture(name: string) {
 			await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (testInfo.project.use.screenshot === 'on')
 				await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
 		}
 		await page.setContent('<h1>Justificatif de décembre</h1>');

@@ -133,7 +133,7 @@ for (const viewport of [
 	}, testInfo) => {
 		await page.setViewportSize(viewport);
 		async function capture(name: string) {
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (testInfo.project.use.screenshot === 'on')
 				await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
 		}
 		for (const extra of [
