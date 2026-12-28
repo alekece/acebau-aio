@@ -18,7 +18,7 @@ use crate::{
     path::Path,
     query::{Query, Replacement},
     response::ErrorResponse,
-    routes::offers::OfferResponse,
+    routes::offers::{OfferCopy, OfferResponse},
 };
 
 type MaterialPage = Page<MaterialResponse>;
@@ -133,23 +133,12 @@ pub async fn create_material(
 
             let created = transaction.repository::<Material>().insert(&request.material).await?;
 
-            let offers = transaction
-                .repository::<Offer>()
-                .find(OfferFilter {
-                    material_id: Some(source),
-                    ..OfferFilter::default()
-                })
-                .await?;
-
-            for offer in offers {
-                let copy = Offer {
-                    item: OfferItem::Material(created.id),
-                    ..offer.data
-                }
-                .validate(&())?;
-
-                transaction.repository::<Offer>().insert(&copy).await?;
+            OfferCopy::Material {
+                source,
+                destination: created.id,
             }
+            .insert(&mut transaction)
+            .await?;
 
             let record = transaction
                 .repository::<Material>()
@@ -436,6 +425,7 @@ pub async fn delete_material_offer(
 
 #[cfg(test)]
 mod tests {
+    use acebau_unit::Price;
     use axum::http::StatusCode;
     use serde_json::{Value, json};
     use sqlx::PgPool;
@@ -793,6 +783,10 @@ mod tests {
 
         assert_eq!(status, StatusCode::OK);
 
+        let supplier_offers = format!("/api/suppliers/{}/offers", supplier["id"]);
+        let original_materials = app.get("/api/materials").await.1;
+        let original_offers = app.get(&supplier_offers).await.1;
+
         for (unit, id, status, code) in [
             (
                 "piece",
@@ -812,10 +806,8 @@ mod tests {
 
             assert_eq!(response, status, "{error}");
             assert_eq!(error["code"], code);
-            assert_eq!(
-                app.get("/api/materials").await.1["records"].as_array().unwrap().len(),
-                1
-            );
+            assert_eq!(app.get("/api/materials").await.1, original_materials);
+            assert_eq!(app.get(&supplier_offers).await.1, original_offers);
         }
 
         let copy = create(
@@ -828,22 +820,31 @@ mod tests {
 
         assert_eq!(copy["offer_count"], 1);
         assert_eq!(copied.as_array().unwrap().len(), 1);
+        assert_eq!(copied[0]["material_id"], copy["id"]);
         assert_ne!(copied[0]["id"], current["id"]);
 
         for field in ["supplier_id", "brand", "link", "lot_price", "quantity_per_lot"] {
             assert_eq!(copied[0][field], current[field]);
         }
 
-        let counts = sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM offer_prices WHERE offer_id IN ($1, $2) GROUP BY offer_id ORDER BY offer_id",
-        )
-        .bind(current["id"].as_i64().unwrap())
-        .bind(copied[0]["id"].as_i64().unwrap())
-        .fetch_all(&pool)
-        .await
-        .unwrap();
+        let source_id = current["id"].as_i64().unwrap();
+        let copy_id = copied[0]["id"].as_i64().unwrap();
+        let original_price = serde_json::from_value::<Price>(offer["lot_price"].clone()).unwrap();
+        let current_price = Price::from_euros(15);
 
-        assert_eq!(counts, [2, 1]);
+        let history = sqlx::query_as::<_, (i64, Price)>("SELECT offer_id, lot_price FROM offer_prices ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(
+            history,
+            [
+                (source_id, original_price),
+                (source_id, current_price),
+                (copy_id, current_price)
+            ]
+        );
         assert_eq!(app.get(&source_offers).await.1, json!([current]));
     }
 
