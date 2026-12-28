@@ -595,7 +595,7 @@ impl<C: Connection> Repository<ProductVariant> for C {
             .await?
             .product_version_id;
 
-        self.repository::<ProductVersion>().lock(product_version_id).await?;
+        Repository::<ProductVersion>::lock(self, product_version_id).await?;
         sqlx::query("SELECT FROM product_variants WHERE id = $1 FOR UPDATE")
             .bind(id)
             .fetch_optional(self.executor())
@@ -835,12 +835,48 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn taking_the_variant_out_keeps_it_locked_until_rollback(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let colours = store_colours(&mut database).await;
+        let id = ProductVariantId(colours.variants[0]);
+        let mut transaction = database.begin().await.unwrap();
+
+        let variant = transaction
+            .repository::<ProductVariant>()
+            .child(ProductVersionId(colours.product_version))
+            .lock(id)
+            .await
+            .unwrap()
+            .into_inner();
+
+        let read_unlocked = || {
+            sqlx::query_scalar::<_, ProductVariantId>(
+                "SELECT id FROM product_variants WHERE id = $1 FOR UPDATE SKIP LOCKED",
+            )
+            .bind(id)
+            .fetch_optional(&pool)
+        };
+
+        assert_eq!(variant.values[0].value_id, colours.values[0]);
+        assert_eq!(read_unlocked().await.unwrap(), None);
+
+        transaction.rollback().await.unwrap();
+
+        assert_eq!(read_unlocked().await.unwrap(), Some(id));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_variant_cannot_move_to_another_version(pool: PgPool) {
         let mut database = Database::from(pool);
         let catalogue = crate::testing::store_catalogue(&mut database).await;
         let mut transaction = database.begin().await.unwrap();
         let id = ProductVariantId(catalogue.product_variant);
-        let mut variant = transaction.repository::<ProductVariant>().lock(id).await.unwrap();
+        let mut variant = transaction
+            .repository::<ProductVariant>()
+            .lock(id)
+            .await
+            .unwrap()
+            .into_inner();
 
         let other = transaction
             .repository::<ProductVersion>()

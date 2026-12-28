@@ -29,7 +29,7 @@ pub(crate) trait Versioned: ChildOf<Self::Parent, Id: PartialEq> {
         connection: &mut (impl Connection + Repository<Self::Parent>),
         parent_id: <Self::Parent as Identity>::Id,
     ) -> Result<Positive<i32>, Error> {
-        connection.repository::<Self::Parent>().lock(parent_id).await?;
+        Repository::<Self::Parent>::lock(connection, parent_id).await?;
 
         let last_number: Option<i32> = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT last_version_number FROM {} WHERE id = $1",
@@ -87,7 +87,11 @@ pub(crate) trait Versioned: ChildOf<Self::Parent, Id: PartialEq> {
             .parent_id()
             .ok_or(Error::NotFound)?;
 
-        let parent = transaction.repository::<Self::Parent>().lock(parent_id).await?;
+        let parent = transaction
+            .repository::<Self::Parent>()
+            .lock(parent_id)
+            .await?
+            .into_inner();
 
         transaction.repository::<Self>().lock(id).await?;
 
@@ -154,7 +158,11 @@ pub(crate) trait Versioned: ChildOf<Self::Parent, Id: PartialEq> {
             .parent_id()
             .ok_or(Error::NotFound)?;
 
-        let parent = transaction.repository::<Self::Parent>().lock(parent_id).await?;
+        let parent = transaction
+            .repository::<Self::Parent>()
+            .lock(parent_id)
+            .await?
+            .into_inner();
 
         transaction.repository::<Self>().lock(id).await?;
 

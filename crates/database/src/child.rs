@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Expandable, Expanded, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, Transaction, replacement::Replacement,
+    Repository, Transaction, handle::Locked,
 };
 
 /// An entity stored under a record of the entity `P`, its parent, which it names.
@@ -45,6 +45,24 @@ impl<'a, C, E: ChildOf<P>, P: Entity> Child<'a, C, E, P> {
     }
 }
 
+impl<'a, 't, E, P> Child<'a, Transaction<'t>, E, P>
+where
+    E: ChildOf<P>,
+    P: Entity<Id: PartialEq>,
+    Transaction<'t>: Repository<E> + Repository<P>,
+{
+    /// Locks the parent, then the child `id`, until the transaction ends.
+    pub async fn lock(self, id: E::Id) -> Result<Locked<'a, 't, E, P>, Error> {
+        self.connection.repository::<P>().lock(self.parent_id).await?;
+
+        self.connection
+            .repository::<E>()
+            .lock(id)
+            .await?
+            .under::<P>(self.parent_id)
+    }
+}
+
 impl<C, E, P> Child<'_, C, E, P>
 where
     C: Connection + Repository<E> + Repository<P>,
@@ -63,30 +81,17 @@ where
         Ok(record)
     }
 
-    /// Locks the parent, then the child `id`, until the transaction ends.
-    pub async fn lock(self, id: E::Id) -> Result<E, Error> {
-        self.connection.repository::<P>().lock(self.parent_id).await?;
-
-        let child = self.connection.repository::<E>().lock(id).await?;
-
-        if child.parent_id() != Some(self.parent_id) {
-            return Err(Error::NotFound);
-        }
-
-        Ok(child)
-    }
-
     /// Changes the child `id` as [`Repository::patch`] does.
     pub async fn patch(self, id: E::Id, patch: E::Patch) -> Result<Record<E>, Error> {
         let mut transaction = self.connection.begin().await?;
 
-        let child = transaction
+        let record = transaction
             .repository::<E>()
             .child::<P>(self.parent_id)
             .lock(id)
+            .await?
+            .patch(patch)
             .await?;
-
-        let record = transaction.patch_locked(id, child, patch).await?;
 
         transaction.commit().await?;
 
@@ -101,8 +106,10 @@ where
             .repository::<E>()
             .child::<P>(self.parent_id)
             .lock(id)
+            .await?
+            .delete()
             .await?;
-        transaction.repository::<E>().delete(id).await?;
+
         transaction.commit().await
     }
 
@@ -137,16 +144,10 @@ where
             .repository::<E>()
             .child::<P>(self.parent_id)
             .lock(id)
+            .await?
+            .replace(replacement_id)
             .await?;
 
-        let found = transaction
-            .repository::<E>()
-            .child::<P>(self.parent_id)
-            .lock(replacement_id);
-
-        Replacement::check(id, replacement_id, found).await?;
-
-        transaction.repository::<E>().replace(id, replacement_id).await?;
         transaction.commit().await
     }
 }

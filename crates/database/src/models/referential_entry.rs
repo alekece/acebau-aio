@@ -551,7 +551,11 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         let mut transaction = self.begin().await?;
 
         // Locking the referential lets one entry at a time take a code and a position among its entries.
-        let referential = transaction.repository::<Referential>().lock(referential_id).await?;
+        let referential = transaction
+            .repository::<Referential>()
+            .lock(referential_id)
+            .await?
+            .into_inner();
 
         let code = match &new.code {
             None if referential.shape != ReferentialShape::Plain => {
