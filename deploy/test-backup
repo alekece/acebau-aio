@@ -2,6 +2,7 @@
 # Exercise the deployed schema and file layout with synthetic data only.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+cli=${ACEBAU_CLI:-acebau}
 work=$(mktemp -d)
 source_db=
 restored=
@@ -22,8 +23,8 @@ sql() {
     docker exec -i "$1" psql -XqAt -U acebau -v ON_ERROR_STOP=1
 }
 cat crates/database/migrations/*.sql | sql "$source_db" >/dev/null
-empty=$(deploy/backup create "$source_db" "$source_db" "$work")
-restored=$(deploy/backup restore "$empty")
+empty=$("$cli" backup create "$source_db" "$source_db" "$work")
+restored=$("$cli" backup restore "$empty")
 test "$(sql "$restored" <<< 'SELECT count(*) FROM files')" = 0
 docker stop "$restored" >/dev/null
 unset restored
@@ -43,19 +44,31 @@ SQL
 
 file=/var/lib/acebau/storage/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 reject_backup() {
-    if deploy/backup create "$source_db" "$source_db" "$work" 2>"$work/error"; then
+    if "$cli" backup create "$source_db" "$source_db" "$work" 2>"$work/error"; then
         echo "Invalid proof accepted" >&2
         exit 1
     fi
     test "$(find "$work" -mindepth 1 -type d | wc -l)" -eq 1
 }
 reject_backup
+if "$cli" storage check "$source_db" "$source_db" 2>"$work/error"; then
+    echo "Missing proof accepted by storage check" >&2
+    exit 1
+fi
 docker exec "$source_db" sh -c 'printf wrong > "$1"' sh "$file"
 reject_backup
 grep -q 'does not match' "$work/error"
 docker exec "$source_db" sh -c 'printf proof > "$1"' sh "$file"
-snapshot=$(deploy/backup create "$source_db" "$source_db" "$work")
+snapshot=$("$cli" backup create "$source_db" "$source_db" "$work")
+"$cli" doctor "$source_db" "$source_db"
+orphan=/var/lib/acebau/storage/bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+docker exec "$source_db" touch "$orphan"
+"$cli" storage check "$source_db" "$source_db" 2>"$work/warnings"
+grep -q "Unreferenced storage key ${orphan##*/}" "$work/warnings"
+docker exec "$source_db" test -f "$orphan"
+"$cli" backup verify "$snapshot"
 test "$(tar -tf "$snapshot/storage.tar")" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+test -n "$(find "$snapshot" -maxdepth 0 -perm 700)"
 
 records() {
     sql "$1" <<'SQL'
@@ -66,18 +79,24 @@ SELECT record_id, purpose, name, storage_key FROM financial_documents JOIN files
 SQL
 }
 records "$source_db" > "$work/expected"
-restored=$(deploy/backup restore "$snapshot")
+restored=$("$cli" backup restore "$snapshot")
 records "$restored" > "$work/actual"
 diff -u "$work/expected" "$work/actual"
 test "$(docker exec -u 10001 "$restored" cat "$file")" = proof
 test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$restored")" = none
+test "$(docker inspect -f '{{index .Config.Labels "acebau.recovery"}}' "$restored")" = true
 sql "$restored" <<< "UPDATE receipt_entries SET customer = 'Rehearsal'"
 records "$source_db" > "$work/after"
 diff -u "$work/expected" "$work/after"
 test "$(docker exec "$source_db" cat "$file")" = proof
 
 printf x >> "$snapshot/database.dump"
-if deploy/backup restore "$snapshot" 2>"$work/error"; then
+if "$cli" backup verify "$snapshot" 2>"$work/error"; then
+    echo "Corrupt backup verified" >&2
+    exit 1
+fi
+grep -q 'checksum mismatch' "$work/error"
+if "$cli" backup restore "$snapshot" 2>"$work/error"; then
     echo "Corrupt backup accepted" >&2
     exit 1
 fi
