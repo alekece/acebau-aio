@@ -1,0 +1,85 @@
+#!/bin/bash
+# Exercise the deployed schema and file layout with synthetic data only.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+work=$(mktemp -d)
+source_db=
+restored=
+cleanup() {
+    if [[ -n ${restored:-} ]]; then docker stop "$restored" >/dev/null; fi
+    if [[ -n ${source_db:-} ]]; then docker stop "$source_db" >/dev/null; fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+source_db=$(docker run --rm -d --network none -e POSTGRES_USER=acebau \
+    -e POSTGRES_HOST_AUTH_METHOD=trust -v /var/lib/acebau/storage postgres:19-alpine)
+for attempt in {1..60}; do
+    if docker exec "$source_db" pg_isready -qh 127.0.0.1 -U acebau; then break; fi
+    sleep 1
+done
+sql() {
+    docker exec -i "$1" psql -XqAt -U acebau -v ON_ERROR_STOP=1
+}
+cat crates/database/migrations/*.sql | sql "$source_db" >/dev/null
+empty=$(deploy/backup create "$source_db" "$source_db" "$work")
+restored=$(deploy/backup restore "$empty")
+test "$(sql "$restored" <<< 'SELECT count(*) FROM files')" = 0
+docker stop "$restored" >/dev/null
+unset restored
+
+sql "$source_db" <<'SQL'
+INSERT INTO receipt_entries (original_id, reason, collection_date, customer, origin, nature, activity,
+                             payment_method, net, vat, gross) VALUES
+    (NULL, NULL, '2026-04-04', 'Example', 'Shop', 'Sale', 'Goods', 'Card', 10, 2, 12),
+    (1, 'Correction', '2026-04-04', 'Example', 'Shop', 'Sale', 'Goods', 'Card', 15, 3, 18);
+INSERT INTO monthly_returns (period, authority, filing_date, amount, figures, receipt_entries, purchase_entries)
+    VALUES ('2026-04-01', 'tva', '2026-05-01', 3, ARRAY[('VAT', 3)::declared_figure], '{2}', '{}');
+INSERT INTO files (name, size, storage_key, content_hash, protected)
+    VALUES ('receipt.txt', 5, repeat('a', 32), sha256('proof'), true);
+INSERT INTO financial_documents VALUES (1, 'filing_receipt', 1);
+INSERT INTO files (name, size, storage_key) VALUES ('copy.txt', 5, repeat('a', 32));
+SQL
+
+file=/var/lib/acebau/storage/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+reject_backup() {
+    if deploy/backup create "$source_db" "$source_db" "$work" 2>"$work/error"; then
+        echo "Invalid proof accepted" >&2
+        exit 1
+    fi
+    test "$(find "$work" -mindepth 1 -type d | wc -l)" -eq 1
+}
+reject_backup
+docker exec "$source_db" sh -c 'printf wrong > "$1"' sh "$file"
+reject_backup
+grep -q 'does not match' "$work/error"
+docker exec "$source_db" sh -c 'printf proof > "$1"' sh "$file"
+snapshot=$(deploy/backup create "$source_db" "$source_db" "$work")
+test "$(tar -tf "$snapshot/storage.tar")" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+
+records() {
+    sql "$1" <<'SQL'
+SELECT sum(gross) FROM receipts;
+SELECT * FROM receipt_entries ORDER BY entry_id;
+SELECT * FROM declarations;
+SELECT record_id, purpose, name, storage_key FROM financial_documents JOIN files ON files.id = file_id;
+SQL
+}
+records "$source_db" > "$work/expected"
+restored=$(deploy/backup restore "$snapshot")
+records "$restored" > "$work/actual"
+diff -u "$work/expected" "$work/actual"
+test "$(docker exec -u 10001 "$restored" cat "$file")" = proof
+test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' "$restored")" = none
+sql "$restored" <<< "UPDATE receipt_entries SET customer = 'Rehearsal'"
+records "$source_db" > "$work/after"
+diff -u "$work/expected" "$work/after"
+test "$(docker exec "$source_db" cat "$file")" = proof
+
+printf x >> "$snapshot/database.dump"
+if deploy/backup restore "$snapshot" 2>"$work/error"; then
+    echo "Corrupt backup accepted" >&2
+    exit 1
+fi
+grep -q 'checksum mismatch' "$work/error"
+echo "Recovery passed for totals, correction, return, document and file. Source unchanged."

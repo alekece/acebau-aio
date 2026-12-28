@@ -32,3 +32,40 @@ Created on the first start under these names, then reused.
 
 - `config.toml`: the API's settings; its database URL comes from `ACEBAU_DATABASE_URL`.
 - `Caddyfile`: the HTTPS proxy's configuration, for `ACEBAU_STAGING_HOST`.
+
+## Manual backup and isolated recovery
+
+Run from the repository root with Python 3.9+, Docker and the staging Compose environment above.
+Use a private, encrypted destination outside the checkout. Anyone who can read the backup can read
+the full database and the stored documents. Give access only to the recovery operator.
+
+```sh
+database=$(docker compose -f deploy/compose.yml ps -q database)
+api=$(docker compose -f deploy/compose.yml ps -q api)
+deploy/backup create "$database" "$api" /path/to/existing/private-directory
+```
+
+The command prints the completed directory. Keep its PostgreSQL custom dump, file archive and
+`SHA256SUMS` together. The dump and the list of referenced files share a database snapshot. Shared
+files are copied once. Each file must match its recorded size and, when available, its SHA-256 digest.
+If a file disappears during the copy, retry. Investigate repeated failures. Ignore any interrupted
+`.partial-*` directories. Deployment secrets, configuration and certificates need separate recovery.
+
+Restore only a trusted backup. Checksums detect accidental damage. They cannot establish who supplied
+the data. The command creates a new PostgreSQL 19 container with fresh anonymous volumes, no external
+network and no published ports. It prints the container ID only after both restores succeed.
+
+```sh
+recovery=$(deploy/backup restore /path/to/completed-directory) || exit 1
+docker exec "$recovery" psql -U acebau -c 'SELECT count(*), sum(gross) FROM receipts'
+docker exec "$recovery" psql -U acebau -c 'SELECT count(*) FROM declarations'
+docker exec -u 10001 "$recovery" ls /var/lib/acebau/storage
+```
+
+Compare the books, corrections, declaration figures and linked file contents against the source
+or known records. Once finished, `docker stop "$recovery"` **discards the isolated copy** and its
+volumes. Keep the backup. Switching the live application to a recovered instance is a separate operation.
+
+Run `deploy/test-backup` for a disposable rehearsal with synthetic records and the repository migrations.
+It needs no staging environment. No daily job is installed. Before scheduling one, choose the off-host
+destination, access and retention rules, and who receives alerts for failed or missing backups.
