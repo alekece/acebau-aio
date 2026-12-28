@@ -1,8 +1,8 @@
 use std::{
     collections::HashMap,
     fs::File,
-    io::{BufRead, BufReader, Read, Seek, Write, stderr, stdout},
-    process::{Child, Command, Stdio},
+    io::{Read, Seek, Write, stderr, stdout},
+    process::{Command, Stdio},
 };
 
 use acebau_storage::StorageKey;
@@ -11,16 +11,16 @@ use sha2::{Digest, Sha256};
 use tar::{Archive, Builder};
 use tempfile::tempfile;
 
-use crate::{DATABASE, DockerCommand, STORAGE, Source};
+use crate::docker::{DockerCommand, STORAGE};
 
 struct Content {
     size: u64,
     checksum: Option<String>,
 }
 
-struct Files(HashMap<StorageKey, Content>);
+pub struct Files(HashMap<StorageKey, Content>);
 
-pub(super) trait Checksum: Read {
+pub trait Checksum: Read {
     fn sha256(&mut self) -> Result<String> {
         let mut hash = Sha256::new();
         let mut buffer = [0; 65536];
@@ -38,7 +38,7 @@ pub(super) trait Checksum: Read {
 }
 
 impl Files {
-    fn parse(rows: &str) -> Result<Self> {
+    pub fn parse(rows: &str) -> Result<Self> {
         let mut files = HashMap::new();
 
         for row in rows.lines() {
@@ -67,7 +67,32 @@ impl Files {
         Ok(Self(files))
     }
 
-    fn archive(mut self, api: &str, mut file: File) -> Result<()> {
+    pub fn check(self, api: &str) -> Result<()> {
+        let count = self.0.len();
+
+        let listing = Command::new("docker")
+            .args(["exec", api, "ls", "-1", STORAGE])
+            .stderr(Stdio::inherit())
+            .output()?;
+
+        ensure!(listing.status.success(), "could not list storage");
+
+        for key in String::from_utf8_lossy(&listing.stdout)
+            .lines()
+            .filter_map(|name| name.parse::<StorageKey>().ok())
+        {
+            if !self.0.contains_key(&key) {
+                writeln!(stderr(), "Unreferenced storage key {key}")?;
+            }
+        }
+
+        self.archive(api, tempfile()?)?;
+        writeln!(stdout(), "{count} referenced files verified")?;
+
+        Ok(())
+    }
+
+    pub fn archive(mut self, api: &str, mut file: File) -> Result<()> {
         if self.0.is_empty() {
             Builder::new(file).finish()?;
 
@@ -115,88 +140,6 @@ impl Files {
 }
 
 impl<R: Read> Checksum for R {}
-
-impl Source {
-    pub(super) fn check(&self) -> Result<()> {
-        let files = self.files(None)?;
-        let count = files.0.len();
-
-        let listing = Command::new("docker")
-            .args(["exec", &self.api, "ls", "-1", STORAGE])
-            .stderr(Stdio::inherit())
-            .output()?;
-
-        ensure!(listing.status.success(), "could not list storage");
-
-        for key in String::from_utf8_lossy(&listing.stdout)
-            .lines()
-            .filter_map(|name| name.parse::<StorageKey>().ok())
-        {
-            if !files.0.contains_key(&key) {
-                writeln!(stderr(), "Unreferenced storage key {key}")?;
-            }
-        }
-
-        files.archive(&self.api, tempfile()?)?;
-        writeln!(stdout(), "{count} referenced files verified")?;
-
-        Ok(())
-    }
-
-    pub(super) fn save(&self, dump: File, archive: File) -> Result<()> {
-        self.files(Some(dump))?.archive(&self.api, archive)
-    }
-
-    fn files(&self, dump: Option<File>) -> Result<Files> {
-        let mut session = Command::new("docker")
-            .args(["exec", "-i", &self.database, "psql"])
-            .args(DATABASE)
-            .args(["-XqAt", "-v", "ON_ERROR_STOP=1"])
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .spawn()?;
-
-        let result = self.snapshot(&mut session, dump);
-        let output = session.wait_with_output()?;
-
-        result?;
-        ensure!(output.status.success(), "could not read file list");
-
-        Files::parse(&String::from_utf8(output.stdout)?)
-    }
-
-    fn snapshot(&self, session: &mut Child, dump: Option<File>) -> Result<()> {
-        let mut input = session.stdin.take().ok_or_else(|| eyre!("missing psql input"))?;
-
-        if let Some(dump) = dump {
-            // The exporting transaction must stay open until pg_dump imports its snapshot.
-            writeln!(
-                input,
-                "BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY; SELECT pg_export_snapshot();"
-            )?;
-
-            let mut snapshot = String::new();
-            let output = session.stdout.as_mut().ok_or_else(|| eyre!("missing psql output"))?;
-
-            BufReader::new(output).read_line(&mut snapshot)?;
-            ensure!(!snapshot.trim().is_empty(), "could not export database snapshot");
-
-            Command::new("docker")
-                .args(["exec", &self.database, "pg_dump"])
-                .args(DATABASE)
-                .args(["-Fc", "--snapshot", snapshot.trim()])
-                .stdout(dump)
-                .checked()?;
-        }
-
-        writeln!(
-            input,
-            "SELECT DISTINCT storage_key, size, encode(content_hash, 'hex') FROM files;"
-        )?;
-
-        Ok(())
-    }
-}
 
 #[cfg(test)]
 mod tests {

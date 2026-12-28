@@ -13,20 +13,24 @@ use eyre::{Result, bail, ensure};
 use tempfile::Builder;
 use time::{OffsetDateTime, macros::format_description};
 
-use crate::{DATABASE, DockerCommand, STORAGE, Source, storage::Checksum};
+use crate::{
+    docker::{DATABASE, DockerCommand, STORAGE},
+    source::Source,
+    storage::Checksum,
+};
 
 const DUMP: &str = "database.dump";
 const ARCHIVE: &str = "storage.tar";
 const SUMS: &str = "SHA256SUMS";
 
 #[derive(Args)]
-pub(super) struct Backup {
+pub struct Backup {
     /// Completed backup directory.
     directory: PathBuf,
 }
 
-impl Source {
-    pub(super) fn create(&self, destination: &Path) -> Result<()> {
+impl Backup {
+    pub fn create(source: &Source, destination: &Path) -> Result<()> {
         let timestamp =
             OffsetDateTime::now_utc().format(format_description!("[year][month][day]T[hour][minute][second]Z"))?;
 
@@ -44,8 +48,8 @@ impl Source {
             .write(true)
             .open(directory.join(ARCHIVE))?;
 
-        self.save(File::create_new(directory.join(DUMP))?, archive)?;
-        fs::write(directory.join(SUMS), Backup::checksums(directory)?)?;
+        source.save(File::create_new(directory.join(DUMP))?, archive)?;
+        fs::write(directory.join(SUMS), Self::checksums(directory)?)?;
 
         let completed = directory.with_extension("");
 
@@ -54,9 +58,7 @@ impl Source {
 
         Ok(())
     }
-}
 
-impl Backup {
     fn checksums(directory: &Path) -> Result<String> {
         let dump = File::open(directory.join(DUMP))?.sha256()?;
         let archive = File::open(directory.join(ARCHIVE))?.sha256()?;
@@ -64,7 +66,7 @@ impl Backup {
         Ok(format!("{dump}  {DUMP}\n{archive}  {ARCHIVE}\n"))
     }
 
-    pub(super) fn verify(&self) -> Result<()> {
+    pub fn verify(&self) -> Result<()> {
         let container = self.recover()?;
 
         let result = Source {
@@ -81,7 +83,7 @@ impl Backup {
         Ok(())
     }
 
-    pub(super) fn restore(&self) -> Result<()> {
+    pub fn restore(&self) -> Result<()> {
         let container = self.recover()?;
 
         if let Err(error) = writeln!(stdout(), "{container}") {
@@ -145,30 +147,30 @@ impl Backup {
         Command::new("docker")
             .args(["stop", container])
             .stdout(Stdio::null())
-            .checked()
+            .check()
     }
 
     fn load(&self, container: &str) -> Result<()> {
-        Self::wait_for_database(container)?;
+        Self::wait_ready(container)?;
 
         Command::new("docker")
             .args(["exec", container, "chown", "10001", STORAGE])
-            .checked()?;
+            .check()?;
 
         Command::new("docker")
             .args(["exec", "-i", "-u", "10001", container, "tar", "-C", STORAGE, "-xf", "-"])
             .stdin(File::open(self.directory.join(ARCHIVE))?)
-            .checked()?;
+            .check()?;
 
         Command::new("docker")
             .args(["exec", "-i", container, "pg_restore"])
             .args(DATABASE)
             .arg("--single-transaction")
             .stdin(File::open(self.directory.join(DUMP))?)
-            .checked()
+            .check()
     }
 
-    fn wait_for_database(container: &str) -> Result<()> {
+    fn wait_ready(container: &str) -> Result<()> {
         // The temporary server used during initialization listens only on a Unix socket.
         for _ in 0..60 {
             let status = Command::new("docker")

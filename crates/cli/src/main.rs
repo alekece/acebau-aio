@@ -1,21 +1,16 @@
 //! Host-side administration of an Acebau Docker deployment.
 
 mod backup;
+mod docker;
+mod source;
 mod storage;
 
-use std::{
-    io::{Write, stdout},
-    path::PathBuf,
-    process::{Command, Stdio},
-};
+use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
-use eyre::{Result, WrapErr, ensure, eyre};
+use clap::{Parser, Subcommand};
+use eyre::Result;
 
-use self::backup::Backup;
-
-const DATABASE: [&str; 4] = ["-U", "acebau", "-d", "acebau"];
-const STORAGE: &str = "/var/lib/acebau/storage";
+use self::{backup::Backup, source::Source};
 
 #[derive(Parser)]
 #[command(version, about)]
@@ -57,82 +52,11 @@ enum Action {
     Restore(Backup),
 }
 
-#[derive(Args)]
-struct Source {
-    /// Running PostgreSQL container ID or name.
-    database: String,
-    /// Running API container ID or name from the same deployment.
-    api: String,
-}
-
-trait DockerCommand {
-    fn checked(&mut self) -> Result<()>;
-    fn feed(&mut self, data: &[u8]) -> Result<()>;
-}
-
-impl Source {
-    fn doctor(&self) -> Result<()> {
-        Command::new("docker")
-            .args(["exec", &self.database, "psql"])
-            .args(DATABASE)
-            .args(["-Xqc", "SELECT storage_key, size, content_hash FROM files LIMIT 0"])
-            .stdout(Stdio::null())
-            .checked()?;
-
-        Command::new("docker")
-            .args(["exec", &self.database, "pg_dump", "--version"])
-            .checked()?;
-
-        Command::new("docker")
-            .args([
-                "exec",
-                &self.api,
-                "sh",
-                "-ec",
-                "command -v tar && test -r \"$1\" && test -x \"$1\"",
-                "sh",
-                STORAGE,
-            ])
-            .stdout(Stdio::null())
-            .checked()?;
-
-        writeln!(stdout(), "Database, dump tool and storage accessible")?;
-
-        Ok(())
-    }
-}
-
-impl DockerCommand for Command {
-    fn checked(&mut self) -> Result<()> {
-        let status = self.status().wrap_err("could not run Docker")?;
-
-        ensure!(status.success(), "Docker command failed ({status})");
-
-        Ok(())
-    }
-
-    fn feed(&mut self, data: &[u8]) -> Result<()> {
-        let mut child = self.stdin(Stdio::piped()).spawn()?;
-
-        let written = child
-            .stdin
-            .take()
-            .ok_or_else(|| eyre!("missing Docker input"))?
-            .write_all(data);
-
-        let status = child.wait()?;
-
-        ensure!(status.success(), "Docker command failed ({status})");
-
-        Ok(written?)
-    }
-}
-
 fn main() -> Result<()> {
     match Cli::parse().command {
         Operation::Doctor(source) => source.doctor(),
         Operation::Storage(Storage::Check(source)) => source.check(),
-        Operation::Backup(Action::Create { source, destination }) => source.create(&destination),
+        Operation::Backup(Action::Create { source, destination }) => Backup::create(&source, &destination),
         Operation::Backup(Action::Verify(backup)) => backup.verify(),
         Operation::Backup(Action::Restore(backup)) => backup.restore(),
     }
