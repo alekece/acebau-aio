@@ -9,7 +9,8 @@ Closes #
 
 ## Verification
 
-<!-- What you checked beyond the checks CI runs on this PR, such as a tool run by hand, or "CI covers it".
+<!-- Give the revision, command or scenario and observed result. For a refactor, compare before and after.
+For a gate, show both an allowed case and a blocked one.
 Add what you could not verify, and what a simplify or security pass changed or found. -->
 
 ## Risk

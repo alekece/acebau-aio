@@ -36,6 +36,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - name: Test PR readiness rules
+        run: node --test .github/check-head.test.mjs
       - name: Check documentation and decide which checks apply
         id: scope
         env:
@@ -390,6 +392,12 @@ jobs:
         if: >-
           needs.changes.result != 'success' || contains(needs.*.result, 'failure') ||
           contains(needs.*.result, 'cancelled') ||
-          (needs.changes.outputs.rust == 'true' && needs.rust-coverage.result != 'success') ||
-          (needs.changes.outputs.web == 'true' && needs.web-coverage.result != 'success')
+          (needs.changes.outputs.rust != 'false' &&
+            (needs.fmt.result != 'success' || needs.clippy.result != 'success' ||
+             needs.deny.result != 'success' || needs.test.result != 'success' ||
+             needs.rust-coverage.result != 'success')) ||
+          (needs.changes.outputs.web != 'false' &&
+            (needs.web-static.result != 'success' || needs.web-tests.result != 'success' ||
+             needs.web-coverage.result != 'success')) ||
+          (needs.changes.outputs.image != 'false' && needs.image.result != 'success')
         run: exit 1

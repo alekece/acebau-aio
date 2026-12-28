@@ -59,10 +59,31 @@ jobs:
               name: `coverage-reviewed-${context.sha}`,
             });
             const reviewed = data.artifacts.some(artifact => !artifact.expired);
-            core.setOutput('needed', !reviewed);
             if (reviewed) {
+              core.setOutput('needed', false);
               await core.summary.addRaw('Main is unchanged since a successful coverage review.').write();
+              return;
             }
+
+            // After an agent failure, leave time to retry just the failed jobs with the retained LCOV reports.
+            const { data: runs } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo, workflow_id: 'coverage-review.lock.yml', branch: 'main',
+              head_sha: context.sha, status: 'failure', per_page: 1,
+            });
+            const last = runs.workflow_runs[0];
+            if (last && Date.now() - Date.parse(last.updated_at) < 72 * 60 * 60 * 1000) {
+              const { data: jobs } = await github.rest.actions.listJobsForWorkflowRun({
+                ...context.repo, run_id: last.id, per_page: 100,
+              });
+              if (jobs.jobs.some(job => job.name === 'agent' && job.conclusion === 'failure')) {
+                core.setOutput('needed', false);
+                await core.summary.addRaw(
+                  `Backing off for 72 hours after [agent failure](${last.html_url}). Retry failed jobs to reuse coverage.`
+                ).write();
+                return;
+              }
+            }
+            core.setOutput('needed', true);
   coverage:
     needs: [changes]
     if: needs.changes.outputs.needed == 'true'

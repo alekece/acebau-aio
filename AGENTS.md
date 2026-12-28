@@ -57,6 +57,8 @@ commands and conventions, and [`web/AGENTS.md`](web/AGENTS.md) those of the web 
 
 ## Pull requests
 
+Follow [the delivery workflow](WORKFLOW.md) through verification, independent review, approvals and release.
+
 - Work in a worktree under `.worktrees/` on `<type>/<issue>-<slug>`, where the type is one of the
   [PR templates](.github/PULL_REQUEST_TEMPLATE/): `feature`, `fix`, `docs` or `chore`.
 - Title a PR as a conventional commit, such as `feat: add the machines screen`, with the type `feat`, `fix`,
