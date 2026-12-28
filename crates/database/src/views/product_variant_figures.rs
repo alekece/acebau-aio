@@ -1,7 +1,7 @@
 //! What product variants sell for and the margins they leave, from their price and the manufacturing cost the
 //! settings show.
 
-use std::cmp::Ordering;
+use std::{cmp::Ordering, collections::HashMap};
 
 use acebau_unit::{Decimal, Exact, Price, Scalar};
 #[cfg(feature = "serde")]
@@ -11,7 +11,10 @@ use crate::{
     Connection, Error, IsolationLevel, Record, View,
     models::{ProductVariant, ProductVariantId, ProductVersion, ProductVersionId, ResellerDivider, Settings},
     types::Percentage,
-    views::{CostSplit, ProductVariantCost, ProductVariantCostFilter},
+    views::{
+        CostSplit, ProductVariantCost, ProductVariantCostFilter,
+        product_variant_cost::{CostedVariants, ShownVariantCost},
+    },
 };
 
 /// The share of a sale's price left once the manufacturing cost is paid: the price, less the cost, over the price.
@@ -158,8 +161,7 @@ impl Margin {
 }
 
 impl ProductVariantFigures {
-    /// The figures of `variant`, of `version`, whose manufacturing cost the settings show is `cost`, a minimum unless
-    /// `complete`, its margins compared with the targets of `settings`.
+    /// The figures of `variant` at the shown cost, its margins compared with the targets of `settings`.
     #[expect(
         clippy::expect_used,
         reason = "a price divided by a divider of at least 1 is a smaller decimal"
@@ -167,15 +169,14 @@ impl ProductVariantFigures {
     fn new(
         variant: &Record<ProductVariant>,
         version: &ProductVersion,
-        cost: Option<CostSplit<Exact<Price>>>,
-        unpriced_lines: usize,
+        cost: ShownVariantCost,
         settings: &Settings,
     ) -> Self {
         let price = variant.price.map(|price| *price);
         let reseller_price = price.map(|price| version.reseller_price(price));
-        let complete = unpriced_lines == 0;
+        let complete = cost.unpriced_lines == 0;
 
-        let total = cost.as_ref().map(|cost| cost.total.clone());
+        let total = cost.split.as_ref().map(|cost| cost.total.clone());
         let margin = |price: Option<Exact<Price>>, target| Margin::new(price?, total.clone()?, complete, target);
 
         Self {
@@ -189,9 +190,9 @@ impl ProductVariantFigures {
             direct_margin: margin(price.map(Exact::from), settings.direct_target_margin),
             reseller_margin: margin(reseller_price.clone(), settings.reseller_target_margin),
             reseller_price: reseller_price.map(|price| price.carried().expect("a reseller price is at most its price")),
-            manufacturing_cost: cost.and_then(|cost| cost.carried().ok()),
+            manufacturing_cost: cost.split.and_then(|cost| cost.carried().ok()),
             complete,
-            unpriced_lines,
+            unpriced_lines: cost.unpriced_lines,
         }
     }
 }
@@ -214,6 +215,27 @@ impl ProductVariantFiguresFilter {
     }
 }
 
+impl CostedVariants {
+    /// Each selected variant paired with its figures, in variant order.
+    pub(super) fn figures(&self) -> impl Iterator<Item = (&Record<ProductVariant>, ProductVariantFigures)> {
+        let versions: HashMap<_, _> = self
+            .versions
+            .iter()
+            .map(|version| (version.id, &version.entity))
+            .collect();
+
+        self.variants.iter().filter_map(move |variant| {
+            let version = versions.get(&variant.product_version_id)?;
+            let cost = self.basis.shown_cost(variant, self.settings.shown_cost);
+
+            Some((
+                variant,
+                ProductVariantFigures::new(variant, version, cost, &self.settings),
+            ))
+        })
+    }
+}
+
 impl<C: Connection> View<ProductVariantFigures> for C {
     type Filter = ProductVariantFiguresFilter;
 
@@ -222,7 +244,6 @@ impl<C: Connection> View<ProductVariantFigures> for C {
     /// [`Error::IsolationLevel`] inside a transaction weaker than repeatable read.
     async fn find(&mut self, filter: ProductVariantFiguresFilter) -> Result<Vec<ProductVariantFigures>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-        let settings = transaction.singleton::<Settings>().fetch().await?;
 
         let cost_filter = ProductVariantCostFilter {
             current: filter.current,
@@ -230,36 +251,14 @@ impl<C: Connection> View<ProductVariantFigures> for C {
             product_version: filter.product_version,
         };
 
-        let (variants, basis) = transaction
+        let selection = transaction
             .view::<ProductVariantCost>()
-            .costed_variants(cost_filter, &settings)
-            .await?;
-
-        let version_ids: Vec<ProductVersionId> = variants.iter().map(|variant| variant.product_version_id).collect();
-
-        let versions = transaction
-            .repository::<ProductVersion>()
-            .fetch_many(&version_ids)
+            .costed_variants(cost_filter, None)
             .await?;
 
         transaction.commit().await?;
 
-        Ok(variants
-            .iter()
-            .filter_map(|variant| {
-                let version = versions
-                    .iter()
-                    .find(|version| version.id == variant.product_version_id)?;
-
-                Some(ProductVariantFigures::new(
-                    variant,
-                    version,
-                    basis.cost_split(variant, settings.shown_cost),
-                    basis.unpriced_lines(variant),
-                    &settings,
-                ))
-            })
-            .collect())
+        Ok(selection.figures().map(|(_, figures)| figures).collect())
     }
 }
 

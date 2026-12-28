@@ -8,8 +8,8 @@ use serde::Serialize;
 
 use crate::{
     Connection, Error, Expanded, IsolationLevel, Record, View,
-    models::{Product, ProductVariant, ProductVariantFilter, ProductVariantId, ProductVersion, ProductVersionId},
-    views::{Margin, ProductVariantFigures, ProductVariantFiguresFilter},
+    models::{Product, ProductVariant, ProductVersion, ProductVersionId},
+    views::{Margin, ProductVariantCost, ProductVariantCostFilter, ProductVariantFigures},
 };
 
 /// The lowest and the highest of several values.
@@ -171,42 +171,32 @@ impl<C: Connection> View<ProductVersionFigures> for C {
             transaction.repository::<ProductVersion>().expand().fetch_all().await?
         };
 
-        let variants = transaction
-            .repository::<ProductVariant>()
-            .find(ProductVariantFilter {
-                current: filter.current,
-                product_version: filter.product_version,
-                ..ProductVariantFilter::default()
-            })
+        let selection = transaction
+            .view::<ProductVariantCost>()
+            .costed_variants(
+                ProductVariantCostFilter {
+                    current: filter.current,
+                    product_version: filter.product_version,
+                    product_variant: None,
+                },
+                Some(versions),
+            )
             .await?;
-
-        let mut figures_by_variant: HashMap<ProductVariantId, ProductVariantFigures> = transaction
-            .view::<ProductVariantFigures>()
-            .find(ProductVariantFiguresFilter {
-                current: filter.current,
-                product_version: filter.product_version,
-                ..ProductVariantFiguresFilter::default()
-            })
-            .await?
-            .into_iter()
-            .map(|figures| (figures.product_variant_id, figures))
-            .collect();
 
         transaction.commit().await?;
 
         let mut variants_by_version: HashMap<ProductVersionId, Vec<(&Record<ProductVariant>, ProductVariantFigures)>> =
             HashMap::new();
 
-        for variant in &variants {
-            if let Some(figures) = figures_by_variant.remove(&variant.id) {
-                variants_by_version
-                    .entry(variant.product_version_id)
-                    .or_default()
-                    .push((variant, figures));
-            }
+        for (variant, figures) in selection.figures() {
+            variants_by_version
+                .entry(variant.product_version_id)
+                .or_default()
+                .push((variant, figures));
         }
 
-        Ok(versions
+        Ok(selection
+            .versions
             .iter()
             .map(|version| {
                 ProductVersionFigures::new(version, variants_by_version.remove(&version.id).unwrap_or_default())
@@ -222,7 +212,7 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        models::{EnvironmentId, NewProductVariant, ProductId},
+        models::{EnvironmentId, NewProductVariant, ProductId, ProductVariantId},
         testing::{first_version, product, store_environment},
         types::Sku,
     };
@@ -272,6 +262,18 @@ mod tests {
         let second_lamp = add_version(&mut database, lamp.id, workshop).await;
         let first_desk = add_version(&mut database, desk.id, workshop).await;
 
+        let stool = database
+            .repository::<Product>()
+            .insert(&product("Stool"))
+            .await
+            .unwrap();
+
+        let empty = database
+            .repository::<ProductVersion>()
+            .insert(&(stool.id, first_version(workshop)))
+            .await
+            .unwrap();
+
         let mut found = async |filter| {
             database
                 .view::<ProductVersionFigures>()
@@ -295,15 +297,28 @@ mod tests {
 
         assert_eq!(
             found(ProductVersionFiguresFilter::default()).await,
-            [listed(first_lamp), listed(second_lamp), listed(first_desk)]
+            [
+                listed(first_lamp),
+                listed(second_lamp),
+                listed(first_desk),
+                (empty.id, vec![])
+            ]
         );
         assert_eq!(
             found(ProductVersionFiguresFilter::from_product_version(first_lamp.0)).await,
             [listed(first_lamp)]
         );
+        assert!(
+            found(ProductVersionFiguresFilter {
+                current: true,
+                product_version: Some(first_lamp.0),
+            })
+            .await
+            .is_empty()
+        );
         assert_eq!(
             found(ProductVersionFiguresFilter::current()).await,
-            [listed(second_lamp), listed(first_desk)]
+            [listed(second_lamp), listed(first_desk), (empty.id, vec![])]
         );
     }
 
