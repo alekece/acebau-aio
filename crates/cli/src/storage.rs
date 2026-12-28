@@ -1,7 +1,7 @@
 use std::{
     collections::HashMap,
     fs::File,
-    io::{BufRead, BufReader, Read, Seek, Write},
+    io::{BufRead, BufReader, Read, Seek, Write, stderr, stdout},
     process::{Child, Command, Stdio},
 };
 
@@ -20,6 +20,23 @@ struct Content {
 
 struct Files(HashMap<StorageKey, Content>);
 
+pub(super) trait Checksum: Read {
+    fn sha256(&mut self) -> Result<String> {
+        let mut hash = Sha256::new();
+        let mut buffer = [0; 65536];
+
+        loop {
+            let count = self.read(&mut buffer)?;
+
+            if count == 0 {
+                return Ok(hex::encode(hash.finalize()));
+            }
+
+            hash.update(&buffer[..count]);
+        }
+    }
+}
+
 impl Files {
     fn parse(rows: &str) -> Result<Self> {
         let mut files = HashMap::new();
@@ -30,6 +47,7 @@ impl Files {
                 .collect::<Vec<_>>()
                 .try_into()
                 .map_err(|_| eyre!("invalid file row"))?;
+
             let key = key.parse::<StorageKey>()?;
             let size = size.parse()?;
             let content = files.entry(key).or_insert(Content { size, checksum: None });
@@ -71,11 +89,13 @@ impl Files {
 
         for entry in Archive::new(file).entries()? {
             let mut entry = entry?;
+
             let key = entry
                 .path()?
                 .to_str()
                 .ok_or_else(|| eyre!("invalid archive path"))?
                 .parse::<StorageKey>()?;
+
             let content = self.0.remove(&key).ok_or_else(|| eyre!("unexpected file {key}"))?;
 
             ensure!(
@@ -91,23 +111,6 @@ impl Files {
         ensure!(self.0.is_empty(), "incomplete storage archive");
 
         Ok(())
-    }
-}
-
-pub(super) trait Checksum: Read {
-    fn sha256(&mut self) -> Result<String> {
-        let mut hash = Sha256::new();
-        let mut buffer = [0; 65536];
-
-        loop {
-            let count = self.read(&mut buffer)?;
-
-            if count == 0 {
-                return Ok(hex::encode(hash.finalize()));
-            }
-
-            hash.update(&buffer[..count]);
-        }
     }
 }
 
@@ -130,12 +133,12 @@ impl Source {
             .filter_map(|name| name.parse::<StorageKey>().ok())
         {
             if !files.0.contains_key(&key) {
-                eprintln!("Unreferenced storage key {key}");
+                writeln!(stderr(), "Unreferenced storage key {key}")?;
             }
         }
 
         files.archive(&self.api, tempfile()?)?;
-        println!("{count} referenced files verified");
+        writeln!(stdout(), "{count} referenced files verified")?;
 
         Ok(())
     }

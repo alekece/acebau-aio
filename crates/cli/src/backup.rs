@@ -1,5 +1,6 @@
 use std::{
     fs::{self, File, Permissions},
+    io::{Write, stdout},
     os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::{Command, Stdio},
@@ -36,6 +37,7 @@ impl Source {
             .tempdir_in(destination)?;
 
         let directory = work.path();
+
         let archive = File::options()
             .create_new(true)
             .read(true)
@@ -48,7 +50,7 @@ impl Source {
         let completed = directory.with_extension("");
 
         fs::rename(directory, &completed)?;
-        println!("{}", completed.display());
+        writeln!(stdout(), "{}", completed.display())?;
 
         Ok(())
     }
@@ -63,7 +65,7 @@ impl Backup {
     }
 
     pub(super) fn verify(&self) -> Result<()> {
-        let container = self.restore()?;
+        let container = self.recover()?;
 
         let result = Source {
             database: container.clone(),
@@ -74,12 +76,24 @@ impl Backup {
         Self::stop(&container)?;
         result?;
 
-        println!("Isolated restore verified");
+        writeln!(stdout(), "Isolated restore verified")?;
 
         Ok(())
     }
 
-    pub(super) fn restore(&self) -> Result<String> {
+    pub(super) fn restore(&self) -> Result<()> {
+        let container = self.recover()?;
+
+        if let Err(error) = writeln!(stdout(), "{container}") {
+            Self::stop(&container)?;
+
+            return Err(error.into());
+        }
+
+        Ok(())
+    }
+
+    fn recover(&self) -> Result<String> {
         ensure!(
             Self::checksums(&self.directory)? == fs::read_to_string(self.directory.join(SUMS))?,
             "backup checksum mismatch"

@@ -4,7 +4,7 @@ mod backup;
 mod storage;
 
 use std::{
-    io::Write,
+    io::{Write, stdout},
     path::PathBuf,
     process::{Command, Stdio},
 };
@@ -65,6 +65,11 @@ struct Source {
     api: String,
 }
 
+trait DockerCommand {
+    fn checked(&mut self) -> Result<()>;
+    fn feed(&mut self, data: &[u8]) -> Result<()>;
+}
+
 impl Source {
     fn doctor(&self) -> Result<()> {
         Command::new("docker")
@@ -91,15 +96,10 @@ impl Source {
             .stdout(Stdio::null())
             .checked()?;
 
-        println!("Database, dump tool and storage accessible");
+        writeln!(stdout(), "Database, dump tool and storage accessible")?;
 
         Ok(())
     }
-}
-
-trait DockerCommand {
-    fn checked(&mut self) -> Result<()>;
-    fn feed(&mut self, data: &[u8]) -> Result<()>;
 }
 
 impl DockerCommand for Command {
@@ -113,11 +113,13 @@ impl DockerCommand for Command {
 
     fn feed(&mut self, data: &[u8]) -> Result<()> {
         let mut child = self.stdin(Stdio::piped()).spawn()?;
+
         let written = child
             .stdin
             .take()
             .ok_or_else(|| eyre!("missing Docker input"))?
             .write_all(data);
+
         let status = child.wait()?;
 
         ensure!(status.success(), "Docker command failed ({status})");
@@ -132,10 +134,6 @@ fn main() -> Result<()> {
         Operation::Storage(Storage::Check(source)) => source.check(),
         Operation::Backup(Action::Create { source, destination }) => source.create(&destination),
         Operation::Backup(Action::Verify(backup)) => backup.verify(),
-        Operation::Backup(Action::Restore(backup)) => {
-            println!("{}", backup.restore()?);
-
-            Ok(())
-        }
+        Operation::Backup(Action::Restore(backup)) => backup.restore(),
     }
 }

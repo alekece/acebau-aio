@@ -70,6 +70,32 @@ docker exec "$source_db" test -f "$orphan"
 test "$(tar -tf "$snapshot/storage.tar")" = aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 test -n "$(find "$snapshot" -maxdepth 0 -perm 700)"
 
+# Capture this rehearsal's ID even if the caller closes the output pipe before reading it.
+mkdir "$work/bin"
+DOCKER_BIN=$(command -v docker)
+export DOCKER_BIN
+cat > "$work/bin/docker" <<'SH'
+#!/bin/sh
+if [ "$1" = run ]; then
+    shift
+    exec "$DOCKER_BIN" run --cidfile "$CID_FILE" "$@"
+fi
+exec "$DOCKER_BIN" "$@"
+SH
+chmod +x "$work/bin/docker"
+for action in restore verify; do
+    if PATH="$work/bin:$PATH" CID_FILE="$work/$action.cid" "$cli" backup "$action" "$snapshot" 2>"$work/error" | true; then
+        exit 1
+    fi
+    restored=$(cat "$work/$action.cid")
+    if [[ $(docker inspect -f '{{.State.Running}}' "$restored" 2>/dev/null) == true ]]; then
+        echo "Recovery container left running after output pipe closed" >&2
+        exit 1
+    fi
+    unset restored
+    grep -qi 'broken pipe' "$work/error"
+done
+
 records() {
     sql "$1" <<'SQL'
 SELECT sum(gross) FROM receipts;
