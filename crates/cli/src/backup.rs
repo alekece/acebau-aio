@@ -9,7 +9,7 @@ use std::{
 };
 
 use clap::Args;
-use eyre::{Result, bail, ensure};
+use eyre::{Result, WrapErr, bail, ensure};
 use tempfile::Builder;
 use time::{OffsetDateTime, macros::format_description};
 
@@ -76,7 +76,7 @@ impl Backup {
         .check();
 
         Self::stop(&container)?;
-        result?;
+        result.wrap_err_with(|| format!("could not verify recovery container {container}"))?;
 
         writeln!(stdout(), "Isolated restore verified")?;
 
@@ -89,7 +89,7 @@ impl Backup {
         if let Err(error) = writeln!(stdout(), "{container}") {
             Self::stop(&container)?;
 
-            return Err(error.into());
+            return Err(error).wrap_err_with(|| format!("could not report recovery container {container}"));
         }
 
         Ok(())
