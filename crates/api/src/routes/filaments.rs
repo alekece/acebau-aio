@@ -18,7 +18,7 @@ use crate::{
     path::Path,
     query::{Query, Replacement},
     response::ErrorResponse,
-    routes::offers::OfferResponse,
+    routes::offers::{OfferCopy, OfferResponse},
 };
 
 type FilamentPage = Page<FilamentResponse>;
@@ -163,23 +163,12 @@ pub async fn create_filament(
 
             let created = transaction.repository::<Filament>().insert(&request.filament).await?;
 
-            let offers = transaction
-                .repository::<Offer>()
-                .find(OfferFilter {
-                    filament_id: Some(source),
-                    ..OfferFilter::default()
-                })
-                .await?;
-
-            for offer in offers {
-                let copy = Offer {
-                    item: OfferItem::Filament(created.id),
-                    ..offer.data
-                }
-                .validate(&())?;
-
-                transaction.repository::<Offer>().insert(&copy).await?;
+            OfferCopy::Filament {
+                source,
+                destination: created.id,
             }
+            .insert(&mut transaction)
+            .await?;
 
             let record = transaction
                 .repository::<Filament>()
@@ -898,31 +887,61 @@ mod tests {
         let source = create_cafe(&app).await;
         let supplier = create_supplier(&app, "Loft Depot").await;
         let source_offers = format!("/api/filaments/{}/offers", source["id"]);
+        let supplier_offers = format!("/api/suppliers/{supplier}/offers");
 
         let offer = app
             .create(
                 &source_offers,
-                &json!({ "supplier_id": supplier, "lot_price": "14.39" }),
-            )
-            .await;
-
-        let copy = app
-            .create(
-                "/api/filaments",
                 &json!({
-                    "brand": "Extrudo", "kind": { "name": "PLA Matte" }, "colour": "Café (copie)",
-                    "shade": "#6f4e37", "copy_offers_from": source["id"],
+                    "supplier_id": supplier, "lot_price": "14.39", "link": "https://example.com/cafe",
                 }),
             )
             .await;
 
-        let (_, copied) = app.get(&format!("/api/filaments/{}/offers", copy["id"])).await;
+        let (status, current) = app
+            .json(
+                "PATCH",
+                &format!("{source_offers}/{}", offer["id"]),
+                &json!({ "lot_price": "16.99" }),
+            )
+            .await;
 
+        assert_eq!(status, StatusCode::OK, "{current}");
+
+        let mut request = json!({
+            "brand": "Extrudo", "kind": { "name": "PLA Matte" }, "colour": "Café (copie)",
+            "shade": "#6f4e37", "copy_offers_from": 999,
+        });
+
+        let original_filaments = app.get("/api/filaments").await.1;
+        let original_offers = app.get(&supplier_offers).await.1;
+        let (status, error) = app.json("POST", "/api/filaments", &request).await;
+
+        assert_eq!(status, StatusCode::NOT_FOUND, "{error}");
+        assert_eq!(error["code"], "not_found");
+        assert_eq!(app.get("/api/filaments").await.1, original_filaments);
+        assert_eq!(app.get(&supplier_offers).await.1, original_offers);
+
+        request["copy_offers_from"] = source["id"].clone();
+
+        let copy = create(&app, request).await;
+        let (status, copied) = app.get(&format!("/api/filaments/{}/offers", copy["id"])).await;
+
+        assert_eq!(status, StatusCode::OK, "{copied}");
         assert_eq!(copy["offer_count"], 1);
+        assert_eq!(copied.as_array().unwrap().len(), 1);
+        assert_eq!(copied[0]["filament_id"], copy["id"]);
         assert_eq!(copied[0]["supplier_id"], supplier);
-        assert_eq!(copied[0]["lot_price"], "14.39");
-        assert_ne!(copied[0]["id"], offer["id"]);
-        assert_eq!(app.get(&source_offers).await.1, json!([offer]));
+        assert_eq!(copied[0]["link"], offer["link"]);
+        assert_eq!(copied[0]["lot_price"], "16.99");
+        assert_ne!(copied[0]["id"], current["id"]);
+        assert_eq!(copied[0]["price_history"].as_array().unwrap().len(), 1);
+        assert_eq!(copied[0]["price_history"][0]["offer_id"], copied[0]["id"]);
+        assert_eq!(copied[0]["price_history"][0]["lot_price"], "16.99");
+        assert_eq!(current["price_history"].as_array().unwrap().len(), 2);
+        assert_eq!(current["price_history"][0]["lot_price"], "14.39");
+        assert_eq!(current["price_history"][1]["lot_price"], "16.99");
+        assert_eq!(app.get(&source_offers).await.1, json!([current]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
