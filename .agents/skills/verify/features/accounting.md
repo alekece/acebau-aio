@@ -17,9 +17,10 @@ Run `.agents/skills/verify/run.mjs accounting`.
 
 - Overview — check for Aucun encaissement and activate the Voir le livre link.
 - Receipts — the Livre des recettes tab is selected (`aria-selected="true"`)
-  and Aucun encaissement is visible.
+  and the footer shows 0 recettes.
 
 ## Gotchas
 
 Both pages use the same empty message. Check the selected tab to prove navigation.
+On narrow screens the empty message can be outside the visible columns. Check the full count in the viewport.
 For amounts and populated periods, use [the overview tests](../../../../web/tests/overview.test.ts).

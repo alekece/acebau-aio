@@ -24,8 +24,9 @@ For a web change, use a dedicated worktree with Docker, Rust, Node 24.6+ and pnp
 
 1. Run `pnpm --dir web install --frozen-lockfile`. If Chromium is missing, run
    `pnpm --dir web exec playwright install chromium`.
-2. Run `pnpm --dir web stack status`. If another session owns the stack or left data behind,
-   use a fresh worktree. Leave development data and [previews](../preview/SKILL.md) alone.
+2. Run `.agents/skills/verify/run.mjs preflight`. If the checkout already has a stack directory
+   or Docker volume, use a fresh worktree. Leave development data and
+   [previews](../preview/SKILL.md) alone.
 3. Run `pnpm --dir web stack start`. It starts PostgreSQL, the API and Vite on checkout-specific
    ports with isolated storage and a [fictional workshop](../../../web/tests/seed.ts). No login is needed.
    Keep this instance for the session and drive it serially. Vite reloads web edits. Stop and start

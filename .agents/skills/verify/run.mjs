@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, renameSync } from 'node:fs';
+import { existsSync, mkdtempSync, renameSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,12 +53,27 @@ const journeys = {
 			'true'
 		);
 		await expect(page.getByText('Aucun encaissement', { exact: true })).toBeVisible();
+		const count = page.getByText('0 recettes', { exact: true });
+		await expect(count).toBeVisible();
+		await expect(count).toBeInViewport({ ratio: 1 });
 		await capture('receipts');
 	}
 };
 
+if (feature === 'preflight') {
+	const volumes = execFileSync(
+		'docker',
+		['volume', 'ls', '-q', '--filter', `label=com.docker.compose.project=${stack.project}`],
+		{ encoding: 'utf8' }
+	);
+	if (existsSync(stack.directory) || volumes.trim()) {
+		throw Error(`${stack.project} already has local state. Use a fresh worktree.`);
+	}
+	console.log(stack.project, stack.url, stack.directory);
+	process.exit(0);
+}
 if (!['doctor', 'seed-product'].includes(feature) && !Object.hasOwn(journeys, feature)) {
-	throw Error('Choose doctor, seed-product, products, suppliers or accounting');
+	throw Error('Choose preflight, doctor, seed-product, products, suppliers or accounting');
 }
 if (!isRunning(stack)) throw Error('Start this checkout with pnpm --dir web stack start');
 const health = await fetch(stack.url + '/api/health', { signal: AbortSignal.timeout(5000) });
