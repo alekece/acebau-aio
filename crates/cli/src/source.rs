@@ -1,16 +1,37 @@
 use std::{
     fs::File,
-    io::{BufRead, BufReader, Write, stdout},
+    io::{self, BufRead, BufReader, Write, stdout},
     process::{Child, Command, Stdio},
+    string::FromUtf8Error,
 };
 
 use clap::Args;
-use eyre::{Result, ensure, eyre};
+use thiserror::Error;
 
 use crate::{
-    docker::{DATABASE, DockerCommand, STORAGE},
-    storage::Files,
+    docker::{DATABASE, DockerCommand, DockerError, STORAGE},
+    storage::{Files, StorageError},
 };
+
+#[derive(Debug, Error)]
+pub enum SourceError {
+    #[error(transparent)]
+    Docker(#[from] DockerError),
+    #[error(transparent)]
+    Storage(#[from] StorageError),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error("could not read file list")]
+    FileList,
+    #[error("invalid file list encoding")]
+    Encoding(#[from] FromUtf8Error),
+    #[error("missing psql input")]
+    MissingInput,
+    #[error("missing psql output")]
+    MissingOutput,
+    #[error("could not export database snapshot")]
+    Snapshot,
+}
 
 #[derive(Args)]
 pub struct Source {
@@ -21,7 +42,7 @@ pub struct Source {
 }
 
 impl Source {
-    pub fn doctor(&self) -> Result<()> {
+    pub fn doctor(&self) -> Result<(), SourceError> {
         Command::new("docker")
             .args(["exec", &self.database, "psql"])
             .args(DATABASE)
@@ -51,15 +72,17 @@ impl Source {
         Ok(())
     }
 
-    pub fn check(&self) -> Result<()> {
-        self.files(None)?.check(&self.api)
+    pub fn check(&self) -> Result<(), SourceError> {
+        self.files(None)?.check(&self.api).map_err(SourceError::Storage)
     }
 
-    pub fn save(&self, dump: File, archive: File) -> Result<()> {
-        self.files(Some(dump))?.archive(&self.api, archive)
+    pub fn save(&self, dump: File, archive: File) -> Result<(), SourceError> {
+        self.files(Some(dump))?
+            .archive(&self.api, archive)
+            .map_err(SourceError::Storage)
     }
 
-    fn files(&self, dump: Option<File>) -> Result<Files> {
+    fn files(&self, dump: Option<File>) -> Result<Files, SourceError> {
         let mut session = Command::new("docker")
             .args(["exec", "-i", &self.database, "psql"])
             .args(DATABASE)
@@ -72,13 +95,16 @@ impl Source {
         let output = session.wait_with_output()?;
 
         result?;
-        ensure!(output.status.success(), "could not read file list");
 
-        Files::parse(&String::from_utf8(output.stdout)?)
+        if !output.status.success() {
+            return Err(SourceError::FileList);
+        }
+
+        Files::parse(&String::from_utf8(output.stdout)?).map_err(SourceError::Storage)
     }
 
-    fn snapshot(&self, session: &mut Child, dump: Option<File>) -> Result<()> {
-        let mut input = session.stdin.take().ok_or_else(|| eyre!("missing psql input"))?;
+    fn snapshot(&self, session: &mut Child, dump: Option<File>) -> Result<(), SourceError> {
+        let mut input = session.stdin.take().ok_or(SourceError::MissingInput)?;
 
         if let Some(dump) = dump {
             // The exporting transaction must stay open until pg_dump imports its snapshot.
@@ -88,10 +114,13 @@ impl Source {
             )?;
 
             let mut snapshot = String::new();
-            let output = session.stdout.as_mut().ok_or_else(|| eyre!("missing psql output"))?;
+            let output = session.stdout.as_mut().ok_or(SourceError::MissingOutput)?;
 
             BufReader::new(output).read_line(&mut snapshot)?;
-            ensure!(!snapshot.trim().is_empty(), "could not export database snapshot");
+
+            if snapshot.trim().is_empty() {
+                return Err(SourceError::Snapshot);
+            }
 
             Command::new("docker")
                 .args(["exec", &self.database, "pg_dump"])

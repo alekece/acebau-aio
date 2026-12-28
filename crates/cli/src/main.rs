@@ -54,10 +54,12 @@ enum Action {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
-        Operation::Doctor(source) => source.doctor(),
-        Operation::Storage(Storage::Check(source)) => source.check(),
-        Operation::Backup(Action::Create { source, destination }) => Backup::create(&source, &destination),
-        Operation::Backup(Action::Verify(backup)) => backup.verify(),
-        Operation::Backup(Action::Restore(backup)) => backup.restore(),
+        Operation::Doctor(source) => source.doctor()?,
+        Operation::Storage(Storage::Check(source)) => source.check()?,
+        Operation::Backup(Action::Create { source, destination }) => Backup::create(&source, &destination)?,
+        Operation::Backup(Action::Verify(backup)) => backup.verify()?,
+        Operation::Backup(Action::Restore(backup)) => backup.restore()?,
     }
+
+    Ok(())
 }

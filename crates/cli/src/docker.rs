@@ -1,40 +1,59 @@
 use std::{
-    io::Write,
-    process::{Command, Stdio},
+    io::{self, Write},
+    process::{Command, ExitStatus, Stdio},
 };
 
-use eyre::{Result, WrapErr, ensure, eyre};
+use thiserror::Error;
 
 pub const DATABASE: [&str; 4] = ["-U", "acebau", "-d", "acebau"];
 pub const STORAGE: &str = "/var/lib/acebau/storage";
 
+#[derive(Debug, Error)]
+pub enum DockerError {
+    #[error("could not run Docker")]
+    Run(#[from] io::Error),
+    #[error("Docker command failed ({0})")]
+    Failed(ExitStatus),
+    #[error("missing Docker input")]
+    MissingInput,
+}
+
 pub trait DockerCommand {
-    fn check(&mut self) -> Result<()>;
-    fn feed(&mut self, data: &[u8]) -> Result<()>;
+    fn check(&mut self) -> Result<(), DockerError>;
+    fn feed(&mut self, data: &[u8]) -> Result<(), DockerError>;
 }
 
 impl DockerCommand for Command {
-    fn check(&mut self) -> Result<()> {
-        let status = self.status().wrap_err("could not run Docker")?;
+    fn check(&mut self) -> Result<(), DockerError> {
+        let status = self.status()?;
 
-        ensure!(status.success(), "Docker command failed ({status})");
+        if !status.success() {
+            return Err(DockerError::Failed(status));
+        }
 
         Ok(())
     }
 
-    fn feed(&mut self, data: &[u8]) -> Result<()> {
+    fn feed(&mut self, data: &[u8]) -> Result<(), DockerError> {
         let mut child = self.stdin(Stdio::piped()).spawn()?;
-
-        let written = child
-            .stdin
-            .take()
-            .ok_or_else(|| eyre!("missing Docker input"))?
-            .write_all(data);
-
+        let written = child.stdin.take().ok_or(DockerError::MissingInput)?.write_all(data);
         let status = child.wait()?;
 
-        ensure!(status.success(), "Docker command failed ({status})");
+        if !status.success() {
+            return Err(DockerError::Failed(status));
+        }
 
-        Ok(written?)
+        written.map_err(DockerError::Run)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinguishes_a_missing_executable_from_a_failed_command() {
+        assert!(matches!(Command::new("").check(), Err(DockerError::Run(_))));
+        assert!(matches!(Command::new("false").check(), Err(DockerError::Failed(status)) if !status.success()));
     }
 }

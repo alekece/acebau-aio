@@ -1,17 +1,45 @@
 use std::{
     collections::HashMap,
     fs::File,
-    io::{Read, Seek, Write, stderr, stdout},
+    io::{self, Read, Seek, Write, stderr, stdout},
     process::{Command, Stdio},
 };
 
-use acebau_storage::StorageKey;
-use eyre::{Result, ensure, eyre};
+use acebau_storage::{Error as KeyError, StorageKey};
 use sha2::{Digest, Sha256};
 use tar::{Archive, Builder};
 use tempfile::tempfile;
+use thiserror::Error;
 
-use crate::docker::{DockerCommand, STORAGE};
+use crate::docker::{DockerCommand, DockerError, STORAGE};
+
+#[derive(Debug, Error)]
+pub enum StorageError {
+    #[error(transparent)]
+    Docker(#[from] DockerError),
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Key(#[from] KeyError),
+    #[error("invalid file row")]
+    InvalidRow,
+    #[error("conflicting file sizes")]
+    ConflictingSizes,
+    #[error("conflicting file hashes")]
+    ConflictingHashes,
+    #[error("could not list storage")]
+    Listing,
+    #[error("invalid archive path")]
+    InvalidPath,
+    #[error("unexpected file {0}")]
+    UnexpectedFile(StorageKey),
+    #[error("invalid file {0}")]
+    InvalidFile(StorageKey),
+    #[error("file {0} does not match the database")]
+    ContentMismatch(StorageKey),
+    #[error("incomplete storage archive")]
+    IncompleteArchive,
+}
 
 struct Content {
     size: u64,
@@ -21,7 +49,7 @@ struct Content {
 pub struct Files(HashMap<StorageKey, Content>);
 
 pub trait Checksum: Read {
-    fn sha256(&mut self) -> Result<String> {
+    fn sha256(&mut self) -> io::Result<String> {
         let mut hash = Sha256::new();
         let mut buffer = [0; 65536];
 
@@ -38,7 +66,7 @@ pub trait Checksum: Read {
 }
 
 impl Files {
-    pub fn parse(rows: &str) -> Result<Self> {
+    pub fn parse(rows: &str) -> Result<Self, StorageError> {
         let mut files = HashMap::new();
 
         for row in rows.lines() {
@@ -46,20 +74,22 @@ impl Files {
                 .split('|')
                 .collect::<Vec<_>>()
                 .try_into()
-                .map_err(|_| eyre!("invalid file row"))?;
+                .map_err(|_| StorageError::InvalidRow)?;
 
             let key = key.parse::<StorageKey>()?;
-            let size = size.parse()?;
+            let size = size.parse().map_err(|_| StorageError::InvalidRow)?;
             let content = files.entry(key).or_insert(Content { size, checksum: None });
 
-            ensure!(content.size == size, "conflicting file sizes");
+            if content.size != size {
+                return Err(StorageError::ConflictingSizes);
+            }
 
             // Older references to the same content can lack a digest.
             if !hash.is_empty() {
-                ensure!(
-                    content.checksum.as_ref().is_none_or(|known| known == hash),
-                    "conflicting file hashes"
-                );
+                if content.checksum.as_ref().is_some_and(|known| known != hash) {
+                    return Err(StorageError::ConflictingHashes);
+                }
+
                 content.checksum = Some(hash.to_owned());
             }
         }
@@ -67,7 +97,7 @@ impl Files {
         Ok(Self(files))
     }
 
-    pub fn check(self, api: &str) -> Result<()> {
+    pub fn check(self, api: &str) -> Result<(), StorageError> {
         let count = self.0.len();
 
         let listing = Command::new("docker")
@@ -75,7 +105,9 @@ impl Files {
             .stderr(Stdio::inherit())
             .output()?;
 
-        ensure!(listing.status.success(), "could not list storage");
+        if !listing.status.success() {
+            return Err(StorageError::Listing);
+        }
 
         for key in String::from_utf8_lossy(&listing.stdout)
             .lines()
@@ -92,7 +124,7 @@ impl Files {
         Ok(())
     }
 
-    pub fn archive(mut self, api: &str, mut file: File) -> Result<()> {
+    pub fn archive(self, api: &str, mut file: File) -> Result<(), StorageError> {
         if self.0.is_empty() {
             Builder::new(file).finish()?;
 
@@ -112,28 +144,37 @@ impl Files {
 
         file.rewind()?;
 
+        self.validate(file)
+    }
+
+    fn validate(mut self, file: File) -> Result<(), StorageError> {
         for entry in Archive::new(file).entries()? {
             let mut entry = entry?;
 
             let key = entry
                 .path()?
                 .to_str()
-                .ok_or_else(|| eyre!("invalid archive path"))?
+                .ok_or(StorageError::InvalidPath)?
                 .parse::<StorageKey>()?;
 
-            let content = self.0.remove(&key).ok_or_else(|| eyre!("unexpected file {key}"))?;
+            let Some(content) = self.0.remove(&key) else {
+                return Err(StorageError::UnexpectedFile(key));
+            };
 
-            ensure!(
-                entry.header().entry_type().is_file() && entry.size() == content.size,
-                "invalid file {key}"
-            );
+            if !entry.header().entry_type().is_file() || entry.size() != content.size {
+                return Err(StorageError::InvalidFile(key));
+            }
 
-            if let Some(expected) = content.checksum {
-                ensure!(entry.sha256()? == expected, "file {key} does not match the database");
+            if let Some(expected) = content.checksum
+                && entry.sha256()? != expected
+            {
+                return Err(StorageError::ContentMismatch(key));
             }
         }
 
-        ensure!(self.0.is_empty(), "incomplete storage archive");
+        if !self.0.is_empty() {
+            return Err(StorageError::IncompleteArchive);
+        }
 
         Ok(())
     }
@@ -143,14 +184,55 @@ impl<R: Read> Checksum for R {}
 
 #[cfg(test)]
 mod tests {
+    use tar::Header;
+
     use super::*;
 
     #[test]
     fn rejects_unsafe_paths_and_inconsistent_shared_files() {
         let key = StorageKey::generate();
 
-        assert!(Files::parse("../config.toml|5|").is_err());
-        assert!(Files::parse(&format!("{key}|1|\n{key}|2|")).is_err());
-        assert!(Files::parse(&format!("{key}|5|aa\n{key}|5|bb")).is_err());
+        assert!(matches!(
+            Files::parse("../config.toml|5|"),
+            Err(StorageError::Key(KeyError::InvalidKey))
+        ));
+        assert!(matches!(Files::parse("bad row"), Err(StorageError::InvalidRow)));
+        assert!(matches!(
+            Files::parse(&format!("{key}|x|")),
+            Err(StorageError::InvalidRow)
+        ));
+        assert!(matches!(
+            Files::parse(&format!("{key}|1|\n{key}|2|")),
+            Err(StorageError::ConflictingSizes)
+        ));
+        assert!(matches!(
+            Files::parse(&format!("{key}|5|aa\n{key}|5|bb")),
+            Err(StorageError::ConflictingHashes)
+        ));
+    }
+
+    #[test]
+    fn distinguishes_missing_files_from_corrupt_content() -> Result<(), StorageError> {
+        let key = StorageKey::generate();
+        let rows = format!("{key}|5|{}", hex::encode(Sha256::digest(b"proof")));
+        let mut archive = Builder::new(tempfile()?);
+
+        let mut header = Header::new_gnu();
+
+        header.set_size(5);
+        archive.append_data(&mut header, key.as_str(), &b"wrong"[..])?;
+
+        let mut file = archive.into_inner()?;
+
+        file.rewind()?;
+        assert!(
+            matches!(Files::parse(&rows)?.validate(file), Err(StorageError::ContentMismatch(found)) if found == key)
+        );
+        assert!(matches!(
+            Files::parse(&rows)?.validate(tempfile()?),
+            Err(StorageError::IncompleteArchive)
+        ));
+
+        Ok(())
     }
 }
