@@ -32,6 +32,7 @@ jobs:
       web: ${{ steps.scope.outputs.web }}
       image: ${{ steps.scope.outputs.image }}
       durations: ${{ steps.timings.outputs.durations }}
+      evidence: ${{ steps.scope.outputs.evidence }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -58,6 +59,12 @@ jobs:
             exit 0
           fi
           git diff --check "$BASE" HEAD -- '*.md' docs/
+          if [[ "$EVENT" == pull_request ]]; then
+            # Keep paths as data, including spaces and pattern characters. Deleted tests cannot run.
+            evidence=$(git -C web diff --relative --no-renames --name-only -z --diff-filter=AMT "$BASE" HEAD -- ':(glob)tests/*.test.ts' |
+              jq -Rsc 'split("\u0000") | map(select(length > 0))')
+            echo "evidence=$evidence" >> "$GITHUB_OUTPUT"
+          fi
           # A stacked pull request keeps its verdict when GitHub retargets it to main, which starts no run.
           if [[ "$EVENT" == pull_request && "$BASE_REF" != main ]]; then
             printf '%s\n' rust=true web=true image=true | tee -a "$GITHUB_OUTPUT"
@@ -278,6 +285,7 @@ jobs:
       - name: Run browser tests
         env:
           PLAYWRIGHT_DEFER_COVERAGE: 'true'
+          PLAYWRIGHT_EVIDENCE_FILES: ${{ needs.changes.outputs.evidence }}
           TEST_DURATIONS: ${{ needs.changes.outputs.durations }}
           SHARD: ${{ matrix.shard }}
           SHARD_COUNT: ${{ strategy.job-total }}
@@ -296,6 +304,23 @@ jobs:
           if-no-files-found: error
           retention-days: 1
           overwrite: true
+      - name: Upload the changed tests' evidence
+        if: ${{ !cancelled() && needs.changes.outputs.evidence != '' && needs.changes.outputs.evidence != '[]' }}
+        id: evidence
+        continue-on-error: true
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: evidence-${{ github.event.pull_request.head.sha }}-${{ matrix.shard }}
+          path: web/test-results/evidence
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+      - name: Link the evidence
+        if: ${{ !cancelled() && steps.evidence.outputs.artifact-url != '' }}
+        env:
+          SHA: ${{ github.event.pull_request.head.sha }}
+          URL: ${{ steps.evidence.outputs.artifact-url }}
+        run: echo "[Evidence for $SHA]($URL)" >> "$GITHUB_STEP_SUMMARY"
 
   web-coverage:
     name: Web coverage

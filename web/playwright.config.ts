@@ -1,11 +1,30 @@
-import { defineConfig, devices } from '@playwright/test';
+import { resolve } from 'node:path';
+import { defineConfig, devices, type PlaywrightTestConfig } from '@playwright/test';
 import { checkoutPort } from './tests/port';
 
 // Outside CI the port derives from the checkout's path, so checkouts running side by side each serve their own build.
 const PORT = process.env.CI ? 4173 : checkoutPort(process.cwd());
 
-// `PLAYWRIGHT_EVIDENCE` records a screenshot, a video and a trace of every test.
-const EVIDENCE = !!process.env.PLAYWRIGHT_EVIDENCE;
+// Local verification can record every selected test. CI records just the PR's changed files.
+// Match the same absolute paths in both projects so every file runs exactly once.
+const files = JSON.parse(process.env.PLAYWRIGHT_EVIDENCE_FILES || '[]') as string[];
+const changed = files.map((file) => new RegExp(`^${RegExp.escape(resolve(file))}$`));
+const record = { trace: 'on', screenshot: 'on', video: 'on' } as const;
+const projects: PlaywrightTestConfig['projects'] = [
+	{
+		name: 'chromium',
+		testIgnore: changed,
+		use: process.env.PLAYWRIGHT_EVIDENCE ? record : { trace: 'retain-on-failure' }
+	}
+];
+if (changed.length) {
+	projects.push({
+		name: 'evidence',
+		testMatch: changed,
+		outputDir: 'test-results/evidence',
+		use: record
+	});
+}
 
 // Headless browser tests of the built app, recording coverage against the real or faked API.
 export default defineConfig({
@@ -22,12 +41,10 @@ export default defineConfig({
 	reporter: process.env.CI ? 'github' : 'list',
 	use: {
 		baseURL: `http://127.0.0.1:${PORT}`,
-		headless: true,
-		trace: EVIDENCE ? 'on' : 'retain-on-failure',
-		screenshot: EVIDENCE ? 'on' : 'off',
-		video: EVIDENCE ? 'on' : 'off'
+		...devices['Desktop Chrome'],
+		headless: true
 	},
-	projects: [{ name: 'chromium', use: { ...devices['Desktop Chrome'] } }],
+	projects,
 	webServer: {
 		command: `pnpm build --sourcemap && pnpm preview --host 127.0.0.1 --port ${PORT} --strictPort`,
 		url: `http://127.0.0.1:${PORT}`,

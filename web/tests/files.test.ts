@@ -172,7 +172,7 @@ for (const viewport of [desktop, narrow]) {
 		await seedProtectedFiles(api, testInfo.workerIndex);
 		const { filters, filterPanel, label, checkbox, tooltip } = controlsFor(page);
 		async function capture(name: string) {
-			if (process.env.PLAYWRIGHT_EVIDENCE) {
+			if (testInfo.project.use.screenshot === 'on') {
 				await page.screenshot({
 					path: testInfo.outputPath(name + '-' + page.viewportSize()!.width + '.png'),
 					animations: 'disabled'
@@ -283,7 +283,7 @@ for (const viewport of [desktop, narrow]) {
 		await page.getByRole('combobox', { name: 'Catégorie', exact: true }).click();
 		const option = page.getByRole('option', { name: category });
 		await expect(option).toBeInViewport({ ratio: 1 });
-		if (process.env.PLAYWRIGHT_EVIDENCE) {
+		if (testInfo.project.use.screenshot === 'on') {
 			await page.screenshot({
 				path: testInfo.outputPath('products-category-filter-' + viewport.width + '.png'),
 				animations: 'disabled'

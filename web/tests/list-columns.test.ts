@@ -53,7 +53,7 @@ const headers = (page: Page) => page.getByRole('columnheader');
 const column = (page: Page, name: string) => page.getByRole('columnheader', { name, exact: true });
 
 async function capture(page: Page, info: TestInfo, name: string) {
-	if (process.env.PLAYWRIGHT_EVIDENCE) {
+	if (info.project.use.screenshot === 'on') {
 		await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
 	}
 }

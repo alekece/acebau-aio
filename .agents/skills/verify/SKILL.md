@@ -66,9 +66,10 @@ Keep lasting regressions in [the browser tests](../../../web/tests) and run the 
   worktrees. Two successive screens on one revision show a transition only.
 - In the PR's Verification section give the tested revision, action, result, baseline and gaps.
   Link the reference, state, viewport and matching proof. Cite the decision behind intentional differences.
-  The [evidence workflow](../../../.github/workflows/evidence.yml) records changed `web/tests/*.test.ts`
-  specs. Link its artifact for that revision or attach missing captures directly. After a push, refresh
-  the evidence or mark it stale.
+  The [web CI jobs](../../../.github/workflows/ci.yml) record changed `web/tests/*.test.ts` specs
+  during their normal run. Link the matching `evidence-<head SHA>-<shard>` artifacts from the job
+  summaries. Attach any missing captures from local verification directly to the PR. After a push,
+  refresh the evidence or mark it stale.
 
 ## Cleanup
 

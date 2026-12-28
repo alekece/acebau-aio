@@ -40,7 +40,7 @@ for (const viewport of [
 			expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
 				viewport.width
 			);
-			if (process.env.PLAYWRIGHT_EVIDENCE)
+			if (testInfo.project.use.screenshot === 'on')
 				await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
 		}
 		async function activeSection(href: string, state: string) {

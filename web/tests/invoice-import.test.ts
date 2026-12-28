@@ -10,7 +10,7 @@ for (const viewport of [
 		'reviews a batch before importing and collecting an invoice at ' + viewport.width + 'px',
 		async ({ page, api }, info) => {
 			async function capture(name: string) {
-				if (process.env.PLAYWRIGHT_EVIDENCE)
+				if (info.project.use.screenshot === 'on')
 					await page.screenshot({ path: info.outputPath(name + '.png'), animations: 'disabled' });
 			}
 			const product = created(
