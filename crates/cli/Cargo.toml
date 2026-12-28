@@ -1,0 +1,26 @@
+[package]
+name = "acebau-cli"
+description = "Administer an Acebau deployment"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "acebau"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+acebau-storage.workspace = true
+clap = { workspace = true, features = ["derive"] }
+eyre.workspace = true
+getrandom = { version = "0.4.4", features = ["std"] }
+hex = "0.4.3"
+sha2 = "0.11.3"
+tar = { version = "0.4", default-features = false }
+tempfile.workspace = true
+thiserror.workspace = true
+time = { workspace = true, features = ["formatting", "macros"] }
