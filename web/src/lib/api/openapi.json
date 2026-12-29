@@ -9424,7 +9424,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PaidPurchase"
+                "$ref": "#/components/schemas/PurchaseRegistration"
               }
             }
           },
@@ -19586,6 +19586,16 @@
           "file": {
             "$ref": "#/components/schemas/JsonFile"
           },
+          "key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "purchase": {
             "$ref": "#/components/schemas/PaidPurchase"
           },
@@ -19728,6 +19738,29 @@
             "minimum": 0
           }
         }
+      },
+      "PurchaseRegistration": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PaidPurchase"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A supplier payment with an optional key reused only when retrying the same draft."
       },
       "PurchaseSelection": {
         "type": "object",

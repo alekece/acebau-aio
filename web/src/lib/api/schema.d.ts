@@ -4405,6 +4405,7 @@ export interface components {
 		 */
 		PurchaseConfirmation: {
 			file: components['schemas']['JsonFile'];
+			key?: components['schemas']['NonBlank'] | null;
 			purchase: components['schemas']['PaidPurchase'];
 			purchase_id?: components['schemas']['PurchaseId'] | null;
 		};
@@ -4443,6 +4444,10 @@ export interface components {
 			records: components['schemas']['PurchaseRecord'][];
 			/** @description How many values the whole list holds. */
 			total: number;
+		};
+		/** @description A supplier payment with an optional key reused only when retrying the same draft. */
+		PurchaseRegistration: components['schemas']['PaidPurchase'] & {
+			key?: components['schemas']['NonBlank'] | null;
 		};
 		/** @description Identifiers of purchases selected for an evidence download. */
 		PurchaseSelection: {
@@ -12111,7 +12116,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['PaidPurchase'];
+				'application/json': components['schemas']['PurchaseRegistration'];
 			};
 		};
 		responses: {

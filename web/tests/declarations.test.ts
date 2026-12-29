@@ -544,19 +544,15 @@ function documentUpload() {
 	form.append('file', new Blob([Uint8Array.from(proof)]), 'original.png');
 	return { body: { file: 'original.png' }, bodySerializer: () => form };
 }
-test('inspects CA3 sources, documents a sale, copies deductions and preserves filing and payment', async ({
-	api,
-	page,
-	context
-}, testInfo) => {
-	await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+
+async function openAprilCa3(api: Client, page: Page, includeZeroRated: boolean) {
 	created(
 		await api.PATCH('/api/settings/business', {
 			body: { business_start: '2025-01-01', vat_liability: { from: '2025-04-01' } }
 		})
 	);
 	created(await api.POST('/api/declarations', { body: { period: '2025-04-01' } }));
-	for (const zero of [false, true]) {
+	for (const zero of includeZeroRated ? [false, true] : [false]) {
 		const invoice = created(
 			await api.POST('/api/invoices', {
 				body: {
@@ -597,21 +593,22 @@ test('inspects CA3 sources, documents a sale, copies deductions and preserves fi
 			})
 		);
 	}
-	created(
-		await api.POST('/api/receipts', {
-			body: {
-				activity: 'Design',
-				collection_date: '2025-04-15',
-				origin: 'Site',
-				nature: 'Conseil',
-				customer: 'Atelier Sud',
-				payment_method: 'Virement',
-				net: '640',
-				vat: '0',
-				gross: '640'
-			}
-		})
-	);
+	if (includeZeroRated)
+		created(
+			await api.POST('/api/receipts', {
+				body: {
+					activity: 'Design',
+					collection_date: '2025-04-15',
+					origin: 'Site',
+					nature: 'Conseil',
+					customer: 'Atelier Sud',
+					payment_method: 'Virement',
+					net: '640',
+					vat: '0',
+					gross: '640'
+				}
+			})
+		);
 	for (const vat_box of ['19', '20'] as const) {
 		const item = created(
 			await api.POST('/api/purchases', {
@@ -653,6 +650,16 @@ test('inspects CA3 sources, documents a sale, copies deductions and preserves fi
 	const button = (name: RegExp | string) => page.getByRole('button', { name });
 	const dialog = page.getByRole('dialog');
 	const a1 = button(/Voir le détail · A1.*Ventes/);
+	return { button, dialog, a1, search };
+}
+
+test('inspects CA3 sources, documents untaxed sales and copies deductions', async ({
+	api,
+	page,
+	context
+}, testInfo) => {
+	await context.grantPermissions(['clipboard-write', 'clipboard-read']);
+	const { button, dialog, a1 } = await openAprilCa3(api, page, true);
 	await expect(button('Lodge')).toBeVisible();
 	await capture(page, testInfo, 'ca3-review');
 	await a1.click();
@@ -666,7 +673,11 @@ test('inspects CA3 sources, documents a sale, copies deductions and preserves fi
 		await expect(dialog.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
 		await expect(dialog.getByRole('textbox')).toHaveCount(0);
 		await dialog.getByText('Cadre 30').scrollIntoViewIfNeeded();
-		await capture(page, testInfo, 'long-invoice-' + viewport.width);
+		if (testInfo.project.use.screenshot === 'on')
+			await page.screenshot({
+				path: testInfo.outputPath('long-invoice-' + viewport.width + '.png'),
+				animations: 'disabled'
+			});
 		await page.goBack();
 		await expect(source).toBeFocused();
 		await expect(a1).toHaveAttribute('aria-expanded', 'true');
@@ -720,6 +731,15 @@ test('inspects CA3 sources, documents a sale, copies deductions and preserves fi
 	await button(/Copier le montant · 20/).click();
 	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('198');
 	await capture(page, testInfo, 'ca3-deductions');
+	await button('Joindre').click();
+	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('1046');
+});
+
+test('preserves CA3 filing, payment and evidence after the original records change', async ({
+	api,
+	page
+}, testInfo) => {
+	const { button, dialog, a1, search } = await openAprilCa3(api, page, false);
 	const attach = async (kind: string, name: string) => {
 		await dialog
 			.getByRole('button', { name: new RegExp('Justificatif de ' + kind) })

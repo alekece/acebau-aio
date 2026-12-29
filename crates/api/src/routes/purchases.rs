@@ -6,6 +6,7 @@ use acebau_database::{
         DocumentPurpose, File, FinancialDocument, PaidPurchase, Purchase, PurchaseAmounts, PurchaseBook,
         PurchaseBreakdown, PurchaseCorrection, PurchaseEntry, PurchaseFilter, PurchaseId,
     },
+    types::NonBlank,
 };
 use axum::{
     extract::{FromRef, FromRequest, Request, State},
@@ -24,12 +25,21 @@ use crate::{
 type PurchaseRecord = Record<Purchase>;
 type FileRecord = Record<File>;
 
+/// A supplier payment with an optional key reused only when retrying the same draft.
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+pub struct PurchaseRegistration {
+    #[serde(flatten)]
+    purchase: PaidPurchase,
+    key: Option<NonBlank>,
+}
+
 /// A supplier payment and its evidence. Include the purchase ID when completing
 /// an existing payment, leaving its amount and date unchanged.
 #[derive(serde::Deserialize, utoipa::ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct PurchaseConfirmation {
     purchase_id: Option<PurchaseId>,
+    key: Option<NonBlank>,
     purchase: PaidPurchase,
     file: JsonFile,
 }
@@ -96,7 +106,12 @@ pub async fn confirm_purchase(
                 .complete(id, &body.purchase)
                 .await?
         }
-        None => transaction.repository::<Purchase>().record(&body.purchase).await?,
+        None => {
+            transaction
+                .repository::<Purchase>()
+                .record(&body.purchase, body.key.as_ref())
+                .await?
+        }
     };
     let document = FinancialDocument {
         purpose: DocumentPurpose::PurchaseEvidence,
@@ -148,7 +163,7 @@ pub async fn list_purchases(
 /// Records a supplier payment and its VAT review.
 #[utoipa::path(
     post, path = "/api/purchases", tag = "purchases",
-    request_body = PaidPurchase,
+    request_body = PurchaseRegistration,
     responses(
         (status = CREATED, description = "The purchase", body = PurchaseRecord),
         (status = UNPROCESSABLE_ENTITY, description = "Malformed or duplicate supplier invoice, inconsistent amounts or invalid VAT review", body = ErrorResponse),
@@ -157,9 +172,12 @@ pub async fn list_purchases(
 )]
 pub async fn create_purchase(
     State(mut database): State<Database>,
-    Json(purchase): Json<PaidPurchase>,
+    Json(body): Json<PurchaseRegistration>,
 ) -> Result<(StatusCode, Json<PurchaseRecord>), ErrorResponse> {
-    let record = database.repository::<Purchase>().record(&purchase).await?;
+    let record = database
+        .repository::<Purchase>()
+        .record(&body.purchase, body.key.as_ref())
+        .await?;
 
     Ok((StatusCode::CREATED, Json(record)))
 }
@@ -292,6 +310,30 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY
         );
         assert_eq!(app.get("/api/purchases").await.1["page"]["total"], 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn two_identical_payments_need_two_drafts_even_without_an_invoice(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut draft = json!({
+            "key":"first", "supplier":"Paper Studio", "payment_date":"2025-04-04",
+            "payment_method":"Card", "gross":"96", "other_taxes":"0", "professional_share":"1",
+            "vat_status":"pending", "retained_vat":"0"
+        });
+        let first = app.create("/api/purchases", &draft).await;
+        assert_eq!(app.create("/api/purchases", &draft).await, first);
+        draft["gross"] = json!("120");
+        assert_eq!(
+            app.json("POST", "/api/purchases", &draft).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        draft["gross"] = json!("96");
+        draft["key"] = json!("second");
+        let second = app.create("/api/purchases", &draft).await;
+        assert_ne!(first["id"], second["id"]);
+        let (_, book) = app.get("/api/purchases").await;
+        assert_eq!(book["page"]["total"], 2);
+        assert_eq!(book["totals"]["gross"], "192");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

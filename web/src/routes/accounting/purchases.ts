@@ -117,10 +117,14 @@ export function payment(values: Purchase, amounts?: Amounts, previous?: Purchase
 	};
 }
 
-export async function confirmPurchase(purchase: Purchase, file: File, purchase_id?: number) {
+export async function confirmPurchase(
+	purchase: Purchase,
+	file: File,
+	target: { purchase_id: number } | { key: string }
+) {
 	return ApiError.unwrap(
 		api.POST('/api/purchases/confirm', {
-			body: { purchase, purchase_id, file: await encodeOriginal(file) }
+			body: { purchase, ...target, file: await encodeOriginal(file) }
 		})
 	);
 }

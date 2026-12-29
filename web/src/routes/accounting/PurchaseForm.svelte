@@ -47,6 +47,7 @@
 
 	const source = untrack(() => debit);
 	const initial = untrack(() => row?.payment);
+	const key = crypto.randomUUID();
 	const target = $derived(debit && money(debit.amount.slice(1)));
 	let values = $state<Purchase>(
 		initial
@@ -150,8 +151,8 @@
 						})
 					)
 				: file
-					? await confirmPurchase(purchase, file)
-					: await ApiError.unwrap(api.POST('/api/purchases', { body: purchase }));
+					? await confirmPurchase(purchase, file, { key })
+					: await ApiError.unwrap(api.POST('/api/purchases', { body: { ...purchase, key } }));
 			onsaved(result, source);
 		} catch (e) {
 			error =

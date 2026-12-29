@@ -131,6 +131,7 @@ for (const viewport of [
 		await capture('03-row-focus');
 		await page.keyboard.press('Enter');
 
+		await expect(page.getByRole('heading', { name: 'F-RETARD', exact: true })).toBeVisible();
 		await page.getByRole('button', { name: 'Voir la facture F-RETARD' }).click();
 		const preview = page.getByRole('img', { name: 'F-RETARD' });
 		await preview.scrollIntoViewIfNeeded();

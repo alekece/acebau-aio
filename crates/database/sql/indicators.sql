@@ -12,8 +12,9 @@ WITH months AS (
     FROM activity_collections GROUP BY period
 ), expenses AS (
     SELECT date_trunc('month', payment_date::timestamp)::date AS period,
-           activity, gross * professional_share - CASE WHEN vat_exempt THEN 0 ELSE retained_vat END AS cost
-    FROM purchases LEFT JOIN business_settings ON true
+           activity, gross * professional_share -
+               CASE WHEN purchase_outside_vat(payment_date, issue_date) THEN 0 ELSE retained_vat END AS cost
+    FROM purchases
     WHERE payment_date >= $1 AND payment_date < $2::date + interval '1 month'
 ), spending AS (
     SELECT period, sum(cost) FILTER (WHERE $3 IS NULL OR activity = $3) AS costs,

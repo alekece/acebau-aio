@@ -136,6 +136,34 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchases_before_the_start_of_vat_liability_cost_the_full_amount(pool: PgPool) {
+        let app = TestApp::new(pool);
+        app.set_business_dates(json!({"business_start":"2025-01-01","vat_liability":{"from":"2025-04-15"}}))
+            .await;
+        let mut payment = json!({
+            "supplier":"Mica","payment_date":"2025-04-10","issue_date":"2025-04-10","payment_method":"Card",
+            "net":"80","vat":"16","other_taxes":"0","gross":"96","professional_share":"1",
+            "vat_status":"retained","retained_vat":"16","vat_box":"20"
+        });
+        let early = app.create("/api/purchases", &payment).await;
+        assert_eq!(early["payment"]["retained_vat"], "0");
+        assert_eq!(early["payment"]["vat_status"], "excluded");
+        assert_eq!(overview(&app, "?year=2025&month=4").await["totals"]["costs"], "96");
+
+        payment["payment_date"] = json!("2025-05-04");
+        payment["issue_date"] = json!("2025-05-02");
+        let eligible = app.create("/api/purchases", &payment).await;
+        assert_eq!(eligible["payment"]["retained_vat"], "16");
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "80");
+        app.set_business_dates(json!({"vat_liability":{"from":"2025-05-03"}}))
+            .await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "96");
+        app.set_business_dates(json!({"vat_liability":{"from":"2025-05-02"}}))
+            .await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "80");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn accounting_distinguishes_charges_at_filing_from_debits_and_shared_costs(pool: PgPool) {
         let app = TestApp::new(pool);
 
@@ -161,7 +189,7 @@ mod tests {
             .create(
                 "/api/purchases",
                 &json!({
-                    "supplier":"Lodge","reference":"F-7","issue_date":"2025-03-12","payment_date":"2025-04-08",
+                    "supplier":"Lodge","reference":"F-7","issue_date":"2025-04-06","payment_date":"2025-04-08",
                     "category":"Supplies","payment_method":"Card","net":"99","vat":"20","other_taxes":"1","gross":"120",
                     "professional_share":"0.5","vat_status":"retained","retained_vat":"10","vat_box":"20",
                     "original_month":"2025-04-01","deduction_month":"2025-05-01","catch_up_reason":"Late evidence"
@@ -370,10 +398,11 @@ mod tests {
 
         assert_eq!(spending["monthly"][0]["activities"][1]["activity"], "Print");
         assert_eq!(spending["monthly"][0]["activities"][1]["turnover"], "0");
-        assert_eq!(spending["monthly"][0]["indicators"]["net_income"], "-10");
-        assert_eq!(spending["totals"]["costs"], "10");
-        assert_eq!(spending["totals"]["net_income"], "65");
-        assert_eq!(spending["totals"]["monthly_average"], "32.5000000000000000");
+        // October predates VAT liability, so the entire payment counts as a cost.
+        assert_eq!(spending["monthly"][0]["indicators"]["net_income"], "-12");
+        assert_eq!(spending["totals"]["costs"], "12");
+        assert_eq!(spending["totals"]["net_income"], "63");
+        assert_eq!(spending["totals"]["monthly_average"], "31.5000000000000000");
         assert_eq!(spending["totals"]["complete_income"], "75");
 
         app.create(
@@ -389,9 +418,9 @@ mod tests {
         let october = overview(&app, "?year=2025&month=10").await;
 
         assert_eq!(collected["totals"]["turnover"], "120");
-        assert_eq!(collected["totals"]["net_income"], "85");
+        assert_eq!(collected["totals"]["net_income"], "83");
         assert_eq!(collected["totals"]["complete_income"], "75");
-        assert_eq!(october["totals"]["net_income"], "10");
+        assert_eq!(october["totals"]["net_income"], "8");
         assert!(october["totals"]["complete_income"].is_null());
         assert!(october["totals"]["monthly_average"].is_null());
     }

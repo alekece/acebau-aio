@@ -59,7 +59,9 @@
 				error = m.purchase_mismatch({ amount: money(row.payment.gross) });
 				return;
 			}
-			onsaved(await confirmPurchase(payment(values, totals, row.payment), file, row.id));
+			onsaved(
+				await confirmPurchase(payment(values, totals, row.payment), file, { purchase_id: row.id })
+			);
 		} catch (e) {
 			error = ApiError.message(e);
 		} finally {

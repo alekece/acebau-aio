@@ -154,11 +154,13 @@ impl PaidPurchase {
             return Ok(());
         }
 
-        let exempt = sqlx::query_scalar("SELECT vat_exempt FROM business_settings")
-            .fetch_optional(connection.executor())
+        let excluded: bool = sqlx::query_scalar("SELECT purchase_outside_vat($1, $2)")
+            .bind(self.payment_date)
+            .bind(self.issue_date)
+            .fetch_one(connection.executor())
             .await?;
 
-        if exempt == Some(true) {
+        if excluded {
             self.vat_status = VatStatus::Excluded;
             self.retained_vat = NonNegative::default();
             self.vat_box = None;
@@ -437,10 +439,10 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         Ok(existing)
     }
 
-    /// Records a payment. Fails with [Error::InvalidValue] for a duplicate supplier invoice,
-    /// inconsistent amounts or an invalid VAT review.
-    pub async fn record(mut self, purchase: &PaidPurchase) -> Result<Record<Purchase>, Error> {
-        self.append(purchase, None).await
+    /// Records a payment once per draft key. Fails with [Error::InvalidValue] for a key
+    /// reused with different values, a duplicate invoice, inconsistent amounts or an invalid VAT review.
+    pub async fn record(mut self, purchase: &PaidPurchase, key: Option<&NonBlank>) -> Result<Record<Purchase>, Error> {
+        self.append(purchase, None, key).await
     }
 
     /// Completes an existing payment from a supplier document. A different payment date,
@@ -467,13 +469,15 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
     /// Fails with [Error::NotFound] for an unknown purchase or [Error::InvalidValue] when the
     /// corrected total conflicts with a bank movement.
     pub async fn correct(mut self, id: PurchaseId, correction: &PurchaseCorrection) -> Result<Record<Purchase>, Error> {
-        self.append(&correction.purchase, Some((id, &correction.reason))).await
+        self.append(&correction.purchase, Some((id, &correction.reason)), None)
+            .await
     }
 
     async fn append(
         &mut self,
         purchase: &PaidPurchase,
         correction: Option<(PurchaseId, &NonBlank)>,
+        key: Option<&NonBlank>,
     ) -> Result<Record<Purchase>, Error> {
         let (original, reason) = correction.unzip();
 
@@ -487,6 +491,24 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         let mut purchase = purchase.clone();
         purchase.propose_month(&mut transaction).await?;
         purchase.validate()?;
+
+        if let Some(key) = key {
+            let previous: Option<Record<Purchase>> = sqlx::query_as(
+                "SELECT * FROM purchases WHERE id = (SELECT id FROM purchase_entries WHERE creation_key = $1)",
+            )
+            .bind(key)
+            .fetch_optional(transaction.executor())
+            .await?;
+            if let Some(record) = previous {
+                if record.payment != purchase {
+                    return Err(Error::InvalidValue(
+                        "purchase draft already recorded with different values".into(),
+                    ));
+                }
+                transaction.commit().await?;
+                return Ok(record);
+            }
+        }
 
         if let Some(id) = original {
             let filter = BankMovementFilter {
@@ -505,8 +527,8 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
             "INSERT INTO purchase_entries
             (original_id,reason,supplier,reference,issue_date,payment_date,activity,category,payment_method,
              net,vat,other_taxes,gross,professional_share,supporting_note,vat_status,retained_vat,vat_box,
-             original_month,deduction_month,catch_up_reason)
-            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21)
+             original_month,deduction_month,catch_up_reason,creation_key)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22)
             ON CONFLICT DO NOTHING RETURNING id",
         )
         .bind(original)
@@ -530,6 +552,7 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         .bind(purchase.original_month)
         .bind(purchase.deduction_month)
         .bind(&purchase.catch_up_reason)
+        .bind(key)
         .fetch_optional(transaction.executor())
         .await?
         .ok_or_else(|| Error::InvalidValue("duplicate supplier invoice".into()))?;

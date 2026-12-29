@@ -241,7 +241,7 @@ impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
         purchase: &PaidPurchase,
     ) -> Result<Record<Purchase>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
-        let record = transaction.repository::<Purchase>().record(purchase).await?;
+        let record = transaction.repository::<Purchase>().record(purchase, None).await?;
 
         transaction
             .repository::<BankMovement>()

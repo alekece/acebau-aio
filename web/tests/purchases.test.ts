@@ -140,6 +140,17 @@ test('records TTC now and completes that same payment from the reminder before t
 		'Carte bancaire'
 	);
 	await capture('ttc');
+	await page.route(
+		'**/api/purchases',
+		async (route) => {
+			const saved = await route.fetch();
+			expect(saved.status()).toBe(201);
+			await route.abort();
+		},
+		{ times: 1 }
+	);
+	await dialog.getByRole('button', { name: 'Ajouter la dépense' }).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
 	await dialog.getByRole('button', { name: 'Ajouter la dépense' }).click();
 	await expect(dialog).toHaveCount(0);
 	const row = page.getByRole('row').filter({ hasText: 'Atelier papier' });
