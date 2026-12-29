@@ -11,7 +11,7 @@
 	import { isRowClick } from '#lib/row-click.js';
 	import { bookDate, money } from '../../accounting/book.js';
 	import { copyAmount, periodLabel } from '../declarations.js';
-	import { displayBoxes, warnings, sourceName, type Calculation } from './ca3.js';
+	import { displayBoxes, saleInput, sourceName, type Calculation } from './ca3.js';
 	import type { Lines } from './urssaf.js';
 	import Source from './Source.svelte';
 
@@ -40,13 +40,17 @@
 						· {money(group.vat)} {m.settings_vat()}{/if}
 				</div>
 				{#each group.lines as line, i (i)}
+					{@const reference = saleInput(calculation, line.source)?.invoice?.reference}
 					<Source
 						source={line.source}
 						{line}
 						{filed}
 						{calculation}
 						{lines}
-						label={sourceName(line.source) + ' · ' + bookDate(line.tax_date)}
+						label={sourceName(line.source, reference) +
+							' · ' +
+							(line.receipt_id ? m.receipt_collected() + ' ' : '') +
+							bookDate(line.tax_date)}
 						amount={money(line.net) +
 							(box.vat ? ' · ' + money(line.vat) + ' ' + m.settings_vat() : '')}
 					/>
@@ -81,7 +85,10 @@
 {/snippet}
 
 <section class="space-y-4">
-	<h2 class="font-semibold">{m.ca3_title()}</h2>
+	<div class="flex flex-wrap items-baseline gap-2">
+		<h2 class="font-semibold">{m.ca3_title()}</h2>
+		{#if !filed}<span class="text-xs text-muted-foreground">{m.ca3_collection_basis()}</span>{/if}
+	</div>
 	<div class="overflow-hidden rounded-lg border">
 		<Table.Root>
 			<Table.Header>
@@ -155,18 +162,9 @@
 					<Table.Cell class="text-right tabular-nums">
 						{estimate.balance == null ? '—' : money(estimate.balance)}
 					</Table.Cell>
-					<Table.Cell class="text-right text-xs text-muted-foreground">
-						{m.declaration_calculated()}
-					</Table.Cell>
+					<Table.Cell />
 				</Table.Row>
 			</Table.Footer>
 		</Table.Root>
 	</div>
-	{#each calculation.warnings as warning (warning)}
-		{#if warning !== 'unresolved_sales' && warning !== 'unresolved_purchases'}
-			<Badge variant="warning" class="mr-2 h-auto rounded-md text-xs whitespace-normal">
-				{warnings[warning]()}
-			</Badge>
-		{/if}
-	{/each}
 </section>

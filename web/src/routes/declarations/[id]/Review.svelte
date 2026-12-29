@@ -15,7 +15,7 @@
 	const rows = $derived([...ca3.sales_review, ...ca3.purchases_review]);
 </script>
 
-<section class="space-y-2">
+<section id="review" class="space-y-2">
 	<h2 class="font-semibold">{m.ca3_review()}</h2>
 	<div class="overflow-hidden rounded-lg border">
 		<Table.Root>
@@ -57,7 +57,31 @@
 								{record.vat == null ? '—' : money(record.vat)}
 							</Table.Cell>
 							<Table.Cell class="text-right">
-								{#if sale}<SaleFacts source={sale.source} facts={sale.facts} editable />
+								{#if sale && typeof row.issue === 'object' && 'facts' in row.issue}
+									<SaleFacts
+										source={sale.source}
+										facts={sale.facts}
+										editable
+										reference={record.reference}
+										vat={record.vat}
+										issue={reason(row.issue)}
+									/>
+								{:else if sale?.source.invoice_id}
+									<IconButton
+										label={m.bank_invoice_open()}
+										href={resolve('/invoices/[id]', { id: String(sale.source.invoice_id) })}
+									>
+										<PencilIcon />
+									</IconButton>
+								{:else if sale?.source.receipt_id}
+									<IconButton
+										label={m.ca3_complete()}
+										href={resolve('/accounting/receipts/[id]', {
+											id: String(sale.source.receipt_id)
+										})}
+									>
+										<PencilIcon />
+									</IconButton>
 								{:else if 'purchase_id' in row}<IconButton
 										label={m.purchase_correct()}
 										href={resolve('/accounting/purchases/[id]', { id: String(row.purchase_id) })}

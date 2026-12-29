@@ -57,6 +57,10 @@ impl Default for Routes {
                 .routes(routes!(bank_movements::list_bank_candidates))
                 .routes(routes!(bank_movements::bank_matches))
                 .routes(routes!(
+                    bank_movements::bank_transfers,
+                    bank_movements::classify_bank_transfer
+                ))
+                .routes(routes!(
                     bank_movements::classify_bank_movement,
                     bank_movements::reclassify_bank_movement
                 ))

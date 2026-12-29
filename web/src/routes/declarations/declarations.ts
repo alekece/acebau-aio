@@ -69,6 +69,15 @@ export async function copyAmount(amount: string) {
 	}
 }
 
+export async function prepareReturn(
+	period: string,
+	authority: Declaration['authority'],
+	signal: AbortSignal
+) {
+	const result = await ApiError.unwrap(api.POST('/api/declarations', { body: { period }, signal }));
+	return result.declarations.find((row) => row.period === period && row.authority === authority);
+}
+
 export async function readReturn(id: number, signal?: AbortSignal) {
 	const params = { path: { id } };
 	const detail = await ApiError.unwrap(api.GET('/api/declarations/{id}', { params, signal }));

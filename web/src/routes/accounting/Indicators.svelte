@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { today } from '@internationalized/date';
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
 
 	import ChartIcon from '@lucide/svelte/icons/chart-column';
@@ -24,6 +25,13 @@
 	}: { data: components['schemas']['AccountingOverview']; activity: string; period: string } =
 		$props();
 	const t = $derived(data.totals);
+	const current = today('UTC').set({ day: 1 }).toString();
+	const awaiting = $derived(
+		t.unfiled === 1 &&
+			t.complete_months === t.months - 1 &&
+			data.monthly.some((row) => row.period === current && row.indicators.unfiled)
+	);
+	const pending = $derived(m.overview_awaiting_return({ period: periodLabel(current, true) }));
 	const percent = new Intl.NumberFormat(getLocale(), {
 		style: 'percent',
 		maximumFractionDigits: 1
@@ -111,7 +119,9 @@
 						m.overview_net(),
 						amount(t.net_income),
 						t.monthly_average == null
-							? m.overview_incomplete()
+							? awaiting
+								? pending
+								: m.overview_incomplete()
 							: m.overview_average({ amount: money(t.monthly_average) })
 					)}
 				</Button>{/snippet}
@@ -143,8 +153,10 @@
 						{@render line(m.overview_net(), amount(t.net_income))}
 					</div>
 					{#if t.net_income == null}
-						<p class="text-warning">{m.overview_incomplete()}</p>
-						{#if t.unfiled}{@render line(m.overview_unfiled(), String(t.unfiled))}{/if}
+						<p class={awaiting ? 'text-muted-foreground' : 'text-warning'}>
+							{awaiting ? pending : m.overview_incomplete()}
+						</p>
+						{#if t.unfiled && !awaiting}{@render line(m.overview_unfiled(), String(t.unfiled))}{/if}
 						{#if t.complete_income != null}{@render line(
 								m.overview_partial({ count: t.complete_months }),
 								money(t.complete_income)
@@ -198,7 +210,9 @@
 				{#each data.monthly as row (row.period)}
 					<section class="mb-4 border-t pt-2">
 						<h3 class="font-semibold capitalize">{periodLabel(row.period)}</h3>
-						{#if row.indicators.unfiled}<p>{m.overview_unfiled()}</p>
+						{#if row.indicators.unfiled}<p>
+								{row.period === current ? pending : m.overview_unfiled()}
+							</p>
 						{:else}
 							{#each activity ? row.activities : [row.indicators, ...row.activities] as entry ('activity' in entry ? entry.activity : null)}
 								<h4 class="mt-2 font-medium">

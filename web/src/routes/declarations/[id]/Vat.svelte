@@ -7,6 +7,7 @@
 	import type { Detail } from './urssaf.js';
 	import { boxes, type Ca3, order, warnings } from './ca3.js';
 	import Boxes from './Boxes.svelte';
+	import Warnings from './Warnings.svelte';
 	import Review from './Review.svelte';
 	import Statement from './Statement.svelte';
 	import Deductions from './Deductions.svelte';
@@ -42,12 +43,6 @@
 			>
 				{pending && !receive ? m.ca3_carried() : shown(row, 'status')}
 			</Badge>
-			{#if ca3.sales_review.length}<Badge variant="warning" class="rounded-md text-xs">
-					{m.ca3_unresolved_sales()}
-				</Badge>{/if}
-			{#if ca3.purchases_review.length}<Badge variant="warning" class="rounded-md text-xs">
-					{m.ca3_unresolved_purchases()}
-				</Badge>{/if}
 		</div>
 	</div>
 	<Statement
@@ -58,8 +53,8 @@
 	/>
 	{#if row.filing_date}
 		{#if different}<p role="status">{m.declaration_difference()}</p>{/if}
-		<details class="space-y-2" open={!!different}>
-			<summary class="cursor-pointer font-semibold">{m.declaration_figures()}</summary>
+		<section class="space-y-2">
+			<h2 class="font-semibold">{m.declaration_figures()}</h2>
 			<dl
 				class="flex flex-wrap gap-x-8 gap-y-3 rounded-lg border p-4 tabular-nums [&_dd]:font-semibold [&_dt]:text-muted-foreground"
 			>
@@ -71,6 +66,8 @@
 						</dt>
 						<dd>{money(item.amount)}</dd>
 					</div>
+				{:else}
+					<div>{m.declaration_missing()}</div>
 				{/each}
 			</dl>
 			{#each ca3.filing_warnings as warning (warning)}<Badge
@@ -79,15 +76,26 @@
 				>
 					{warnings[warning]()}
 				</Badge>{/each}
-		</details>
+		</section>
+		{#if ca3.sources_changed}<p role="status">{m.declaration_changed()}</p>{/if}
+		{#if ca3.filed}
+			<details class="space-y-4">
+				<summary class="cursor-pointer font-semibold">{m.ca3_filed_calculation()}</summary>
+				<Boxes calculation={ca3.filed} lines={detail.filed} filed />
+			</details>
+		{/if}
+		{#if ca3.sources_changed || !ca3.filed}
+			<details class="space-y-4">
+				<summary class="cursor-pointer font-semibold">{m.ca3_current()}</summary>
+				<Boxes calculation={ca3.current} lines={detail.current} />
+				<Warnings {ca3} />
+				{#if ca3.sales_review.length || ca3.purchases_review.length}<Review {ca3} />{/if}
+			</details>
+		{/if}
+	{:else}
+		<Boxes calculation={ca3.current} lines={detail.current} />
+		<Warnings {ca3} />
+		{#if ca3.sales_review.length || ca3.purchases_review.length}<Review {ca3} />{/if}
 	{/if}
-	{#if ca3.sources_changed}<p role="status">{m.declaration_changed()}</p>{/if}
-	{#if row.filing_date}<h2 class="font-semibold">{m.ca3_current()}</h2>{/if}
-	<Boxes calculation={ca3.current} lines={detail.current} />
 	<Deductions {ca3} {detail} />
-	{#if ca3.sales_review.length || ca3.purchases_review.length}<Review {ca3} />{/if}
-	{#if ca3.sources_changed && ca3.filed}
-		<h2 class="font-semibold">{m.declaration_filed()}</h2>
-		<Boxes calculation={ca3.filed} lines={detail.filed} filed />
-	{/if}
 </div>

@@ -2,7 +2,10 @@
 
 use acebau_database::{
     Connection, Database, Record,
-    models::{BankClassification, BankMovement, BankMovementFilter, BankMovementId, InvoiceId, PaidPurchase, Purchase},
+    models::{
+        BankClassification, BankMovement, BankMovementFilter, BankMovementId, BankTransfer, InvoiceId, PaidPurchase,
+        Purchase,
+    },
     types::NonBlank,
     views::{BankCandidate, BankMatches},
 };
@@ -51,6 +54,38 @@ pub async fn collect_bank_invoice(
             .collect_invoice(id, body.invoice_id, body.payment_method)
             .await?,
     ))
+}
+
+/// Lists internal transfers for which both movements are available to classify.
+#[utoipa::path(
+    get, path = "/api/bank-transfers", tag = "bank",
+    responses(
+        (status = OK, description = "Unambiguous pairs of movements", body = Vec<BankTransfer>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn bank_transfers(State(mut database): State<Database>) -> Result<Json<Vec<BankTransfer>>, ErrorResponse> {
+    Ok(Json(database.repository::<BankMovement>().transfer_pairs().await?))
+}
+
+/// Classifies both sides of one internal transfer together.
+#[utoipa::path(
+    post, path = "/api/bank-transfers", tag = "bank",
+    request_body = BankTransfer,
+    responses(
+        (status = NO_CONTENT, description = "Both movements classified"),
+        (status = UNPROCESSABLE_ENTITY, description = "The pair is unavailable or ambiguous", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented classification", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn classify_bank_transfer(
+    State(mut database): State<Database>,
+    Json(pair): Json<BankTransfer>,
+) -> Result<StatusCode, ErrorResponse> {
+    database.repository::<BankMovement>().classify_transfer(pair).await?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Lists available payment alternatives grouped by eligible movements.
@@ -468,6 +503,33 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn both_sides_of_a_unique_transfer_are_classified_together(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "16 KiB");
+
+        import_month(&app).await;
+        let transfers = movements(&app, "search=vir-001").await;
+        let pair = json!({"debit": transfers[1]["id"], "credit": transfers[0]["id"]});
+        let endpoint = "/api/bank-transfers";
+        let balances = app.get("/api/bank-accounts").await.1;
+
+        assert_eq!(app.get(endpoint).await.1, json!([pair]));
+        classify(&app, &transfers[0], json!({"category":"ignored"}), StatusCode::OK).await;
+        assert_eq!(
+            app.json("POST", endpoint, &pair).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(movements(&app, "search=vir-001").await[1], transfers[1]);
+        classify(&app, &transfers[0], json!("unclassified"), StatusCode::OK).await;
+        assert_eq!(app.json("POST", endpoint, &pair).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(endpoint).await.1, json!([]));
+        assert_eq!(app.get("/api/bank-accounts").await.1, balances);
+
+        for row in movements(&app, "search=vir-001").await {
+            assert_eq!(row["classification"], json!({"category":"reserve_transfer"}));
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn transfers_ignores_and_owner_movements_are_reversible_and_leave_both_books_empty(pool: PgPool) {
         let app = TestApp::with_file_limit(pool, "16 KiB");
         let file = import_month(&app).await;
@@ -534,7 +596,7 @@ mod tests {
             let filing = json!({"filing_date":"2030-01-15","amount":amount,"figures":[]});
             let choice = json!({"settlement":id});
 
-            app.create(&format!("{uri}/filing"), &filing).await;
+            app.file_return(&uri, &filing).await;
             classify(
                 &app,
                 &transfers[index],

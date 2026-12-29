@@ -230,6 +230,24 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/bank-transfers': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists internal transfers for which both movements are available to classify. */
+		get: operations['bank_transfers'];
+		put?: never;
+		/** Classifies both sides of one internal transfer together. */
+		post: operations['classify_bank_transfer'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/declarations': {
 		parameters: {
 			query?: never;
@@ -2446,6 +2464,11 @@ export interface components {
 		} & {
 			id: components['schemas']['BankMovementId'];
 		};
+		/** @description Two unclassified movements with a unique, shared transfer reference. */
+		BankTransfer: {
+			credit: components['schemas']['BankMovementId'];
+			debit: components['schemas']['BankMovementId'];
+		};
 		/**
 		 * @description The margin target requiring the higher public price before rounding.
 		 * @enum {string}
@@ -2583,10 +2606,7 @@ export interface components {
 			reference: components['schemas']['NonBlank'];
 			vat: components['schemas']['WidePrice'];
 		};
-		/**
-		 * @description One tax point, in exact euros. The receipt identifies a collection or advance.
-		 *     The balance belongs to the sale itself.
-		 */
+		/** @description One payment in exact euros. Older filings can include balances without a receipt. */
 		Ca3Line: {
 			net: components['schemas']['WidePrice'];
 			receipt_id?: components['schemas']['ReceiptId'] | null;
@@ -2680,6 +2700,7 @@ export interface components {
 			| 'conflicting_date'
 			| 'missing_invoice_date'
 			| 'before_liability'
+			| 'prior_filing'
 			| 'unsupported_period';
 		/**
 		 * @description Current monthly CA3 sales. VAT due covers accepted lines only and is absent outside
@@ -2710,6 +2731,7 @@ export interface components {
 			| 'conflicting_date'
 			| 'missing_invoice_date'
 			| 'before_liability'
+			| 'prior_filing'
 			| 'unsupported_period';
 		/** @description Purchases to omit from this draft or previously omitted purchases to consider again. */
 		Ca3Selection:
@@ -4386,6 +4408,7 @@ export interface components {
 		PurchaseAmounts: {
 			gross: components['schemas']['NonNegative_Price'];
 			professional_vat: components['schemas']['NonNegative_Price'];
+			vat: components['schemas']['NonNegative_Price'];
 		};
 		/** @description A page of the book, latest payments first, and totals across all its pages. */
 		PurchaseBook: {
@@ -4422,6 +4445,14 @@ export interface components {
 			/** Format: date */
 			recorded_on: string;
 		};
+		/** @description A supplier breakdown or a payment whose VAT is still to be checked against the invoice. */
+		PurchaseEstimate:
+			| components['schemas']['PurchaseBreakdown']
+			| {
+					gross: components['schemas']['NonNegative_Price'];
+					net: components['schemas']['NonNegative_Price'];
+					professional_share: components['schemas']['Percentage'];
+			  };
 		/**
 		 * Format: int64
 		 * @description The identifier of a purchase, unchanged by corrections.
@@ -5826,6 +5857,84 @@ export interface operations {
 			};
 		};
 	};
+	bank_transfers: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Unambiguous pairs of movements */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankTransfer'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	classify_bank_transfer: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BankTransfer'];
+			};
+		};
+		responses: {
+			/** @description Both movements classified */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Concurrent changes prevented classification */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The pair is unavailable or ambiguous */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_declarations: {
 		parameters: {
 			query?: never;
@@ -6031,7 +6140,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges */
+			/** @description Missing filing receipt, malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges */
 			422: {
 				headers: {
 					[name: string]: unknown;
@@ -12162,7 +12271,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['PurchaseBreakdown'];
+				'application/json': components['schemas']['PurchaseEstimate'];
 			};
 		};
 		responses: {

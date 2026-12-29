@@ -11,7 +11,7 @@
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { shown, type Declaration } from '../declarations.js';
-	import { categories, charges, type Charges, type Lines } from './urssaf.js';
+	import { reportedCategories, categories, charges, type Charges, type Lines } from './urssaf.js';
 	import { boxes, order, type Calculation } from './ca3.js';
 	import { money } from '../../accounting/book.js';
 	let {
@@ -30,6 +30,17 @@
 		onsaved?: () => Promise<void>;
 	} = $props();
 	const filing = $derived(row.status === 'preparing');
+	let attached = $state(false);
+	const needsProof = $derived(filing && !attached && !row.filing_receipt_ids.length);
+	const relevant = $derived(reportedCategories(lines));
+	const visibleBoxes = $derived(
+		order.filter(
+			(key) =>
+				calculation?.fields.some((box) => box.field === key) ||
+				((key === '26' || key === '27') && calculation?.estimate.balance?.startsWith('-'))
+		)
+	);
+	const extraBoxes = $derived(order.filter((key) => !visibleBoxes.includes(key)));
 	const title = $derived(
 		filing ? m.declaration_file() : refund ? m.ca3_receive() : m.declaration_pay()
 	);
@@ -37,7 +48,6 @@
 		lines.urssaf?.flatMap((group) => group.activities.map((item) => item.activity)) ?? []
 	);
 	let attaching = $state(false);
-	let attached = $state(false);
 	const form = $props.id();
 
 	function close() {
@@ -50,7 +60,7 @@
 
 	async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		event.preventDefault();
-		if (saving || attaching) return;
+		if (saving || attaching || needsProof) return;
 		saving = true;
 		error = '';
 		const data = new FormData(event.currentTarget);
@@ -86,7 +96,9 @@
 						body: {
 							filing_date: read('date'),
 							amount: read('amount'),
-							figures: categories.map(({ field }) => ({ field, amount: read(field) })),
+							figures: categories
+								.map(({ field }) => ({ field, amount: read(field) }))
+								.filter((item) => item.amount),
 							urssaf_charges: reported.length ? reported : undefined
 						}
 					})
@@ -141,83 +153,110 @@
 >
 	<Dialog.Content class={filing ? 'sm:max-w-2xl' : ''}>
 		<Dialog.Header>
-			<Dialog.Title>{title}</Dialog.Title>
+			<Dialog.Title>{needsProof ? m.declaration_attach() : title}</Dialog.Title>
 			<Dialog.Description>{shown(row, 'authority')} · {shown(row, 'period')}</Dialog.Description>
 		</Dialog.Header>
 		<Dialog.Body class="space-y-4">
 			{#if filing}
-				<Proofs {row} embedded bind:busy={attaching} onattach={() => (attached = true)} />
-				<p class="text-muted-foreground">{m.declaration_filing_check()}</p>
+				<Proofs
+					{row}
+					disabled={saving}
+					embedded
+					bind:busy={attaching}
+					onattach={() => (attached = true)}
+				/>
+				{#if !needsProof}<p class="text-muted-foreground">{m.declaration_filing_check()}</p>{/if}
 			{/if}
-			<form id={form} onsubmit={save} class="grid gap-4" aria-busy={saving}>
-				<Field.Field>
-					<Field.Label for="date" required>
-						{filing
-							? m.declaration_filing_date()
-							: refund
-								? m.ca3_received()
-								: m.declaration_debit()}
-					</Field.Label>
-					<Input
-						type="date"
-						id="date"
-						name="date"
-						value={today(getLocalTimeZone()).toString()}
-						min={filing ? row.period : (row.filing_date ?? undefined)}
-						required
-					/>
-				</Field.Field>
-				{#if filing && calculation}
-					<h3 class="font-semibold">{m.declaration_figures()}</h3>
-					<div class="grid gap-3 sm:grid-cols-2">
-						{#each order as field (field)}
-							{@render amount(
-								field,
-								field + ' · ' + boxes[field](),
-								calculation.fields.find((item) => item.field === field)?.amount
-							)}
-						{/each}
-					</div>
-					{@render amount('amount', m.ca3_amount(), calculation.estimate.balance ?? '')}
-					<p class="text-muted-foreground">{m.ca3_negative()}</p>
-				{:else if filing}
-					<h3 class="font-semibold">{m.urssaf_declared()}</h3>
-					<div class="grid gap-3 sm:grid-cols-3">
-						{#each categories as category (category.field)}
-							{@render amount(
-								category.field,
-								category.label(),
-								lines.urssaf?.find((item) => item.category === category.field)?.net ?? '0'
-							)}
-						{/each}
-					</div>
-					{@render amount('amount', m.declaration_due(), '')}
-					<div>
-						<h3 class="font-semibold">{m.declaration_figures()} · {m.urssaf_company()}</h3>
-						<p class="text-muted-foreground">{m.urssaf_optional()}</p>
-					</div>
-					{@render breakdown(0)}
-					{#if activities.length}
-						<details class="space-y-3">
-							<summary class="cursor-pointer font-medium">{m.urssaf_by_activity()}</summary>
-							{#each activities as activity, i (activity)}
-								<fieldset class="space-y-2">
-									<legend class="wrap-anywhere">{activity}</legend>{@render breakdown(i + 1)}
-								</fieldset>
+			{#if !needsProof}
+				<form id={form} onsubmit={save} class="grid gap-4" aria-busy={saving}>
+					<Field.Field>
+						<Field.Label for="date" required>
+							{filing
+								? m.declaration_filing_date()
+								: refund
+									? m.ca3_received()
+									: m.declaration_debit()}
+						</Field.Label>
+						<Input
+							type="date"
+							id="date"
+							name="date"
+							value={today(getLocalTimeZone()).toString()}
+							min={filing ? row.period : (row.filing_date ?? undefined)}
+							required
+						/>
+					</Field.Field>
+					{#if filing && calculation}
+						<h3 class="font-semibold">{m.declaration_figures()}</h3>
+						{#snippet fields(selected: typeof visibleBoxes)}
+							<div class="grid gap-3 sm:grid-cols-2">
+								{#each selected as field (field)}
+									{@render amount(
+										field,
+										field + ' · ' + boxes[field](),
+										calculation.fields.find((item) => item.field === field)?.amount
+									)}
+								{/each}
+							</div>
+						{/snippet}
+						{@render fields(visibleBoxes)}
+						{#if extraBoxes.length}
+							<details class="space-y-3">
+								<summary class="cursor-pointer font-medium">{m.ca3_other_boxes()}</summary>
+								{@render fields(extraBoxes)}
+							</details>
+						{/if}
+						{@render amount('amount', m.ca3_amount(), calculation.estimate.balance ?? '')}
+						<p class="text-muted-foreground">{m.ca3_negative()}</p>
+					{:else if filing}
+						<h3 class="font-semibold">{m.urssaf_declared()}</h3>
+						<div class="grid gap-3 sm:grid-cols-2">
+							{#each relevant as category (category.field)}
+								{@render amount(
+									category.field,
+									category.label(),
+									lines.urssaf?.find((item) => item.category === category.field)?.net ?? '0'
+								)}
 							{/each}
-						</details>
+						</div>
+						{#if relevant.length !== categories.length}
+							<details class="space-y-3">
+								<summary class="cursor-pointer font-medium">{m.urssaf_other_categories()}</summary>
+								{#each categories.filter((item) => !relevant.includes(item)) as category (category.field)}
+									{@render amount(category.field, category.label())}
+								{/each}
+							</details>
+						{/if}
+						{@render amount('amount', m.declaration_due(), '')}
+						<div>
+							<h3 class="font-semibold">{m.declaration_figures()} · {m.urssaf_company()}</h3>
+							<p class="text-muted-foreground">{m.urssaf_optional()}</p>
+						</div>
+						{@render breakdown(0)}
+						{#if activities.length}
+							<details class="space-y-3">
+								<summary class="cursor-pointer font-medium">{m.urssaf_by_activity()}</summary>
+								{#each activities as activity, i (activity)}
+									<fieldset class="space-y-2">
+										<legend class="wrap-anywhere">{activity}</legend>{@render breakdown(i + 1)}
+									</fieldset>
+								{/each}
+							</details>
+						{/if}
+					{:else}
+						{#if refund}<p>{m.ca3_refund()} · <strong>{money(refund)}</strong></p>{:else}
+							<p>{m.declaration_paid_amount()} · <strong>{shown(row, 'amount')}</strong></p>{/if}
 					{/if}
-				{:else}
-					{#if refund}<p>{m.ca3_refund()} · <strong>{money(refund)}</strong></p>{:else}
-						<p>{m.declaration_paid_amount()} · <strong>{shown(row, 'amount')}</strong></p>{/if}
-				{/if}
-				{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-			</form>
+					{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+				</form>
+			{/if}
 		</Dialog.Body>
 		<Dialog.Footer>
 			<Button variant="outline" disabled={saving || attaching} onclick={close}>
 				{m.cancel()}
-			</Button><Button {form} type="submit" disabled={saving || attaching}>{title}</Button>
+			</Button>{#if !needsProof}<Button {form} type="submit" disabled={saving || attaching}>
+					{title}
+				</Button>{/if}
 		</Dialog.Footer>
 	</Dialog.Content>
 </Dialog.Root>

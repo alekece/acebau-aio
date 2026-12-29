@@ -161,7 +161,7 @@ pub async fn select_declaration_purchases(
     responses(
         (status = CREATED, description = "The updated return", body = DeclarationRecord),
         (status = NOT_FOUND, description = "Unknown return", body = ErrorResponse),
-        (status = UNPROCESSABLE_ENTITY, description = "Malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Missing filing receipt, malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges", body = ErrorResponse),
         (status = CONFLICT, description = "A concurrent change prevented confirmation", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
@@ -429,7 +429,7 @@ mod tests {
         assert_eq!(rows.len(), 7);
         assert_eq!(all["declarations"], app.get("/api/declarations").await.1);
 
-        for (row, expected) in rows.iter().zip([0, 0, 1, 0, 0, 1, 0]) {
+        for (row, expected) in rows.iter().zip([0, 0, 0, 0, 1, 1, 0]) {
             let detail = app.get(&format!("/api/declarations/{}", row["id"])).await.1;
 
             assert_eq!(detail["current"]["receipts"].as_array().unwrap().len(), expected);
@@ -555,6 +555,7 @@ mod tests {
             StatusCode::UNPROCESSABLE_ENTITY
         );
 
+        app.attach_filing_receipt(&tva).await;
         let vat = app
             .create(
                 &format!("{tva}/filing"),
@@ -564,7 +565,7 @@ mod tests {
 
         let due = app.create(&format!("{urssaf}/filing"), &filing).await;
 
-        assert_eq!(vat["filing_receipt_ids"], json!([]));
+        assert_eq!(vat["filing_receipt_ids"].as_array().unwrap().len(), 1);
         assert_eq!(due["filing_receipt_ids"], json!([proof["id"]]));
         assert_eq!(due["status"], "payment_due");
         assert_eq!(due["payment_date"], Value::Null);
@@ -651,6 +652,8 @@ mod tests {
         });
         let mut filing = json!({"filing_date":"2020-04-05","amount":"-10","figures":[{"field":"20","amount":"10"}]});
         let entry = app.create("/api/purchases", &purchase).await;
+        app.attach_filing_receipt(&urssaf).await;
+        app.attach_filing_receipt(&vat).await;
 
         assert_eq!(
             app.json("POST", &format!("{urssaf}/filing"), &filing).await.0,
@@ -719,6 +722,7 @@ mod tests {
         let path = format!("/api/declarations/{}", april["declarations"][0]["id"]);
         let mut filing = json!({"filing_date":"2020-05-28","amount":"85","figures":[]});
 
+        app.attach_filing_receipt(&path).await;
         for invalid in [
             json!([]),
             json!([{"training":"-0.01"}]),

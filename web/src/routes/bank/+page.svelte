@@ -25,7 +25,6 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
-	import BookEntry from '../accounting/BookEntry.svelte';
 	import type { PurchaseRow } from '../accounting/purchases.js';
 	import PurchaseForm from '../accounting/PurchaseForm.svelte';
 	import InvoiceTerm from '../invoices/InvoiceTerm.svelte';
@@ -34,6 +33,7 @@
 	import type { Snapshot } from './$types';
 	import {
 		classify,
+		classifyTransfer,
 		canPurchase,
 		type Match,
 		type Collectible,
@@ -160,16 +160,18 @@
 	// Forward can restore a purchase entry after its debit has been classified.
 	$effect(() => {
 		if (bank && page.state.bankDebit !== undefined && !debit) {
-			void goto(resolve('/bank'), { shallow: true, replace: true });
+			void goto(resolve(page.url.search ? `/bank?${page.url.search.slice(1)}` : '/bank'), {
+				shallow: true,
+				replace: true
+			});
 		}
 	});
 	async function create(row: Transaction) {
 		selected = undefined;
-		await goto(resolve('/accounting?tab=purchases'), {
+		await goto(resolve(page.url.search ? `/bank?${page.url.search.slice(1)}` : '/bank'), {
 			shallow: true,
 			state: { bankDebit: row.id }
 		});
-		document.getElementById('purchase-supplier')?.focus();
 	}
 	async function refresh() {
 		try {
@@ -206,7 +208,8 @@
 				dismissed.push(row.id);
 				return;
 			}
-			await classify(row, link);
+			if (link !== 'unclassified' && 'debit' in link) await classifyTransfer(link);
+			else await classify(row, link);
 			if (link === 'unclassified' && row.match.status !== 'ignored' && !dismissed.includes(row.id))
 				dismissed.push(row.id);
 			await refresh();
@@ -225,16 +228,11 @@
 {/snippet}
 
 <svelte:head><title>{debit ? m.purchase_add() : m.bank()} · {m.app_name()}</title></svelte:head>
+<PageHeader {autosave}><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
 {#if debit}
-	<BookEntry book="purchases" title={m.purchase_add()}>
-		<div class="min-w-0 p-4 text-sm md:p-6">
-			<PurchaseForm {debit} onsaved={purchased} onclose={() => history.back()} />
-		</div>
-	</BookEntry>
-{:else}
-	<PageHeader {autosave}><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
+	<PurchaseForm {debit} onsaved={purchased} onclose={() => history.back()} />
 {/if}
-<div class={[debit ? 'hidden' : 'flex', 'min-w-0 flex-col gap-5 p-4 md:px-6']}>
+<div class="flex min-w-0 flex-col gap-5 p-4 md:px-6">
 	{#if error}<p role="alert">{error}</p>
 	{:else if bank}
 		<BankBalances accounts={bank.accounts} history={bank.history} />
@@ -257,22 +255,12 @@
 						onchange={(value: string | undefined) => view.filter('status', value ?? '')}
 					/>
 				</ListControls>
-				{#each Object.entries(view.filters) as [key, value] (key)}
-					<Button
-						size="sm"
-						variant="outline"
-						class="max-w-full"
-						onclick={() => view.filter(key, '')}
-					>
-						<span class="truncate">{key === 'status' ? statusLabel(value) : value}</span><XIcon />
-					</Button>
-				{/each}
 				<div class="ml-auto flex flex-wrap justify-end gap-2">
-					<PayoutImport onchange={refresh} />
+					<PayoutImport onchange={refresh} hasAccount={bank.accounts.length > 0} />
 					<StatementImport onimported={imported} />
 				</div>
 			</div>
-			<div class="rounded-lg border">
+			<div class="rounded-lg border [overflow-anchor:none]">
 				<Table.Root
 					class="table-fixed max-xl:block [&_tbody]:max-xl:block [&_td]:max-xl:h-auto [&_thead]:max-xl:hidden"
 				>
@@ -353,7 +341,7 @@
 											data-row-click-ignore
 											class="min-w-0 max-xl:col-start-1 max-xl:row-start-2 max-xl:pt-0"
 										>
-											<MatchSelector {row} {create} {save} disabled={saving} />
+											<MatchSelector {row} {save} disabled={saving} />
 										</Table.Cell>
 									{/if}
 									{#if !view.hidden.has('status')}
@@ -423,7 +411,7 @@
 						{/each}
 					</Table.Body>
 				</Table.Root>
-				<TablePagination {view} list="bank" />
+				{#if view.matching.length}<TablePagination {view} list="bank" />{/if}
 			</div>
 		</section>
 	{:else}<p>{m.action_pending()}</p>{/if}

@@ -1,4 +1,4 @@
-import { created, importStatement, setBusinessDates, type Client } from './seed.js';
+import { attachFiling, created, importStatement, setBusinessDates, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 async function receipt(api: Client, reference: string) {
@@ -55,6 +55,7 @@ for (const viewport of [
 			await api.POST('/api/declarations', { body: { period: '2020-12-01' } })
 		);
 		const params = { path: { id: returns.find((row) => row.authority === 'urssaf')!.id } };
+		await attachFiling(api, params.path.id);
 		created(
 			await api.POST('/api/declarations/{id}/filing', {
 				params,
@@ -118,7 +119,9 @@ for (const viewport of [
 		await page.keyboard.press('Escape');
 		await expect(row.filter({ hasText: 'Urssaf' }).first()).toBeVisible();
 		await capture('suggestions');
-		await page.getByRole('button', { name: 'Suggestions', exact: true }).click();
+		await page.getByRole('button', { name: 'Filtres' }).click();
+		await page.getByRole('button', { name: 'Réinitialiser' }).click();
+		await page.keyboard.press('Escape');
 		await search.fill('pa-12');
 		await row.getByRole('button', { name: /Azur/ }).first().press('Enter');
 		const dialog = page.getByRole('dialog', { name: 'Transaction', exact: true });
@@ -242,7 +245,9 @@ test('keeps a proposed receipt in À classer until confirmed and allows matching
 	);
 	await dialog.getByRole('button', { name: 'Valider la suggestion' }).press('Enter');
 	await expect(row).toContainText('Aucun résultat');
-	await page.getByRole('button', { name: 'À classer', exact: true }).click();
+	await page.getByRole('button', { name: 'Filtres 1', exact: true }).click();
+	await page.getByRole('button', { name: 'Réinitialiser' }).click();
+	await page.keyboard.press('Escape');
 	await expect(row).toContainText('Classée');
 	const selector = row.getByRole('combobox');
 	await selector.press('Enter');
@@ -310,4 +315,59 @@ test('collects an unpaid invoice from a bank credit only after confirmation', as
 			await api.GET('/api/invoices/{invoice_id}', { params: { path: { invoice_id: invoice.id } } })
 		).receipt_ids
 	).toEqual([receipts[0].id]);
+});
+
+test('ranks an exact invoice reference before other equal payments and leaves the decision open', async ({
+	page,
+	api
+}) => {
+	await importStatement(api);
+	await receipt(api, 'RL-03');
+	for (const reference of ['TEST-002', 'FAC-100']) {
+		created(
+			await api.POST('/api/invoices', {
+				body: {
+					activity: 'Design',
+					customer: 'Atelier Lune',
+					reference,
+					source: 'Orbit',
+					issue_date: reference === 'FAC-100' ? '2030-01-03' : '2026-11-01',
+					net: '100',
+					vat: '20',
+					gross: '120',
+					lines: []
+				}
+			})
+		);
+	}
+	await page.goto('/bank');
+	await page.getByRole('searchbox').fill('FAC-100');
+	const row = page.getByRole('row').filter({ hasText: 'FAC-100' });
+	await expect(row).toHaveCount(1);
+	await expect(row.getByRole('button', { name: 'Valider la suggestion' })).toHaveCount(0);
+	await row.getByRole('combobox').click();
+	const options = page.getByRole('option');
+	await expect(options.first()).toContainText(/FAC-100.*Encaisser cette facture.*Même référence/);
+	await expect(options.nth(1)).toContainText(/RL-03.*Rattacher cette recette/);
+	await expect(options.nth(2)).toContainText('TEST-002');
+	await options.first().click();
+	await page.getByRole('dialog').getByRole('button', { name: 'Annuler' }).click();
+	expect(created(await api.GET('/api/receipts')).page.total).toBe(1);
+});
+
+test('classifies a €50 transfer on both accounts without changing balances', async ({
+	page,
+	api
+}) => {
+	await importStatement(api);
+	const accounts = async () => created(await api.GET('/api/bank-accounts'));
+	const before = await accounts();
+	await page.goto('/bank');
+	await page.getByRole('searchbox').fill('VIR-001');
+	const rows = page.locator('tbody tr');
+	await expect(rows).toHaveCount(2);
+	await rows.last().getByRole('combobox').click();
+	await page.getByRole('option', { name: /Classer les deux mouvements/ }).click();
+	await expect(rows.getByRole('combobox')).toHaveText(['Transfert interne', 'Transfert interne']);
+	expect(await accounts()).toEqual(before);
 });

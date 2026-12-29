@@ -1,6 +1,7 @@
 <script lang="ts">
 	import BanknoteArrowDown from '@lucide/svelte/icons/banknote-arrow-down';
 	import { onDestroy } from 'svelte';
+	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
@@ -11,7 +12,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { bookDate, money } from '../accounting/book.js';
 
-	let { onchange }: { onchange: () => void | Promise<void> } = $props();
+	let { hasAccount, onchange }: { hasAccount: boolean; onchange: () => void | Promise<void> } =
+		$props();
 	let input = $state<HTMLInputElement | null>(null);
 	let open = $state(false);
 	let saving = $state(false);
@@ -92,7 +94,10 @@
 		}}
 	/>
 {/if}
-<Button variant="outline" onclick={() => input?.click()}>
+<Button
+	variant="outline"
+	onclick={() => (hasAccount ? input?.click() : toast.info(m.payout_statement_first()))}
+>
 	<BanknoteArrowDown />{m.payout_import()}
 </Button>
 

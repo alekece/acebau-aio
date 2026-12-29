@@ -45,12 +45,12 @@
 </script>
 
 <Field.Field>
-	<Field.Label for={kind} required>{label}</Field.Label>
+	<Field.Label for={kind} required={!fallback}>{label}</Field.Label>
 	<CreatableCombobox
 		id={kind}
 		{options}
 		placeholder={fallback ?? m.recipe_choose()}
-		required
+		required={!fallback}
 		bind:value
 		oncreate={add}
 	/>

@@ -27,6 +27,7 @@
 	});
 </script>
 
+<svelte:head><title>{tab.label} · {m.accounting()} · {m.app_name()}</title></svelte:head>
 <TabbedHeader title={m.accounting()} href={resolve('/accounting')} {tab} />
 <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
 	<Tabs.Root value={tab.current} onValueChange={(value: string) => tab.open(value)}>

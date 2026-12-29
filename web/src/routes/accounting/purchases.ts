@@ -61,6 +61,24 @@ export function valueOfPurchase(row: Purchase, key: keyof Purchase) {
 
 export type Amounts = components['schemas']['PurchaseAmounts'];
 
+export function matchesPaid(values: Purchase, amounts: Amounts) {
+	const paid = values.gross.trim().replace(',', '.');
+	return !paid || (/^\d+(?:\.\d+)?$/.test(paid) && new Big(paid).eq(amounts.gross));
+}
+
+export function estimateVat(values: Purchase) {
+	if (!values.net || values.vat || !values.gross || !new Big(values.other_taxes).eq(0)) return;
+	return ApiError.unwrap(
+		api.POST('/api/purchases/amounts', {
+			body: {
+				net: values.net.replace(',', '.'),
+				gross: values.gross.trim().replace(',', '.'),
+				professional_share: values.professional_share
+			}
+		})
+	);
+}
+
 export function purchaseAmounts(values: Purchase) {
 	const { net, vat, professional_share, other_taxes } = values;
 	if (!net || !vat || !professional_share) return;

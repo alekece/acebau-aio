@@ -3,17 +3,11 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { categories, canPurchase, type Classify, type Transaction } from './bank.js';
 
-	let {
-		row,
-		create,
-		save,
-		disabled
-	}: { row: Transaction; create: (row: Transaction) => void; save: Classify; disabled: boolean } =
-		$props();
+	let { row, save, disabled }: { row: Transaction; save: Classify; disabled: boolean } = $props();
 	const ignored = $derived(row.match.status === 'ignored');
 	const personal = $derived(row.amount.startsWith('-') ? 'owner_withdrawal' : 'owner_contribution');
 	function choose(value: string) {
-		if (value === 'purchase') create(row);
+		if (value === 'pair' && row.transfer) save(row, row.transfer);
 		else if (value === 'ignored') save(row, { category: 'ignored' });
 		else if (value === 'unclassified') save(row, value);
 		else if (value === 'reserve_transfer' || value === personal) save(row, { category: value });
@@ -53,16 +47,17 @@
 			</Select.Item>
 		{/each}
 		{#if !row.payout_id}
-			<Select.Item value="reserve_transfer" label={categories.reserve_transfer()} />
+			{#if row.transfer}
+				<Select.Item value="pair" label={m.bank_transfer_pair()} />
+			{/if}
+			<Select.Item
+				value="reserve_transfer"
+				label={row.transfer ? m.bank_transfer_single() : categories.reserve_transfer()}
+			/>
 			<Select.Item value={personal} label={categories[personal]()} />
 		{/if}
 		{#if !ignored && !row.payout_id}
 			<Select.Item value="ignored" label={m.bank_ignore()} />
-		{/if}
-		{#if canPurchase(row)}
-			<Select.Item value="purchase" label={m.bank_purchase_create()}>
-				+ {m.bank_purchase_create()}
-			</Select.Item>
 		{/if}
 	</Select.Content>
 </Select.Root>

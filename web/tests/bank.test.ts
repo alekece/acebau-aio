@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import type { components } from '../src/lib/api/schema.js';
-import { created, importStatement, setBusinessDates, upload } from './seed.js';
+import { attachFiling, created, importStatement, setBusinessDates, upload } from './seed.js';
 import { expect, test } from './services.js';
 
 const statement = readFileSync(
@@ -281,6 +281,7 @@ test('opens the purchase, its current proof and the settled return from a confir
 	);
 	const id = returns.find((row) => row.authority === 'urssaf')!.id;
 	const params = { path: { id } };
+	await attachFiling(api, params.path.id);
 	created(
 		await api.POST('/api/declarations/{id}/filing', {
 			params,
@@ -341,6 +342,9 @@ test('opens the purchase, its current proof and the settled return from a confir
 test('distinguishes a pending or failed request from an empty bank', async ({ page }) => {
 	await page.goto('/bank');
 	await expect(page.getByRole('row', { name: 'Aucune transaction' })).toBeVisible();
+	await expect(page.getByText('0 transactions', { exact: true })).toHaveCount(0);
+	await page.getByRole('button', { name: 'Importer des versements' }).click();
+	await expect(page.getByText('Importez un relevé bancaire avant les versements.')).toBeVisible();
 	let fail!: () => void;
 	const pending = new Promise<void>((resolve) => (fail = resolve));
 	await page.route('**/api/bank-movements', async (route) => {

@@ -1,4 +1,4 @@
-import { created, type Client } from './seed.js';
+import { attachFiling, created, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 async function addActivity(api: Client, activity: string) {
@@ -182,6 +182,7 @@ for (const viewport of [
 			);
 			const urssaf = returns.find((row) => row.authority === 'urssaf')!;
 			const params = { path: { id: urssaf.id } };
+			await attachFiling(api, params.path.id);
 			created(
 				await api.POST('/api/declarations/{id}/filing', {
 					params,

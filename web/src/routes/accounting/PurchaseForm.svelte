@@ -24,6 +24,7 @@
 	import PurchaseDetail from './PurchaseDetail.svelte';
 	import {
 		confirmPurchase,
+		matchesPaid,
 		fields,
 		payment,
 		purchaseAmounts,
@@ -53,7 +54,11 @@
 		initial
 			? { ...initial }
 			: {
-					supplier: source?.description.replace(/\s+/g, ' ') ?? '',
+					supplier:
+						source?.description
+							.replace(/\s+/g, ' ')
+							.replace(/\s+Carte\s*:\s*\*+\d+\s*$/i, '')
+							.trim() ?? '',
 					payment_date: source?.booked_on ?? today(getLocalTimeZone()).toString(),
 					payment_method: '',
 					professional_share: '1',
@@ -142,7 +147,12 @@
 		saving = true;
 		error = '';
 		try {
-			const purchase = payment(values, await amounts);
+			const totals = await amounts;
+			if (file && totals && !matchesPaid(values, totals)) {
+				saving = false;
+				return;
+			}
+			const purchase = payment(values, totals);
 			const result = source
 				? await ApiError.unwrap(
 						api.POST('/api/bank-movements/{movement_id}/purchase', {
@@ -184,19 +194,6 @@
 			}}
 		/>
 	</div>
-{:else if debit}
-	<form id="purchase-form" onsubmit={save} class="grid min-w-0 gap-4">
-		<div class="flex flex-wrap items-center justify-between gap-2">
-			<h1 class="text-xl font-semibold">{m.purchase_add()}</h1>
-			{@render actions()}
-		</div>
-		<Section title={m.purchase_payment()} padded class="max-w-2xl">
-			<p class="mb-4 flex flex-wrap justify-between gap-2">
-				{m.bank_debit_target()} <strong>{target}</strong>
-			</p>
-			{@render inputs()}
-		</Section>
-	</form>
 {:else}
 	<Dialog.Root
 		open
@@ -207,6 +204,11 @@
 		<Dialog.Content class="sm:max-w-2xl">
 			<Dialog.Header><Dialog.Title>{m.purchase_add()}</Dialog.Title></Dialog.Header>
 			<Dialog.Body>
+				{#if target}
+					<p class="mb-4 flex flex-wrap justify-between gap-2">
+						{m.bank_debit_target()} <strong>{target}</strong>
+					</p>
+				{/if}
 				<form id="purchase-form" onsubmit={save}>{@render inputs()}</form>
 			</Dialog.Body>
 			<Dialog.Footer>{@render actions()}</Dialog.Footer>
@@ -226,24 +228,20 @@
 		<div class="flex min-w-0 flex-wrap items-end gap-4">
 			<Field.Field class="min-w-36 flex-1">
 				<Field.Label for="purchase-supplier" required>{fields.supplier()}</Field.Label>
-				{#if debit}
-					<Input id="purchase-supplier" required bind:value={values.supplier} />
-				{:else}
-					<CreatableCombobox
-						id="purchase-supplier"
-						required
-						options={suppliers}
-						bind:value={
-							() => values.supplier,
-							(v) => {
-								values.supplier = v;
-								changed();
-							}
+				<CreatableCombobox
+					id="purchase-supplier"
+					required
+					options={suppliers}
+					bind:value={
+						() => values.supplier,
+						(v) => {
+							values.supplier = v;
+							changed();
 						}
-						placeholder={m.recipe_choose()}
-						oncreate={(v: string) => (suppliers = [...suppliers, v])}
-					/>
-				{/if}
+					}
+					placeholder={m.recipe_choose()}
+					oncreate={(v: string) => (suppliers = [...suppliers, v])}
+				/>
 			</Field.Field>
 			{#if !row && !debit}
 				<input
@@ -310,7 +308,7 @@
 				/>
 			</Field.Field>
 		</div>
-		<PurchaseAmounts bind:values {amounts} {split} onchange={changed} />
+		<PurchaseAmounts bind:values {amounts} {split} checkPaid={!!file} onchange={changed} />
 		<div class="grid min-w-0 gap-4 sm:grid-cols-2">
 			<Field.Field>
 				<Field.Label for="purchase-category">{fields.category()}</Field.Label>

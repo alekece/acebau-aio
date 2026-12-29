@@ -44,6 +44,7 @@ const issues = {
 	expired_omission: m.ca3_expired_omission,
 	late_invoice: m.ca3_late_invoice,
 	credit_note: m.ca3_credit_note,
+	prior_filing: m.ca3_prior_filing,
 	unconfirmed_rate: m.ca3_unconfirmed_rate,
 	conflicting_date: m.ca3_conflicting_date,
 	missing_invoice_date: m.ca3_missing_invoice_date,
@@ -68,10 +69,10 @@ export function reason(
 		? m.ca3_already_claimed() + ' · ' + periodLabel(issue.already_claimed)
 		: m.ca3_uncertain_claim() + ' · ' + periodLabel(issue.uncertain_claim);
 }
-export function sourceName(source: Source) {
+export function sourceName(source: Source, reference?: string | null) {
 	if ('purchase_id' in source) return m.bank_purchase() + ' ' + source.purchase_id;
 	return source.invoice_id
-		? m.receipt_reference() + ' ' + source.invoice_id
+		? m.receipt_reference() + ' ' + (reference ?? source.invoice_id)
 		: m.bank_receipt() + ' ' + source.receipt_id;
 }
 

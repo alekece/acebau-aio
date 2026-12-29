@@ -135,7 +135,7 @@
 		<InvoiceTerm
 			kind="sales_channel"
 			bind:value={() => issued.sales_channel ?? '', (v) => (issued.sales_channel = v || null)}
-			fallback={entering ? undefined : issued.source}
+			fallback={entering ? undefined : '—'}
 			preferred={issued.source}
 		/>
 		<Field.Field>

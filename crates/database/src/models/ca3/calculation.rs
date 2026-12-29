@@ -55,6 +55,7 @@ pub enum Ca3SaleIssueKind {
     ConflictingDate,
     MissingInvoiceDate,
     BeforeLiability,
+    PriorFiling,
     UnsupportedPeriod,
 }
 
@@ -66,6 +67,7 @@ impl From<&Ca3SalesIssue> for Ca3SaleIssue {
             Ca3SalesIssue::UnconfirmedRate => Ca3SaleIssueKind::UnconfirmedRate,
             Ca3SalesIssue::ConflictingDate => Ca3SaleIssueKind::ConflictingDate,
             Ca3SalesIssue::MissingInvoiceDate => Ca3SaleIssueKind::MissingInvoiceDate,
+            Ca3SalesIssue::PriorFiling => Ca3SaleIssueKind::PriorFiling,
             Ca3SalesIssue::BeforeLiability => Ca3SaleIssueKind::BeforeLiability,
             Ca3SalesIssue::UnsupportedPeriod => Ca3SaleIssueKind::UnsupportedPeriod,
         };

@@ -172,6 +172,7 @@ impl Filing {
         let mut fields = HashSet::new();
 
         if declaration.status != DeclarationStatus::Preparing
+            || declaration.filing_receipt_ids.is_empty()
             || self.filing_date < declaration.period
             || (declaration.authority == Authority::Urssaf && self.amount < Price::from_euros(0))
             || !self.figures.iter().all(|figure| fields.insert(&figure.field))
@@ -412,7 +413,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
     }
 
     /// Preserves the declared amounts and supporting lines. Fails with [Error::NotFound] for an
-    /// unknown return or [Error::InvalidValue] for a duplicate filing, filing before the period,
+    /// unknown return or [Error::InvalidValue] for a missing filing receipt, duplicate or early filing,
     /// repeated field, Urssaf credit, charges on a TVA return or empty or repeated charge entries.
     pub async fn file(mut self, id: DeclarationId, filing: Filing) -> Result<DeclarationRecord, Error> {
         let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;

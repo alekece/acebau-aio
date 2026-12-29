@@ -4,7 +4,7 @@ use acebau_database::{
     Connection, Database, IsolationLevel, PageQuery, Record,
     models::{
         DocumentPurpose, File, FinancialDocument, PaidPurchase, Purchase, PurchaseAmounts, PurchaseBook,
-        PurchaseBreakdown, PurchaseCorrection, PurchaseEntry, PurchaseFilter, PurchaseId,
+        PurchaseCorrection, PurchaseEntry, PurchaseEstimate, PurchaseFilter, PurchaseId,
     },
     types::NonBlank,
 };
@@ -58,15 +58,13 @@ where
 /// Computes the total and the professional share of invoiced VAT without recording a purchase.
 #[utoipa::path(
     post, path = "/api/purchases/amounts", tag = "purchases",
-    request_body = PurchaseBreakdown,
+    request_body = PurchaseEstimate,
     responses(
         (status = OK, description = "Amounts in euros", body = PurchaseAmounts),
         (status = UNPROCESSABLE_ENTITY, description = "Invalid amount or share", body = ErrorResponse),
     ),
 )]
-pub async fn purchase_amounts(
-    Json(breakdown): Json<PurchaseBreakdown>,
-) -> Result<Json<PurchaseAmounts>, ErrorResponse> {
+pub async fn purchase_amounts(Json(breakdown): Json<PurchaseEstimate>) -> Result<Json<PurchaseAmounts>, ErrorResponse> {
     Ok(Json(breakdown.amounts()?))
 }
 
@@ -303,7 +301,14 @@ mod tests {
         let mut input = json!({"net":"80","vat":"16","professional_share":"0.5","other_taxes":"0"});
         let (status, values) = app.json("POST", "/api/purchases/amounts", &input).await;
         assert_eq!(status, StatusCode::OK);
-        assert_eq!(values, json!({"gross":"96","professional_vat":"8"}));
+        assert_eq!(values, json!({"gross":"96","vat":"16","professional_vat":"8"}));
+        let mut paid = json!({"net":"80","gross":"96","professional_share":"0.5"});
+        assert_eq!(app.json("POST", "/api/purchases/amounts", &paid).await.1, values);
+        paid["net"] = json!("97");
+        assert_eq!(
+            app.json("POST", "/api/purchases/amounts", &paid).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
         input["professional_share"] = json!("1.1");
         assert_eq!(
             app.json("POST", "/api/purchases/amounts", &input).await.0,
@@ -399,8 +404,8 @@ mod tests {
         assert!(confirmed["claimed_month"].is_null());
         assert_eq!(app.get("/api/purchases").await.1["page"]["total"], 1);
         assert_eq!(app.get(&deductions).await.1["deductible_vat"], "16");
-        app.create(
-            &format!("{april}/filing"),
+        app.file_return(
+            &april,
             &json!({"filing_date":"2025-05-20","amount":"-16","figures":[{"field":"20","amount":"16"}]}),
         )
         .await;

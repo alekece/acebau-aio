@@ -31,6 +31,26 @@ export async function importStatement(
 	);
 }
 
+export const proof = Buffer.from(
+	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+	'base64'
+);
+export function documentUpload() {
+	const form = new FormData();
+	form.append('file', new Blob([Uint8Array.from(proof)]), 'original.png');
+	return { body: { file: 'original.png' }, bodySerializer: () => form };
+}
+
+/** Attaches the document required before a return can be filed. */
+export async function attachFiling(api: Client, id: number) {
+	created(
+		await api.POST('/api/declarations/{id}/proofs/{proof}', {
+			params: { path: { id, proof: 'filing_receipt' } },
+			...documentUpload()
+		})
+	);
+}
+
 /** Makes both monthly returns applicable from January 2020. */
 export async function setBusinessDates(api: Client) {
 	created(

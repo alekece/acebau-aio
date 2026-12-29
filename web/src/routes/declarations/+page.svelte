@@ -87,6 +87,20 @@
 			text: (r) => shown(r, 'amount')
 		}
 	});
+	const filtered = $derived(!!view.search.trim() || Object.keys(view.filters).length > 0);
+	const paidLabel = $derived.by(() => {
+		const { authority, status, paidMonth, paidYear } = view.filters;
+		if (!authority || status !== statuses.paid.label() || !paidYear) return;
+		return m.declaration_paid_period({
+			authority,
+			period: [paidMonth, paidYear].filter(Boolean).join(' ')
+		});
+	});
+	function clearFilters() {
+		view.search = '';
+		view.resetFilters();
+		if (page.url.search) void goto(resolve('/declarations'), { replaceState: true });
+	}
 	function applyQuery() {
 		view.search = '';
 		view.resetFilters();
@@ -269,12 +283,21 @@
 	{/if}
 	{@render missingSettings(missing)}
 	{#if records}
-		<QuickReturns
-			returns={quick}
-			{inactiveVat}
-			onaction={openAction}
-			disabled={loading || opening}
-		/>
+		{#if filtered}
+			<div class="flex flex-wrap items-center gap-2 text-sm">
+				{#if paidLabel}<span class="font-medium">{paidLabel}</span>{/if}
+				<Button variant="link" class="h-auto p-0" onclick={clearFilters}>
+					{m.declaration_all_periods()}
+				</Button>
+			</div>
+		{:else}
+			<QuickReturns
+				returns={quick}
+				{inactiveVat}
+				onaction={openAction}
+				disabled={loading || opening}
+			/>
+		{/if}
 		<div class="flex flex-wrap items-center gap-2">
 			<SearchInput bind:value={view.search} placeholder={m.declaration_search()} />
 			<ListControls {view} {filters} columns={{}} />

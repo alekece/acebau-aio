@@ -14,7 +14,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { money, bookDate } from '../accounting/book.js';
 	import type { RecordRow } from '../accounting/receipts.js';
-	import { today, channel, type Invoice } from './invoices.js';
+	import { today, type Invoice } from './invoices.js';
 
 	let {
 		invoice,
@@ -102,7 +102,7 @@
 				receipt: {
 					collection_date,
 					payment_method,
-					origin: channel(invoice.issued),
+					origin: invoice.issued.sales_channel ?? invoice.issued.source,
 					customer,
 					activity,
 					nature: activity,
@@ -177,7 +177,7 @@
 >
 	<Dialog.Content
 		class="sm:max-w-lg"
-		showCloseButton={!pending}
+		showCloseButton={!pending && !existing}
 		escapeKeydownBehavior={pending ? 'ignore' : 'close'}
 		interactOutsideBehavior={pending ? 'ignore' : 'close'}
 		aria-describedby={undefined}
@@ -291,7 +291,7 @@
 			</form>
 		</Dialog.Body>
 		<Dialog.Footer>
-			{#if !existing && !candidates}
+			{#if !removing && !candidates}
 				<Menu.Root>
 					<Menu.Trigger>
 						{#snippet child({ props })}<Button
@@ -306,21 +306,19 @@
 							</Button>{/snippet}
 					</Menu.Trigger>
 					<Menu.Content align="start">
-						<Menu.CheckboxItem bind:checked={partial} closeOnSelect>
-							{m.invoice_partial_action()}
-						</Menu.CheckboxItem>
-						<Menu.Item disabled={!!retry} onSelect={available}>{m.invoice_existing()}</Menu.Item>
+						{#if existing}
+							<Menu.Item variant="destructive" onSelect={() => (removing = true)}>
+								{m.invoice_cancel_payment()}
+							</Menu.Item>
+						{:else}
+							<Menu.CheckboxItem bind:checked={partial} closeOnSelect>
+								{m.invoice_partial_action()}
+							</Menu.CheckboxItem>
+							<Menu.Item disabled={!!retry} onSelect={available}>{m.invoice_existing()}</Menu.Item>
+						{/if}
 					</Menu.Content>
 				</Menu.Root>
 			{/if}
-			{#if existing && !removing}<Button
-					class="mr-auto text-destructive"
-					variant="ghost"
-					disabled={pending}
-					onclick={() => (removing = true)}
-				>
-					{m.invoice_cancel_payment()}
-				</Button>{/if}
 			<Button
 				variant="outline"
 				disabled={pending}
@@ -332,7 +330,7 @@
 					else onclose();
 				}}
 			>
-				{m.cancel()}
+				{existing && !removing ? m.close() : m.cancel()}
 			</Button>
 			{#if !candidates}<Button
 					type="submit"

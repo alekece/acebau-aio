@@ -97,7 +97,8 @@ for (const viewport of [
 		await expect(trigger).toBeFocused();
 		await expect(breadcrumbCheck).toHaveCount(1);
 		await expect(search).toHaveValue('');
-		await expect(page.getByRole('button', { name: 'À classer', exact: true })).toBeVisible();
+		await expect(page.getByRole('button', { name: /Filtres 1/ })).toBeVisible();
+		await expect(page.getByRole('button', { name: 'À classer', exact: true })).toHaveCount(0);
 		const summaries = page.locator('section').filter({
 			has: page.getByRole('heading', { name: 'Comptes suivis' })
 		});

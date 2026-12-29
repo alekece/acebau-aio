@@ -16,7 +16,7 @@
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as DropdownMenu from '#lib/components/ui/dropdown-menu/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { authorities, periodLabel } from '../declarations/declarations.js';
+	import { authorities, periodLabel, prepareReturn } from '../declarations/declarations.js';
 
 	type PendingReturn = components['schemas']['PendingReturn'];
 	type Authority = PendingReturn['authority'];
@@ -89,13 +89,8 @@
 		error = '';
 		const signal = controller.signal;
 		try {
-			const result = await ApiError.unwrap(
-				api.POST('/api/declarations', { body: { period: row.period }, signal })
-			);
+			const record = await prepareReturn(row.period, row.authority, signal);
 			if (signal.aborted) return;
-			const record = result.declarations.find(
-				(d) => d.period === row.period && d.authority === row.authority
-			);
 			if (record) await goto(href(record.id));
 			else error = m.declaration_none_for_month();
 		} catch (reason) {

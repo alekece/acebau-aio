@@ -55,11 +55,16 @@ mod tests {
             .fetch_one(&pool)
             .await
             .unwrap();
+        let current: String = sqlx::query_scalar("SELECT to_char(current_date, 'YYYY-MM-01')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
         let app = TestApp::new(pool);
 
         app.set_business_dates(json!({"business_start":previous,"vat_liability":"exempt"}))
             .await;
 
+        prepare(&app, &current).await;
         for prepared in [false, true] {
             if prepared {
                 prepare(&app, &previous).await;
@@ -83,8 +88,8 @@ mod tests {
 
         let returns = prepare(&app, "2025-11-01").await;
 
-        app.create(
-            &format!("/api/declarations/{}/filing", returns[0]["id"]),
+        app.file_return(
+            &format!("/api/declarations/{}", returns[0]["id"]),
             &json!({
                 "filing_date":"2025-12-05", "amount":"0", "figures":[{"field":"bnc_services","amount":"0"}],
                 "urssaf_charges":[{"social_contributions":"0","training":"0","versement_liberatoire":"0"}]
@@ -209,13 +214,10 @@ mod tests {
         assert_eq!(pending["actions"]["missing_evidence"], json!([purchase["id"]]));
         assert_eq!(pending["actions"]["declarations"].as_array().unwrap().len(), 4);
 
-        app.create(
-            &format!("{vat}/filing"),
-            &json!({"filing_date":"2025-05-18","amount":"30","figures":[]}),
-        )
-        .await;
-        app.create(
-            &format!("{urssaf}/filing"),
+        app.file_return(&vat, &json!({"filing_date":"2025-05-18","amount":"30","figures":[]}))
+            .await;
+        app.file_return(
+            &urssaf,
             &json!({
                 "filing_date":"2025-05-28","amount":"85","figures":[{"field":"bic_goods","amount":"300"}],
                 "urssaf_charges":[
@@ -316,23 +318,23 @@ mod tests {
         let november = prepare(&app, "2025-11-01").await;
         let december = prepare(&app, "2025-12-01").await;
 
-        app.create(
-            &format!("/api/declarations/{}/filing", november[0]["id"]),
+        app.file_return(
+            &format!("/api/declarations/{}", november[0]["id"]),
             &json!({
                 "filing_date":"2025-12-05","amount":"25","figures":[{"field":"bnc_services","amount":"100"}],
                 "urssaf_charges":[{"social_contributions":"20","training":"1","versement_liberatoire":"4"}]
             }),
         )
         .await;
-        app.create(
-            &format!("/api/declarations/{}/filing", december[0]["id"]),
+        app.file_return(
+            &format!("/api/declarations/{}", december[0]["id"]),
             &json!({
                 "filing_date":"2026-01-05","amount":"-10","figures":[{"field":"27","amount":"10"}]
             }),
         )
         .await;
-        app.create(
-            &format!("/api/declarations/{}/filing", december[1]["id"]),
+        app.file_return(
+            &format!("/api/declarations/{}", december[1]["id"]),
             &json!({
                 "filing_date":"2026-01-05","amount":"0","figures":[],
                 "urssaf_charges":[{"social_contributions":"0","training":"0","versement_liberatoire":"0"}]

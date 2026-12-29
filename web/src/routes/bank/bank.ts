@@ -11,7 +11,8 @@ export type Movement = components['schemas']['BankMovementRecord'];
 export type Classification = Movement['classification'];
 type Candidate = components['schemas']['BankCandidate'];
 export type Collectible = Extract<Candidate, { kind: 'invoice' }>;
-export type Match = Classification | Collectible;
+type Transfer = components['schemas']['BankTransfer'];
+export type Match = Classification | Collectible | Transfer;
 type Account = components['schemas']['BankAccountSummary'];
 
 export function account({ iban, currency }: Pick<Account, 'iban' | 'currency'>) {
@@ -64,7 +65,7 @@ export function classify({ id, classification }: Movement, body: Classification)
 	);
 }
 
-function payment(candidate: Candidate): Match {
+function payment(candidate: Candidate): Classification | Collectible {
 	switch (candidate.kind) {
 		case 'invoice':
 			return candidate;
@@ -78,11 +79,12 @@ function payment(candidate: Candidate): Match {
 }
 
 export async function loadBank(signal: AbortSignal) {
-	const [accounts, movements, history, matches] = await Promise.all([
+	const [accounts, movements, history, matches, transfers] = await Promise.all([
 		ApiError.unwrap(api.GET('/api/bank-accounts', { signal })),
 		ApiError.unwrap(api.GET('/api/bank-movements', { signal })),
 		ApiError.unwrap(api.GET('/api/bank-cashflow', { signal })),
-		ApiError.unwrap(api.GET('/api/bank-matches', { signal }))
+		ApiError.unwrap(api.GET('/api/bank-matches', { signal })),
+		ApiError.unwrap(api.GET('/api/bank-transfers', { signal }))
 	]);
 	const candidates = new Map<number, Candidate[]>();
 	for (const group of matches)
@@ -109,7 +111,7 @@ export async function loadBank(signal: AbortSignal) {
 	const purchaseById = new Map(purchases?.page.records.map((row) => [row.id, row]));
 	const declarationById = new Map(declarations.map((row) => [row.id, row]));
 
-	function match(link: Match) {
+	function match(link: Classification | Collectible) {
 		if (link === 'unclassified') return { status: 'unclassified', label: '' } as const;
 		if ('kind' in link)
 			return { status: 'suggestion', label: link.reference, invoice: link } as const;
@@ -145,7 +147,16 @@ export async function loadBank(signal: AbortSignal) {
 			declaration
 		} as const;
 	}
+	const transferById = new Map(
+		transfers.flatMap((pair) => [pair.credit, pair.debit].map((id) => [id, pair] as const))
+	);
 	const rows = movements.map((row) => {
+		const booked = Date.parse(row.booked_on);
+		const reference = row.description
+			.split(/Référence\s*:/i)
+			.at(-1)
+			?.trim()
+			.toUpperCase();
 		const choices = (candidates.get(row.id) ?? [])
 			.filter((candidate) => candidate.kind !== 'invoice' || row.classification === 'unclassified')
 			.map((candidate) => {
@@ -161,12 +172,30 @@ export async function loadBank(signal: AbortSignal) {
 					amount: amount({ ...row, amount: candidate.amount }),
 					date: bookDate(candidate.date)
 				});
-				return { link, details, reason: [party, reason].filter(Boolean).join(' · ') };
-			});
+				const ref = 'reference' in candidate && candidate.reference?.toUpperCase();
+				const exact = !!ref && (reference === ref || row.payout_order?.toUpperCase() === ref);
+				const action =
+					candidate.kind === 'invoice'
+						? m.bank_collect_invoice()
+						: candidate.kind === 'receipt'
+							? m.bank_attach_receipt()
+							: '';
+				return {
+					link,
+					details,
+					exact,
+					distance: Math.abs(Date.parse(candidate.date) - booked),
+					reason: [action, party, exact ? m.bank_exact_reference() : '', reason]
+						.filter(Boolean)
+						.join(' · ')
+				};
+			})
+			.sort((a, b) => Number(b.exact) - Number(a.exact) || a.distance - b.distance);
 		const suggestion =
 			row.classification === 'unclassified' && choices.length === 1 ? choices[0] : undefined;
 		return {
 			...row,
+			transfer: row.classification === 'unclassified' ? transferById.get(row.id) : undefined,
 			choices,
 			suggestion,
 			match: suggestion
@@ -180,6 +209,10 @@ export async function loadBank(signal: AbortSignal) {
 export type Bank = Awaited<ReturnType<typeof loadBank>>;
 export type Transaction = Bank['rows'][number];
 export type Classify = (row: Transaction, classification: Match) => void;
+
+export function classifyTransfer(body: Transfer) {
+	return ApiError.unwrap(api.POST('/api/bank-transfers', { body }));
+}
 
 export function collect(movement: Movement, invoice: Collectible, method: string) {
 	return ApiError.unwrap(

@@ -1,6 +1,5 @@
 <script lang="ts">
 	import FileIcon from '@lucide/svelte/icons/file-text';
-	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
@@ -12,6 +11,7 @@
 	import PurchaseAmounts from './PurchaseAmounts.svelte';
 	import {
 		confirmPurchase,
+		matchesPaid,
 		payment,
 		purchaseAmounts,
 		type Purchase,
@@ -55,10 +55,7 @@
 		error = '';
 		try {
 			const totals = await amounts;
-			if (!new Big(totals.gross).eq(row.payment.gross)) {
-				error = m.purchase_mismatch({ amount: money(row.payment.gross) });
-				return;
-			}
+			if (!matchesPaid(values, totals)) return;
 			onsaved(
 				await confirmPurchase(payment(values, totals, row.payment), file, { purchase_id: row.id })
 			);
@@ -99,7 +96,7 @@
 					</Field.Field>
 				{/if}
 				{#if values}
-					<PurchaseAmounts bind:values split {amounts} />
+					<PurchaseAmounts bind:values split checkPaid {amounts} />
 				{/if}
 				{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
 			</form>

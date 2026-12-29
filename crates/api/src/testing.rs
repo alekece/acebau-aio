@@ -137,6 +137,24 @@ impl TestApp {
         (status, body)
     }
 
+    pub async fn attach_filing_receipt(&self, declaration: &str) {
+        let (status, proof) = self
+            .upload(
+                "POST",
+                &format!("{declaration}/proofs/filing_receipt"),
+                "return.pdf",
+                b"%PDF-1.7 return",
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::CREATED, "{proof}");
+    }
+
+    pub async fn file_return(&self, declaration: &str, body: &Value) -> Value {
+        self.attach_filing_receipt(declaration).await;
+        self.create(&format!("{declaration}/filing"), body).await
+    }
+
     /// Creates the record `body` at `uri`, checking it is created, and returns it.
     pub async fn create(&self, uri: &str, body: &Value) -> Value {
         let (status, created) = self.json("POST", uri, body).await;

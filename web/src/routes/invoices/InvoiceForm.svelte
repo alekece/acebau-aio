@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
 	import Big from 'big.js';
 	import { exactly } from '#lib/format.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
@@ -80,6 +80,21 @@
 	let input = $state<HTMLInputElement | null>(null);
 	let file = $state<File>();
 	const valid = $derived(checkedInvoice(issued, gross));
+	let linesOpen = $state(true);
+	const incomplete = $derived(
+		issued.lines.filter((line) => !line.description.trim() || !line.net.trim() || !line.vat.trim())
+			.length
+	);
+
+	async function reviewLines() {
+		linesOpen = true;
+		await tick();
+		const field = Array.from(
+			document.querySelectorAll<HTMLInputElement>('#invoice-lines input[required]')
+		).find((input) => !input.value.trim());
+		field?.focus();
+		field?.scrollIntoView({ block: 'center' });
+	}
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
 		if (
@@ -153,7 +168,7 @@
 					</p>
 				{/each}
 				{#if parsed.invoice.discount}
-					<p>{m.invoice_discount({ amount: parsed.invoice.discount })}</p>
+					<p>{m.invoice_document_discount({ amount: parsed.invoice.discount })}</p>
 				{/if}
 				<p class="text-muted-foreground">{m.invoice_check_lines()}</p>
 			</div>
@@ -168,7 +183,7 @@
 			bind:collection_date
 			bind:payment_method
 		/>
-		<InvoiceItems bind:lines={issued.lines} />
+		<InvoiceItems bind:lines={issued.lines} bind:open={linesOpen} />
 		{#if !review}
 			<div class="flex min-w-0 items-center gap-2">
 				<Input
@@ -189,6 +204,17 @@
 	</form>
 </Dialog.Body>
 <div class="space-y-2">
+	{#if parsed && incomplete}
+		<div class="flex flex-wrap items-center justify-between gap-1 text-sm">
+			<Button variant="link" class="h-auto p-0" onclick={reviewLines}>
+				{incomplete === 1 ? m.invoice_line_check() : m.invoice_lines_check({ count: incomplete })}
+			</Button>
+			<span class="text-muted-foreground">
+				{parsed.invoice.net} € {m.receipt_net()} · {parsed.invoice.vat} € {m.settings_vat()} · {parsed
+					.invoice.total} € {m.receipt_gross()}
+			</span>
+		</div>
+	{/if}
 	{#if duplicate}
 		<p role="alert">
 			{m.invoice_duplicate()}

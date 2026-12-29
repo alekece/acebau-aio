@@ -962,6 +962,92 @@
         }
       }
     },
+    "/api/bank-transfers": {
+      "get": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Lists internal transfers for which both movements are available to classify.",
+        "operationId": "bank_transfers",
+        "responses": {
+          "200": {
+            "description": "Unambiguous pairs of movements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BankTransfer"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Classifies both sides of one internal transfer together.",
+        "operationId": "classify_bank_transfer",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankTransfer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Both movements classified"
+          },
+          "409": {
+            "description": "Concurrent changes prevented classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The pair is unavailable or ambiguous",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/declarations": {
       "get": {
         "tags": [
@@ -1219,7 +1305,7 @@
             }
           },
           "422": {
-            "description": "Malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges",
+            "description": "Missing filing receipt, malformed, early or duplicate filing, repeated field, Urssaf credit or invalid charges",
             "content": {
               "application/json": {
                 "schema": {
@@ -9475,7 +9561,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PurchaseBreakdown"
+                "$ref": "#/components/schemas/PurchaseEstimate"
               }
             }
           },
@@ -13038,6 +13124,22 @@
           }
         ]
       },
+      "BankTransfer": {
+        "type": "object",
+        "description": "Two unclassified movements with a unique, shared transfer reference.",
+        "required": [
+          "debit",
+          "credit"
+        ],
+        "properties": {
+          "credit": {
+            "$ref": "#/components/schemas/BankMovementId"
+          },
+          "debit": {
+            "$ref": "#/components/schemas/BankMovementId"
+          }
+        }
+      },
       "BindingTarget": {
         "type": "string",
         "description": "The margin target requiring the higher public price before rounding.",
@@ -13581,7 +13683,7 @@
       },
       "Ca3Line": {
         "type": "object",
-        "description": "One tax point, in exact euros. The receipt identifies a collection or advance.\nThe balance belongs to the sale itself.",
+        "description": "One payment in exact euros. Older filings can include balances without a receipt.",
         "required": [
           "source",
           "tax_date",
@@ -13932,6 +14034,7 @@
           "conflicting_date",
           "missing_invoice_date",
           "before_liability",
+          "prior_filing",
           "unsupported_period"
         ]
       },
@@ -14056,6 +14159,12 @@
             "type": "string",
             "enum": [
               "before_liability"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "prior_filing"
             ]
           },
           {
@@ -19523,6 +19632,7 @@
         "type": "object",
         "description": "Total paid and upper bound on the VAT attributable to the business.",
         "required": [
+          "vat",
           "gross",
           "professional_vat"
         ],
@@ -19531,6 +19641,9 @@
             "$ref": "#/components/schemas/NonNegative_Price"
           },
           "professional_vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "vat": {
             "$ref": "#/components/schemas/NonNegative_Price"
           }
         }
@@ -19665,6 +19778,33 @@
             "format": "date"
           }
         }
+      },
+      "PurchaseEstimate": {
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/PurchaseBreakdown"
+          },
+          {
+            "type": "object",
+            "required": [
+              "net",
+              "gross",
+              "professional_share"
+            ],
+            "properties": {
+              "gross": {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              "net": {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              "professional_share": {
+                "$ref": "#/components/schemas/Percentage"
+              }
+            }
+          }
+        ],
+        "description": "A supplier breakdown or a payment whose VAT is still to be checked against the invoice."
       },
       "PurchaseId": {
         "type": "integer",

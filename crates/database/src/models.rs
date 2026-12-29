@@ -41,7 +41,7 @@ mod supplier;
 #[cfg(feature = "utoipa")]
 pub use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 pub use crate::models::{
-    bank_movement::{BankCategory, BankClassification, BankMovement, BankMovementFilter, BankMovementId},
+    bank_movement::{BankCategory, BankClassification, BankMovement, BankMovementFilter, BankMovementId, BankTransfer},
     builtin_referential::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
@@ -100,7 +100,7 @@ pub use crate::models::{
     },
     purchase::{
         PaidPurchase, Purchase, PurchaseAmounts, PurchaseBook, PurchaseBreakdown, PurchaseCorrection, PurchaseEntry,
-        PurchaseFilter, PurchaseId, PurchaseTotals, VatBox, VatStatus,
+        PurchaseEstimate, PurchaseFilter, PurchaseId, PurchaseTotals, VatBox, VatStatus,
     },
     receipt::{Receipt, ReceiptBook, ReceiptCorrection, ReceiptEntry, ReceiptFilter, ReceiptId, ReceiptTotals},
     recipe_line::{
