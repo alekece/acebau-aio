@@ -130,6 +130,21 @@ mod tests {
         let (_, preview) = app.json("POST", PREVIEW, &ambiguous).await;
 
         assert!(preview["transactions"][0]["credit"].is_null());
+        let grouped = json!({"csv":format!(
+            "{CSV}charge,#25,paid,2030-02-01,8002,72,2,70,EUR\ncharge,#26,paid,2030-02-01,8002,51,1,50,EUR\n"
+        )});
+        let (_, preview) = app.json("POST", PREVIEW, &grouped).await;
+
+        assert_eq!(preview["skipped"], 2);
+        assert_eq!(preview["transactions"].as_array().unwrap().len(), 1);
+        assert!(preview["transactions"][0]["credit"].is_null());
+        assert_eq!(
+            app.json("PUT", &attach, &json!({"file":grouped, "payout_id":"8001"}))
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
         let receipt = app
             .create(
                 "/api/receipts",

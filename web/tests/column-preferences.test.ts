@@ -10,7 +10,7 @@ const lists = [
 		optional: 'Date de paiement',
 		required: 'Fournisseur'
 	},
-	{ url: '/declarations', name: 'declarations', optional: 'Date de dépôt', required: 'Période' },
+	{ url: '/invoices', name: 'invoices', optional: 'Encaissement', required: 'Facture' },
 	{ url: '/products', name: 'products', optional: 'Collection', required: 'Nom' },
 	{ url: '/files', name: 'files', optional: 'Taille', required: 'Nom' },
 	{
@@ -109,7 +109,8 @@ for (const viewport of [
 			for (const list of lists) {
 				await test.step(`Hide a column and return to ${list.name}`, async () => {
 					await page.goto(list.url);
-					await expect(header(page, list.required)).toBeVisible();
+					const first = touch && list.name === 'invoices' ? 'Émission' : list.required;
+					await expect(header(page, first)).toBeVisible();
 					await expect(header(page, list.optional)).toBeVisible();
 					const original = (await headers(page).allTextContents()).map((label) => label.trim());
 					defaults.set(list.name, original);
@@ -167,6 +168,6 @@ test('ignores invalid and obsolete saved purchase columns', async ({ page }) => 
 	);
 	await page.reload();
 	await expect(header(page, 'Fournisseur')).toBeVisible();
-	await expect(header(page, 'TVA facturée')).toBeVisible();
+	await expect(header(page, 'TVA')).toBeVisible();
 	await expect(header(page, 'Catégorie')).toHaveCount(0);
 });

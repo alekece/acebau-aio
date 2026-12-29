@@ -332,7 +332,7 @@ impl<C: Connection> Handle<'_, C, Invoice, AsRepository> {
         key: Option<NonBlank>,
     ) -> Result<ReceiptId, Error> {
         let receipt = sqlx::query_as::<_, Receipt>(
-            "SELECT $2::date AS collection_date, issue_date, $2::date AS vat_date,
+            "SELECT $2::date AS collection_date, issue_date, NULL::date AS vat_date,
                     customer, reference, coalesce(sales_channel, source) AS origin,
                     activity AS nature, activity, $3::text AS payment_method,
                     remaining_net AS net, remaining_vat AS vat, remaining_net + remaining_vat AS gross

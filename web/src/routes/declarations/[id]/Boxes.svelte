@@ -42,7 +42,8 @@
 				{#each group.lines as line, i (i)}
 					<Source
 						source={line.source}
-						receiptId={line.receipt_id}
+						{line}
+						{filed}
 						{calculation}
 						{lines}
 						label={sourceName(line.source) + ' · ' + bookDate(line.tax_date)}

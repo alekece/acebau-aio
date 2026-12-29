@@ -13545,6 +13545,40 @@
           "uncertain_allocation"
         ]
       },
+      "Ca3Invoice": {
+        "type": "object",
+        "description": "Invoice totals and original supporting a sale when the return was prepared.",
+        "required": [
+          "reference",
+          "customer",
+          "net",
+          "vat"
+        ],
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "net": {
+            "$ref": "#/components/schemas/WidePrice"
+          },
+          "original_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "vat": {
+            "$ref": "#/components/schemas/WidePrice"
+          }
+        }
+      },
       "Ca3Line": {
         "type": "object",
         "description": "One tax point, in exact euros. The receipt identifies a collection or advance.\nThe balance belongs to the sale itself.",
@@ -13653,6 +13687,12 @@
             "type": "string",
             "enum": [
               "missing_evidence"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "missing_invoice_date"
             ]
           },
           {
@@ -13824,6 +13864,17 @@
         "properties": {
           "facts": {
             "$ref": "#/components/schemas/SaleFacts"
+          },
+          "invoice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ca3Invoice",
+                "description": "Absent for standalone receipts and earlier returns without an invoice snapshot."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "issue": {
             "oneOf": [

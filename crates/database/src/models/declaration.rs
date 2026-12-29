@@ -442,6 +442,8 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
         .execute(transaction.executor())
         .await?;
 
+        declaration.defer_excluded_purchases(&mut transaction).await?;
+
         let record = transaction.repository::<Declaration>().fetch_by_id(id).await?;
 
         transaction.commit().await?;

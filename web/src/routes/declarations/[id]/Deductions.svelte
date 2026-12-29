@@ -1,6 +1,6 @@
 <script lang="ts">
 	import XIcon from '@lucide/svelte/icons/x';
-	import { goto, refreshAll } from '$app/navigation';
+	import { goto, pushState, refreshAll } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
@@ -16,26 +16,31 @@
 	import { bookDate, money } from '../../accounting/book.js';
 	import type { Detail } from './urssaf.js';
 	import type { Ca3 } from './ca3.js';
+	import Source from './Source.svelte';
 
 	let { ca3, detail }: { ca3: Ca3; detail: Detail } = $props();
 	const row = $derived(ca3.declaration);
 	const draft = $derived(row.status === 'preparing');
 	const calculation = $derived(ca3.filed ?? ca3.current);
 	const proposed = $derived(
-		calculation.fields.flatMap((box) =>
-			box.source === 'purchases'
-				? box.activities.flatMap((activity) => activity.lines.map((line) => line.purchase_id))
-				: []
+		new Map(
+			calculation.fields.flatMap((box) =>
+				box.source === 'purchases'
+					? box.activities.flatMap((activity) =>
+							activity.lines.map((line) => [line.purchase_id, line] as const)
+						)
+					: []
+			)
 		)
 	);
 	const excluded = $derived(row.excluded_purchases);
 	const purchases = $derived(
 		(detail.filed ?? detail.current).purchases
-			.filter(({ id }) => proposed.includes(id) || excluded.includes(id))
+			.filter(({ id }) => proposed.has(id) || excluded.includes(id))
 			.toSorted((a, b) => b.payment.payment_date.localeCompare(a.payment.payment_date))
 	);
 	let checked = $state<number[]>([]);
-	const subtract = $derived(checked.filter((id) => proposed.includes(id)));
+	const subtract = $derived(checked.filter((id) => proposed.has(id)));
 	const restore = $derived(checked.filter((id) => excluded.includes(id)));
 	let saving = $state(false);
 	let error = $state('');
@@ -88,10 +93,13 @@
 					{#each purchases as { id, payment } (id)}
 						{@const href = resolve('/accounting/purchases/[id]', { id: String(id) })}
 						{@const omitted = excluded.includes(id)}
+						{@const sourceId = 'deduction-' + id}
 						<Table.Row
 							class="cursor-pointer"
 							onclick={(event: MouseEvent) => {
-								if (isRowClick(event)) void goto(href);
+								if (!isRowClick(event)) return;
+								if (draft) void goto(href);
+								else void pushState('', { ca3Source: sourceId });
 							}}
 						>
 							{#if draft}<Table.Cell>
@@ -104,7 +112,19 @@
 									/>
 								</Table.Cell>{/if}
 							<Table.Cell>{bookDate(payment.payment_date)}</Table.Cell>
-							<Table.Cell><RowLink {href}>{payment.supplier}</RowLink></Table.Cell>
+							<Table.Cell>
+								{#if draft}
+									<RowLink {href}>{payment.supplier}</RowLink>
+								{:else}
+									<Source
+										id={sourceId}
+										source={proposed.get(id) ?? { purchase_id: id }}
+										{calculation}
+										lines={detail.filed}
+										label={payment.supplier}
+									/>
+								{/if}
+							</Table.Cell>
 							<Table.Cell class="max-md:hidden">{payment.category ?? '—'}</Table.Cell>
 							<Table.Cell>
 								<Badge variant={omitted ? 'muted' : 'info'} class="rounded-md text-xs">

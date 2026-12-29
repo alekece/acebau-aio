@@ -134,6 +134,8 @@ test('records TTC now and completes that same payment from the reminder before t
 	await dialog.getByLabel('Date de paiement').fill('2025-04-04');
 	await dialog.getByLabel('TTC').fill('96');
 	await expect(dialog.getByRole('textbox', { name: 'HT', exact: true })).toHaveCount(0);
+	await expect(dialog.getByLabel('Date d’émission')).toHaveCount(0);
+	await expect(dialog.getByRole('combobox', { name: 'Catégorie' })).toHaveText('Choisir…');
 	await expect(dialog.getByRole('combobox', { name: 'Mode de paiement' })).toHaveText(
 		'Carte bancaire'
 	);
@@ -201,6 +203,12 @@ test('records TTC now and completes that same payment from the reminder before t
 	await expect(page.getByText('facture.pdf')).toBeVisible();
 	await expect(page.getByLabel('TVA déductible')).toHaveValue('16,00');
 	await capture('deduction');
+	const issued = page.getByLabel('Date d’émission');
+	await expect(issued).toHaveValue('');
+	await issued.fill('2025-04-02');
+	await expect
+		.poll(async () => (await read()).page.records[0].payment.issue_date)
+		.toBe('2025-04-02');
 	await page.getByRole('button', { name: 'Aperçu' }).click();
 	await expect(dialog.locator('iframe')).toHaveAttribute('src', /^blob:.*#view=Fit/);
 	await page.keyboard.press('Escape');
@@ -220,6 +228,76 @@ test('records TTC now and completes that same payment from the reminder before t
 	await page.getByRole('link', { name: 'Achats', exact: true }).click();
 	await expect(row).toContainText('Déduite');
 	await expect(row).toContainText('2025-04');
+});
+
+test('shows no deductible VAT on a supplier invoice for an exempt business', async ({
+	page,
+	api
+}) => {
+	created(await api.PATCH('/api/settings/business', { body: { vat_liability: 'exempt' } }));
+	await page.setContent('<h1>Facture F-3</h1>');
+	const row = created(
+		await api.POST('/api/purchases/confirm', {
+			body: {
+				purchase: {
+					...purchase,
+					original_month: null,
+					deduction_month: null,
+					catch_up_reason: null
+				},
+				file: { name: 'papier.pdf', content: (await page.pdf()).toString('base64') }
+			}
+		})
+	);
+	await page.goto('/accounting/purchases/' + row.id);
+	await expect(page.getByText('Exclue', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('0,00');
+	await expect(page.getByRole('textbox', { name: 'TVA', exact: true })).toHaveValue('2');
+});
+
+test('preserves excluded and partially deductible VAT when correcting dates or retyping a value', async ({
+	page,
+	api
+}) => {
+	for (const vat_status of ['excluded', 'retained'] as const) {
+		const retained = vat_status === 'retained';
+		const retained_vat = retained ? '8' : '0';
+		const row = created(
+			await api.POST('/api/purchases', {
+				body: {
+					...purchase,
+					reference: vat_status,
+					net: '80',
+					vat: '16.00',
+					gross: '96',
+					vat_status,
+					retained_vat,
+					vat_box: retained ? '20' : null,
+					original_month: null,
+					deduction_month: null,
+					catch_up_reason: null
+				}
+			})
+		);
+		const read = async () =>
+			created(
+				await api.GET('/api/purchases/{purchase_id}', { params: { path: { purchase_id: row.id } } })
+			).payment;
+		await page.goto('/accounting/purchases/' + row.id);
+		await page.getByLabel('Date de paiement').fill('2026-01-03');
+		await expect.poll(read).toMatchObject({
+			payment_date: '2026-01-03',
+			deduction_month: retained ? '2026-01-01' : null,
+			vat_status,
+			retained_vat
+		});
+		const vat = page.getByRole('textbox', { name: 'TVA', exact: true });
+		await vat.fill('16');
+		await vat.blur();
+		await expect.poll(read).toMatchObject({ vat: '16', vat_status, retained_vat });
+		await page.reload();
+		await expect(page.getByLabel('TVA déductible')).toHaveValue(retained_vat + ',00');
+	}
 });
 
 test('adds an invoice at purchase time and edits its amounts in place without exposing the audit trail', async ({

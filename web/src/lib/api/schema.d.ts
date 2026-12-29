@@ -2575,6 +2575,14 @@ export interface components {
 		};
 		/** @enum {string} */
 		Ca3FilingWarning: 'missing_calculation' | 'unconfirmed_credit_use' | 'uncertain_allocation';
+		/** @description Invoice totals and original supporting a sale when the return was prepared. */
+		Ca3Invoice: {
+			customer: components['schemas']['NonBlank'];
+			net: components['schemas']['WidePrice'];
+			original_id?: components['schemas']['FileId'] | null;
+			reference: components['schemas']['NonBlank'];
+			vat: components['schemas']['WidePrice'];
+		};
 		/**
 		 * @description One tax point, in exact euros. The receipt identifies a collection or advance.
 		 *     The balance belongs to the sale itself.
@@ -2604,6 +2612,7 @@ export interface components {
 		Ca3PurchaseIssue:
 			| 'pending'
 			| 'missing_evidence'
+			| 'missing_invoice_date'
 			| {
 					/** Format: date */
 					already_claimed: string;
@@ -2652,6 +2661,7 @@ export interface components {
 		/** @description Treatment and evidence of a sale at the time of preparation. */
 		Ca3SaleInput: {
 			facts: components['schemas']['SaleFacts'];
+			invoice?: components['schemas']['Ca3Invoice'] | null;
 			issue?: components['schemas']['Ca3SaleIssue'] | null;
 			/** @description Current receipt revisions supporting the sale, in ascending order. */
 			receipt_entries: number[];

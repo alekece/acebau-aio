@@ -5,7 +5,7 @@
 	import { money } from '../../accounting/book.js';
 	import { shown, statuses } from '../declarations.js';
 	import type { Detail } from './urssaf.js';
-	import { boxes, type Ca3, warnings } from './ca3.js';
+	import { boxes, type Ca3, order, warnings } from './ca3.js';
 	import Boxes from './Boxes.svelte';
 	import Review from './Review.svelte';
 	import Statement from './Statement.svelte';
@@ -22,9 +22,12 @@
 			((row.amount &&
 				ca3.filed.estimate.balance != null &&
 				!new Big(row.amount).eq(ca3.filed.estimate.balance)) ||
-				ca3.filed.fields.some((box) => {
-					const declared = row.figures?.find((item) => item.field === box.field);
-					return declared && !new Big(declared.amount).eq(box.amount);
+				order.some((field) => {
+					// The owner decides how to split a credit between refund and carry-forward.
+					if (field === '26' || field === '27') return false;
+					const declared = row.figures?.find((item) => item.field === field);
+					const proposal = ca3.filed?.fields.find((item) => item.field === field);
+					return !new Big(declared?.amount ?? '0').eq(proposal?.amount ?? '0');
 				}))
 	);
 </script>
@@ -64,7 +67,7 @@
 					<div>
 						<dt>
 							{item.field}{#if Object.hasOwn(boxes, item.field)}
-								· {boxes[item.field as keyof typeof boxes]()}{/if}
+								{' · ' + boxes[item.field as keyof typeof boxes]()}{/if}
 						</dt>
 						<dd>{money(item.amount)}</dd>
 					</div>

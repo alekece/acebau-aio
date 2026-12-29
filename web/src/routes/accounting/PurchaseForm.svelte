@@ -240,7 +240,7 @@
 								changed();
 							}
 						}
-						placeholder={m.bank_choose()}
+						placeholder={m.recipe_choose()}
 						oncreate={(v: string) => (suppliers = [...suppliers, v])}
 					/>
 				{/if}
@@ -305,7 +305,7 @@
 							changed();
 						}
 					}
-					placeholder={m.bank_choose()}
+					placeholder={m.recipe_choose()}
 					oncreate={addMethod}
 				/>
 			</Field.Field>
@@ -325,7 +325,7 @@
 							changed();
 						}
 					}
-					placeholder={m.bank_choose()}
+					placeholder={m.recipe_choose()}
 					oncreate={(v: string) => (categories = [...categories, v])}
 				/>
 			</Field.Field>

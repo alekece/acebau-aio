@@ -51,9 +51,9 @@ impl PayoutPreview {
              )
              SELECT payout, id, booked_on, description FROM matches WHERE credits = 1 AND payouts = 1",
         )
-        .bind(payouts.iter().map(|p| &p.id).collect::<Vec<_>>())
-        .bind(payouts.iter().map(|p| p.date).collect::<Vec<_>>())
-        .bind(payouts.iter().map(|p| p.net).collect::<Vec<_>>())
+        .bind(export.totals.keys().map(|(id, _)| id).collect::<Vec<_>>())
+        .bind(export.totals.keys().map(|(_, day)| *day).collect::<Vec<_>>())
+        .bind(export.totals.values().copied().collect::<Vec<_>>())
         .fetch_all(database.executor())
         .await?
         .into_iter()

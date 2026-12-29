@@ -92,7 +92,7 @@
 							bind:value={() => selected, select}
 							options={rows.map((entry) => String(entry.id))}
 							optionLabel={label}
-							placeholder={m.bank_choose()}
+							placeholder={m.recipe_choose()}
 						/>
 					</Field.Field>
 				{/if}

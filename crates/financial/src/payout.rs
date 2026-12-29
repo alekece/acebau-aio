@@ -26,6 +26,9 @@ pub struct Payout {
 /// Paid transactions and the number of rows left for review, including all lines of a grouped payout.
 pub struct PayoutExport {
     pub payouts: Vec<Payout>,
+    /// Bank credits by payout ID and date. Groups can rule out a match even though
+    /// only a single charge can be reconciled.
+    pub totals: BTreeMap<(String, Date), Decimal>,
     pub skipped: usize,
 }
 
@@ -55,6 +58,7 @@ impl PayoutExport {
         let net = column("Net")?;
 
         let mut unique = BTreeMap::new();
+        let mut totals = BTreeMap::new();
         let mut count = 0;
 
         for row in reader.records() {
@@ -65,14 +69,22 @@ impl PayoutExport {
                 continue;
             }
 
+            let paid = row[status].eq_ignore_ascii_case("paid") && &row[currency] == "EUR";
+            let sent = Date::parse(&row[date], format_description!("[year]-[month]-[day]")).ok();
+            let signed_net = Decimal::from_str_exact(&row[net]).ok().filter(|n| n.scale() <= 2);
+
+            if let (true, Some(day), Some(amount)) = (paid, sent, signed_net) {
+                let total = totals.entry((row[id].to_owned(), day)).or_insert(Decimal::ZERO);
+                *total = total.checked_add(amount)?;
+            }
+
             // A second line, including a refund or adjustment, invalidates the first.
             unique
                 .entry(row[id].to_owned())
                 .and_modify(|previous| *previous = None)
                 .or_insert_with(|| {
-                    if !row[status].eq_ignore_ascii_case("paid")
+                    if !paid
                         || !row[kind].eq_ignore_ascii_case("charge")
-                        || &row[currency] != "EUR"
                         || row[order].is_empty()
                         || row[order].len() > 128
                         || row[id].len() > 128
@@ -80,14 +92,14 @@ impl PayoutExport {
                         return None;
                     }
 
-                    let date = Date::parse(&row[date], format_description!("[year]-[month]-[day]")).ok()?;
+                    let date = sent?;
                     let money = |s: &str| {
                         let amount = Decimal::from_str_exact(s).ok()?;
                         (amount.scale() <= 2 && amount >= Decimal::ZERO).then_some(amount)
                     };
                     let gross = money(&row[gross])?;
                     let fee = money(&row[fee])?;
-                    let net = money(&row[net])?;
+                    let net = signed_net?;
 
                     (net > Decimal::ZERO && gross.checked_sub(fee) == Some(net)).then(|| Payout {
                         id: row[id].to_owned(),
@@ -105,6 +117,7 @@ impl PayoutExport {
         Some(Self {
             skipped: count - payouts.len(),
             payouts,
+            totals,
         })
     }
 }

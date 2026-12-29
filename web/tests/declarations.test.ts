@@ -759,6 +759,39 @@ test('inspects CA3 sources, documents a sale, copies deductions and preserves fi
 	await button(/Facture 1/).click();
 	await expect(dialog).toContainText('10/04/2025');
 	await page.goBack();
+	const invoice = { path: { invoice_id: 1 } };
+	const purchase = { path: { purchase_id: 1 } };
+	const original = created(await api.GET('/api/invoices/{invoice_id}', { params: invoice }))
+		.original_ids[0];
+	const evidence = created(await api.GET('/api/purchases/{purchase_id}', { params: purchase }))
+		.evidence_ids[0];
+	created(
+		await api.POST('/api/invoices/{invoice_id}/originals', { params: invoice, ...documentUpload() })
+	);
+	expect((await api.DELETE('/api/invoices/{invoice_id}', { params: invoice })).response.ok).toBe(
+		true
+	);
+	expect((await api.DELETE('/api/purchases/{purchase_id}', { params: purchase })).response.ok).toBe(
+		true
+	);
+	await page.reload();
+	await a1.click();
+	await button(/Facture 1/).click();
+	await expect(dialog).toContainText(/7\s*470,00/);
+	await expect(dialog).toContainText(/1\s*494,00/);
+	await expect(dialog.getByRole('img')).toHaveAttribute('src', `/api/files/${original}/content`);
+	await page.goBack();
+	await button(/Voir le détail · 19/).click();
+	const supplier = button('Carton Nord').first();
+	for (const source of [button(/Achat 1/), supplier]) {
+		await source.press('Enter');
+		await expect(dialog).toContainText('FA-19');
+		await expect(dialog).toContainText('250,00');
+		await expect(dialog.getByRole('img')).toHaveAttribute('src', `/api/files/${evidence}/content`);
+		await expect(dialog.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
+		await page.goBack();
+		await expect(source).toBeFocused();
+	}
 	await button('Justificatifs').click();
 	for (const kind of ['dépôt', 'paiement']) {
 		const region = dialog.getByRole('region', { name: 'Justificatif de ' + kind });
@@ -770,6 +803,30 @@ test('inspects CA3 sources, documents a sale, copies deductions and preserves fi
 	await page.goBack();
 	await expect(search).toHaveValue('avril 2025');
 	await expect(page.getByText('1 déclaration', { exact: true })).toBeVisible();
+});
+
+test('highlights a declared CA3 box absent from the proposal even when the balance matches', async ({
+	api,
+	page
+}) => {
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-04-01' } }
+		})
+	);
+	created(await api.POST('/api/declarations', { body: { period: '2025-04-01' } }));
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
+	await page.getByRole('button', { name: 'Joindre', exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
+	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('0');
+	await expect(dialog.getByLabel(/E2 ·/)).toHaveValue('');
+	await dialog.getByLabel(/E2 ·/).fill('350');
+	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
+	await expect(page.getByText(/Un montant déclaré diffère/)).toBeVisible();
+	await expect(page.getByText(/E2 · Autres opérations/)).toBeVisible();
+	await expect(page.getByText(/350,00\s*€/)).toBeVisible();
 });
 
 test('records a CA3 refund separately and carries only box 27 to the next month', async ({
@@ -814,6 +871,7 @@ test('records a CA3 refund separately and carries only box 27 to the next month'
 	await dialog.getByLabel(/27 ·/).fill('15');
 	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
 	await expect(page.getByText('Crédit reporté', { exact: true })).toBeVisible();
+	await expect(page.getByText(/Un montant déclaré diffère/)).toHaveCount(0);
 	await expect(receive).toHaveCount(0);
 });
 
@@ -966,6 +1024,13 @@ test('shows the invoice instalment behind current and filed CA3 amounts', async 
 	await dialog.getByText('Carte').scrollIntoViewIfNeeded();
 	await expect(dialog.getByText('24/04/2025', { exact: true })).toBeInViewport();
 	await expect(dialog.getByText(/25,00/)).toBeInViewport();
+	await page.goBack();
+	expect((await api.DELETE('/api/invoices/{invoice_id}', { params })).response.ok).toBe(true);
+	await page.reload();
+	await page.getByRole('button', { name: /Voir le détail · 08.*TVA collectée/ }).click();
+	await inspect();
+	await expect(dialog).toContainText('24/04/2025');
+	await expect(dialog.getByRole('alert')).toHaveCount(0);
 });
 
 test('prepares only the last completed month and confirms deposit and payment from the shortcuts', async ({

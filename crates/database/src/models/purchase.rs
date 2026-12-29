@@ -139,8 +139,29 @@ pub struct PaidPurchase {
 }
 
 impl PaidPurchase {
+    pub(super) async fn first_open_month(connection: &mut impl Connection, month: Date) -> Result<Date, Error> {
+        Ok(sqlx::query_scalar(
+            "SELECT greatest($1::date, (max(period) + interval '1 month')::date)
+             FROM monthly_returns WHERE authority = 'tva' AND filing_date IS NOT NULL",
+        )
+        .bind(month)
+        .fetch_one(connection.executor())
+        .await?)
+    }
+
     async fn propose_month(&mut self, connection: &mut impl Connection) -> Result<(), Error> {
         if self.vat_status != VatStatus::Retained || self.original_month.is_some() || self.deduction_month.is_some() {
+            return Ok(());
+        }
+
+        let exempt = sqlx::query_scalar("SELECT vat_exempt FROM business_settings")
+            .fetch_optional(connection.executor())
+            .await?;
+
+        if exempt == Some(true) {
+            self.vat_status = VatStatus::Excluded;
+            self.retained_vat = NonNegative::default();
+            self.vat_box = None;
             return Ok(());
         }
 
@@ -148,13 +169,7 @@ impl PaidPurchase {
             .payment_date
             .replace_day(1)
             .map_err(|error| Error::InvalidValue(error.into()))?;
-        let deduction = sqlx::query_scalar(
-            "SELECT greatest($1::date, (max(period) + interval '1 month')::date)
-             FROM monthly_returns WHERE authority = 'tva' AND filing_date IS NOT NULL",
-        )
-        .bind(month)
-        .fetch_one(connection.executor())
-        .await?;
+        let deduction = Self::first_open_month(connection, month).await?;
 
         self.original_month = Some(month);
         self.deduction_month = Some(deduction);
@@ -391,6 +406,37 @@ impl<C: Connection> ReadOnlyRepository<Purchase> for C {
 }
 
 impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
+    /// Returns the recorded payment when retrying the same confirmation, even under a
+    /// different filename. Fails with [Error::InvalidValue] when a current or earlier
+    /// copy of that proof already supports a different payment.
+    pub async fn confirmed(
+        mut self,
+        id: Option<PurchaseId>,
+        payment: &PaidPurchase,
+        digest: &[u8],
+    ) -> Result<Option<Record<Purchase>>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let existing: Option<Record<Purchase>> = sqlx::query_as(
+            "SELECT p.* FROM purchases p JOIN financial_documents d ON d.record_id = p.id
+             JOIN files f ON f.id = d.file_id
+             WHERE d.purpose = 'purchase_evidence' AND f.content_hash = $1",
+        )
+        .bind(digest)
+        .fetch_optional(transaction.executor())
+        .await?;
+
+        if let Some(record) = &existing {
+            let mut expected = payment.clone();
+            expected.propose_month(&mut transaction).await?;
+            if id.is_some_and(|id| id != record.id) || expected != record.payment {
+                return Err(Error::InvalidValue("duplicate purchase evidence".into()));
+            }
+        }
+
+        transaction.commit().await?;
+        Ok(existing)
+    }
+
     /// Records a payment. Fails with [Error::InvalidValue] for a duplicate supplier invoice,
     /// inconsistent amounts or an invalid VAT review.
     pub async fn record(mut self, purchase: &PaidPurchase) -> Result<Record<Purchase>, Error> {

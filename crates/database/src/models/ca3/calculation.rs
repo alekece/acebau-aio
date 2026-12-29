@@ -4,8 +4,8 @@ use serde::Serialize;
 use time::Date;
 
 use super::{
-    Ca3PurchaseBox, Ca3PurchaseField, Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, FORM_YEARS,
-    UnresolvedPurchase, UnresolvedSale,
+    Ca3Invoice, Ca3PurchaseBox, Ca3PurchaseField, Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue,
+    FORM_YEARS, UnresolvedPurchase, UnresolvedSale,
 };
 use crate::{
     Connection, Error, Executor, Handle, IsolationLevel, Record,
@@ -29,6 +29,8 @@ pub struct Ca3SaleInput {
     pub issue: Option<Ca3SaleIssue>,
     /// Current receipt revisions supporting the sale, in ascending order.
     pub receipt_entries: Vec<i64>,
+    /// Absent for standalone receipts and earlier returns without an invoice snapshot.
+    pub invoice: Option<Ca3Invoice>,
 }
 
 /// The reason a sale needed review when the return was prepared.

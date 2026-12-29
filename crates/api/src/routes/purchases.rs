@@ -80,6 +80,15 @@ pub async fn confirm_purchase(
 ) -> Result<(StatusCode, Json<PurchaseRecord>), ErrorResponse> {
     let file = library.receive(FileUpload::Json(body.file)).await?;
     let mut transaction = database.begin_with(IsolationLevel::Serializable).await?;
+    if let Some(record) = transaction
+        .repository::<Purchase>()
+        .confirmed(body.purchase_id, &body.purchase, &file.content.digest())
+        .await?
+    {
+        transaction.commit().await?;
+        return Ok((StatusCode::CREATED, Json(record)));
+    }
+
     let record = match body.purchase_id {
         Some(id) => {
             transaction
@@ -342,6 +351,7 @@ mod tests {
         confirmation["purchase"]["net"] = json!("80");
         let confirmed = app.create("/api/purchases/confirm", &confirmation).await;
         assert_eq!(confirmed["id"], created["id"]);
+        assert_eq!(app.create("/api/purchases/confirm", &confirmation).await, confirmed);
         assert_eq!(confirmed["payment"]["payment_date"], "2025-04-04");
         assert_eq!(confirmed["evidence_ids"].as_array().unwrap().len(), 1);
         assert!(confirmed["claimed_month"].is_null());
@@ -355,7 +365,15 @@ mod tests {
         assert_eq!(app.get(&uri).await.1["claimed_month"], "2025-04-01");
         confirmation["purchase_id"] = Value::Null;
         confirmation["purchase"]["supplier"] = json!("Studio Nord");
+        assert_eq!(
+            app.json("POST", "/api/purchases/confirm", &confirmation).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        confirmation["file"]["content"] = json!("JVBERi0xLjY=");
         let late = app.create("/api/purchases/confirm", &confirmation).await;
+        confirmation["file"]["name"] = json!("renamed.pdf");
+        assert_eq!(app.create("/api/purchases/confirm", &confirmation).await, late);
+        assert_eq!(app.get("/api/purchases").await.1["page"]["total"], 2);
         assert_eq!(late["payment"]["original_month"], "2025-04-01");
         assert_eq!(late["payment"]["deduction_month"], "2025-05-01");
         assert!(late["claimed_month"].is_null());

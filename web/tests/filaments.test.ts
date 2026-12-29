@@ -153,7 +153,9 @@ test('lists filaments with their shade and best price, sorting, search and pages
 	for (const [column, text] of ['Marque Alpha', 'PLA Matte', 'Café', '14,39 €/kg', '2'].entries()) {
 		await expect(first.getByRole('cell').nth(column)).toHaveText(text);
 	}
-	await expect(first.locator('.rounded-full')).toHaveCSS('background-color', 'rgb(111, 78, 55)');
+	const swatch = first.getByRole('cell', { name: 'Café' }).locator('span[aria-hidden="true"]');
+	await expect(swatch).toHaveCSS('background-color', 'rgb(111, 78, 55)');
+	await expect(swatch).toHaveCSS('border-radius', '3px');
 	await expect(rows(page).nth(1)).toContainText('—');
 
 	await page.getByRole('button', { name: 'Meilleur prix au kg' }).click();
@@ -200,7 +202,9 @@ test('saves and shows a horizontal filament gradient', async ({ page, api }) => 
 	await expect(trigger).toBeFocused();
 
 	await page.goto(LIST);
-	await expect(rows(page).first().locator('.rounded-full')).toHaveCSS(
+	await expect(
+		rows(page).first().getByRole('cell', { name: 'Café' }).locator('span[aria-hidden="true"]')
+	).toHaveCSS(
 		'background-image',
 		'linear-gradient(to right, rgb(111, 78, 55), rgb(255, 255, 255), rgb(0, 0, 0), rgb(68, 102, 136))'
 	);

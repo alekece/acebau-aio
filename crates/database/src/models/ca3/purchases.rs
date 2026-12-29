@@ -10,7 +10,10 @@ use super::FORM_YEARS;
 use crate::{
     Connection, Error, Executor, Handle, IsolationLevel,
     handle::AsRepository,
-    models::{Authority, BusinessSettings, Declaration, DeclarationId, FileId, PurchaseId, VatBox, VatLiability},
+    models::{
+        Authority, BusinessSettings, Declaration, DeclarationId, FileId, PaidPurchase, Purchase, PurchaseCorrection,
+        PurchaseFilter, PurchaseId, VatBox, VatLiability,
+    },
     types::{NonBlank, Percentage},
 };
 
@@ -81,6 +84,7 @@ pub struct Ca3PurchaseField {
 pub enum Ca3PurchaseIssue {
     Pending,
     MissingEvidence,
+    MissingInvoiceDate,
     AlreadyClaimed(Date),
     UncertainClaim(Date),
     UnconfirmedLiability,
@@ -104,7 +108,7 @@ struct Candidate {
     id: PurchaseId,
     entry_id: i64,
     evidence_id: Option<FileId>,
-    issue_date: Date,
+    issue_date: Option<Date>,
     payment_date: Date,
     original_month: Option<Date>,
     deduction_month: Option<Date>,
@@ -136,7 +140,7 @@ impl Candidate {
 
         if start > original
             && ((start.year(), start.month()) != (original.year(), original.month())
-                || self.issue_date < start
+                || self.issue_date.is_some_and(|date| date < start)
                 || self.payment_date < start)
         {
             return Some(Ca3PurchaseIssue::UnconfirmedLiability);
@@ -146,14 +150,18 @@ impl Candidate {
             return Some(Ca3PurchaseIssue::MissingEvidence);
         }
 
-        if self.issue_date > filing {
+        if self.issue_date.is_none() && (start > original || original < deduction) {
+            return Some(Ca3PurchaseIssue::MissingInvoiceDate);
+        }
+
+        if self.issue_date.is_some_and(|date| date > filing) {
             return Some(Ca3PurchaseIssue::LateInvoice);
         }
 
         if original < deduction {
             if self
                 .original_filing_date
-                .is_none_or(|date| date >= filing || date < self.issue_date)
+                .is_none_or(|date| date >= filing || self.issue_date.is_some_and(|issued| date < issued))
             {
                 return Some(Ca3PurchaseIssue::UnconfirmedOmission);
             }
@@ -199,7 +207,7 @@ impl Ca3Purchases {
         .await?;
 
         let candidates = sqlx::query_as::<_, Candidate>(
-            "SELECT id, entry_id, evidence_id, coalesce(issue_date, payment_date) AS issue_date, payment_date, original_month, deduction_month,
+            "SELECT id, entry_id, evidence_id, issue_date, payment_date, original_month, deduction_month,
                     original_filing_date, claimed_in, confirmed
              FROM ca3_purchases WHERE deduction_month = $1 OR
              (vat_status = 'pending' AND vat IS NOT NULL AND least(original_month, payment_date, issue_date) < $1::date + interval '1 month')
@@ -254,6 +262,46 @@ impl Ca3Purchases {
             deductible_vat: FORM_YEARS.contains(&period.year()).then_some(total),
             review,
         })
+    }
+}
+
+impl Declaration {
+    /// Carries unclaimed purchases left out at filing to the next open period.
+    pub(in crate::models) async fn defer_excluded_purchases(
+        &self,
+        connection: &mut impl Connection,
+    ) -> Result<(), Error> {
+        if self.excluded_purchases.is_empty() {
+            return Ok(());
+        }
+
+        let purchases = connection
+            .repository::<Purchase>()
+            .find(PurchaseFilter {
+                ids: Some(self.excluded_purchases.clone()),
+                deduction_month: Some(self.period),
+                ..Default::default()
+            })
+            .await?;
+        let next = PaidPurchase::first_open_month(connection, self.period).await?;
+
+        for record in purchases {
+            if record.claimed_month.is_some() {
+                continue;
+            }
+
+            let mut purchase = record.data.payment;
+            let reason = NonBlank::new("Deferred at filing")?;
+
+            purchase.deduction_month = Some(next);
+            purchase.catch_up_reason.get_or_insert_with(|| reason.clone());
+            connection
+                .repository::<Purchase>()
+                .correct(record.id, &PurchaseCorrection { reason, purchase })
+                .await?;
+        }
+
+        Ok(())
     }
 }
 

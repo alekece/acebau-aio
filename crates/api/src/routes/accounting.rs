@@ -100,6 +100,42 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn accounting_keeps_non_recoverable_vat_in_purchase_costs(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        app.set_business_dates(json!({"business_start":"2025-01-01","vat_liability":"exempt"}))
+            .await;
+        let purchase = app
+            .create(
+                "/api/purchases",
+                &json!({
+                    "supplier":"Paper", "payment_date":"2025-04-19", "payment_method":"Card",
+                    "net":"80","vat":"16","other_taxes":"0","gross":"96","professional_share":"0.5",
+                    "vat_status":"retained","retained_vat":"8","vat_box":"20"
+                }),
+            )
+            .await;
+
+        assert_eq!(purchase["payment"]["vat_status"], "excluded");
+        assert_eq!(purchase["payment"]["retained_vat"], "0");
+        assert_eq!(purchase["payment"]["vat"], "16");
+        assert!(purchase["payment"]["deduction_month"].is_null());
+        assert_eq!(overview(&app, "?year=2025&month=4").await["totals"]["costs"], "48.0");
+
+        app.set_business_dates(json!({"vat_liability":{"from":"2025-01-01"}}))
+            .await;
+        let mut taxable = purchase["payment"].clone();
+        taxable["vat_status"] = json!("retained");
+        taxable["retained_vat"] = json!("8");
+        taxable["vat_box"] = json!("20");
+        taxable["payment_date"] = json!("2025-05-02");
+        app.create("/api/purchases", &taxable).await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "40.0");
+        app.set_business_dates(json!({"vat_liability":"exempt"})).await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "48.0");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn accounting_distinguishes_charges_at_filing_from_debits_and_shared_costs(pool: PgPool) {
         let app = TestApp::new(pool);
 

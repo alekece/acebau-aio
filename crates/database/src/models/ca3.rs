@@ -23,11 +23,24 @@ use time::Date;
 use crate::{
     Connection, Error, Handle, IsolationLevel, Record,
     handle::AsRepository,
-    models::{Authority, Declaration, DeclarationId, ReceiptId, Sale, SaleReview, SaleSource},
+    models::{Authority, Declaration, DeclarationId, FileId, ReceiptId, Sale, SaleReview, SaleSource},
     types::NonBlank,
 };
 
 const FORM_YEARS: RangeInclusive<i32> = 2024..=2026;
+
+/// Invoice totals and original supporting a sale when the return was prepared.
+#[derive(Debug, sqlx::Type)]
+#[sqlx(type_name = "ca3_invoice")]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct Ca3Invoice {
+    pub reference: NonBlank,
+    pub customer: NonBlank,
+    pub net: WidePrice,
+    pub vat: WidePrice,
+    pub original_id: Option<FileId>,
+}
 
 /// One tax point, in exact euros. The receipt identifies a collection or advance.
 /// The balance belongs to the sale itself.
@@ -111,6 +124,7 @@ struct Candidate {
     missing_invoice_date: bool,
     before_liability: bool,
     receipt_entries: Vec<i64>,
+    invoice: Option<Ca3Invoice>,
 }
 
 impl Candidate {
@@ -158,7 +172,11 @@ impl Ca3Sales {
                         AND balance_date IS NULL AS missing_invoice_date,
                     coalesce(bool_or(least(balance_date, tax_date) < vat_start), false) AS before_liability,
                     coalesce(array_agg(DISTINCT entry_id ORDER BY entry_id) FILTER (WHERE entry_id IS NOT NULL),
-                             '{}'::bigint[]) AS receipt_entries
+                             '{}'::bigint[]) AS receipt_entries,
+                    (SELECT ROW(i.reference, i.customer, i.net::text, i.vat::text,
+                        (SELECT max(file_id) FROM financial_documents
+                         WHERE purpose = 'sales_invoice' AND record_id = i.id))::ca3_invoice
+                     FROM issued_invoices i WHERE i.id = (sale_tax_points.id).invoice_id) AS invoice
              FROM sale_tax_points
              GROUP BY id, vat, sale_date, supply, service_timing, debit_date, zero_vat_reason, evidence,
                       vat_exempt, vat_start, credits, standard_rate, balance_date
@@ -190,6 +208,7 @@ impl Ca3Sales {
                 facts: candidate.sale.data.facts,
                 issue: issue.as_ref().map(Into::into),
                 receipt_entries: candidate.receipt_entries,
+                invoice: candidate.invoice,
             });
 
             match issue {

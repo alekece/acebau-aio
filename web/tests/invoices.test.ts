@@ -558,8 +558,8 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	]);
 	const book = created(await api.GET('/api/receipts'));
 	expect(book.page.records).toMatchObject([
-		{ reference: 'F-120', collection_date: '2020-04-12', gross: '80', vat_date: '2020-04-12' },
-		{ reference: 'F-120', collection_date: '2020-04-04', gross: '40', vat_date: '2020-04-04' }
+		{ reference: 'F-120', collection_date: '2020-04-12', gross: '80', vat_date: null },
+		{ reference: 'F-120', collection_date: '2020-04-04', gross: '40', vat_date: null }
 	]);
 	expect(book.totals.gross).toBe('120');
 	const image = await page.evaluate(() => {
@@ -622,9 +622,9 @@ test('filters overdue invoices, pages through them and returns to the same selec
 	await page.getByRole('option', { name: '5 par page', exact: true }).click();
 	await page.getByTitle('Page suivante').click();
 	await page.setViewportSize({ width: 390, height: 844 });
-	const reference = page.getByRole('link', { name: /F-5/ });
-	await reference.focus();
-	await page.keyboard.press('Enter');
+	const reference = page.getByRole('link', { name: 'Atelier 5 · F-5', exact: true });
+	await reference.press('Enter');
+	await expect(page).toHaveURL(/\/invoices\/\d+$/);
 	await expect(page.getByText('Atelier 5')).toBeVisible();
 	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
 	await page.getByRole('link', { name: 'Factures' }).click();
@@ -908,9 +908,16 @@ test('collects March invoices only once in the chosen months and exports the boo
 	expect(
 		created(await api.GET('/api/receipts', { params: { query: { months: '3' } } })).page.records
 	).toMatchObject([{ reference: 'MO-101', gross: '120' }]);
-	expect(
-		created(await api.GET('/api/receipts', { params: { query: { months: '4' } } })).page.records
-	).toMatchObject([{ reference: 'MO-100', gross: '120' }]);
+	const april = created(await api.GET('/api/receipts', { params: { query: { months: '4' } } }));
+	expect(april.page.records).toMatchObject([{ reference: 'MO-100', gross: '120', vat_date: null }]);
+	// A confirmed VAT date can initially coincide with the collection date.
+	const [{ id, ...receipt }] = april.page.records;
+	created(
+		await api.POST('/api/receipts/{receipt_id}/corrections', {
+			params: { path: { receipt_id: id } },
+			body: { reason: 'Date confirmée', receipt: { ...receipt, vat_date: receipt.collection_date } }
+		})
+	);
 	await capture('invoices');
 	await page.getByRole('link', { name: 'MO-100' }).click();
 	await expect(page.getByRole('row', { name: /04\/04\/2020.*Virement/ })).toBeVisible();
@@ -951,7 +958,7 @@ test('collects March invoices only once in the chosen months and exports the boo
 	expect(query.get('to')).toBe('2020-12-31');
 	const result = created(await api.GET('/api/receipts'));
 	expect(result.page.records).toMatchObject([
-		{ reference: 'MO-102', collection_date: '2020-04-06' },
+		{ reference: 'MO-102', collection_date: '2020-04-06', vat_date: '2020-04-04' },
 		{ reference: 'MO-101' }
 	]);
 	await page.getByRole('button', { name: 'Supprimer la facture MO-101' }).click();

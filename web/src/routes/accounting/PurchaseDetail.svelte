@@ -13,13 +13,21 @@
 	import Section from '#lib/components/Section.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
+	import { Input } from '#lib/components/ui/input/index.js';
 	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import { fileContent, fileUpload, getFile } from '#lib/files.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import PurchaseAttach from './PurchaseAttach.svelte';
 	import PurchasePreview from './PurchasePreview.svelte';
-	import { boxes, fields, type Amounts, type Purchase, type PurchaseRow } from './purchases.js';
+	import {
+		boxes,
+		fields,
+		payment,
+		type Amounts,
+		type Purchase,
+		type PurchaseRow
+	} from './purchases.js';
 	let {
 		row,
 		values = $bindable(),
@@ -117,6 +125,12 @@
 				</Button>
 			{/if}
 		</div>
+		{#if evidence}
+			<Field.Field class="mt-3">
+				<Field.Label for="purchase-issue_date">{fields.issue_date()}</Field.Label>
+				<Input id="purchase-issue_date" type="date" bind:value={values.issue_date} {onchange} />
+			</Field.Field>
+		{/if}
 		{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
 	</Section>
 	<Section title={m.purchase_vat_deduction()} padded>
@@ -127,16 +141,12 @@
 					{#await amounts}
 						<InputGroup.Input id="deductible" disabled />
 					{:then result}
-						{@const amount =
-							values.vat === row.payment.vat &&
-							values.professional_share === row.payment.professional_share
-								? row.payment.retained_vat
-								: result?.professional_vat}
+						{@const amount = result && payment(values, result, row.payment).retained_vat}
 						<InputGroup.Input
 							id="deductible"
 							disabled
 							class="disabled:opacity-100"
-							value={result && amount ? new Big(amount).toFixed(2).replace('.', ',') : '—'}
+							value={amount ? new Big(amount).toFixed(2).replace('.', ',') : '—'}
 						/>
 					{:catch}
 						<InputGroup.Input id="deductible" disabled />

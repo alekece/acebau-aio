@@ -106,7 +106,6 @@
 					customer,
 					activity,
 					nature: activity,
-					vat_date: collection_date,
 					net: body.net,
 					vat: body.vat,
 					gross
@@ -134,12 +133,11 @@
 					);
 					return;
 				}
-				const vat_date = old.vat_date === old.collection_date ? collection_date : old.vat_date;
 				await ApiError.unwrap(
 					api.POST('/api/receipts/{receipt_id}/corrections', {
 						params: { path: { receipt_id } },
 						body: {
-							receipt: { ...old, collection_date, payment_method, vat_date },
+							receipt: { ...old, collection_date, payment_method },
 							reason: m.invoice_edit_payment()
 						}
 					})

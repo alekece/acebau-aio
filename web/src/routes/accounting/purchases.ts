@@ -81,19 +81,29 @@ export function payment(values: Purchase, amounts?: Amounts, previous?: Purchase
 		...values,
 		category: values.category || null,
 		activity: values.activity || null,
+		issue_date: values.issue_date || null,
 		gross: amounts?.gross ?? values.gross.replace(',', '.'),
 		net: amounts ? values.net?.replace(',', '.') : null,
 		vat: amounts ? values.vat?.replace(',', '.') : null
 	};
 	if (!amounts) return result;
-	// Preserve an explicit exclusion or partial deduction when correcting unrelated fields.
+	// A correction can move the period without changing the decision on VAT.
 	if (
-		previous &&
-		result.vat === previous.vat &&
-		result.professional_share === previous.professional_share &&
-		result.payment_date === previous.payment_date
-	)
+		previous?.vat &&
+		result.vat &&
+		new Big(result.vat).eq(previous.vat) &&
+		new Big(result.professional_share).eq(previous.professional_share)
+	) {
+		if (
+			previous.original_month === previous.deduction_month &&
+			previous.original_month?.slice(0, 7) === previous.payment_date.slice(0, 7) &&
+			result.payment_date.slice(0, 7) !== previous.payment_date.slice(0, 7)
+		) {
+			result.original_month = null;
+			result.deduction_month = null;
+		}
 		return result;
+	}
 
 	const retain = new Big(amounts.professional_vat).gt(0);
 	return {
