@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { today, getLocalTimeZone } from '@internationalized/date';
+	import { accountingPeriod } from '#lib/finance.js';
 	import { goto, snapshot } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { tick, untrack } from 'svelte';
@@ -28,8 +30,9 @@
 		'vat',
 		'gross'
 	] as const;
-	let year = $state('');
-	let month = $state('');
+	const opening = accountingPeriod() === 'month' ? today(getLocalTimeZone()).toString() : '';
+	let year = $state(opening.slice(0, 4));
+	let month = $state(opening.slice(5, 7));
 	let activity = $state('');
 	let metric = $state('turnover');
 	let focus = '';
@@ -89,7 +92,7 @@
 			async ([initial, chart, result]) => {
 				if (signal.aborted) return;
 				history = initial;
-				monthly = chart.monthly;
+				monthly = query.year ? chart.monthly : chart.yearly;
 				selection = result;
 				pending = false;
 				if (focus) {
@@ -108,7 +111,8 @@
 		);
 		return () => controller.abort();
 	});
-	function href(id: number) {
+	function href({ id, invoice_id }: Overview['recent'][number]) {
+		if (invoice_id != null) return resolve('/invoices/[id]', { id: String(invoice_id) });
 		return resolve('/accounting/receipts/[id]?from=overview', { id: String(id) });
 	}
 </script>
@@ -125,7 +129,7 @@
 	<Select.Root type="single" {value} onValueChange={change} {disabled}>
 		<Select.Trigger
 			aria-label={label}
-			class="max-w-full min-w-0 text-xs data-placeholder:text-foreground"
+			class="max-w-full min-w-0 data-placeholder:text-foreground md:min-w-40"
 		>
 			<span class="truncate">{value ? display(value) : placeholder}</span>
 		</Select.Trigger>
@@ -172,7 +176,13 @@
 		</div>
 		<div class="flex items-center justify-between pt-2 text-sm">
 			<h2 class="font-semibold">{m.overview_recent()}</h2>
-			<Button id="overview-book" variant="ghost" href={resolve('/accounting?tab=receipts')}>
+			<Button
+				id="overview-book"
+				variant="ghost"
+				href={resolve('/accounting') +
+					'?' +
+					new URLSearchParams({ tab: 'invoices', collected: period || 'all', activity }).toString()}
+			>
 				{m.overview_book()}
 			</Button>
 		</div>
@@ -199,7 +209,7 @@
 							id={'overview-receipt-' + row.id}
 							class="h-13 cursor-pointer"
 							onclick={(e: MouseEvent) => {
-								if (isRowClick(e)) void goto(href(row.id));
+								if (isRowClick(e)) void goto(href(row));
 							}}
 						>
 							{#each columns as key (key)}
@@ -210,7 +220,7 @@
 										'max-w-48 truncate'
 									]}
 								>
-									{#if key === 'customer'}<RowLink href={href(row.id)}>
+									{#if key === 'customer'}<RowLink href={href(row)}>
 											{row.customer}
 										</RowLink>{:else}{valueOfReceipt(row, key)}{/if}
 								</Table.Cell>

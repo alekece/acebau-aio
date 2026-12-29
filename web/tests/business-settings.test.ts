@@ -35,7 +35,7 @@ test('recovers from loading and saving business settings failures', async ({ api
 	await page.goto('/settings?tab=business');
 	await expect(page.getByRole('alert')).toContainText(unavailable);
 	await reopenBusiness();
-	await expect(page.getByText('Aucune activité dans le livre des recettes.')).toBeVisible();
+	await expect(page.getByText('Aucune activité enregistrée.')).toBeVisible();
 	const creation = page.getByLabel('Date de création', { exact: true });
 	await creation.fill('2024-01-03');
 	await creation.press('Tab');
@@ -80,6 +80,72 @@ test('recovers from loading and saving business settings failures', async ({ api
 	await expect(page.getByRole('alert')).toContainText(unavailable);
 	await expect(category).toHaveText('Non attribuée');
 	expect(await readCategory()).toBeNull();
+});
+
+test('adds an activity and distinguishes deleting it from removing its category', async ({
+	page,
+	api
+}) => {
+	await page.goto('/settings?tab=business');
+	const create = page.getByRole('button', { name: 'Ajouter une activité' });
+	const name = page.getByRole('textbox', { name: 'Activité', exact: true });
+	const save = page.getByRole('button', { name: 'Valider la ligne' });
+	const category = page.getByRole('combobox', { name: 'Catégorie fiscale' });
+	const status = page.getByRole('combobox', { name: 'Conseil' });
+	const remove = page.getByRole('button', { name: 'Supprimer Conseil ?' });
+	const confirmation = page.getByRole('alertdialog');
+	const read = async () => created(await api.GET('/api/settings/business'));
+	await create.click();
+	await expect(name).toBeFocused();
+	await name.fill('Conseil');
+	await expect(save).toBeDisabled();
+	await category.click();
+	await page.getByRole('option', { name: 'Prestations de services (BIC)', exact: true }).click();
+	await save.click();
+	await expect(status).toHaveText('Prestations de services (BIC)');
+	expect((await read()).activities).toEqual([{ activity: 'Conseil', category: 'bic_services' }]);
+
+	await create.click();
+	await name.fill(' conseil ');
+	await expect(page.getByRole('alert')).toHaveText('Cette activité existe déjà.');
+	await expect(save).toBeDisabled();
+	await name.press('Escape');
+	await remove.click();
+	await confirmation.getByRole('button', { name: 'Supprimer' }).click();
+	await expect(status).toHaveCount(0);
+	expect((await read()).activities).toEqual([]);
+
+	await addActivity(api, 'Conseil');
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { activities: [{ activity: 'Conseil', category: 'bic_services' }] }
+		})
+	);
+	await page.reload();
+	await expect(
+		page
+			.getByRole('row', { name: /Conseil/ })
+			.getByRole('cell')
+			.nth(2)
+	).toHaveText('1');
+	await remove.click();
+	await expect(confirmation).toContainText('Seule sa catégorie fiscale sera retirée.');
+	await confirmation.getByRole('button', { name: 'Annuler' }).click();
+	await expect(status).toHaveText('Prestations de services (BIC)');
+	await remove.click();
+	const unlink = confirmation.getByRole('button', { name: 'Retirer la catégorie' });
+	await page.route(
+		'**/api/settings/business',
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	await unlink.click();
+	await expect(confirmation.getByRole('alert')).toContainText("L'API ne peut pas répondre");
+	await unlink.click();
+	await expect(status).toHaveText('Non attribuée');
+	await expect(remove).toBeDisabled();
+	expect((await read()).activities).toEqual([{ activity: 'Conseil', category: null }]);
+	expect(created(await api.GET('/api/receipts')).page.total).toBe(1);
 });
 
 for (const viewport of [
@@ -152,22 +218,35 @@ for (const viewport of [
 			await expect(businessTab).toHaveAttribute('aria-selected', 'true');
 			await expect(businessTab).toBeInViewport();
 			await expect(creation).toHaveAccessibleDescription('Date inconnue');
-			await expect(vatStart).toHaveAccessibleDescription('Date inconnue');
-			await expect(exempt).not.toBeChecked();
+			await expect(vatStart).toHaveAccessibleDescription(
+				'Laissez cette date vide si l’entreprise n’est pas assujettie à la TVA.'
+			);
+			await expect(vatStart).toHaveValue('');
+			await expect(exempt).toHaveCount(0);
 			await capture('unknown-dates');
 
 			await creation.fill('2024-01-03');
 			await creation.press('Tab');
-			await exempt.press('Space');
+			const trade = page.getByLabel('Nom commercial');
+			await trade.fill('Atelier Lumen');
+			await trade.press('Tab');
+			await expect.poll(async () => (await readSettings()).trade_name).toBe('Atelier Lumen');
+			await vatStart.fill('2025-03-15');
+			await vatStart.press('Tab');
+			await expect
+				.poll(async () => (await readSettings()).vat_liability)
+				.toEqual({ from: '2025-03-15' });
+			await vatStart.fill('');
+			await vatStart.press('Tab');
 			await expect.poll(async () => (await readSettings()).vat_liability).toBe('exempt');
 			await page.reload();
 			await expect(creation).toHaveValue('2024-01-03');
 			await expect(businessTab).toBeInViewport({ ratio: 1 });
-			await expect(vatStart).toBeDisabled();
-			await expect(exempt).toBeChecked();
+			await expect(trade).toHaveValue('Atelier Lumen');
+			await expect(vatStart).toHaveValue('');
+			await expect(exempt).toHaveCount(0);
 			await capture('confirmed-exemption');
 
-			await exempt.press('Space');
 			await expect(vatStart).toBeEnabled();
 			await vatStart.fill('2025-03-15');
 			await vatStart.press('Tab');
@@ -185,6 +264,13 @@ for (const viewport of [
 			await category('Conception').press('Escape');
 			await expect(category('Conception')).toHaveText(bicServices);
 			const saved = {
+				trade_name: 'Atelier Lumen',
+				activity_usage: ['Conception', 'Formation', 'Impression'].map((activity) => ({
+					activity,
+					invoices: 0,
+					purchases: 0,
+					receipts: 1
+				})),
 				business_start: '2024-01-03',
 				vat_liability: { from: '2025-03-15' },
 				activities: [
@@ -242,11 +328,11 @@ for (const viewport of [
 			await chooseCategory('Conception');
 			await expect.poll(readSettings).toEqual(saved);
 
-			const invoices = page.getByRole('link', { name: 'Factures', exact: true });
+			const accounting = page.getByRole('link', { name: 'Comptabilité', exact: true });
 			if (viewport.width === 390)
 				await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
-			await invoices.click();
-			await expect(page).toHaveURL(/\/invoices$/);
+			await accounting.click();
+			await expect(page).toHaveURL(/\/accounting$/);
 			const sidebar = page.getByRole('dialog', { name: 'Sidebar' });
 			if (await sidebar.isVisible()) await sidebar.press('Escape');
 			await expect(sidebar).toBeHidden();

@@ -1,7 +1,6 @@
 <script lang="ts">
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import UploadIcon from '@lucide/svelte/icons/upload';
-	import { onDestroy, tick } from 'svelte';
+	import { onDestroy } from 'svelte';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { components } from '#lib/api/schema.js';
@@ -22,7 +21,8 @@
 
 	let open = $state(false);
 	let input = $state<HTMLInputElement | null>(null);
-	let files = $state.raw<FileList>();
+	let trigger = $state<HTMLButtonElement | null>(null);
+	let selection = $state(0);
 	let review = $state.raw<Review>();
 	let reading = $state(false);
 	let saving = $state(false);
@@ -33,7 +33,6 @@
 	function reset() {
 		request?.abort();
 		review = undefined;
-		files = undefined;
 		reading = false;
 		error = '';
 	}
@@ -46,12 +45,6 @@
 
 	function focusReview(element: HTMLElement) {
 		if (review && !saving) element.focus();
-	}
-
-	async function back() {
-		reset();
-		await tick();
-		input?.focus();
 	}
 
 	function previewError(preview: Exclude<Preview, { status: 'parsed' }>) {
@@ -67,11 +60,9 @@
 		}
 	}
 
-	async function previewFile(event: SubmitEvent) {
-		event.preventDefault();
-		const selected = files?.[0];
-		if (!selected || reading) return;
-		error = '';
+	async function previewFile(selected: File) {
+		reset();
+		open = true;
 		reading = true;
 		const controller = (request = new AbortController());
 		try {
@@ -121,25 +112,40 @@
 	}
 </script>
 
+{#key selection}
+	<Input
+		bind:ref={input}
+		class="hidden"
+		type="file"
+		accept=".pdf,application/pdf"
+		aria-label={m.bank_import_file()}
+		onchange={(event: Event & { currentTarget: HTMLInputElement }) => {
+			const selected = event.currentTarget.files?.[0];
+			selection++;
+			if (selected) void previewFile(selected);
+		}}
+	/>
+{/key}
+<Button bind:ref={trigger} onclick={() => input?.click()}><UploadIcon />{m.bank_import()}</Button>
+
 <Dialog.Root {open} onOpenChange={setOpen}>
-	<Dialog.Trigger>
-		{#snippet child({ props })}
-			<Button {...props} class="ml-auto"><UploadIcon />{m.bank_import()}</Button>
-		{/snippet}
-	</Dialog.Trigger>
 	<Dialog.Content
 		class={review?.preview.status === 'parsed' ? 'sm:max-w-2xl' : ''}
+		onCloseAutoFocus={(event: Event) => {
+			event.preventDefault();
+			trigger?.focus();
+		}}
 		showCloseButton={!saving}
 		escapeKeydownBehavior={saving ? 'ignore' : 'close'}
 		interactOutsideBehavior={saving ? 'ignore' : 'close'}
 	>
 		<Dialog.Header class="min-w-0 pr-6">
-			<div tabindex="-1" class="outline-none" {@attach focusReview}>
-				<Dialog.Title>{review ? m.bank_import_review() : m.bank_import()}</Dialog.Title>
-				<Dialog.Description class="mt-1 wrap-anywhere">
-					{review?.file.name ?? m.bank_import_format()}
-				</Dialog.Description>
-			</div>
+			{#key review}<div tabindex="-1" class="outline-none" {@attach focusReview}>
+					<Dialog.Title>{review ? m.bank_import_review() : m.bank_import()}</Dialog.Title>
+					<Dialog.Description class="mt-1 wrap-anywhere">
+						{review?.file.name ?? m.bank_import_format()}
+					</Dialog.Description>
+				</div>{/key}
 			{#if review && error}<p role="alert" class="text-destructive">{error}</p>{/if}
 		</Dialog.Header>
 		{#if review}
@@ -258,7 +264,9 @@
 				{/if}
 			</Dialog.Body>
 			<Dialog.Footer>
-				<Button variant="ghost" onclick={back} disabled={saving}>{m.bank_import_back()}</Button>
+				<Button variant="ghost" onclick={() => input?.click()} disabled={saving}>
+					{m.bank_import_back()}
+				</Button>
 				<Button variant="outline" onclick={() => setOpen(false)} disabled={saving}>
 					{m.cancel()}
 				</Button>
@@ -269,23 +277,12 @@
 				{/if}
 			</Dialog.Footer>
 		{:else}
-			<form class="min-w-0 space-y-4" onsubmit={previewFile}>
-				<Input
-					bind:ref={input}
-					bind:files
-					type="file"
-					accept=".pdf,application/pdf"
-					aria-label={m.bank_import_file()}
-					disabled={reading}
-				/>
-				{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-				<Dialog.Footer>
-					<Button variant="outline" onclick={() => setOpen(false)}>{m.cancel()}</Button>
-					<Button type="submit" disabled={!files?.length || reading}>
-						<FileTextIcon />{reading ? m.action_pending() : m.bank_import_preview()}
-					</Button>
-				</Dialog.Footer>
-			</form>
+			{#if reading}<p role="status">{m.action_pending()}</p>{/if}
+			{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+			<Dialog.Footer>
+				<Button variant="outline" onclick={() => setOpen(false)}>{m.cancel()}</Button>
+				{#if error}<Button onclick={() => input?.click()}>{m.bank_import()}</Button>{/if}
+			</Dialog.Footer>
 		{/if}
 	</Dialog.Content>
 </Dialog.Root>

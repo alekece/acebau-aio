@@ -113,3 +113,25 @@ export async function readSource(source: Source) {
 	);
 	return { receipt, party: receipt.customer, reference: receipt.reference, vat: receipt.vat };
 }
+
+export function displayBoxes(calculation: Calculation) {
+	return calculation.fields
+		.toSorted((a, b) => order.indexOf(a.field) - order.indexOf(b.field))
+		.flatMap((box) => {
+			const field = box.field;
+			const label =
+				field === 'A1'
+					? m.ca3_sales_net()
+					: field === '08'
+						? m.ca3_base()
+						: field === '22'
+							? m.ca3_prior_credit()
+							: box.source === 'purchases'
+								? m.ca3_deductible() + ' · ' + boxes[field]()
+								: boxes[field]();
+			const base = { box, label, amount: box.amount, key: field as string };
+			if (box.source === 'sales' && field === '08' && box.vat != null)
+				return [base, { box, label: m.ca3_charged(), amount: box.vat, key: 'vat' }];
+			return [base];
+		});
+}

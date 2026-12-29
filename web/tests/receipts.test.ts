@@ -33,7 +33,7 @@ for (const width of [1440, 390]) {
 			await expect(gross).toBeVisible();
 			await expect(vat).toHaveCount(0);
 		}
-		const hiddenInvoiceColumn = width === 390 ? 'TTC' : 'Activité';
+		const hiddenInvoiceColumn = 'TTC';
 		const visibleInvoiceColumn = width === 390 ? 'Émission' : 'Facture';
 		const hiddenInvoiceHeader = page.getByRole('columnheader', {
 			name: hiddenInvoiceColumn,
@@ -45,17 +45,11 @@ for (const width of [1440, 390]) {
 		});
 		const columns = page.getByRole('button', { name: 'Colonnes' });
 		async function openInvoices() {
-			if (width === 390) {
-				await page.getByRole('button', { name: 'Afficher ou masquer le menu' }).click();
-			}
-			await page.getByRole('link', { name: 'Factures' }).click();
-			if (width === 390) {
-				await expect(
-					page.getByRole('heading', { name: 'Factures', includeHidden: true })
-				).toBeAttached();
-				await page.keyboard.press('Control+b');
-				await expect(page.getByRole('dialog', { name: 'Sidebar' })).toBeHidden();
-			}
+			await page.getByRole('tab', { name: 'Factures' }).click();
+			await expect(page.getByRole('tab', { name: 'Factures' })).toHaveAttribute(
+				'aria-selected',
+				'true'
+			);
 		}
 		await expect(vat).toBeVisible();
 		await expect(activity).toBeVisible();
@@ -74,7 +68,7 @@ for (const width of [1440, 390]) {
 		await expect(hiddenInvoiceHeader).toHaveCount(0);
 		await expect(visibleInvoiceHeader).toBeVisible();
 
-		await page.goBack();
+		await page.goto('/accounting?tab=receipts');
 		await expect(page.getByRole('link', { name: 'Lodge' })).toBeVisible();
 		await expectReceiptColumns();
 		await page.reload();

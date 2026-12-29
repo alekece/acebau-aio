@@ -1,3 +1,5 @@
+import { api } from '#lib/api/client.js';
+import { ApiError } from '#lib/api/errors.js';
 import { toast } from 'svelte-sonner';
 import type { components } from '#lib/api/schema.js';
 import { euros, exactly } from '#lib/format.js';
@@ -12,7 +14,7 @@ export const authorities = {
 };
 
 export const statuses = {
-	preparing: { label: m.declaration_preparing, variant: 'muted' },
+	preparing: { label: m.declaration_preparing, variant: 'info' },
 	payment_due: { label: m.declaration_payment_due, variant: 'warning' },
 	paid: { label: m.declaration_paid, variant: 'success' },
 	zero_due: { label: m.declaration_zero_due, variant: 'outline' },
@@ -66,3 +68,15 @@ export async function copyAmount(amount: string) {
 		toast.error(m.declaration_copy_failed());
 	}
 }
+
+export async function readReturn(id: number, signal?: AbortSignal) {
+	const params = { path: { id } };
+	const detail = await ApiError.unwrap(api.GET('/api/declarations/{id}', { params, signal }));
+	const ca3 =
+		detail.declaration.authority === 'tva'
+			? await ApiError.unwrap(api.GET('/api/declarations/{id}/ca3', { params, signal }))
+			: undefined;
+	return { detail, ca3 };
+}
+
+export type ReturnData = Awaited<ReturnType<typeof readReturn>>;

@@ -99,6 +99,85 @@ function row(page: Page, index: number) {
 	return rows(page).nth(index + 2);
 }
 
+test('edits the sales channels and payment methods in the common vocabulary table', async ({
+	page,
+	api
+}) => {
+	const invoice = created(
+		await api.POST('/api/invoices', {
+			body: {
+				source: 'Shopify',
+				sales_channel: 'Shopify',
+				reference: 'FA-31',
+				customer: 'Atelier Vert',
+				activity: 'Design',
+				issue_date: '2026-03-05',
+				due_date: '2026-03-31',
+				net: '100',
+				vat: '20',
+				gross: '120',
+				lines: [{ description: 'Lampe', net: '100', vat: '20' }]
+			}
+		})
+	);
+	const issued = async () =>
+		created(
+			await api.GET('/api/invoices/{invoice_id}', { params: { path: { invoice_id: invoice.id } } })
+		).issued;
+	await page.goto('/settings');
+	for (const [builtin, label, initial, changed] of [
+		['sales_channel', /Canaux de vente/, 'Shopify', 'Boutique'],
+		['payment_method', /Modes de paiement/, 'Carte bancaire', 'Carte professionnelle']
+	] as const) {
+		await vocabularies(page).getByRole('button', { name: label }).click();
+		const field = row(page, 1).getByLabel('Nom');
+		await expect(field).toHaveValue(initial);
+		await field.fill(changed);
+		await field.press('Tab');
+		await expect.poll(async () => (await builtinEntries(api, builtin))[1].name).toBe(changed);
+	}
+	await page.reload();
+	await vocabularies(page)
+		.getByRole('button', { name: /Canaux de vente/ })
+		.click();
+	await expect(row(page, 1).getByLabel('Nom')).toHaveValue('Boutique');
+	await expect(row(page, 1).getByRole('cell').nth(1)).toHaveText('1');
+	expect(await issued()).toMatchObject({ source: 'Shopify', sales_channel: 'Boutique' });
+	await row(page, 1).getByRole('button', { name: 'Retirer' }).click();
+	const confirmation = page.getByRole('alertdialog');
+	await expect(confirmation.getByRole('row', { name: /Facture FA-31/ })).toBeVisible();
+	const remove = confirmation.getByRole('button', { name: 'Supprimer' });
+	await expect(remove).toBeDisabled();
+	await confirmation.getByLabel('Remplacer par').click();
+	await page.getByRole('option', { name: 'Vente directe' }).click();
+	await remove.click();
+	await expect(confirmation).toBeHidden();
+	expect(await issued()).toMatchObject({ source: 'Shopify', sales_channel: 'Vente directe' });
+	await vocabularies(page)
+		.getByRole('button', { name: /Modes de paiement/ })
+		.click();
+	await expect(row(page, 1).getByLabel('Nom')).toHaveValue('Carte professionnelle');
+});
+
+test('remembers the opening period independently of the company settings', async ({
+	page,
+	api
+}) => {
+	const business = created(await api.GET('/api/settings/business'));
+	await page.goto('/settings?tab=display');
+	const period = page.getByRole('combobox', { name: 'Période à l’ouverture de la comptabilité' });
+	await expect(period).toHaveText('Mois en cours');
+	await period.click();
+	await page.getByRole('option', { name: 'Toutes les années' }).click();
+	await page.reload();
+	await expect(period).toHaveText('Toutes les années');
+	expect(created(await api.GET('/api/settings/business'))).toEqual(business);
+	await period.click();
+	await page.getByRole('option', { name: 'Mois en cours' }).click();
+	await page.reload();
+	await expect(period).toHaveText('Mois en cours');
+});
+
 test('adds a collection, renames a material category and deletes an unused collection', async ({
 	page,
 	api

@@ -1,26 +1,32 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import { getLocalTimeZone, today } from '@internationalized/date';
+	import FileIcon from '@lucide/svelte/icons/file-text';
+	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
+	import XIcon from '@lucide/svelte/icons/x';
+	import { onMount, untrack } from 'svelte';
 
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
-	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import { Autosave } from '#lib/autosave.svelte.js';
+	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
+	import SaveStatus from '#lib/components/SaveStatus.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
-	import * as Select from '#lib/components/ui/select/index.js';
+	import { addFinanceTerm, financeActivities, financeTerms } from '#lib/finance.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Movement } from '../bank/bank.js';
 	import { money } from './book.js';
+	import PurchaseAmounts from './PurchaseAmounts.svelte';
 	import PurchaseDetail from './PurchaseDetail.svelte';
 	import {
-		amounts,
-		boxes,
+		confirmPurchase,
 		fields,
-		info,
-		statuses,
+		payment,
+		purchaseAmounts,
 		type Purchase,
 		type PurchaseRow
 	} from './purchases.js';
@@ -28,82 +34,123 @@
 	let {
 		row,
 		debit,
+		rows,
 		onsaved,
 		onclose
 	}: {
 		row?: PurchaseRow;
 		debit?: Movement;
+		rows?: PurchaseRow[];
 		onsaved: (row: PurchaseRow, source?: Movement) => void;
 		onclose: () => void;
 	} = $props();
 
-	let uploading = $state(false);
-	const initial = untrack(() => row?.payment);
 	const source = untrack(() => debit);
+	const initial = untrack(() => row?.payment);
 	const target = $derived(debit && money(debit.amount.slice(1)));
 	let values = $state<Purchase>(
 		initial
 			? { ...initial }
 			: {
 					supplier: source?.description.replace(/\s+/g, ' ') ?? '',
-					reference: '',
-					issue_date: '',
-					payment_date: source?.booked_on ?? '',
+					payment_date: source?.booked_on ?? today(getLocalTimeZone()).toString(),
 					payment_method: '',
-					activity: '',
-					category: '',
 					professional_share: '1',
-					net: '',
-					vat: '',
 					other_taxes: '0',
-					gross: '',
+					gross: source?.amount.slice(1) ?? '',
 					vat_status: 'pending',
 					retained_vat: '0'
 				}
 	);
-	let shared = $state(!!initial && !initial.activity);
-	let original = $state(initial?.original_month?.slice(0, 7) ?? '');
-	let deduction = $state(initial?.deduction_month?.slice(0, 7) ?? '');
-	let reason = $state('');
+	let fileInput = $state<HTMLInputElement>();
+	let file = $state<File>();
 	let saving = $state(false);
 	let error = $state('');
-	const retained = $derived(values.vat_status === 'retained');
-	const catchUp = $derived(retained && original && deduction > original);
+	let methods = $state<string[]>([]);
+	let activities = $state<string[]>([]);
+	let suppliers = $state<string[]>([]);
+	let categories = $state<string[]>([]);
+	const split = $derived(!!file || row?.payment.net != null || !!row?.evidence_ids.length);
+	const amounts = $derived(split ? purchaseAmounts(values) : undefined);
+	const ready = $derived(
+		values.supplier.trim() &&
+			values.payment_date &&
+			values.payment_method &&
+			(split ? amounts : values.gross.trim())
+	);
+
+	onMount(() => {
+		async function load() {
+			const [terms, choices, previous] = await Promise.all([
+				financeTerms('payment_method'),
+				financeActivities(),
+				rows ?? ApiError.unwrap(api.GET('/api/purchases')).then((book) => book.page.records)
+			]);
+			methods = terms;
+			if (!values.payment_method)
+				values.payment_method = terms.find((term) => term === 'Carte bancaire') ?? terms[0] ?? '';
+			activities = choices;
+			suppliers = [...new Set(previous.map(({ payment }) => payment.supplier))].sort();
+			categories = [
+				...new Set(previous.flatMap(({ payment }) => (payment.category ? [payment.category] : [])))
+			].sort();
+		}
+		void load().catch((e) => (error = ApiError.message(e)));
+	});
+
+	async function addMethod(name: string) {
+		try {
+			const term = await addFinanceTerm('payment_method', name);
+			methods = [...methods, term];
+		} catch (e) {
+			error = ApiError.message(e);
+		}
+	}
+
+	const autosave = new Autosave(async () => {
+		if (!row) return;
+		if (!ready) throw new ApiError('invalid_input');
+		const snapshot = $state.snapshot(values);
+		const purchase = payment(snapshot, await amounts, row.payment);
+		const updated = await ApiError.unwrap(
+			api.POST('/api/purchases/{purchase_id}/corrections', {
+				params: { path: { purchase_id: row.id } },
+				body: { purchase, reason: m.purchase_correct() }
+			})
+		);
+		const { vat_status, retained_vat, original_month, deduction_month, catch_up_reason, vat_box } =
+			updated.payment;
+		Object.assign(values, {
+			vat_status,
+			retained_vat,
+			original_month,
+			deduction_month,
+			catch_up_reason
+		});
+		if (values.vat_box === snapshot.vat_box) values.vat_box = vat_box;
+		onsaved(updated);
+	});
+
+	function changed() {
+		if (row) void autosave.save(undefined, '/api/purchases/' + row.id);
+	}
 
 	async function save(event: SubmitEvent) {
 		event.preventDefault();
-		if (saving || uploading) return;
+		if (saving || !ready || row) return;
 		saving = true;
 		error = '';
-		const purchase: Purchase = {
-			...values,
-			activity: shared ? null : values.activity,
-			supporting_note: values.supporting_note || null,
-			net: values.net.replace(',', '.'),
-			vat: values.vat.replace(',', '.'),
-			other_taxes: values.other_taxes.replace(',', '.'),
-			gross: values.gross.replace(',', '.'),
-			retained_vat: retained ? values.retained_vat.replace(',', '.') : '0',
-			vat_box: retained ? values.vat_box : null,
-			original_month: original ? original + '-01' : null,
-			deduction_month: retained ? deduction + '-01' : null,
-			catch_up_reason: catchUp ? values.catch_up_reason : null
-		};
 		try {
-			const result = row
+			const purchase = payment(values, await amounts);
+			const result = source
 				? await ApiError.unwrap(
-						api.POST('/api/purchases/{purchase_id}/corrections', {
-							params: { path: { purchase_id: row.id } },
-							body: { purchase, reason }
+						api.POST('/api/bank-movements/{movement_id}/purchase', {
+							params: { path: { movement_id: source.id } },
+							body: purchase
 						})
 					)
-				: debit
-					? await ApiError.unwrap(
-							api.POST('/api/bank-movements/{movement_id}/purchase', {
-								params: { path: { movement_id: debit.id } },
-								body: purchase
-							})
-						)
+				: file
+					? await confirmPurchase(purchase, file)
 					: await ApiError.unwrap(api.POST('/api/purchases', { body: purchase }));
 			onsaved(result, source);
 		} catch (e) {
@@ -116,22 +163,40 @@
 	}
 </script>
 
-{#snippet amount(key: (typeof amounts)[number] | 'retained_vat')}
-	<Field.Field>
-		<Field.Label for={'purchase-' + key} required>{fields[key]()}</Field.Label>
-		<InputGroup.Root>
-			<InputGroup.Input
-				id={'purchase-' + key}
-				required
-				inputmode="decimal"
-				bind:value={values[key]}
-			/>
-			<InputGroup.Addon align="inline-end">€</InputGroup.Addon>
-		</InputGroup.Root>
-	</Field.Field>
-{/snippet}
-{#if row || debit}
-	{@render form()}
+{#if row}
+	<div class="grid min-w-0 items-stretch gap-6 lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+		<Section title={m.purchase_payment()} padded>
+			{#snippet actions()}<SaveStatus {autosave} />{/snippet}
+			{@render inputs()}
+			{#if autosave.status === 'failed'}<p role="alert" class="mt-2 text-destructive">
+					{ApiError.message(autosave.error)}
+				</p>{/if}
+		</Section>
+		<PurchaseDetail
+			{row}
+			bind:values
+			{amounts}
+			saving={autosave.status === 'saving'}
+			onchange={changed}
+			onsaved={(saved: PurchaseRow) => {
+				values = { ...saved.payment };
+				onsaved(saved);
+			}}
+		/>
+	</div>
+{:else if debit}
+	<form id="purchase-form" onsubmit={save} class="grid min-w-0 gap-4">
+		<div class="flex flex-wrap items-center justify-between gap-2">
+			<h1 class="text-xl font-semibold">{m.purchase_add()}</h1>
+			{@render actions()}
+		</div>
+		<Section title={m.purchase_payment()} padded class="max-w-2xl">
+			<p class="mb-4 flex flex-wrap justify-between gap-2">
+				{m.bank_debit_target()} <strong>{target}</strong>
+			</p>
+			{@render inputs()}
+		</Section>
+	</form>
 {:else}
 	<Dialog.Root
 		open
@@ -139,155 +204,149 @@
 			if (!open && !saving) onclose();
 		}}
 	>
-		<Dialog.Content class="sm:max-w-4xl">
-			<Dialog.Header>
-				<Dialog.Title>{m.purchase_add()}</Dialog.Title>
-			</Dialog.Header>
-			{@render form()}
+		<Dialog.Content class="sm:max-w-2xl">
+			<Dialog.Header><Dialog.Title>{m.purchase_add()}</Dialog.Title></Dialog.Header>
+			<Dialog.Body>
+				<form id="purchase-form" onsubmit={save}>{@render inputs()}</form>
+			</Dialog.Body>
+			<Dialog.Footer>{@render actions()}</Dialog.Footer>
 		</Dialog.Content>
 	</Dialog.Root>
 {/if}
-{#snippet form()}
-	<form onsubmit={save} class="grid min-w-0 gap-4">
-		{#if debit}
-			<div class="flex flex-wrap items-center justify-between gap-2">
-				<h1 class="text-xl font-semibold">{m.purchase_add()}</h1>
-				{@render actions()}
-			</div>
-			{@render failure()}
-		{/if}
-		<div class="grid min-w-0 gap-6 md:grid-cols-2">
-			<div class="grid min-w-0 content-start gap-4">
-				<h2 class="font-semibold">{m.section_information()}</h2>
-				<div class="grid min-w-0 items-start gap-3 rounded-lg border p-4 sm:grid-cols-2">
-					{#each info as key (key)}
-						<Field.Field class={key === 'supplier' || key === 'category' ? 'col-span-full' : ''}>
-							<Field.Label for={'purchase-' + key} required>{fields[key]()}</Field.Label>
-							<Input
-								id={'purchase-' + key}
-								type={key.endsWith('_date') ? 'date' : 'text'}
-								required
-								bind:value={values[key]}
-							/>
-						</Field.Field>
-					{/each}
-					<Field.Label class="col-span-full">
-						<Checkbox bind:checked={shared} />{m.purchase_shared()}
-					</Field.Label>
-					<Field.Field class="col-span-full">
-						<Field.Label for="activity" required={!shared}>{fields.activity()}</Field.Label>
-						<Input
-							id="activity"
-							disabled={shared}
-							required={!shared}
-							bind:value={values.activity}
-						/>
-					</Field.Field>
-				</div>
-				<h2 class="mt-3 font-semibold">{m.purchase_amounts()}</h2>
-				<div class="grid min-w-0 gap-3 rounded-lg border p-4 sm:grid-cols-2">
-					{#if target}
-						<p class="col-span-full flex flex-wrap justify-between gap-2">
-							{m.bank_debit_target()} <strong>{target}</strong>
-						</p>
-					{/if}
-					{#each amounts as key (key)}{@render amount(key)}{/each}
-				</div>
-			</div>
-			<div class="grid min-w-0 content-start gap-4">
-				{#if row}<PurchaseDetail {row} {saving} bind:uploading />{/if}
-				<h2 class="font-semibold">{m.purchase_vat_deduction()}</h2>
-				<div class="grid min-w-0 items-start gap-3 rounded-lg border p-4 sm:grid-cols-2">
-					<Field.Field class="col-span-full">
-						<Field.Label for="share" required>{fields.professional_share()}</Field.Label>
-						<QuantityInput
-							id="share"
-							required
-							units={[{ label: m.unit_percent(), factor: 0.01 }]}
-							bind:value={values.professional_share}
-						/>
-					</Field.Field>
-					<Field.Field class="col-span-full">
-						<Field.Label for="note">{fields.supporting_note()}</Field.Label>
-						<Input id="note" bind:value={values.supporting_note} />
-					</Field.Field>
-
-					<Field.Field>
-						<Field.Label for="status" required>{fields.vat_status()}</Field.Label>
-						<Select.Root type="single" required bind:value={values.vat_status}>
-							<Select.Trigger class="w-full" id="status">
-								{statuses[values.vat_status]()}
-							</Select.Trigger>
-							<Select.Content>
-								{#each Object.entries(statuses) as [value, label] (value)}<Select.Item
-										{value}
-										label={label()}
-									/>{/each}
-							</Select.Content>
-						</Select.Root>
-					</Field.Field>
-					<Field.Field>
-						<Field.Label for="original" required={retained}>{fields.original_month()}</Field.Label>
-						<Input id="original" type="month" required={retained} bind:value={original} />
-					</Field.Field>
-					{#if retained}
-						{@render amount('retained_vat')}
-						<Field.Field>
-							<Field.Label for="box" required>{fields.vat_box()}</Field.Label>
-							<Select.Root
-								type="single"
-								required
-								name="box"
-								value={values.vat_box ?? ''}
-								onValueChange={(v) => (values.vat_box = v as Purchase['vat_box'])}
-							>
-								<Select.Trigger class="w-full min-w-0" id="box">
-									<span class="truncate">{values.vat_box ? boxes[values.vat_box]() : '—'}</span>
-								</Select.Trigger>
-								<Select.Content>
-									{#each Object.entries(boxes) as [value, label] (value)}<Select.Item
-											{value}
-											label={label()}
-										/>{/each}
-								</Select.Content>
-							</Select.Root>
-						</Field.Field>
-						<Field.Field>
-							<Field.Label for="deduction" required>{fields.deduction_month()}</Field.Label>
-							<Input id="deduction" type="month" min={original} required bind:value={deduction} />
-						</Field.Field>
-						{#if catchUp}
-							<Field.Field class="col-span-full">
-								<Field.Label for="catch-up" required>{fields.catch_up_reason()}</Field.Label>
-								<Input id="catch-up" required bind:value={values.catch_up_reason} />
-							</Field.Field>
-						{/if}
-					{/if}
-				</div>
-				{#if row}
-					<Field.Field class="col-span-full">
-						<Field.Label for="reason" required>{m.receipt_reason()}</Field.Label>
-						<Input id="reason" required bind:value={reason} />
-					</Field.Field>
-				{/if}
-			</div>
-		</div>
-		{#if !debit}
-			{@render failure()}
-			{@render actions()}
-		{/if}
-	</form>
-{/snippet}
 
 {#snippet actions()}
-	<div class="flex flex-wrap justify-end gap-2">
-		<Button variant="outline" type="button" disabled={saving || uploading} onclick={onclose}>
-			{m.cancel()}
-		</Button>
-		<Button type="submit" disabled={saving || uploading}>
-			{row ? m.purchase_correct() : m.save()}
-		</Button>
-	</div>
+	<Button variant="outline" type="button" disabled={saving} onclick={onclose}>{m.cancel()}</Button>
+	<Button type="submit" form="purchase-form" disabled={saving || !ready}>
+		{debit ? m.save() : m.purchase_submit()}
+	</Button>
 {/snippet}
 
-{#snippet failure()}{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}{/snippet}
+{#snippet inputs()}
+	<div class="grid min-w-0 gap-4">
+		<div class="flex min-w-0 flex-wrap items-end gap-4">
+			<Field.Field class="min-w-36 flex-1">
+				<Field.Label for="purchase-supplier" required>{fields.supplier()}</Field.Label>
+				{#if debit}
+					<Input id="purchase-supplier" required bind:value={values.supplier} />
+				{:else}
+					<CreatableCombobox
+						id="purchase-supplier"
+						required
+						options={suppliers}
+						bind:value={
+							() => values.supplier,
+							(v) => {
+								values.supplier = v;
+								changed();
+							}
+						}
+						placeholder={m.bank_choose()}
+						oncreate={(v: string) => (suppliers = [...suppliers, v])}
+					/>
+				{/if}
+			</Field.Field>
+			{#if !row && !debit}
+				<input
+					type="file"
+					hidden
+					aria-label={m.purchase_attach()}
+					accept=".pdf,.png,.jpeg,.jpg"
+					bind:this={fileInput}
+					onchange={(e) => {
+						file = e.currentTarget.files?.[0];
+						e.currentTarget.value = '';
+					}}
+				/>
+				{#if file}
+					<div
+						class="flex h-9 max-w-full items-center gap-2 rounded-md border pr-1 pl-3 sm:max-w-1/2"
+					>
+						<FileIcon class="size-4 shrink-0 text-muted-foreground" />
+						<span class="truncate">{file.name}</span>
+						<IconButton
+							label={m.close()}
+							onclick={() => {
+								file = undefined;
+								values.net = null;
+								values.vat = null;
+							}}
+						>
+							<XIcon />
+						</IconButton>
+					</div>
+				{:else}
+					<Button variant="outline" onclick={() => fileInput?.click()}>
+						<PaperclipIcon />{m.purchase_attach()}
+					</Button>
+				{/if}
+			{/if}
+		</div>
+		<div class="grid min-w-0 gap-4 sm:grid-cols-2">
+			<Field.Field>
+				<Field.Label for="purchase-payment_date" required>{fields.payment_date()}</Field.Label>
+				<Input
+					id="purchase-payment_date"
+					type="date"
+					required
+					bind:value={values.payment_date}
+					onchange={changed}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="purchase-payment_method" required>{fields.payment_method()}</Field.Label>
+				<CreatableCombobox
+					id="purchase-payment_method"
+					required
+					options={methods}
+					bind:value={
+						() => values.payment_method,
+						(v) => {
+							values.payment_method = v;
+							changed();
+						}
+					}
+					placeholder={m.bank_choose()}
+					oncreate={addMethod}
+				/>
+			</Field.Field>
+		</div>
+		<PurchaseAmounts bind:values {amounts} {split} onchange={changed} />
+		<div class="grid min-w-0 gap-4 sm:grid-cols-2">
+			<Field.Field>
+				<Field.Label for="purchase-category">{fields.category()}</Field.Label>
+				<CreatableCombobox
+					id="purchase-category"
+					options={values.category ? ['', ...categories] : categories}
+					optionLabel={(v: string) => v || m.material_no_category()}
+					bind:value={
+						() => values.category ?? '',
+						(v) => {
+							values.category = v || null;
+							changed();
+						}
+					}
+					placeholder={m.bank_choose()}
+					oncreate={(v: string) => (categories = [...categories, v])}
+				/>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="purchase-activity" required>{fields.activity()}</Field.Label>
+				<CreatableCombobox
+					id="purchase-activity"
+					required
+					options={['', ...activities]}
+					optionLabel={(v: string) => v || m.purchase_all_activities()}
+					bind:value={
+						() => values.activity ?? '',
+						(v) => {
+							values.activity = v || null;
+							changed();
+						}
+					}
+					placeholder={m.purchase_all_activities()}
+				/>
+			</Field.Field>
+		</div>
+		{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+	</div>
+{/snippet}

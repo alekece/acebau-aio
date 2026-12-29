@@ -42,21 +42,25 @@ const journeys = {
 	},
 	async accounting(page, capture) {
 		await page.goto('/accounting');
-		const book = page.getByRole('link', { name: /Voir le livre/ });
-		await expect(book).toBeVisible();
+		const invoices = page.getByRole('link', { name: /Voir les factures/ });
+		await expect(invoices).toBeVisible();
 		await expect(page.getByText('Aucun encaissement', { exact: true })).toBeVisible();
-		await book.scrollIntoViewIfNeeded();
+		await invoices.scrollIntoViewIfNeeded();
 		await capture('overview');
-		await book.click();
-		await expect(page.getByRole('tab', { name: 'Livre des recettes' })).toHaveAttribute(
-			'aria-selected',
-			'true'
-		);
-		await expect(page.getByText('Aucun encaissement', { exact: true })).toBeVisible();
-		const count = page.getByText('0 recettes', { exact: true });
-		await expect(count).toBeVisible();
-		await expect(count).toBeInViewport({ ratio: 1 });
-		await capture('receipts');
+		await invoices.click();
+		await expect(page.getByRole('tab', { name: 'Factures' })).toHaveAttribute('aria-selected', 'true');
+		await expect(page.getByText('0 factures', { exact: true })).toBeVisible();
+		await capture('invoices');
+		await page.getByRole('button', { name: 'Autres actions' }).click();
+		const name = 'Exporter le livre des recettes';
+		await page.getByRole('menuitem', { name }).click();
+		const dialog = page.getByRole('dialog', { name });
+		await expect(dialog.getByRole('status')).toContainText('0 encaissement');
+		await expect(dialog.getByRole('button', { name: 'Exporter en Excel' })).toBeDisabled();
+		await capture('export');
+		await dialog.getByRole('button', { name: 'Annuler' }).click();
+		await page.goBack();
+		await expect(invoices).toBeFocused();
 	}
 };
 

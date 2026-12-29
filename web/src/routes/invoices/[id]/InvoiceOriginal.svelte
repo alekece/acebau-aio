@@ -1,16 +1,25 @@
 <script lang="ts">
+	import DownloadIcon from '@lucide/svelte/icons/download';
+	import EyeIcon from '@lucide/svelte/icons/eye';
+	import FileIcon from '@lucide/svelte/icons/file-text';
+	import ReplaceIcon from '@lucide/svelte/icons/replace';
+	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
+	import IconButton from '#lib/components/IconButton.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
-	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import { fileContent, fileUpload } from '#lib/files.js';
+	import { fileContent, fileUpload, getFile } from '#lib/files.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import Original from '../../accounting/Original.svelte';
+	import InvoicePreview from '../InvoicePreview.svelte';
 	import type { Invoice } from '../invoices.js';
 
-	let { invoice }: { invoice: Invoice } = $props();
-	let originals = $derived(invoice.original_ids);
+	let { invoice, onsaved }: { invoice: Invoice; onsaved: (id: number) => void } = $props();
+	const original = $derived(invoice.original_ids[0]);
+	const file = $derived(original ? getFile(original) : undefined);
+	let input = $state<HTMLInputElement | null>(null);
+	let preview = $state(false);
 	let uploading = $state(false);
 	let error = $state('');
 	async function upload(event: Event & { currentTarget: HTMLInputElement }) {
@@ -26,49 +35,53 @@
 					...fileUpload(file)
 				})
 			);
-			originals = [result.id, ...originals];
+			onsaved(result.id);
 		} catch (e) {
 			error = ApiError.message(e);
 		} finally {
-			input.value = '';
 			uploading = false;
 		}
 	}
 </script>
 
-<div class="min-w-0 space-y-3 lg:sticky lg:top-16">
-	{#if originals[0]}
-		{#key originals[0]}<Original
-				id={originals[0]}
-				title={invoice.issued.reference}
-				controls
-			/>{/key}
-	{/if}
-	<div class="space-y-3 print:hidden">
-		<Field.Field class="gap-1.5">
-			<Field.Label for="original">
-				{originals[0] ? m.invoice_replace() : m.invoice_attach()}
-			</Field.Label>
+<Section title={m.invoice_original()}>
+	<div class="flex min-w-0 items-center gap-1 p-3">
+		{#if !uploading}
 			<Input
-				id="original"
 				type="file"
-				accept=".pdf,.png,.jpeg,.jpg"
+				class="hidden"
+				bind:ref={input}
+				accept=".pdf,.jpg,.jpeg,.png"
+				aria-label={original ? m.invoice_replace() : m.invoice_attach()}
 				onchange={upload}
 				disabled={uploading}
 			/>
-			<Field.Description>{m.purchase_formats()}</Field.Description>
-		</Field.Field>
-		{#if uploading}<p role="status">{m.action_pending()}</p>{/if}
-		{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-		{#if originals.length > 1}
-			<details>
-				<summary class="cursor-pointer">{m.invoice_previous()}</summary>
-				{#each originals.slice(1) as id, i (id)}
-					<Button variant="link" href={fileContent(id)} download="">
-						{m.purchase_version({ number: originals.length - i - 1 })}
-					</Button>
-				{/each}
-			</details>
+		{/if}
+		{#if original}
+			<FileIcon class="mx-1 size-4 shrink-0 text-muted-foreground" />
+			<div class="mr-auto min-w-0 truncate font-medium">
+				{#await file}<span>{m.action_pending()}</span>
+				{:then value}{value?.name}
+				{:catch reason}<span role="alert">{ApiError.message(reason)}</span>{/await}
+			</div>
+			<IconButton
+				label={m.invoice_view({ reference: invoice.issued.reference })}
+				onclick={() => (preview = true)}
+			>
+				<EyeIcon />
+			</IconButton>
+			<IconButton label={m.download()} href={fileContent(original)} download="">
+				<DownloadIcon />
+			</IconButton>
+			<IconButton label={m.invoice_replace()} onclick={() => input?.click()} disabled={uploading}>
+				<ReplaceIcon />
+			</IconButton>
+		{:else}
+			<Button variant="outline" onclick={() => input?.click()} disabled={uploading}>
+				<PaperclipIcon />{m.invoice_attach()}
+			</Button>
 		{/if}
 	</div>
-</div>
+	{#if error}<p role="alert" class="px-3 pb-3 text-destructive">{error}</p>{/if}
+</Section>
+{#if preview}<InvoicePreview {invoice} onclose={() => (preview = false)} />{/if}

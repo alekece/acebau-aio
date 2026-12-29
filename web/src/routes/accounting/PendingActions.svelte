@@ -21,11 +21,12 @@
 	type PendingReturn = components['schemas']['PendingReturn'];
 	type Authority = PendingReturn['authority'];
 
-	const declarationAuthorities = ['tva', 'urssaf'] as const;
+	const declarationAuthorities = ['urssaf', 'tva'] as const;
 	const taskClass =
-		'h-auto min-h-15 w-full justify-start gap-3 rounded-none border-0 border-b border-border px-0.5 text-left whitespace-normal last:border-b-0';
+		'h-auto min-h-15 w-full justify-start gap-3 rounded-none border-0 px-0.5 text-left whitespace-normal';
 
 	let { actions }: { actions: components['schemas']['PendingActions'] } = $props();
+	const missingStart = $derived(actions.missing_settings.includes('business_start'));
 	const pendingReturns = $derived(
 		actions.declarations.toSorted((a, b) => b.period.localeCompare(a.period))
 	);
@@ -88,7 +89,9 @@
 		error = '';
 		const signal = controller.signal;
 		try {
-			const result = await ApiError.unwrap(api.POST('/api/declarations', { body: {}, signal }));
+			const result = await ApiError.unwrap(
+				api.POST('/api/declarations', { body: { period: row.period }, signal })
+			);
 			if (signal.aborted) return;
 			const record = result.declarations.find(
 				(d) => d.period === row.period && d.authority === row.authority
@@ -142,31 +145,6 @@
 <section class="min-w-0 rounded-xl border px-4 py-3">
 	<h2 class="font-semibold">{m.overview_actions()}</h2>
 	<div class="mt-1">
-		{#if overdue}{@render task(
-				'overdue',
-				ClockIcon,
-				(overdue === 1 ? m.overview_overdue_one : m.overview_overdue_other)({ count: overdue }),
-				resolve('/invoices?overdue'),
-				invoice_id ? customer : undefined
-			)}{/if}
-		{#if missing}{@render task(
-				'missing',
-				PaperclipIcon,
-				(missing === 1 ? m.purchase_missing_one : m.purchase_missing_other)({ count: missing }),
-				resolve('/accounting?tab=purchases&missing_evidence'),
-				purchase_id ? supplier : undefined
-			)}{/if}
-		{#if count}{@render task(
-				'bank',
-				WalletIcon,
-				(count === 1 ? m.overview_movements_one : m.overview_movements_other)({ count }),
-				resolve('/bank?unclassified'),
-				suggestions
-					? (suggestions === 1 ? m.overview_suggestions_one : m.overview_suggestions_other)({
-							count: suggestions
-						})
-					: undefined
-			)}{/if}
 		{#each declarationAuthorities as authority (authority)}
 			{@const rows = pendingReturns.filter((row) => row.authority === authority)}
 			{#if rows.length === 1}
@@ -212,17 +190,40 @@
 				</DropdownMenu.Root>
 			{/if}
 		{/each}
-		{#each actions.missing_settings as setting (setting)}
+		{#if missing}{@render task(
+				'missing',
+				PaperclipIcon,
+				(missing === 1 ? m.purchase_missing_one : m.purchase_missing_other)({ count: missing }),
+				resolve('/accounting?tab=purchases&missing_evidence'),
+				purchase_id ? supplier : undefined
+			)}{/if}
+		{#if count}{@render task(
+				'bank',
+				WalletIcon,
+				(count === 1 ? m.overview_movements_one : m.overview_movements_other)({ count }),
+				resolve('/bank?unclassified'),
+				suggestions
+					? (suggestions === 1 ? m.overview_suggestions_one : m.overview_suggestions_other)({
+							count: suggestions
+						})
+					: undefined
+			)}{/if}
+		{#if overdue}{@render task(
+				'overdue',
+				ClockIcon,
+				(overdue === 1 ? m.overview_overdue_one : m.overview_overdue_other)({ count: overdue }),
+				resolve('/accounting?tab=invoices&overdue'),
+				invoice_id ? customer : undefined
+			)}{/if}
+		{#if missingStart}
 			{@render task(
-				setting,
+				'business_start',
 				SettingsIcon,
-				setting === 'business_start'
-					? m.declaration_missing_business_start()
-					: m.declaration_missing_vat_liability(),
+				m.declaration_missing_business_start(),
 				resolve('/settings?tab=business')
 			)}
-		{/each}
-		{#if !overdue && !missing && !count && !actions.declarations.length && !actions.missing_settings.length}<p
+		{/if}
+		{#if !overdue && !missing && !count && !actions.declarations.length && !missingStart}<p
 				class="py-4 text-sm text-muted-foreground"
 			>
 				{m.overview_none()}

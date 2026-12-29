@@ -1,169 +1,201 @@
 <script lang="ts">
-	import { untrack } from 'svelte';
+	import DownloadIcon from '@lucide/svelte/icons/download';
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import FileIcon from '@lucide/svelte/icons/file-text';
-	import DownloadIcon from '@lucide/svelte/icons/download';
+	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import ReplaceIcon from '@lucide/svelte/icons/replace';
+	import Big from 'big.js';
+
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
+	import IconButton from '#lib/components/IconButton.svelte';
+	import QuantityInput from '#lib/components/QuantityInput.svelte';
+	import Section from '#lib/components/Section.svelte';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import * as Select from '#lib/components/ui/select/index.js';
 	import { fileContent, fileUpload, getFile } from '#lib/files.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import Original from './Original.svelte';
-	import {
-		amounts,
-		fields,
-		information,
-		review,
-		valueOfPurchase,
-		type Purchase,
-		type PurchaseRow
-	} from './purchases.js';
+	import PurchaseAttach from './PurchaseAttach.svelte';
+	import PurchasePreview from './PurchasePreview.svelte';
+	import { boxes, fields, type Amounts, type Purchase, type PurchaseRow } from './purchases.js';
 	let {
 		row,
-		uploading = $bindable(false),
-		saving
+		values = $bindable(),
+		amounts,
+		saving,
+		onchange,
+		onsaved
 	}: {
 		row: PurchaseRow;
-		uploading: boolean;
+		values: Purchase;
+		amounts?: Promise<Amounts>;
 		saving: boolean;
+		onchange: () => void;
+		onsaved: (row: PurchaseRow) => void;
 	} = $props();
-	let versions = $derived(row.evidence_ids);
-	const evidence = $derived(versions[0]);
-	let fileInput = $state<HTMLInputElement | null>(null);
-	let preview = $state(false);
-	const file = $derived(evidence ? getFile(evidence) : undefined);
-	const path = $derived({ purchase_id: row.id });
-	function loadHistory() {
-		return ApiError.unwrap(api.GET('/api/purchases/{purchase_id}/history', { params: { path } }));
-	}
-	let history = $state(untrack(loadHistory));
 
+	const evidence = $derived(row.evidence_ids[0]);
+	const file = $derived(evidence && getFile(evidence));
+	let fileInput = $state<HTMLInputElement>();
+	let preview = $state(false);
+	let attaching = $state<File>();
+	let uploading = $state(false);
 	let error = $state('');
+
 	async function upload(event: Event & { currentTarget: HTMLInputElement }) {
 		const input = event.currentTarget;
-		const file = input.files?.[0];
-		if (!file || uploading) return;
-		uploading = true;
+		const chosen = input.files?.[0];
+		input.value = '';
+		if (!chosen || uploading) return;
 		error = '';
+		if (row.payment.net == null) {
+			attaching = chosen;
+			return;
+		}
+		uploading = true;
 		try {
 			const proof = await ApiError.unwrap(
-				api.POST('/api/purchases/{purchase_id}/evidence', { params: { path }, ...fileUpload(file) })
+				api.POST('/api/purchases/{purchase_id}/evidence', {
+					params: { path: { purchase_id: row.id } },
+					...fileUpload(chosen)
+				})
 			);
-			versions = [proof.id, ...versions];
-			history = loadHistory();
+			onsaved({ ...row, evidence_ids: [proof.id, ...row.evidence_ids] });
 		} catch (e) {
 			error = ApiError.message(e);
 		} finally {
-			input.value = '';
 			uploading = false;
 		}
 	}
 </script>
 
-{#snippet values(purchase: Purchase, keys: readonly (keyof Purchase)[])}
-	<dl class="grid grid-cols-2 gap-x-4 gap-y-1.5 tabular-nums sm:grid-cols-[auto_1fr]">
-		{#each keys as key (key)}
-			{#if purchase[key] || key === 'activity'}
-				<dt class="wrap-anywhere text-muted-foreground">{fields[key]()}</dt>
-				<dd class="text-right font-medium wrap-anywhere">{valueOfPurchase(purchase, key)}</dd>
-			{/if}
-		{/each}
-	</dl>
-{/snippet}
-<h2 class="font-semibold">{m.purchase_evidence()}</h2>
-<div class="min-w-0 space-y-3 rounded-lg border p-4">
-	<Field.Field class={evidence ? 'hidden' : ''}>
-		<Field.Label for="proof">
-			{evidence ? m.purchase_replace() : m.purchase_attach()}
-		</Field.Label>
-		<Input
+<div class="grid min-w-0 gap-4 lg:grid-rows-[1fr_auto]">
+	<Section title={m.purchase_evidence()} padded>
+		<input
+			hidden
 			type="file"
-			bind:ref={fileInput}
-			id="proof"
+			aria-label={evidence ? m.purchase_replace() : m.purchase_attach()}
 			accept=".pdf,.png,.jpeg,.jpg"
+			bind:this={fileInput}
 			onchange={upload}
-			disabled={uploading || saving}
 		/>
-		<Field.Description>{m.purchase_formats()}</Field.Description>
-	</Field.Field>
-	{#if uploading}<p role="status">{m.action_pending()}</p>{/if}
-	{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
-	{#if evidence}
-		<div class="flex items-center gap-1">
-			<FileIcon class="size-4 shrink-0" />
-			<span class="mr-auto truncate font-medium">
-				{#await file}
-					{m.action_pending()}
-				{:then proof}
-					{proof?.name}
-				{:catch e}
-					<span role="alert">{ApiError.message(e)}</span>
-				{/await}
-			</span>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label={m.file_library_preview()}
-				title={m.file_library_preview()}
-				aria-expanded={preview}
-				onclick={() => (preview = !preview)}
-			>
-				<EyeIcon />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label={m.download()}
-				title={m.download()}
-				href={fileContent(evidence)}
-				download=""
-			>
-				<DownloadIcon />
-			</Button>
-			<Button
-				variant="ghost"
-				size="icon-sm"
-				aria-label={m.purchase_replace()}
-				title={m.purchase_replace()}
-				disabled={saving || uploading}
-				onclick={() => fileInput?.click()}
-			>
-				<ReplaceIcon />
-			</Button>
+		<div class="flex flex-1 items-center gap-1">
+			{#if evidence}
+				<FileIcon class="mr-1 size-4 shrink-0 text-muted-foreground" />
+				<span class="mr-auto truncate font-medium">
+					{#await file}
+						{m.action_pending()}
+					{:then proof}
+						{proof && proof.name}
+					{:catch e}
+						<span role="alert">{ApiError.message(e)}</span>
+					{/await}
+				</span>
+				<IconButton label={m.file_library_preview()} onclick={() => (preview = true)}>
+					<EyeIcon />
+				</IconButton>
+				<IconButton label={m.download()} href={fileContent(evidence)} download="">
+					<DownloadIcon />
+				</IconButton>
+				<IconButton
+					label={m.purchase_replace()}
+					disabled={saving || uploading}
+					onclick={() => fileInput?.click()}
+				>
+					<ReplaceIcon />
+				</IconButton>
+			{:else}
+				<Button
+					id="proof"
+					variant="outline"
+					disabled={saving || uploading}
+					onclick={() => fileInput?.click()}
+				>
+					<PaperclipIcon />{m.purchase_attach()}
+				</Button>
+			{/if}
 		</div>
-		{#if preview}{#key evidence}<Original id={evidence} title={row.payment.reference} />{/key}{/if}
-		{#if versions.length > 1}
-			<details>
-				<summary class="cursor-pointer">{m.purchase_previous()}</summary>
-				{#each versions.slice(1) as id, i (id)}
-					<Button variant="link" href={fileContent(id)} download="">
-						{m.purchase_version({ number: versions.length - i - 1 })}
-					</Button>
-				{/each}
-			</details>
-		{/if}
-	{/if}
-	{#await history}
-		<p>{m.action_pending()}</p>
-	{:then entries}
-		{#if entries.length > 1}
-			<h3 class="font-semibold">{m.receipt_history()}</h3>
-			{#each entries as entry, i (i)}
-				<details class="space-y-2 border-t pt-2">
-					<summary class="cursor-pointer wrap-anywhere">
-						{entry.recorded_on} · {entry.reason ?? m.receipt_original()}
-					</summary>
-					{@render values(entry.purchase, [...information, ...amounts, ...review])}
-					{#if entry.evidence_id}
-						<Button variant="link" href={fileContent(entry.evidence_id)} download="">
-							{m.purchase_evidence()}
-						</Button>
-					{:else}<p>{m.purchase_missing()}</p>{/if}
-				</details>
-			{/each}
-		{/if}
-	{:catch e}<p role="alert">{ApiError.message(e)}</p>{/await}
+		{#if error}<p role="alert" class="text-destructive">{error}</p>{/if}
+	</Section>
+	<Section title={m.purchase_vat_deduction()} padded>
+		<div class="grid gap-4 sm:grid-cols-2" {onchange}>
+			<Field.Field>
+				<Field.Label for="deductible">{fields.retained_vat()}</Field.Label>
+				<InputGroup.Root class="bg-muted/50">
+					{#await amounts}
+						<InputGroup.Input id="deductible" disabled />
+					{:then result}
+						{@const amount =
+							values.vat === row.payment.vat &&
+							values.professional_share === row.payment.professional_share
+								? row.payment.retained_vat
+								: result?.professional_vat}
+						<InputGroup.Input
+							id="deductible"
+							disabled
+							class="disabled:opacity-100"
+							value={result && amount ? new Big(amount).toFixed(2).replace('.', ',') : '—'}
+						/>
+					{:catch}
+						<InputGroup.Input id="deductible" disabled />
+					{/await}
+					<InputGroup.Addon align="inline-end">€</InputGroup.Addon>
+				</InputGroup.Root>
+			</Field.Field>
+			<Field.Field>
+				<Field.Label for="share" required>{fields.professional_share()}</Field.Label>
+				<QuantityInput
+					id="share"
+					required
+					units={[{ label: m.unit_percent(), factor: 0.01 }]}
+					bind:value={values.professional_share}
+				/>
+			</Field.Field>
+			{#if values.vat_box}
+				<Field.Field class={row.claimed_month ? '' : 'col-span-full'}>
+					<Field.Label for="box" required>{fields.vat_box()}</Field.Label>
+					<Select.Root
+						type="single"
+						required
+						value={values.vat_box}
+						onValueChange={(v) => {
+							values.vat_box = v as Purchase['vat_box'];
+							onchange();
+						}}
+					>
+						<Select.Trigger class="w-full min-w-0" id="box">
+							<span class="truncate">{boxes[values.vat_box]()}</span>
+						</Select.Trigger>
+						<Select.Content>
+							{#each Object.entries(boxes) as [value, label] (value)}
+								<Select.Item {value} label={label()} />
+							{/each}
+						</Select.Content>
+					</Select.Root>
+				</Field.Field>
+			{/if}
+			{#if row.claimed_month}
+				<div class="grid content-center gap-2">
+					<span class="font-medium">{fields.deduction_month()}</span><span>
+						{row.claimed_month.slice(0, 7)}
+					</span>
+				</div>
+			{/if}
+		</div>
+	</Section>
 </div>
+
+{#if preview}<PurchasePreview {row} onclose={() => (preview = false)} />{/if}
+{#if attaching}
+	<PurchaseAttach
+		file={attaching}
+		rows={[row]}
+		onsaved={(saved: PurchaseRow) => {
+			attaching = undefined;
+			onsaved(saved);
+		}}
+		onclose={() => (attaching = undefined)}
+	/>
+{/if}

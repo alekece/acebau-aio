@@ -1,3 +1,7 @@
+import Big from 'big.js';
+import { api } from '#lib/api/client.js';
+import { ApiError } from '#lib/api/errors.js';
+import { encodeOriginal } from '#lib/files.js';
 import type { components } from '#lib/api/schema.js';
 import { exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -35,32 +39,13 @@ export const statuses = {
 	retained: m.purchase_retained
 };
 export const boxes = { '19': m.purchase_equipment, '20': m.purchase_goods };
-export const info = [
-	'supplier',
-	'reference',
-	'issue_date',
-	'payment_date',
-	'payment_method',
-	'category'
-] as const;
-export const information = [...info, 'activity', 'professional_share', 'supporting_note'] as const;
-export const amounts = ['net', 'vat', 'other_taxes', 'gross'] as const;
-export const totals = [...amounts, 'retained_vat'] as const;
-export const review = [
-	'vat_status',
-	'retained_vat',
-	'vat_box',
-	'original_month',
-	'deduction_month',
-	'catch_up_reason'
-] as const;
-
+export const totals = ['net', 'vat', 'other_taxes', 'gross', 'retained_vat'] as const;
 export function isAmount(key: string) {
 	return totals.some((amount) => amount === key);
 }
 export function valueOfPurchase(row: Purchase, key: keyof Purchase) {
 	const value = row[key];
-	if (key === 'activity') return value ?? m.purchase_shared();
+	if (key === 'activity') return value ?? m.purchase_all_activities();
 	if (!value) return '—';
 	if (key === 'vat_status') return statuses[row.vat_status]();
 	if (key === 'vat_box' && row.vat_box) return boxes[row.vat_box]();
@@ -72,4 +57,60 @@ export function valueOfPurchase(row: Purchase, key: keyof Purchase) {
 	if (key.endsWith('_date')) return bookDate(value);
 	if (key.endsWith('_month')) return value.slice(0, 7);
 	return isAmount(key) ? money(value) : value;
+}
+
+export type Amounts = components['schemas']['PurchaseAmounts'];
+
+export function purchaseAmounts(values: Purchase) {
+	const { net, vat, professional_share, other_taxes } = values;
+	if (!net || !vat || !professional_share) return;
+	return ApiError.unwrap(
+		api.POST('/api/purchases/amounts', {
+			body: {
+				net: net.replace(',', '.'),
+				vat: vat.replace(',', '.'),
+				professional_share,
+				other_taxes
+			}
+		})
+	);
+}
+
+export function payment(values: Purchase, amounts?: Amounts, previous?: Purchase): Purchase {
+	const result: Purchase = {
+		...values,
+		category: values.category || null,
+		activity: values.activity || null,
+		gross: amounts?.gross ?? values.gross.replace(',', '.'),
+		net: amounts ? values.net?.replace(',', '.') : null,
+		vat: amounts ? values.vat?.replace(',', '.') : null
+	};
+	if (!amounts) return result;
+	// Preserve an explicit exclusion or partial deduction when correcting unrelated fields.
+	if (
+		previous &&
+		result.vat === previous.vat &&
+		result.professional_share === previous.professional_share &&
+		result.payment_date === previous.payment_date
+	)
+		return result;
+
+	const retain = new Big(amounts.professional_vat).gt(0);
+	return {
+		...result,
+		vat_status: retain ? 'retained' : 'excluded',
+		retained_vat: amounts.professional_vat,
+		vat_box: retain ? (result.vat_box ?? '20') : null,
+		original_month: null,
+		deduction_month: null,
+		catch_up_reason: null
+	};
+}
+
+export async function confirmPurchase(purchase: Purchase, file: File, purchase_id?: number) {
+	return ApiError.unwrap(
+		api.POST('/api/purchases/confirm', {
+			body: { purchase, purchase_id, file: await encodeOriginal(file) }
+		})
+	);
 }

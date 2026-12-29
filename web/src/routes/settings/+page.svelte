@@ -35,6 +35,7 @@
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
 	import type { Deletion } from '#lib/deletion.js';
 	import { editableRow, requiredCell } from '#lib/editable-row.js';
+	import { accountingPeriod, setAccountingPeriod } from '#lib/finance.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { changeSettings, display } from '#lib/display.svelte.js';
 	import { changeLanguage, language } from '#lib/language.svelte.js';
@@ -103,6 +104,7 @@
 		dark: m.theme_dark,
 		system: m.theme_system
 	};
+	let period = $state(accountingPeriod());
 	const languageNames: Record<string, string> = { fr: 'Français', en: 'English' };
 	const attributeKinds: Record<UserShape, () => string> = {
 		code: m.option_kind_text,
@@ -115,7 +117,9 @@
 		collection: m.settings_type_collection,
 		product_category: m.settings_type_product_category,
 		material_category: m.settings_type_material_category,
-		filament_kind: m.settings_type_filament_kind
+		filament_kind: m.settings_type_filament_kind,
+		sales_channel: m.settings_type_sales_channel,
+		payment_method: m.settings_type_payment_method
 	};
 
 	const tab = new UrlTab({
@@ -877,6 +881,28 @@
 						</div>
 					</Section>
 				</div>
+				<Section title={m.accounting()} padded>
+					<Field.Field class="max-w-sm">
+						<Field.Label for="opening-period">{m.overview_default()}</Field.Label>
+						<Select.Root
+							type="single"
+							value={period}
+							onValueChange={(value: string) => {
+								if (value !== 'month' && value !== 'all') return;
+								setAccountingPeriod(value);
+								period = value;
+							}}
+						>
+							<Select.Trigger id="opening-period" class="w-full">
+								{period === 'all' ? m.overview_since() : m.settings_opening_month()}
+							</Select.Trigger>
+							<Select.Content>
+								<Select.Item value="month" label={m.settings_opening_month()} />
+								<Select.Item value="all" label={m.overview_since()} />
+							</Select.Content>
+						</Select.Root>
+					</Field.Field>
+				</Section>
 				<Section title={m.settings_units()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
 						{#each Object.entries(preferred) as [kind, choice] (kind)}

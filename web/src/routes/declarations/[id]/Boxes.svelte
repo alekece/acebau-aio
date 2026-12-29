@@ -1,16 +1,17 @@
 <script lang="ts">
+	import EyeIcon from '@lucide/svelte/icons/eye';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import CopyIcon from '@lucide/svelte/icons/copy';
 	import { resolve } from '$app/paths';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { exactly } from '#lib/format.js';
+
 	import { isRowClick } from '#lib/row-click.js';
 	import { bookDate, money } from '../../accounting/book.js';
 	import { copyAmount, periodLabel } from '../declarations.js';
-	import { boxes, order, warnings, sourceName, type Calculation } from './ca3.js';
+	import { displayBoxes, warnings, sourceName, type Calculation } from './ca3.js';
 	import type { Lines } from './urssaf.js';
 	import Source from './Source.svelte';
 
@@ -19,21 +20,8 @@
 		lines,
 		filed = false
 	}: { calculation: Calculation; lines?: Lines | null; filed?: boolean } = $props();
-	const euro = new Intl.NumberFormat(getLocale(), {
-		style: 'currency',
-		currency: 'EUR',
-		minimumFractionDigits: 0
-	});
-	const fields = $derived(
-		[...calculation.fields].sort((a, b) => order.indexOf(a.field) - order.indexOf(b.field))
-	);
+	const fields = $derived(displayBoxes(calculation));
 	const estimate = $derived(calculation.estimate);
-	const totals = $derived([
-		[m.ca3_due(), estimate.vat_due],
-		[m.ca3_deductible(), estimate.deductible_vat],
-		[m.ca3_credit(), estimate.available_credit],
-		[estimate.balance?.startsWith('-') ? m.ca3_excess() : m.ca3_balance(), estimate.balance]
-	]);
 	let expanded = $state<string>();
 </script>
 
@@ -91,90 +79,93 @@
 	{/if}
 {/snippet}
 
-{#if fields.length}
+<section class="space-y-4">
+	<h2 class="font-semibold">{m.ca3_title()}</h2>
 	<div class="overflow-hidden rounded-lg border">
 		<Table.Root>
 			<Table.Header>
-				<Table.Row class="bg-muted/40">
-					<Table.Head class="w-20 max-sm:hidden">{m.ca3_box()}</Table.Head>
+				<Table.Row>
+					<Table.Head class="w-28 max-sm:hidden">{m.ca3_box()} CA3</Table.Head>
 					<Table.Head>{m.ca3_label()}</Table.Head>
 					<Table.Head class="text-right whitespace-normal">
-						{filed ? m.declaration_filed() : m.ca3_copy()}
+						{filed ? m.declaration_filed() : m.bank_amount()}
 					</Table.Head>
-					{#if !filed}<Table.Head class="w-10 p-0"></Table.Head>{/if}
+					<Table.Head class="w-28 text-right max-sm:w-12 max-sm:px-1">{m.row_actions()}</Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each fields as box (box.field)}
-					{@const open = expanded === box.field}
-					{@const toggle = () => (expanded = open ? undefined : box.field)}
+				{#each fields as { box, label, key, amount } (key)}
+					{@const open = expanded === key}
+					{@const toggle = () => (expanded = open ? undefined : key)}
+					{@const canInspect =
+						(box.source === 'sales' && key !== '08') ||
+						(box.source === 'purchases' && filed) ||
+						box.source === 'credit'}
 					<Table.Row
-						class="cursor-pointer"
+						class={canInspect ? 'cursor-pointer' : ''}
 						onclick={(e: MouseEvent) => {
-							if (isRowClick(e)) toggle();
+							if (canInspect && isRowClick(e)) toggle();
 						}}
 					>
-						<Table.Cell class="h-11 max-sm:hidden">
-							<Badge variant="secondary" class="w-10 rounded-md">{box.field}</Badge>
+						<Table.Cell class="max-sm:hidden">
+							<Badge variant="secondary" class="min-w-10 rounded-md text-xs">{box.field}</Badge>
 						</Table.Cell>
-						<Table.Cell class="h-11 whitespace-normal max-sm:px-2">
-							<Button
-								variant="link"
-								class="inline h-auto p-0 text-left font-normal whitespace-normal text-foreground"
-								aria-expanded={open}
-								onclick={toggle}
-							>
-								<span class="mr-1 text-muted-foreground sm:sr-only">{box.field}</span>{boxes[
-									box.field
-								]()}
-							</Button>
+						<Table.Cell class="whitespace-normal max-sm:px-2">
+							<span class="mr-1 text-muted-foreground sm:hidden">{box.field}</span>{label}
 						</Table.Cell>
-						<Table.Cell class="h-11 text-right tabular-nums max-sm:px-1">
-							<span class="text-xs text-muted-foreground">
-								{box.unit === 'HT' ? m.receipt_net() : m.settings_vat()}
-							</span> <strong class="inline-block min-w-20">{exactly(euro, box.amount)}</strong>
+						<Table.Cell class="text-right font-semibold tabular-nums max-sm:px-1">
+							{money(amount)}
 						</Table.Cell>
-						{#if !filed}<Table.Cell class="h-11 py-1 pr-2 pl-0">
-								<Button
-									variant="ghost"
-									size="icon-sm"
-									aria-label={m.declaration_copy({ category: box.field })}
-									onclick={() => copyAmount(box.amount)}
+						<Table.Cell class="text-right max-sm:px-1">
+							{#if canInspect}
+								<IconButton
+									label={m.declaration_detail({ label: box.field + ' · ' + label })}
+									aria-expanded={open}
+									onclick={toggle}
+								>
+									<EyeIcon />
+								</IconButton>
+							{/if}
+							{#if !filed}
+								<IconButton
+									label={m.declaration_copy({ category: box.field + ' · ' + label })}
+									onclick={() => copyAmount(amount)}
 								>
 									<CopyIcon />
-								</Button>
-							</Table.Cell>{/if}
+								</IconButton>
+							{/if}
+						</Table.Cell>
 					</Table.Row>
 					{#if open}<Table.Row>
-							<Table.Cell
-								colspan={filed ? 3 : 4}
-								class="divide-y bg-muted/25 whitespace-normal max-sm:px-1"
-							>
+							<Table.Cell colspan={4} class="divide-y bg-muted/25 whitespace-normal max-sm:px-1">
 								{@render detail(box)}
 							</Table.Cell>
 						</Table.Row>{/if}
 				{/each}
 			</Table.Body>
+			<Table.Footer>
+				<Table.Row class="font-semibold">
+					<Table.Cell class="max-sm:hidden">
+						<Badge variant="secondary" class="min-w-10 rounded-md text-xs">TD</Badge>
+					</Table.Cell>
+					<Table.Cell class="whitespace-normal">
+						{estimate.balance?.startsWith('-') ? m.ca3_excess() : m.ca3_balance()}
+					</Table.Cell>
+					<Table.Cell class="text-right tabular-nums">
+						{estimate.balance == null ? '—' : money(estimate.balance)}
+					</Table.Cell>
+					<Table.Cell class="text-right text-xs text-muted-foreground">
+						{m.declaration_calculated()}
+					</Table.Cell>
+				</Table.Row>
+			</Table.Footer>
 		</Table.Root>
 	</div>
-{/if}
-
-<section class="space-y-2">
-	<h2 class="font-semibold">{m.ca3_estimate()}</h2>
-	<dl
-		class="grid grid-cols-2 gap-3 rounded-lg border p-4 tabular-nums md:grid-cols-4 [&_dd]:font-semibold [&_dt]:text-muted-foreground"
-	>
-		{#each totals as [label, value] (label)}
-			<div>
-				<dt>{label}</dt>
-				<dd>{value == null ? '—' : money(value)}</dd>
-			</div>
-		{/each}
-	</dl>
-	{#each calculation.warnings as warning (warning)}<Badge
-			variant="warning"
-			class="mr-2 h-auto whitespace-normal"
-		>
-			{warnings[warning]()}
-		</Badge>{/each}
+	{#each calculation.warnings as warning (warning)}
+		{#if warning !== 'unresolved_sales' && warning !== 'unresolved_purchases'}
+			<Badge variant="warning" class="mr-2 h-auto rounded-md text-xs whitespace-normal">
+				{warnings[warning]()}
+			</Badge>
+		{/if}
+	{/each}
 </section>

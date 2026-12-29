@@ -5,7 +5,8 @@
 	import Big from 'big.js';
 	import { onMount } from 'svelte';
 
-	import { goto } from '$app/navigation';
+	import { goto, snapshot } from '$app/navigation';
+	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
@@ -26,7 +27,10 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
-	import type { Snapshot } from './$types';
+
+	import Confirmation from './[id]/Confirmation.svelte';
+	import QuickReturns from './QuickReturns.svelte';
+	import ReturnAction from './ReturnAction.svelte';
 	import {
 		authorities,
 		columns,
@@ -34,16 +38,19 @@
 		periodLabel,
 		shown,
 		statuses,
-		type Declaration
+		type Declaration,
+		readReturn,
+		type ReturnData
 	} from './declarations.js';
 
 	type MissingSetting = components['schemas']['MissingSetting'];
 	type PreparedDeclarations = components['schemas']['PreparedDeclarations'];
 
-	const missingSettingLabels: Record<MissingSetting, () => string> = {
-		business_start: m.declaration_missing_business_start,
-		vat_liability: m.declaration_missing_vat_liability
-	};
+	let quick = $state.raw<ReturnData[]>([]);
+	let active = $state.raw<ReturnData>();
+	let inactiveVat = $state(false);
+	let opening = $state(false);
+
 	const requests = new AbortController();
 	const signal = requests.signal;
 	let loading = $state(true);
@@ -60,13 +67,17 @@
 		month: m.declaration_month(),
 		year: m.declaration_year(),
 		authority: headings.authority(),
-		status: headings.status()
+		status: headings.status(),
+		paidMonth: m.declaration_payment_month(),
+		paidYear: m.declaration_payment_year()
 	});
-	const optionalColumns = columns.filter((column) => column !== 'period');
+
 	const view = new TableView<Declaration>(() => records ?? [], {
 		period: { key: (r) => r.period, text: (r) => [shown(r, 'period'), r.period.slice(0, 7)] },
 		month: (r) => periodLabel(r.period, true),
 		year: (r) => r.period.slice(0, 4),
+		paidMonth: (r) => (r.payment_date ? periodLabel(r.payment_date, true) : ''),
+		paidYear: (r) => r.payment_date?.slice(0, 4) ?? '',
 		authority: (r) => shown(r, 'authority'),
 		status: (r) => shown(r, 'status'),
 		filing_date: { key: (r) => r.filing_date ?? '', text: (r) => shown(r, 'filing_date') },
@@ -76,8 +87,24 @@
 			text: (r) => shown(r, 'amount')
 		}
 	});
-	view.rememberHiddenColumns('declarations', optionalColumns);
+	function applyQuery() {
+		view.search = '';
+		view.resetFilters();
+		const query = page.url.searchParams;
+		const authority = query.get('authority');
+		const paid = query.get('paid');
+		const period = paid || query.get('period');
+		if (authority === 'tva' || authority === 'urssaf')
+			view.filter('authority', authorities[authority]());
+		if (query.get('status') === 'paid') view.filter('status', statuses.paid.label());
+		if (period && /^\d{4}(-(0[1-9]|1[0-2]))?$/.test(period)) {
+			view.filter(paid ? 'paidYear' : 'year', period.slice(0, 4));
+			if (period.length === 7)
+				view.filter(paid ? 'paidMonth' : 'month', periodLabel(period + '-01', true));
+		}
+	}
 
+	applyQuery();
 	onMount(() => {
 		void prepareCurrent();
 		return () => requests.abort();
@@ -87,10 +114,41 @@
 		loading = true;
 		error = '';
 		try {
-			const prepared = await ApiError.unwrap(api.POST('/api/declarations', { body: {}, signal }));
+			const prepared = await ApiError.unwrap(
+				api.POST('/api/declarations', { body: { period: lastMonth + '-01' }, signal })
+			);
 			if (signal.aborted) return;
-			records = prepared.declarations;
 			missing = prepared.missing_settings;
+
+			const pending = prepared.declarations.filter(
+				(row) => row.status === 'preparing' || row.status === 'payment_due'
+			);
+			const [history, tasks] = await Promise.all([
+				ApiError.unwrap(api.GET('/api/declarations', { signal })),
+				Promise.all(
+					pending
+						.toSorted((a, b) => b.authority.localeCompare(a.authority))
+						.map((row) => readReturn(row.id, signal))
+				)
+			]);
+			if (signal.aborted) return;
+			records = history.toSorted(
+				(a, b) => b.period.localeCompare(a.period) || b.authority.localeCompare(a.authority)
+			);
+			quick = tasks.filter(
+				({ ca3, detail }) =>
+					!ca3 ||
+					detail.declaration.status === 'payment_due' ||
+					(typeof ca3.current.vat_liability === 'object' &&
+						ca3.current.vat_liability &&
+						ca3.current.vat_liability.from.slice(0, 7) <= lastMonth)
+			);
+			inactiveVat =
+				quick.length > 0 &&
+				!prepared.declarations.some(
+					(row) => row.authority === 'tva' && row.status !== 'preparing'
+				) &&
+				!quick.some(({ ca3 }) => ca3);
 		} catch (reason) {
 			if (signal.aborted) return;
 			error = ApiError.message(reason);
@@ -102,6 +160,25 @@
 			}
 		} finally {
 			loading = false;
+		}
+	}
+
+	async function openAction(row: Declaration) {
+		if (row.status !== 'preparing' && row.status !== 'payment_due') {
+			await goto(returnHref(row));
+			return;
+		}
+		if (opening) return;
+		opening = true;
+		error = '';
+		try {
+			active =
+				quick.find(({ detail }) => detail.declaration.id === row.id) ??
+				(await readReturn(row.id, signal));
+		} catch (reason) {
+			if (!signal.aborted) error = ApiError.message(reason);
+		} finally {
+			opening = false;
 		}
 	}
 
@@ -125,7 +202,10 @@
 				...(records ?? []).filter((row) => row.period !== period),
 				...prepared.declarations
 			].sort((left, right) => right.period.localeCompare(left.period));
-			if (prepared.declarations.length === 1 && !prepared.missing_settings.length) {
+			if (
+				prepared.declarations.length === 1 &&
+				!prepared.missing_settings.includes('business_start')
+			) {
 				await goto(returnHref(prepared.declarations[0]));
 			} else {
 				result = prepared;
@@ -149,6 +229,7 @@
 
 	function capture() {
 		return {
+			query: page.url.search,
 			search: view.search,
 			filters: $state.snapshot(view.filters),
 			page: view.page,
@@ -157,22 +238,27 @@
 		};
 	}
 
-	export const snapshot: Snapshot<ReturnType<typeof capture>> = {
+	snapshot({
 		capture,
+		reset: applyQuery,
 		restore: (state) => {
+			if (state.query !== page.url.search) {
+				applyQuery();
+				return;
+			}
 			view.search = state.search;
 			view.filters = state.filters;
 			view.perPage = state.perPage;
 			view.page = state.page;
 			view.sort = state.sort;
 		}
-	};
+	});
 </script>
 
 <svelte:head><title>{m.declarations()} · {m.app_name()}</title></svelte:head>
 
 <PageHeader><h1 class="truncate text-sm font-medium">{m.declarations()}</h1></PageHeader>
-<div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
+<div class="flex min-w-0 flex-col gap-4 p-4 md:px-6">
 	{#if error}
 		<div class="flex flex-wrap items-center gap-2">
 			<p role="alert" class="text-sm text-destructive">{error}</p>
@@ -183,17 +269,19 @@
 	{/if}
 	{@render missingSettings(missing)}
 	{#if records}
+		<QuickReturns
+			returns={quick}
+			{inactiveVat}
+			onaction={openAction}
+			disabled={loading || opening}
+		/>
 		<div class="flex flex-wrap items-center gap-2">
-			<SearchInput bind:value={view.search} />
-			<ListControls
-				{view}
-				{filters}
-				columns={Object.fromEntries(optionalColumns.map((key) => [key, headings[key]()]))}
-			/>
+			<SearchInput bind:value={view.search} placeholder={m.declaration_search()} />
+			<ListControls {view} {filters} columns={{}} />
 			<Dialog.Root open={adding} onOpenChange={toggleAdding}>
 				<Dialog.Trigger>
 					{#snippet child({ props })}
-						<Button variant="outline" disabled={loading} {...props}>
+						<Button class="ml-auto" variant="outline" disabled={loading} {...props}>
 							<PlusIcon />
 							{m.declaration_add_month()}
 						</Button>
@@ -233,7 +321,7 @@
 										</Button>
 									{/each}
 								</div>
-							{:else if !result.missing_settings.length}
+							{:else if !result.missing_settings.includes('business_start')}
 								<p role="status">{m.declaration_none_for_month()}</p>
 							{/if}
 						{/if}
@@ -251,6 +339,7 @@
 						{#each columns as column (column)}
 							<SortableHead {view} {column} label={headings[column]()} end={column === 'amount'} />
 						{/each}
+						<Table.Head class="w-20 text-right">{m.row_actions()}</Table.Head>
 					</Table.Row>
 				</Table.Header>
 				<Table.Body>
@@ -263,26 +352,35 @@
 							}}
 						>
 							{#each columns as column (column)}
-								{#if !view.hidden.has(column)}
-									<Table.Cell class={column === 'amount' ? 'text-right tabular-nums' : ''}>
-										{#if column === 'period'}
-											<RowLink {href}>
-												{shown(row, column)}<span class="sr-only">
-													· {shown(row, 'authority')}
-												</span>
-											</RowLink>
-										{:else if column === 'status'}
-											<Badge variant={statuses[row.status].variant}>{shown(row, column)}</Badge>
-										{:else}
+								<Table.Cell
+									class={[
+										'h-13',
+										column === 'amount' ? 'text-right font-semibold tabular-nums' : '',
+										column === 'period' && 'first-letter:uppercase'
+									]}
+								>
+									{#if column === 'period'}
+										<RowLink {href}>
+											{shown(row, column)}<span class="sr-only">
+												· {shown(row, 'authority')}
+											</span>
+										</RowLink>
+									{:else if column === 'status'}
+										<Badge variant={statuses[row.status].variant} class="rounded-md text-xs">
 											{shown(row, column)}
-										{/if}
-									</Table.Cell>
-								{/if}
+										</Badge>
+									{:else}
+										{shown(row, column)}
+									{/if}
+								</Table.Cell>
 							{/each}
+							<Table.Cell class="text-right">
+								<ReturnAction {row} onaction={openAction} disabled={loading || opening} />
+							</Table.Cell>
 						</Table.Row>
 					{:else}
 						<EmptyRow
-							columns={columns.length - view.hidden.size}
+							columns={columns.length + 1}
 							icon={ClipboardListIcon}
 							label={m.declaration_empty()}
 							filtered={Boolean(Object.keys(view.filters).length)}
@@ -303,14 +401,20 @@
 	{/if}
 </div>
 
+{#if active}
+	<Confirmation
+		row={active.detail.declaration}
+		lines={active.detail.current}
+		calculation={active.ca3?.current}
+		onclose={() => (active = undefined)}
+		onsaved={prepareCurrent}
+	/>
+{/if}
+
 {#snippet missingSettings(settings: MissingSetting[])}
-	{#if settings.length}
-		<div role="status">
-			<ul class="grid gap-1 text-sm text-muted-foreground">
-				{#each settings as setting (setting)}
-					<li>{missingSettingLabels[setting]()}</li>
-				{/each}
-			</ul>
-		</div>
+	{#if settings.includes('business_start')}
+		<p role="status" class="text-sm text-muted-foreground">
+			{m.declaration_missing_business_start()}
+		</p>
 	{/if}
 {/snippet}

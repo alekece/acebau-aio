@@ -1,4 +1,6 @@
 <script lang="ts">
+	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import { refreshAll } from '$app/navigation';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
@@ -117,9 +119,9 @@
 		}}
 	>
 		<Dialog.Trigger>
-			{#snippet child({ props })}<Button {...props} variant="outline" size="sm">
-					{m.ca3_complete()}
-				</Button>{/snippet}
+			{#snippet child({ props })}<IconButton {...props} label={m.ca3_complete()}>
+					<PencilIcon />
+				</IconButton>{/snippet}
 		</Dialog.Trigger>
 		<Dialog.Content>
 			<Dialog.Title>{m.ca3_complete()} · {sourceName(source)}</Dialog.Title>

@@ -1,30 +1,32 @@
 <script lang="ts">
-	import UploadIcon from '@lucide/svelte/icons/upload';
-	import { onDestroy } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { toast } from 'svelte-sonner';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
-	import { Input } from '#lib/components/ui/input/index.js';
 	import { encodeOriginal, PDF_PREVIEW_LIMIT } from '#lib/files.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import InvoiceForm from './InvoiceForm.svelte';
 	import { type Invoice, type InvoiceReview } from './invoices.js';
 
 	let {
+		files,
 		invoices,
 		onimport,
 		onclose
 	}: {
+		files: File[];
 		invoices: Invoice[];
 		onimport: (invoice: Invoice) => void;
 		onclose: () => void;
 	} = $props();
 
-	let files = $state.raw<File[]>([]);
+	onMount(() => {
+		if (files.length) void read();
+	});
 	let index = $state(0);
-	let manual = $state(false);
+	const manual = $derived(!files.length);
 	let saving = $state(false);
 	let error = $state('');
 	let feedback = $state('');
@@ -32,11 +34,6 @@
 	const controller = new AbortController();
 	onDestroy(() => controller.abort());
 
-	function select(selected?: FileList | null) {
-		if (!selected?.length) return;
-		files = Array.from(selected);
-		void read();
-	}
 	async function read() {
 		review = undefined;
 		error = '';
@@ -66,8 +63,10 @@
 
 	function imported(invoice: Invoice) {
 		onimport(invoice);
-		feedback = m.invoice_imported({ reference: invoice.issued.reference });
-		if (index + 1 === files.length) toast.success(feedback);
+		feedback = (manual ? m.invoice_created : m.invoice_imported)({
+			reference: invoice.issued.reference
+		});
+		if (index + 1 >= files.length) toast.success(feedback);
 		next();
 	}
 </script>
@@ -86,7 +85,7 @@
 	>
 		<Dialog.Header class="min-w-0 pr-6">
 			<Dialog.Title>
-				{manual ? m.invoice_add() : files.length ? m.invoice_review() : m.invoice_import()}
+				{manual ? m.invoice_enter() : m.invoice_review()}
 			</Dialog.Title>
 			{#if files.length}
 				<Dialog.Description class="line-clamp-2 wrap-anywhere">
@@ -108,7 +107,7 @@
 					onskip={index + 1 < files.length ? next : undefined}
 				/>
 			{/key}
-		{:else if files.length}
+		{:else}
 			{#if error}
 				<p role="alert" class="text-destructive">{error}</p>
 			{:else}
@@ -119,31 +118,6 @@
 				{#if error && index + 1 < files.length}
 					<Button onclick={next}>{m.invoice_skip()}</Button>
 				{/if}
-			</Dialog.Footer>
-		{:else}
-			<div
-				class="relative flex flex-col items-center gap-2 rounded-lg border border-dashed p-6 text-center focus-within:ring-2 focus-within:ring-ring hover:bg-muted/50"
-			>
-				<UploadIcon />
-				<strong>{m.invoice_browse()}</strong>
-				<span class="text-muted-foreground">PDF · JPEG · PNG</span>
-				<Input
-					type="file"
-					class="absolute inset-0 h-full cursor-pointer opacity-0"
-					multiple
-					accept=".pdf,.jpg,.jpeg,.png"
-					aria-label={m.invoice_browse()}
-					onchange={(event: Event & { currentTarget: HTMLInputElement }) =>
-						select(event.currentTarget.files)}
-					ondragover={(event: DragEvent) => event.preventDefault()}
-					ondrop={(event: DragEvent) => {
-						event.preventDefault();
-						select(event.dataTransfer?.files);
-					}}
-				/>
-			</div>
-			<Dialog.Footer>
-				<Button variant="outline" onclick={() => (manual = true)}>{m.invoice_add()}</Button>
 			</Dialog.Footer>
 		{/if}
 	</Dialog.Content>

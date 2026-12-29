@@ -31,6 +31,9 @@
 		amount?: string;
 	} = $props();
 	const id = $props.id();
+	const purchaseKeys = Object.keys(purchases.fields).filter(
+		(key): key is keyof purchases.Purchase => key !== 'evidence'
+	);
 	const sale = $derived('purchase_id' in source ? undefined : saleInput(calculation, source));
 </script>
 
@@ -80,7 +83,7 @@
 							</div>
 						{/each}
 					{:else if purchase}
-						{#each [...purchases.information, ...purchases.amounts, ...purchases.review] as key (key)}
+						{#each purchaseKeys as key (key)}
 							{#if purchase[key]}<div>
 									<dt>{purchases.fields[key]()}</dt>
 									<dd>{purchases.valueOfPurchase(purchase, key)}</dd>

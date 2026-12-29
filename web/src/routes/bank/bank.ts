@@ -10,6 +10,8 @@ import { authorities, periodLabel } from '../declarations/declarations.js';
 export type Movement = components['schemas']['BankMovementRecord'];
 export type Classification = Movement['classification'];
 type Candidate = components['schemas']['BankCandidate'];
+export type Collectible = Extract<Candidate, { kind: 'invoice' }>;
+export type Match = Classification | Collectible;
 type Account = components['schemas']['BankAccountSummary'];
 
 export function account({ iban, currency }: Pick<Account, 'iban' | 'currency'>) {
@@ -46,7 +48,14 @@ export const categories = {
 	owner_contribution: m.bank_contribution
 };
 
-export function classify(id: number, body: Classification) {
+export function classify({ id, classification }: Movement, body: Classification) {
+	if (classification !== 'unclassified')
+		return ApiError.unwrap(
+			api.PATCH('/api/bank-movements/{movement_id}/classification', {
+				params: { path: { movement_id: id } },
+				body: { previous: classification, replacement: body }
+			})
+		);
 	return ApiError.unwrap(
 		api.PUT('/api/bank-movements/{movement_id}/classification', {
 			params: { path: { movement_id: id } },
@@ -55,8 +64,10 @@ export function classify(id: number, body: Classification) {
 	);
 }
 
-function payment(candidate: Candidate): Classification {
+function payment(candidate: Candidate): Match {
 	switch (candidate.kind) {
+		case 'invoice':
+			return candidate;
 		case 'receipt':
 			return { receipt: candidate.id };
 		case 'purchase':
@@ -66,35 +77,20 @@ function payment(candidate: Candidate): Classification {
 	}
 }
 
-async function candidatesFor(rows: Movement[], signal: AbortSignal) {
-	const pending = rows.filter((row) => row.classification === 'unclassified');
-	const candidates = new Map<number, Candidate[]>();
-	// Bound concurrent requests even when an entire statement is still unclassified.
-	for (let i = 0; i < pending.length; i += 6) {
-		await Promise.all(
-			pending.slice(i, i + 6).map(async ({ id }) => {
-				const choices = await ApiError.unwrap(
-					api.GET('/api/bank-movements/{movement_id}/candidates', {
-						params: { path: { movement_id: id } },
-						signal
-					})
-				);
-				candidates.set(id, choices);
-			})
-		);
-	}
-	return candidates;
-}
-
 export async function loadBank(signal: AbortSignal) {
-	const [accounts, movements] = await Promise.all([
+	const [accounts, movements, history, matches] = await Promise.all([
 		ApiError.unwrap(api.GET('/api/bank-accounts', { signal })),
-		ApiError.unwrap(api.GET('/api/bank-movements', { signal }))
+		ApiError.unwrap(api.GET('/api/bank-movements', { signal })),
+		ApiError.unwrap(api.GET('/api/bank-cashflow', { signal })),
+		ApiError.unwrap(api.GET('/api/bank-matches', { signal }))
 	]);
-	const candidates = await candidatesFor(movements, signal);
-	const links = movements
-		.flatMap((row) => candidates.get(row.id)?.map(payment) ?? [row.classification])
-		.filter((link) => link !== 'unclassified');
+	const candidates = new Map<number, Candidate[]>();
+	for (const group of matches)
+		for (const id of group.movements) candidates.set(id, group.candidates);
+	const links = [
+		...movements.map((row) => row.classification),
+		...matches.flatMap((group) => group.candidates.map(payment))
+	].filter((link) => link !== 'unclassified');
 	const hasReceipts = links.some((link) => 'receipt' in link);
 	const [receipts, invoices, purchases, declarations] = await Promise.all([
 		hasReceipts ? ApiError.unwrap(api.GET('/api/receipts', { signal })) : undefined,
@@ -113,8 +109,10 @@ export async function loadBank(signal: AbortSignal) {
 	const purchaseById = new Map(purchases?.page.records.map((row) => [row.id, row]));
 	const declarationById = new Map(declarations.map((row) => [row.id, row]));
 
-	function match(link: Classification) {
+	function match(link: Match) {
 		if (link === 'unclassified') return { status: 'unclassified', label: '' } as const;
+		if ('kind' in link)
+			return { status: 'suggestion', label: link.reference, invoice: link } as const;
 		if ('category' in link) {
 			if (link.category === 'ignored') return { status: 'ignored', label: '' } as const;
 			return { status: 'classified', label: categories[link.category]() } as const;
@@ -124,9 +122,8 @@ export async function loadBank(signal: AbortSignal) {
 			const ref = reference.get(link.receipt);
 			return {
 				status: 'classified',
-				label: [m.bank_receipt(), ref ?? invoice?.issued.reference ?? `#${link.receipt}`].join(
-					' · '
-				),
+				label:
+					invoice?.issued.reference ?? [m.bank_receipt(), ref ?? `#${link.receipt}`].join(' · '),
 				receipt: link.receipt,
 				invoice
 			} as const;
@@ -135,7 +132,7 @@ export async function loadBank(signal: AbortSignal) {
 			const purchase = purchaseById.get(link.purchase);
 			return {
 				status: 'classified',
-				label: [m.bank_purchase(), purchase?.payment.reference].filter(Boolean).join(' · '),
+				label: purchase?.payment.supplier ?? m.bank_purchase(),
 				purchase
 			} as const;
 		}
@@ -149,19 +146,25 @@ export async function loadBank(signal: AbortSignal) {
 		} as const;
 	}
 	const rows = movements.map((row) => {
-		const choices = (candidates.get(row.id) ?? []).map((candidate) => {
-			const link = payment(candidate);
-			const details = match(link);
-			const party =
-				candidate.kind === 'receipt'
-					? candidate.customer
-					: candidate.kind === 'purchase'
-						? candidate.supplier
-						: '';
-			const reason = m.bank_reason({ amount: amount(row), date: bookDate(candidate.date) });
-			return { link, details, reason: [party, reason].filter(Boolean).join(' · ') };
-		});
-		const suggestion = choices.length === 1 ? choices[0] : undefined;
+		const choices = (candidates.get(row.id) ?? [])
+			.filter((candidate) => candidate.kind !== 'invoice' || row.classification === 'unclassified')
+			.map((candidate) => {
+				const link = payment(candidate);
+				const details = match(link);
+				const party =
+					candidate.kind === 'receipt' || candidate.kind === 'invoice'
+						? candidate.customer
+						: candidate.kind === 'purchase'
+							? candidate.supplier
+							: '';
+				const reason = m.bank_reason({
+					amount: amount({ ...row, amount: candidate.amount }),
+					date: bookDate(candidate.date)
+				});
+				return { link, details, reason: [party, reason].filter(Boolean).join(' · ') };
+			});
+		const suggestion =
+			row.classification === 'unclassified' && choices.length === 1 ? choices[0] : undefined;
 		return {
 			...row,
 			choices,
@@ -171,9 +174,18 @@ export async function loadBank(signal: AbortSignal) {
 				: match(row.classification)
 		};
 	});
-	return { accounts, rows };
+	return { accounts, rows, history };
 }
 
 export type Bank = Awaited<ReturnType<typeof loadBank>>;
 export type Transaction = Bank['rows'][number];
-export type Classify = (row: Transaction, classification: Classification) => void;
+export type Classify = (row: Transaction, classification: Match) => void;
+
+export function collect(movement: Movement, invoice: Collectible, method: string) {
+	return ApiError.unwrap(
+		api.POST('/api/bank-movements/{movement_id}/collection', {
+			params: { path: { movement_id: movement.id } },
+			body: { invoice_id: invoice.id, payment_method: method }
+		})
+	);
+}

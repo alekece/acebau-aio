@@ -50,12 +50,14 @@ export function listEntries(id: number) {
 	);
 }
 
+export async function builtinReferential(builtin: BuiltinReferential) {
+	const referentials = await listReferentials();
+	return referentials.find((item) => 'builtin' in item && item.builtin === builtin)!;
+}
+
 /** The entries of the built-in referential `builtin`, in their order. */
 export async function listBuiltinEntries(builtin: BuiltinReferential) {
-	const referentials = await listReferentials();
-	const referential = referentials.find((item) => 'builtin' in item && item.builtin === builtin)!;
-
-	return listEntries(referential.id);
+	return listEntries((await builtinReferential(builtin)).id);
 }
 
 export function addEntry(id: number, body: NewEntry) {

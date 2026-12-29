@@ -29,8 +29,6 @@ for (const viewport of [
 			await expect(page).toHaveURL(/\/bank\/?$/);
 		} else await page.goto('/bank');
 		const trigger = page.getByRole('button', { name: 'Importer un relevé' });
-		const picker = page.getByRole('dialog', { name: 'Importer un relevé' });
-		const file = picker.getByLabel('Fichier PDF du relevé');
 		const review = page.getByRole('dialog', { name: 'Vérifier le relevé' });
 		const confirm = review.getByRole('button', { name: confirmLabel });
 		const breadcrumbCheck = page.locator('header').getByLabel('Enregistré', { exact: true });
@@ -44,26 +42,18 @@ for (const viewport of [
 				});
 		}
 
-		async function selectAndPreview(buffer: Buffer, name: string) {
-			await file.setInputFiles({ name, mimeType: 'application/pdf', buffer });
-			await picker.getByRole('button', { name: 'Prévisualiser le relevé' }).press('Enter');
+		async function preview(buffer: Buffer, name: string, button = trigger) {
+			const chooser = page.waitForEvent('filechooser');
+			await button.press('Enter');
+			await (await chooser).setFiles({ name, mimeType: 'application/pdf', buffer });
 			await expect(review).toBeVisible();
 			await expect(review.getByText(name, { exact: true })).toBeVisible();
-		}
-
-		async function preview(buffer: Buffer, name: string) {
-			await trigger.press('Enter');
-			await expect(file).toBeFocused();
-			await selectAndPreview(buffer, name);
 		}
 
 		await search.fill('ancienne recherche');
 		await trigger.focus();
 		await capture('bank');
-		await trigger.press('Enter');
-		await expect(file).toBeFocused();
-		await capture('picker');
-		await selectAndPreview(day, 'debits.pdf');
+		await preview(day, 'debits.pdf');
 		await expect(review.getByRole('heading', { name: `${iban} · EUR` })).toBeVisible();
 		await expect(review).toContainText('02/02/2030 – 02/02/2030');
 		await expect(review).toContainText('Contrôle du solde · Équilibré');
@@ -74,11 +64,14 @@ for (const viewport of [
 		await expect(confirm).toBeInViewport({ ratio: 1 });
 		await capture('preview');
 		await page.keyboard.press('Tab');
-		await expect(review.getByRole('button', { name: 'Retour', exact: true })).toBeFocused();
-		await page.keyboard.press('Enter');
-		await expect(file).toBeFocused();
-		await expect(picker.getByRole('button', { name: 'Prévisualiser le relevé' })).toBeDisabled();
-		await selectAndPreview(day, 'debits.pdf');
+		await expect(
+			review.getByRole('button', { name: 'Choisir un autre relevé', exact: true })
+		).toBeFocused();
+		await preview(
+			day,
+			'debits.pdf',
+			review.getByRole('button', { name: 'Choisir un autre relevé' })
+		);
 		await review.getByRole('button', { name: 'Annuler', exact: true }).press('Enter');
 		await expect(trigger).toBeFocused();
 		await expect(search).toHaveValue('ancienne recherche');
@@ -110,7 +103,15 @@ for (const viewport of [
 		});
 		await expect(summaries.getByText('2 transactions', { exact: true })).toBeVisible();
 		await expect(page.getByRole('row', { name: /Papeterie Azur.*-12,50/ })).toHaveCount(2);
+		const summary = page.getByRole('button', { name: /Solde total disponible/ });
+		await expect(summary).toContainText('345,00');
+		await expect(summary).not.toContainText('depuis fin');
 		await capture('imported');
+		await page.getByRole('button', { name: 'Voir le relevé' }).first().click();
+		const statement = page.getByRole('dialog', { name: 'Relevé importé' });
+		await expect(statement.locator('iframe')).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(statement).toBeHidden();
 
 		await preview(day, 'same-bytes.pdf');
 		await expect(review).toContainText('Relevé déjà importé.');
@@ -141,6 +142,23 @@ for (const viewport of [
 			movements.filter(({ description }) => description.includes('Papeterie Azur'))
 		).toHaveLength(2);
 
+		await expect(summary).toContainText(/727,00.*\+377,00.*depuis fin janvier/);
+		await summary.click();
+		const chart = page.getByRole('dialog', { name: 'Entrées, sorties et solde' });
+		await expect(chart.getByRole('combobox', { name: 'Année' })).toHaveText('2030');
+		await expect(chart.getByRole('combobox', { name: 'Mois' })).toHaveText('février');
+		await expect(chart).toContainText(/Solde de fin de mois.*727,00/);
+		await capture('consolidated');
+		await chart.getByRole('combobox', { name: 'Compte' }).click();
+		await page.getByRole('option', { name: /0001/ }).click();
+		await expect(chart).toContainText(/Solde de fin de mois.*542,00/);
+		await expect(chart.getByRole('button', { name: /février 2030/ })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await capture('account');
+		await page.keyboard.press('Escape');
+		await expect(summary).toBeFocused();
 		const rejections = [
 			['chevauchement.pdf', amended('Azur', 'Vert'), /contredit l’historique/, 'conflict'],
 			['autre.pdf', Buffer.from('unsupported'), /n’est pas un relevé/, 'unsupported'],
@@ -170,17 +188,13 @@ for (const viewport of [
 test('requires a new preview when bank history changes during review', async ({ page, api }) => {
 	await page.goto('/bank');
 	const trigger = page.getByRole('button', { name: 'Importer un relevé' });
-	const picker = page.getByRole('dialog', { name: 'Importer un relevé' });
-	const file = picker.getByLabel('Fichier PDF du relevé');
-	const selectMonth = async () => {
-		await file.setInputFiles({
-			name: 'deux-comptes.pdf',
-			mimeType: 'application/pdf',
-			buffer: month
-		});
-		await picker.getByRole('button', { name: 'Prévisualiser le relevé' }).press('Enter');
+	const selectMonth = async (button = trigger) => {
+		const chooser = page.waitForEvent('filechooser');
+		await button.press('Enter');
+		await (
+			await chooser
+		).setFiles({ name: 'deux-comptes.pdf', mimeType: 'application/pdf', buffer: month });
 	};
-	await trigger.press('Enter');
 	await selectMonth();
 	const review = page.getByRole('dialog', { name: 'Vérifier le relevé' });
 	const confirm = review.getByRole('button', { name: confirmLabel });
@@ -200,9 +214,7 @@ test('requires a new preview when bank history changes during review', async ({ 
 	expect(created(await api.GET('/api/bank-accounts'))).toHaveLength(1);
 	expect(created(await api.GET('/api/bank-movements'))).toHaveLength(2);
 
-	await review.getByRole('button', { name: 'Retour', exact: true }).press('Enter');
-	await expect(file).toBeFocused();
-	await selectMonth();
+	await selectMonth(review.getByRole('button', { name: 'Choisir un autre relevé' }));
 	await expect(review).toContainText('Opérations déjà comptées');
 	await confirm.press('Enter');
 	await expect(trigger).toBeFocused();
@@ -212,14 +224,9 @@ test('requires a new preview when bank history changes during review', async ({ 
 test('keeps a successful import saved when refreshing bank data fails', async ({ page, api }) => {
 	await page.goto('/bank');
 	const trigger = page.getByRole('button', { name: 'Importer un relevé' });
+	const chooser = page.waitForEvent('filechooser');
 	await trigger.press('Enter');
-	const picker = page.getByRole('dialog', { name: 'Importer un relevé' });
-	await picker.getByLabel('Fichier PDF du relevé').setInputFiles({
-		name: 'debits.pdf',
-		mimeType: 'application/pdf',
-		buffer: day
-	});
-	await picker.getByRole('button', { name: 'Prévisualiser le relevé' }).press('Enter');
+	await (await chooser).setFiles({ name: 'debits.pdf', mimeType: 'application/pdf', buffer: day });
 	const review = page.getByRole('dialog', { name: 'Vérifier le relevé' });
 	const confirm = review.getByRole('button', { name: confirmLabel });
 	await expect(confirm).toBeVisible();
@@ -249,20 +256,16 @@ test('keeps a successful import saved when refreshing bank data fails', async ({
 
 test('rejects statements above the PDF preview limit before upload', async ({ page }) => {
 	await page.goto('/bank');
-	const trigger = page.getByRole('button', { name: 'Importer un relevé' });
-	await trigger.press('Enter');
-	const picker = page.getByRole('dialog', { name: 'Importer un relevé' });
-	await picker.getByLabel('Fichier PDF du relevé').evaluate((input: HTMLInputElement) => {
+	const uploads: string[] = [];
+	page.on('request', (request) => {
+		if (request.method() === 'POST') uploads.push(request.url());
+	});
+	await page.getByLabel('Fichier PDF du relevé').evaluate((input: HTMLInputElement) => {
 		const transfer = new DataTransfer();
 		transfer.items.add(new File(['%PDF-1.7', new Uint8Array(16 * 1024 * 1024)], 'grand.pdf'));
 		input.files = transfer.files;
 		input.dispatchEvent(new Event('change', { bubbles: true }));
 	});
-	const uploads: string[] = [];
-	page.on('request', (request) => {
-		if (request.method() === 'POST') uploads.push(request.url());
-	});
-	await picker.getByRole('button', { name: 'Prévisualiser le relevé' }).press('Enter');
-	await expect(picker.getByRole('alert')).toContainText('trop volumineux');
+	await expect(page.getByRole('dialog').getByRole('alert')).toContainText('trop volumineux');
 	expect(uploads).toEqual([]);
 });
