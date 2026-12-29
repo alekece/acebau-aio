@@ -1,4 +1,6 @@
 <script lang="ts">
+	import SwatchDot from '#lib/components/SwatchDot.svelte';
+
 	import ChartIcon from '@lucide/svelte/icons/chart-column';
 	import ClockIcon from '@lucide/svelte/icons/clock';
 	import ReceiptIcon from '@lucide/svelte/icons/receipt-text';
@@ -30,8 +32,6 @@
 		t.contribution_ratio == null ? '—' : exactly(percent, t.contribution_ratio)
 	);
 	const amount = (value?: string | null) => (value == null ? '—' : money(value));
-	const debits = (count: number) =>
-		(count === 1 ? m.overview_debits_one : m.overview_debits_other)({ count });
 	const charges = {
 		social_contributions: m.urssaf_contributions,
 		training: m.urssaf_training,
@@ -56,10 +56,21 @@
 	const card =
 		'block min-w-0 h-auto rounded-xl border border-border px-3.5 py-4 text-left text-xs whitespace-normal';
 	const invoices = $derived(
-		resolve('/invoices') +
+		resolve('/accounting') +
 			'?' +
-			new URLSearchParams({ outstanding: '', activity, period }).toString()
+			new URLSearchParams({ tab: 'invoices', outstanding: '', activity, period }).toString()
 	);
+	const collected = $derived(
+		resolve('/accounting') +
+			'?' +
+			new URLSearchParams({ tab: 'invoices', collected: period || 'all', activity }).toString()
+	);
+	const filings = (authority: 'tva' | 'urssaf') =>
+		resolve('/declarations') +
+		'?' +
+		new URLSearchParams(
+			activity ? { authority, period } : { authority, status: 'paid', paid: period }
+		).toString();
 </script>
 
 {#snippet figure(Icon: typeof ClockIcon, label: string, value: string, detail: string)}
@@ -76,14 +87,13 @@
 {#snippet line(name: string, value: string, color?: string)}
 	<div class="flex justify-between gap-2 py-1">
 		<dt>
-			{#if color}<span class="mr-2 inline-block size-2.5 rounded-xs" style:background={color}
-				></span>{/if}{name}
+			{#if color}<SwatchDot {color} class="mr-2" />{/if}{name}
 		</dt>
 		<dd class="text-right tabular-nums">{value}</dd>
 	</div>
 {/snippet}
 <div class="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-6">
-	<div class={card}>
+	<Button href={collected} variant="ghost" class={card}>
 		{@render figure(
 			ChartIcon,
 			m.urssaf_turnover(),
@@ -92,20 +102,19 @@
 				count: t.receipts
 			})
 		)}
-	</div>
+	</Button>
 	<Dialog.Root>
-		<Dialog.Trigger
-			class={card +
-				' hover:border-muted-foreground hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring'}
-		>
-			{@render figure(
-				WalletIcon,
-				m.overview_net(),
-				amount(t.net_income),
-				t.monthly_average == null
-					? m.overview_incomplete()
-					: m.overview_average({ amount: money(t.monthly_average) })
-			)}
+		<Dialog.Trigger>
+			{#snippet child({ props })}<Button {...props} variant="ghost" class={card}>
+					{@render figure(
+						WalletIcon,
+						m.overview_net(),
+						amount(t.net_income),
+						t.monthly_average == null
+							? m.overview_incomplete()
+							: m.overview_average({ amount: money(t.monthly_average) })
+					)}
+				</Button>{/snippet}
 		</Dialog.Trigger>
 		<Dialog.Content>
 			<Dialog.Header>
@@ -121,14 +130,16 @@
 						<div class="size-full rounded-full bg-popover"></div>
 					</div>{/if}
 				<dl>
-					{@render line(m.urssaf_turnover(), money(t.turnover))}
+					<div class="mb-3 border-b pb-3 font-semibold">
+						{@render line(m.urssaf_turnover(), money(t.turnover))}
+					</div>
 					{@render line(m.overview_costs(), money(t.costs), colors[0])}
 					{#each keys as key, i (key)}{@render line(
 							charges[key](),
 							amount(t[key]),
 							colors[i + 1]
 						)}{/each}
-					<div class="border-t font-semibold">
+					<div class="mt-3 border-t pt-3 font-semibold">
 						{@render line(m.overview_net(), amount(t.net_income))}
 					</div>
 					{#if t.net_income == null}
@@ -138,17 +149,6 @@
 								m.overview_partial({ count: t.complete_months }),
 								money(t.complete_income)
 							)}{/if}
-						{#each data.monthly as row (row.period)}
-							{#if row.indicators.net_income == null}{@render line(
-									periodLabel(row.period),
-									row.indicators.unfiled
-										? m.overview_unfiled()
-										: keys
-												.filter((key) => row.indicators[key] == null)
-												.map((key) => charges[key]())
-												.join(', ')
-								)}{/if}
-						{/each}
 					{/if}
 					{#if activity && !new Big(t.shared).eq(0)}{@render line(
 							m.overview_shared(),
@@ -166,28 +166,27 @@
 			(t.invoices === 1 ? m.overview_pending_one : m.overview_pending_other)({ count: t.invoices })
 		)}
 	</Button>
-	<div class={card}>
+	<Button href={filings('tva')} variant="ghost" class={card}>
 		{@render figure(
 			ReceiptIcon,
 			activity ? m.overview_collected() : m.overview_vat(),
 			money(t.vat),
-			t.vat_payments == null ? m.overview_before() : debits(t.vat_payments)
+			t.vat_payments == null ? m.overview_before() : m.finance_open_returns()
 		)}
-	</div>
-	<div class={card}>
+	</Button>
+	<Button href={filings('urssaf')} variant="ghost" class={card}>
 		{@render figure(
 			BanknoteIcon,
 			activity ? m.overview_charges() : m.overview_urssaf(),
 			amount(t.urssaf),
-			t.urssaf_payments == null ? m.overview_reported() : debits(t.urssaf_payments)
+			t.urssaf_payments == null ? m.overview_reported() : m.finance_open_returns()
 		)}
-	</div>
+	</Button>
 	<Dialog.Root>
-		<Dialog.Trigger
-			class={card +
-				' hover:border-muted-foreground hover:bg-muted/50 focus-visible:ring-2 focus-visible:ring-ring'}
-		>
-			{@render figure(PercentIcon, m.overview_ratio(), ratio, m.overview_base())}
+		<Dialog.Trigger>
+			{#snippet child({ props })}<Button {...props} variant="ghost" class={card}>
+					{@render figure(PercentIcon, m.overview_ratio(), ratio, m.overview_base())}
+				</Button>{/snippet}
 		</Dialog.Trigger>
 		<Dialog.Content>
 			<Dialog.Header>

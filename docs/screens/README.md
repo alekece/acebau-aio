@@ -9,7 +9,23 @@ For a new design, keep a versioned link accessible to implementers and reviewers
 data here. Include the steps between states. Keep the approved reference separate from screenshots of the app
 under review. Update the reference only after the maintainer agrees to a change.
 
-## Finance V19
+## Finance
+
+The desktop screens below take precedence over V19 for [invoices and collections](https://github.com/alekece/acebau-aio/issues/731),
+[purchases](https://github.com/alekece/acebau-aio/issues/732), [banking](https://github.com/alekece/acebau-aio/issues/733)
+and [monthly returns](https://github.com/alekece/acebau-aio/issues/734). These are reference states with fictional
+data. The prototype simulates file recognition. An unrecognized document cannot establish an amount or a match.
+
+| Screen | Reference states and interactions |
+| --- | --- |
+| Comptabilité | [Current month](finance/accueil.png) → [All years](finance/annees.png) → select a year, then a month. Open outstanding invoices and return to the same selection. |
+| Factures | [List](finance/factures.png) → [Secondary actions](finance/actions.png) → [Enter an invoice](finance/saisie.png) or [Export receipts](finance/export.png). Open the [invoice](finance/facture.png), [collect payment](finance/encaissements.png) and return from the [paid invoice](finance/encaissee.png). |
+| Achats | [List](finance/achats.png) → [TTC only](finance/ttc.png) → [Add proof](finance/justificatif.png) → [Payment and deduction](finance/deduction.png). Adding the document keeps the purchase and payment date. |
+| Banque | [Transactions](finance/banque.png) → [Actions](finance/actions-banque.png) → [Change match](finance/rapprochement.png). Open the [chart](finance/tresorerie.png) from the total or one account. Compare the total to the previous closing balance [above](finance/solde.png), [equal](finance/solde-stable.png) and [below](finance/solde-baisse.png). |
+| Déclarations | [Previous month](finance/declarations.png) → [Urssaf](finance/urssaf.png) or [TVA](finance/tva.png) → [Filing recorded](finance/depot.png) → [Confirm payment](finance/paiement.png). Return to the same table. Completed rows leave the quick actions. |
+| Paramètres | [Channels](finance/canaux.png) and [payment methods](finance/modes.png) share the vocabulary editor and [replacement](finance/remplacement.png). [Display](finance/affichage.png) sets the opening period. [Business](finance/entreprise.png) holds dates and activities. |
+
+## Finance V19 (earlier reference)
 
 These are captures of the [approved Finance prototype](https://github.com/alekece/acebau-aio/issues/558)
 in French with fictional data, at 1440 × 900 and, where shown, 390 × 844. Follow the links for the screen

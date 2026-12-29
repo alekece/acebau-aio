@@ -288,7 +288,9 @@ impl Expanded<ReferentialEntry> {
                 WHERE category_id = referential_entries.id OR collection_id = referential_entries.id) \
              + (SELECT count(*) FROM product_version_files WHERE file_type_id = referential_entries.id) \
              + (SELECT count(*) FROM product_version_option_values WHERE entry_id = referential_entries.id) \
-             + (SELECT count(*) FROM product_variant_values WHERE entry_id = referential_entries.id) AS uses \
+             + (SELECT count(*) FROM product_variant_values WHERE entry_id = referential_entries.id) \
+             + CASE WHEN builtin IN ('sales_channel', 'payment_method') THEN \
+                 (SELECT count(*) FROM finance_term_uses WHERE entry_id = referential_entries.id) ELSE 0 END AS uses \
              FROM referential_entries \
              WHERE ($1::bigint IS NULL OR referential_id = $1) AND ($2::bigint[] IS NULL OR id = ANY($2)) \
              ORDER BY referential_id, position, id LIMIT $3 OFFSET $4",
@@ -453,6 +455,8 @@ impl<C: Connection> Handle<'_, C, ReferentialEntry, AsRepository> {
             .await?;
 
         for query in [
+            "SELECT relabel_finance(old.builtin, old.name, new.name) \
+             FROM referential_entries old JOIN referential_entries new ON new.id = $2 WHERE old.id = $1",
             "UPDATE materials SET category_id = $2 WHERE category_id = $1",
             "UPDATE filaments SET kind_id = $2 WHERE kind_id = $1",
             "UPDATE products SET category_id = $2 WHERE category_id = $1",
@@ -606,8 +610,10 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         row: Validated<ReferentialEntry>,
     ) -> Result<Record<ReferentialEntry>, Error> {
         sqlx::query_as(
-            "UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5 \
-             RETURNING *",
+            "WITH changed AS ( \
+                 UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5 \
+                 RETURNING *, old.name AS previous \
+             ) SELECT changed.*, relabel_finance(builtin, previous, name) FROM changed",
         )
         .bind(id)
         .bind(&row.name)
@@ -628,17 +634,19 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
 
         transaction.repository::<ReferentialEntry>().lock(id).await?;
 
-        let products: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
+        let required: Vec<ItemRow> = sqlx::query_as(AssertSqlSafe(format!(
             "WITH {IMPACT_ITEMS_SQL} SELECT items.* FROM impact_items AS items JOIN products \
              ON items.kind = 'product' AND items.id = products.id \
-             WHERE $1 IN (products.category_id, products.collection_id) ORDER BY label, id",
+             WHERE $1 IN (products.category_id, products.collection_id) \
+             UNION ALL SELECT kind, id, label, '{{}}', '{{}}' FROM finance_term_uses WHERE entry_id = $1 \
+             ORDER BY label, id",
         )))
         .bind(id)
         .fetch_all(transaction.executor())
         .await?;
 
-        if !products.is_empty() {
-            return Err(ReplacementError::Required(products.into_iter().map(Item::from).collect()).into());
+        if !required.is_empty() {
+            return Err(ReplacementError::Required(required.into_iter().map(Item::from).collect()).into());
         }
 
         let variants = transaction
@@ -687,6 +695,8 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
              WHERE items.kind = 'product_variant' AND EXISTS ( \
                  SELECT FROM product_variant_values WHERE variant_id = items.id AND entry_id = entry.id \
              ) \
+             UNION ALL SELECT kind, id, label, '{{}}', '{{}}', 'replacement_required', field \
+             FROM finance_term_uses WHERE entry_id = entry.id \
              ) AS impacts ON true WHERE entry.id = $1 \
              ORDER BY impacts.kind, impacts.label, impacts.id",
         )))

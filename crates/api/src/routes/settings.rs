@@ -206,12 +206,19 @@ mod tests {
         let uri = "/api/settings/business";
         let unknown = json!({"business_start":null,"vat_liability":null,"activities":[]});
 
-        assert_eq!(app.get(uri).await, (StatusCode::OK, unknown.clone()));
+        let mut empty = unknown.clone();
+        empty["activity_usage"] = json!([]);
+        assert_eq!(app.get(uri).await, (StatusCode::OK, empty.clone()));
 
         let exempt = json!({"business_start":"2024-01-03","vat_liability":"exempt","activities":[]});
 
-        assert_eq!(app.json("PATCH", uri, &exempt).await, (StatusCode::OK, exempt.clone()));
-        assert_eq!(app.get(uri).await.1, exempt);
+        let mut expected = exempt.clone();
+        expected["activity_usage"] = json!([]);
+        assert_eq!(
+            app.json("PATCH", uri, &exempt).await,
+            (StatusCode::OK, expected.clone())
+        );
+        assert_eq!(app.get(uri).await.1, expected);
 
         let start = json!({"vat_liability":{"from":"2025-03-15"}});
         let (status, saved) = app.json("PATCH", uri, &start).await;
@@ -237,7 +244,15 @@ mod tests {
 
         assert_eq!(app.get(uri).await.1, saved);
         assert_eq!(app.json("PATCH", uri, &unknown).await.0, StatusCode::OK);
-        assert_eq!(app.get(uri).await.1, unknown);
+        assert_eq!(app.get(uri).await.1, empty);
+        let trade = json!({"trade_name":"Maison Lune"});
+        assert_eq!(app.json("PATCH", uri, &trade).await.0, StatusCode::OK);
+        assert_eq!(app.json("PATCH", uri, &start).await.1["trade_name"], "Maison Lune");
+        assert_eq!(
+            app.json("PATCH", uri, &json!({"trade_name":null})).await.0,
+            StatusCode::OK
+        );
+        assert!(app.get(uri).await.1["trade_name"].is_null());
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

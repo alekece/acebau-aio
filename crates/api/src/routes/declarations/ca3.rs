@@ -122,6 +122,24 @@ async fn ca3_delivery_precedes_collection_and_keeps_a_single_charge(pool: PgPool
 }
 
 #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn collecting_an_invoice_balance_does_not_override_an_earlier_delivery(pool: PgPool) {
+    let app = business(pool, "2025-03-01").await;
+    let uri = invoice(&app, "G2", "2025-03-03", "20", "120").await;
+    revise(&app, &uri, json!({"sale_date":"2025-03-03","supply":"goods"})).await;
+    let march = sales(&app, "2025-03-01").await;
+    assert_eq!(march["vat_due"], "20");
+
+    let payment = json!({"balance":{
+        "key":"G2-transfer", "collection_date":"2025-04-04", "payment_method":"Transfer", "gross":"120"
+    }});
+    let (status, body) = app.json("POST", &format!("{uri}/payments"), &payment).await;
+
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(sales(&app, "2025-03-01").await, march);
+    assert_eq!(sales(&app, "2025-04-01").await["fields"], json!([]));
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
 async fn ca3_advances_reduce_only_the_balance_due_on_delivery_or_debit(pool: PgPool) {
     let app = business(pool, "2025-03-01").await;
 
@@ -776,6 +794,122 @@ async fn ca3_filed_support_without_a_deduction_allows_a_later_omission(pool: PgP
 }
 
 #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_purchase_dates_are_checked_independently_of_payment(pool: PgPool) {
+    let app = business(pool, "2025-04-15").await;
+    let april = declaration(&app, "2025-04-01").await;
+    let mut payment = purchase("Undated");
+    payment["issue_date"] = Value::Null;
+    payment["payment_date"] = json!("2025-04-19");
+    let entry = documented(&app, &payment).await;
+    let uri = format!("/api/purchases/{}/corrections", entry["id"]);
+
+    let draft = purchases(&app, &april).await;
+    assert_eq!(draft["review"][0]["issue"], "missing_invoice_date");
+    assert_eq!(draft["fields"], json!([]));
+
+    payment["issue_date"] = json!("2025-04-10");
+    app.create(&uri, &json!({"reason":"Invoice date","purchase":payment}))
+        .await;
+    let early = purchases(&app, &april).await;
+    assert_eq!(early["review"][0]["issue"], "unconfirmed_liability");
+    assert_eq!(early["fields"], json!([]));
+
+    payment["issue_date"] = json!("2025-04-15");
+    app.create(&uri, &json!({"reason":"Corrected date","purchase":payment}))
+        .await;
+    let eligible = purchases(&app, &april).await;
+    assert_eq!(eligible["review"], json!([]));
+    assert_eq!(field(&eligible, "20")["amount"], "10");
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_rechecks_liability_when_the_invoice_date_or_settings_change(pool: PgPool) {
+    let app = business(pool, "2025-04-15").await;
+    let may = declaration(&app, "2025-05-01").await;
+    let entry = documented(
+        &app,
+        &json!({
+            "supplier":"Mica","payment_date":"2025-05-04","payment_method":"Card",
+            "net":"80","vat":"16","other_taxes":"0","gross":"96","professional_share":"1",
+            "vat_status":"retained","retained_vat":"16","vat_box":"20"
+        }),
+    )
+    .await;
+    let uri = format!("/api/purchases/{}/corrections", entry["id"]);
+    let mut payment = entry["payment"].clone();
+    assert_eq!(payment["original_month"], "2025-05-01");
+    assert_eq!(field(&purchases(&app, &may).await, "20")["amount"], "16");
+
+    payment["issue_date"] = json!("2025-04-10");
+    let updated = app
+        .create(&uri, &json!({"reason":"Invoice received","purchase":payment}))
+        .await;
+    assert_eq!(updated["review_status"], "pending");
+    assert_eq!(updated["proposed_vat"], "0");
+    assert_eq!(updated["payment"]["retained_vat"], "16");
+    let pending = app.get("/api/purchases?vat_status=pending").await.1;
+    assert_eq!(pending["page"]["total"], 1);
+    assert_eq!(pending["totals"]["retained_vat"], "0");
+    let excluded = purchases(&app, &may).await;
+    assert_eq!(excluded["fields"], json!([]));
+    assert_eq!(excluded["review"][0]["issue"], "unconfirmed_liability");
+    assert_eq!(excluded["deductible_vat"], "0");
+
+    app.set_business_dates(json!({"vat_liability":{"from":"2025-04-10"}}))
+        .await;
+    let retained = app.get("/api/purchases?vat_status=retained").await.1;
+    assert_eq!(retained["page"]["total"], 1);
+    assert_eq!(retained["totals"]["retained_vat"], "16");
+    assert_eq!(field(&purchases(&app, &may).await, "20")["amount"], "16");
+    app.set_business_dates(json!({"vat_liability":{"from":"2025-04-11"}}))
+        .await;
+    assert_eq!(purchases(&app, &may).await["deductible_vat"], "0");
+
+    payment["issue_date"] = json!("2025-05-04");
+    payment["payment_date"] = json!("2025-04-10");
+    app.create(&uri, &json!({"reason":"Payment date","purchase":payment}))
+        .await;
+    assert_eq!(purchases(&app, &may).await["deductible_vat"], "0");
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_deferred_purchase_needs_the_date_of_the_invoice_for_the_omission(pool: PgPool) {
+    let app = business(pool, "2024-01-01").await;
+    let april = declaration(&app, "2025-04-01").await;
+    let may = declaration(&app, "2025-05-01").await;
+    let mut payment = purchase("Undated");
+    payment["issue_date"] = Value::Null;
+    payment["payment_date"] = json!("2025-04-19");
+    let entry = documented(&app, &payment).await;
+    let uri = format!("/api/purchases/{}", entry["id"]);
+
+    assert_eq!(
+        app.json(
+            "PATCH",
+            &format!("{april}/purchases"),
+            &json!({"exclude":[entry["id"]]})
+        )
+        .await
+        .0,
+        StatusCode::NO_CONTENT
+    );
+    file(&app, &april, "2025-05-10", "0", json!([])).await;
+    let draft = purchases(&app, &may).await;
+    assert_eq!(draft["review"][0]["issue"], "missing_invoice_date");
+    assert_eq!(draft["fields"], json!([]));
+
+    let mut deferred = app.get(&uri).await.1["payment"].clone();
+    deferred["issue_date"] = json!("2025-04-11");
+    app.create(
+        &format!("{uri}/corrections"),
+        &json!({"reason":"Invoice date","purchase":deferred}),
+    )
+    .await;
+    assert_eq!(field(&purchases(&app, &may).await, "21")["amount"], "10");
+    assert_eq!(ca3(&app, &april).await["sources_changed"], false);
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
 async fn ca3_mid_month_liability_and_uncertain_allocations_need_evidence(pool: PgPool) {
     let app = business(pool, "2025-04-15").await;
     let april = declaration(&app, "2025-04-01").await;
@@ -902,6 +1036,36 @@ async fn file(app: &TestApp, uri: &str, date: &str, amount: &str, figures: Value
 }
 
 #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_keeps_the_invoice_original_even_after_replacement_and_cancellation(pool: PgPool) {
+    let app = business(pool, "2025-03-01").await;
+    let uri = invoice(&app, "G3", "2025-03-03", "20", "120").await;
+    revise(&app, &uri, json!({"sale_date":"2025-03-03","supply":"goods"})).await;
+    let originals = format!("{uri}/originals");
+    let (status, proof) = app.upload("POST", &originals, "original.pdf", b"%PDF-1.7 A").await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    let march = declaration(&app, "2025-03-01").await;
+    file(&app, &march, "2025-04-15", "20", json!([{"field":"08","amount":"100"}])).await;
+    let (status, replacement) = app.upload("POST", &originals, "replacement.pdf", b"%PDF-1.7 B").await;
+    assert_eq!(status, StatusCode::CREATED);
+    let updated = ca3(&app, &march).await;
+    assert_eq!(
+        updated["current"]["sale_inputs"][0]["invoice"]["original_id"],
+        replacement["id"]
+    );
+    assert_eq!(
+        updated["filed"]["sale_inputs"][0]["invoice"],
+        json!({
+            "reference":"G3", "customer":"Lodge", "net":"100","vat":"20","original_id":proof["id"]
+        })
+    );
+    assert_eq!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+    let cancelled = ca3(&app, &march).await;
+    assert_eq!(cancelled["current"]["sale_inputs"], json!([]));
+    assert_eq!(cancelled["filed"], updated["filed"]);
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
 async fn ca3_applies_only_the_carried_credit_and_keeps_the_filed_inputs(pool: PgPool) {
     let app = business(pool, "2025-03-01").await;
     let march = declaration(&app, "2025-03-01").await;
@@ -925,7 +1089,10 @@ async fn ca3_applies_only_the_carried_credit_and_keeps_the_filed_inputs(pool: Pg
     let source = format!("/api/receipts/{}", entry["id"]);
 
     revise(&app, &source, json!({"sale_date":"2025-04-16","supply":"goods"})).await;
-    documented(&app, &purchase("P1")).await;
+    let mut supplies = purchase("P1");
+    supplies["issue_date"] = json!("2025-04-15");
+    supplies["payment_date"] = json!("2025-04-16");
+    documented(&app, &supplies).await;
 
     let draft = ca3(&app, &april).await;
 
@@ -967,6 +1134,8 @@ async fn ca3_applies_only_the_carried_credit_and_keeps_the_filed_inputs(pool: Pg
     assert_eq!(reopened["declaration"]["figures"], submitted);
     assert_eq!(reopened["declaration"]["status"], "payment_due");
     assert_eq!(reopened["current"]["estimate"]["vat_due"], "0");
+    assert_eq!(reopened["current"]["estimate"]["deductible_vat"], "0");
+    assert_eq!(reopened["filed"]["estimate"]["deductible_vat"], "10");
     assert_eq!(reopened["current"]["vat_liability"]["from"], "2025-04-17");
 
     let may = ca3(&app, &declaration(&app, "2025-05-01").await).await;
@@ -1085,7 +1254,10 @@ async fn ca3_keeps_incomplete_amounts_out_of_the_balance(pool: PgPool) {
         .await;
     app.create("/api/receipts", &receipt("2025-04-10", "50", "0", "50"))
         .await;
-    app.create("/api/purchases", &purchase("P2")).await;
+    let mut supplies = purchase("P2");
+    supplies["issue_date"] = json!("2025-04-10");
+    supplies["payment_date"] = json!("2025-04-12");
+    app.create("/api/purchases", &supplies).await;
 
     let april = declaration(&app, "2025-04-01").await;
     let draft = ca3(&app, &april).await;
@@ -1197,4 +1369,107 @@ async fn ca3_detects_corrections_to_an_unresolved_sale(pool: PgPool) {
     assert_eq!(corrected["sales_review"][0]["issue"], "unconfirmed_rate");
     assert_eq!(corrected["sources_changed"], true);
     assert_eq!(corrected["filed"], draft["current"]);
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_exclusions_recalculate_only_the_draft_and_freeze_at_filing(pool: PgPool) {
+    let app = business(pool, "2025-03-01").await;
+    let march = declaration(&app, "2025-03-01").await;
+    let april = declaration(&app, "2025-04-01").await;
+
+    file(&app, &march, "2025-04-10", "-40", json!([{"field":"27","amount":"40"}])).await;
+
+    let entry = app
+        .create("/api/receipts", &receipt("2025-04-18", "4650", "930", "5580"))
+        .await;
+    revise(
+        &app,
+        &format!("/api/receipts/{}", entry["id"]),
+        json!({"sale_date":"2025-04-16","supply":"goods"}),
+    )
+    .await;
+
+    let mut large = purchase("P1");
+    large["net"] = json!("460");
+    large["vat"] = json!("92");
+    large["gross"] = json!("552");
+    large["retained_vat"] = json!("92");
+    large["issue_date"] = json!("2025-04-12");
+    large["payment_date"] = json!("2025-04-12");
+    let retained = documented(&app, &large).await;
+
+    let mut small = purchase("P2");
+    small["retained_vat"] = json!("8");
+    small["original_month"] = json!("2025-03-01");
+    small["issue_date"] = json!("2025-03-14");
+    small["payment_date"] = json!("2025-03-14");
+    small["catch_up_reason"] = json!("Late evidence");
+    let omitted = documented(&app, &small).await;
+    let id = &omitted["id"];
+    let draft = ca3(&app, &april).await;
+
+    assert_eq!(draft["current"]["estimate"]["balance"], "790", "{draft}");
+    let target = format!("{april}/purchases");
+    let exclude = json!({"exclude":[id]});
+    let restore = json!({"restore":[id]});
+
+    for invalid in [json!({"exclude":[]}), json!({"exclude":[id,999]}), restore.clone()] {
+        assert_eq!(
+            app.json("PATCH", &target, &invalid).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+    }
+
+    assert_eq!(app.json("PATCH", &target, &exclude).await.0, StatusCode::NO_CONTENT);
+    let revised = ca3(&app, &april).await;
+    assert_eq!(revised["declaration"]["excluded_purchases"], json!([id]));
+    assert_eq!(revised["current"]["estimate"]["balance"], "798");
+    assert_eq!(purchases(&app, &april).await["deductible_vat"], "92");
+    assert_eq!(app.json("PATCH", &target, &restore).await.0, StatusCode::NO_CONTENT);
+    assert_eq!(ca3(&app, &april).await, draft);
+
+    assert_eq!(app.json("PATCH", &target, &exclude).await.0, StatusCode::NO_CONTENT);
+    file(
+        &app,
+        &april,
+        "2025-05-10",
+        "798",
+        json!([{"field":"20","amount":"92"},{"field":"22","amount":"40"}]),
+    )
+    .await;
+    assert_eq!(
+        app.json("PATCH", &target, &restore).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let filed = ca3(&app, &april).await;
+    assert_eq!(filed["filed"], revised["current"]);
+    assert_eq!(
+        app.get(&format!("/api/purchases/{id}")).await.1["claimed_month"],
+        Value::Null
+    );
+    assert_eq!(
+        app.get(&format!("/api/purchases/{}", retained["id"])).await.1["claimed_month"],
+        "2025-04-01"
+    );
+
+    let may = declaration(&app, "2025-05-01").await;
+    let proposal = purchases(&app, &may).await;
+    assert_eq!(proposal["deductible_vat"], "8");
+    assert_eq!(field(&proposal, "21")["activities"][0]["lines"][0]["purchase_id"], *id);
+    file(&app, &may, "2025-06-10", "-8", json!([{"field":"21","amount":"8"}])).await;
+    let purchase = app.get(&format!("/api/purchases/{id}")).await.1;
+
+    assert_eq!(purchase["claimed_month"], "2025-05-01");
+    assert_eq!(purchase["payment"]["payment_date"], "2025-03-14");
+    assert_eq!(purchase["payment"]["original_month"], "2025-03-01");
+    assert_eq!(purchase["payment"]["deduction_month"], "2025-05-01");
+    assert_eq!(ca3(&app, &april).await["filed"], filed["filed"]);
+    assert_eq!(
+        app.get(&april).await.1["filed"]["purchases"][1]["payment"],
+        omitted["payment"]
+    );
+    assert_eq!(
+        purchases(&app, &declaration(&app, "2025-06-01").await).await["fields"],
+        json!([])
+    );
 }

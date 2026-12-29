@@ -44,6 +44,9 @@ pub struct Movement {
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct Statement {
+    pub bank_name: String,
+    /// The bank identifier printed on the statement, when present.
+    pub bic: Option<String>,
     pub iban: Iban,
     pub currency: CurrencyCode,
     pub start: Date,

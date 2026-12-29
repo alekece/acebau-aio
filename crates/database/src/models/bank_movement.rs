@@ -1,7 +1,7 @@
 //! Imported bank movements and the owner's decisions about them.
 
 use acebau_financial::statement::{CurrencyCode, Iban};
-use acebau_unit::Decimal;
+use acebau_unit::{Decimal, Price};
 use sqlx::{FromRow, Row, postgres::PgRow};
 use time::Date;
 
@@ -9,9 +9,10 @@ use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
     handle::AsRepository,
     models::{
-        Declaration, DeclarationId, DeclarationStatus, FileId, PaidPurchase, Purchase, PurchaseId, Receipt, ReceiptId,
+        Declaration, DeclarationId, DeclarationStatus, FileId, Invoice, InvoiceCollection, InvoiceId, PaidPurchase,
+        Purchase, PurchaseId, Receipt, ReceiptId,
     },
-    types::NonBlank,
+    types::{NonBlank, Positive},
     views::BankCandidate,
 };
 
@@ -95,6 +96,14 @@ pub struct BankMovement {
     pub fee: Option<Decimal>,
     #[cfg_attr(feature = "utoipa", schema(value_type = String))]
     pub balance: Decimal,
+    /// The confirmed Shopify Payments transaction behind this net credit.
+    pub payout_id: Option<String>,
+    pub payout_order: Option<String>,
+    pub payout_date: Option<Date>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
+    pub payout_gross: Option<Decimal>,
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
+    pub payout_fee: Option<Decimal>,
     #[sqlx(flatten)]
     pub classification: BankClassification,
 }
@@ -107,7 +116,7 @@ impl Identity for BankMovement {
 
 impl BankMovement {
     pub(crate) fn euros(&self) -> Option<Decimal> {
-        (self.currency == CurrencyCode::EUR).then_some(self.amount)
+        (self.currency == CurrencyCode::EUR).then_some(self.payout_gross.unwrap_or(self.amount))
     }
 
     pub(super) fn check_amount(&self, euros: Decimal) -> Result<(), Error> {
@@ -168,16 +177,59 @@ impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
         let movement = transaction.repository::<BankMovement>().fetch_by_id(id).await?;
 
-        let candidates = match (movement.classification, movement.euros()) {
+        let mut candidates = match (movement.classification, movement.euros()) {
             (BankClassification::Unclassified, Some(amount)) => {
                 transaction.view::<BankCandidate>().find(Some(amount)).await?
             }
             _ => Vec::new(),
         };
 
+        if movement.payout_id.is_some() {
+            candidates.retain(BankCandidate::is_collection);
+        }
+
         transaction.commit().await?;
 
         Ok(candidates)
+    }
+
+    /// Collects the full remaining invoice balance on the credit date and matches the new receipt.
+    /// Fails with [Error::NotFound] for a missing movement or [Error::InvalidValue] if the credit
+    /// is already classified or its amount no longer settles the invoice.
+    pub async fn collect_invoice(
+        mut self,
+        id: BankMovementId,
+        invoice_id: InvoiceId,
+        payment_method: NonBlank,
+    ) -> Result<Record<BankMovement>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let movement = transaction.repository::<BankMovement>().fetch_by_id(id).await?;
+
+        if movement.classification != BankClassification::Unclassified {
+            return Err(Error::InvalidValue("credit already matched".into()));
+        }
+
+        let amount = movement
+            .euros()
+            .ok_or_else(|| Error::InvalidValue("not a euro credit".into()))?;
+        let payment = InvoiceCollection {
+            collection_date: movement.booked_on,
+            payment_method,
+        };
+
+        let receipt = transaction
+            .repository::<Invoice>()
+            .collect_balance(invoice_id, payment, Positive::new(Price::from_euros(amount))?, None)
+            .await?;
+
+        let matched = transaction
+            .repository::<BankMovement>()
+            .classify(id, BankClassification::Receipt(receipt))
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(matched)
     }
 
     /// Records a purchase and matches it to an unclassified euro debit, or leaves both unchanged.
@@ -189,7 +241,7 @@ impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
         purchase: &PaidPurchase,
     ) -> Result<Record<Purchase>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
-        let record = transaction.repository::<Purchase>().record(purchase).await?;
+        let record = transaction.repository::<Purchase>().record(purchase, None).await?;
 
         transaction
             .repository::<BankMovement>()
@@ -199,6 +251,35 @@ impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
         transaction.commit().await?;
 
         Ok(record)
+    }
+
+    /// Changes a previously reviewed link in one step. The previous decision is retained if
+    /// the movement has changed or the new classification fails any of the checks in [Self::classify].
+    pub async fn reclassify(
+        mut self,
+        id: BankMovementId,
+        previous: BankClassification,
+        replacement: BankClassification,
+    ) -> Result<Record<BankMovement>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let movement = transaction.repository::<BankMovement>().fetch_by_id(id).await?;
+
+        if movement.classification != previous {
+            return Err(Error::InvalidValue("the selected classification changed".into()));
+        }
+
+        transaction
+            .repository::<BankMovement>()
+            .classify(id, BankClassification::Unclassified)
+            .await?;
+        let updated = transaction
+            .repository::<BankMovement>()
+            .classify(id, replacement)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(updated)
     }
 
     /// Confirms or clears a classification. Repeating the same decision keeps the original match.
@@ -220,6 +301,17 @@ impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
             && classification != BankClassification::Unclassified
         {
             return Err(Error::InvalidValue("clear the previous classification first".into()));
+        }
+
+        if movement.payout_id.is_some()
+            && !matches!(
+                classification,
+                BankClassification::Unclassified | BankClassification::Receipt(_)
+            )
+        {
+            return Err(Error::InvalidValue(
+                "a platform payout can only settle a receipt".into(),
+            ));
         }
 
         let update = match classification {

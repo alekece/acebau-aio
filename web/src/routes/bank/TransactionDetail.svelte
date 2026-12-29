@@ -107,13 +107,15 @@
 					{m.bank_restore()}
 				</Button>
 			{:else}
-				<Button
-					disabled={saving}
-					variant="outline"
-					onclick={() => save(row, { category: 'ignored' })}
-				>
-					{m.bank_ignore()}
-				</Button>
+				{#if !row.payout_id}
+					<Button
+						disabled={saving}
+						variant="outline"
+						onclick={() => save(row, { category: 'ignored' })}
+					>
+						{m.bank_ignore()}
+					</Button>
+				{/if}
 				{#if row.suggestion}
 					{@const suggestion = row.suggestion}
 					<Button disabled={saving} variant="outline" onclick={() => save(row, suggestion.link)}>

@@ -17,6 +17,8 @@ use crate::{
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct BankAccountSummary {
+    pub bank_name: Option<String>,
+    pub bic: Option<String>,
     #[sqlx(try_from = "String")]
     pub iban: Iban,
     #[sqlx(try_from = "String")]
@@ -31,14 +33,50 @@ impl<C: Connection> View<BankAccountSummary> for C {
 
     async fn find(&mut self, (): ()) -> Result<Vec<BankAccountSummary>, Error> {
         Ok(sqlx::query_as(
-            "SELECT account.iban, account.currency, count(movement.id) AS movement_count
-             FROM (SELECT DISTINCT iban, currency FROM bank_statements) account
+            "SELECT account.*, count(movement.id) AS movement_count
+             FROM (SELECT DISTINCT ON (iban, currency) iban, currency, bank_name, bic
+                   FROM bank_statements
+                   ORDER BY iban, currency, bic IS NULL, end_date DESC, file_id DESC) account
              LEFT JOIN bank_movements movement USING (iban, currency)
-             GROUP BY account.iban, account.currency
+             GROUP BY account.iban, account.currency, account.bank_name, account.bic
              ORDER BY account.iban, account.currency",
         )
         .fetch_all(self.executor())
         .await?)
+    }
+}
+
+/// A calendar month of observed activity for an account or a whole currency.
+/// Consolidation removes reserve transfers from flows, never from a statement balance.
+#[derive(Debug, FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct BankCashflow {
+    /// Absent for the total across accounts.
+    pub iban: Option<String>,
+    #[sqlx(try_from = "String")]
+    pub currency: CurrencyCode,
+    pub period: Date,
+    /// Last date covered for every account included in the balance.
+    pub through: Date,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+    pub incoming: Decimal,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+    pub outgoing: Decimal,
+    #[cfg_attr(feature = "utoipa", schema(value_type = String))]
+    pub balance: Decimal,
+    /// Difference from the previous close, absent if any statement history is missing.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<String>))]
+    pub change: Option<Decimal>,
+}
+
+impl<C: Connection> View<BankCashflow> for C {
+    type Filter = ();
+
+    async fn find(&mut self, (): ()) -> Result<Vec<BankCashflow>, Error> {
+        Ok(sqlx::query_as(include_str!("../../sql/bank_cashflow.sql"))
+            .fetch_all(self.executor())
+            .await?)
     }
 }
 
@@ -336,8 +374,8 @@ impl AccountPreview {
         let statement = self.statement;
 
         sqlx::query(
-            "INSERT INTO bank_statements (file_id, iban, currency, start_date, end_date, opening, closing)
-            VALUES ($1,$2,$3,$4,$5,$6,$7)",
+            "INSERT INTO bank_statements (file_id, iban, currency, start_date, end_date, opening, closing, bank_name, bic)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)",
         )
         .bind(file_id)
         .bind(statement.iban.as_str())
@@ -346,6 +384,8 @@ impl AccountPreview {
         .bind(statement.end)
         .bind(statement.opening)
         .bind(statement.closing)
+        .bind(statement.bank_name)
+        .bind(statement.bic)
         .execute(transaction.executor())
         .await?;
 
@@ -461,6 +501,8 @@ mod tests {
         };
 
         let statement = |day, opening: i64, closing: i64| Statement {
+            bank_name: "Orbit".into(),
+            bic: None,
             iban: Iban::try_from("FR4900000000000000000000001".to_owned()).unwrap(),
             currency: CurrencyCode::EUR,
             start: date(day),

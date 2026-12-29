@@ -20,6 +20,10 @@ pub enum BuiltinReferential {
     FilamentKind,
     /// The types of product files, such as a notice.
     FileType,
+    /// Where the customer placed an order.
+    SalesChannel,
+    /// How a purchase or collection was paid.
+    PaymentMethod,
 }
 
 /// A built-in referential whose entries a field takes, such as the material categories.

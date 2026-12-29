@@ -72,14 +72,14 @@ for (const viewport of [
 		);
 		const file_id = await upload(api, 'releve.pdf', statement);
 		const rows: components['schemas']['BankMovementRecord'][] = Array.from(
-			{ length: 13 },
+			{ length: 18 },
 			(_, index) => ({
 				...account,
 				id: index + 1,
-				booked_on: '2026-12-' + String(13 - index).padStart(2, '0'),
+				booked_on: '2026-12-' + String(18 - index).padStart(2, '0'),
 				amount: '-650',
 				balance: '1000',
-				description: 'Virement vers l’épargne ' + (13 - index),
+				description: 'Virement vers l’épargne ' + (18 - index),
 				classification: { category: 'reserve_transfer' },
 				file_id,
 				page: 1,
@@ -96,22 +96,49 @@ for (const viewport of [
 			amount: '-12.50',
 			classification: { category: 'ignored' }
 		});
-		Object.assign(rows[12], {
+		Object.assign(rows[17], {
 			description: 'Virement Atelier Lune',
 			amount: '120',
 			classification: { receipt: receipt.id }
 		});
 		const quiet = 'FR7600000000000000000000000';
+		const bank = { ...account, bank_name: 'Orbite', bic: 'TESTFR00' };
 		await page.route('**/api/bank-accounts', (route) =>
 			route.fulfill({
 				json: [
-					{ ...account, movement_count: rows.length },
-					{ ...account, iban: quiet, movement_count: 0 }
+					{ ...bank, movement_count: rows.length },
+					{ ...bank, iban: quiet, movement_count: 0 }
+				]
+			})
+		);
+		const history: components['schemas']['BankCashflow'][] = Array.from(
+			{ length: 13 },
+			(_, index) => {
+				const period = (index === 0 ? '2025-12' : '2026-' + String(index).padStart(2, '0')) + '-01';
+				const amount = ['3600', '3400', '3300', '3500'][index % 4];
+				return {
+					period,
+					through: period.slice(0, 8) + '28',
+					currency: 'EUR',
+					incoming: index === 12 ? '4406' : amount,
+					outgoing: index === 12 ? '2288.40' : amount,
+					balance: index === 12 ? '5527.60' : '3410',
+					change: index === 12 ? '2117.60' : '0'
+				};
+			}
+		);
+		const last = history.at(-1)!;
+		await page.route('**/api/bank-cashflow', (route) =>
+			route.fulfill({
+				json: [
+					...history,
+					{ ...last, iban, balance: '2327.60' },
+					{ ...last, iban: quiet, incoming: '0', outgoing: '0', balance: '3200', change: '0' }
 				]
 			})
 		);
 		await page.route('**/api/bank-movements', (route) => route.fulfill({ json: rows }));
-		await page.route('**/api/bank-movements/*/candidates', (route) => route.fulfill({ json: [] }));
+		await page.route('**/api/bank-matches', (route) => route.fulfill({ json: [] }));
 		async function capture(name: string) {
 			if (testInfo.project.use.screenshot === 'on')
 				await page.screenshot({
@@ -124,14 +151,39 @@ for (const viewport of [
 			await page.getByRole('link', { name: 'Banque' }).click();
 		} else await page.goto('/bank');
 		const movements = page.locator('tbody tr');
-		await expect(movements).toHaveCount(10);
-		await expect(movements.first()).toContainText('13/12/2026');
+		await expect(movements).toHaveCount(15);
+		await expect(movements.first()).toContainText('18/12/2026');
 		await expect(page.getByText('Aucune transaction')).toBeVisible();
 		const label = page.getByRole('button', { name: 'Imprimerie du Canal' });
 		const color = await label.evaluate((el) => getComputedStyle(el).color);
 		await label.hover();
 		await expect(label).toHaveCSS('color', color);
 		await capture('bank');
+		const summary = page.getByRole('button', { name: /Solde total disponible/ });
+		await expect(summary).toContainText(/5\s?527,60.*\+2\s?117,60/);
+		await summary.click();
+		const chart = page.getByRole('dialog', { name: 'Entrées, sorties et solde' });
+		await expect(chart.getByRole('button', { name: /décembre 2026/ })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await expect(chart.locator('line')).toHaveCount(11);
+		await capture('cashflow');
+		await chart.getByRole('combobox', { name: 'Mois' }).click();
+		await page.getByRole('option', { name: 'novembre' }).click();
+		await expect(chart).toContainText(/Solde de fin de mois.*3\s?410,00/);
+		await chart.getByRole('combobox', { name: 'Année' }).click();
+		await page.getByRole('option', { name: '2025' }).click();
+		await expect(chart.getByRole('button', { name: /décembre 2025/ })).toHaveAttribute(
+			'aria-pressed',
+			'true'
+		);
+		await page.keyboard.press('Escape');
+		await expect(summary).toBeFocused();
+		await page.getByRole('button', { name: 'Colonnes' }).click();
+		await page.getByRole('menuitemcheckbox', { name: 'Compte', exact: true }).click();
+		await page.keyboard.press('Escape');
+		await expect(movements.first()).toContainText('0001');
 		await movements
 			.nth(1)
 			.getByText(/-80,40/)
@@ -143,7 +195,7 @@ for (const viewport of [
 		await search.fill('f-2026-095');
 		await expect(movements).toHaveCount(1);
 		await expect(movements).toContainText(/\+120,00/);
-		await expect(page.getByText('13 transactions', { exact: true })).toBeVisible();
+		await expect(page.getByText('18 transactions', { exact: true })).toBeVisible();
 		await search.fill('virement');
 		await page.getByRole('button', { name: 'Filtres' }).click();
 		const choose = async (label: string, name: string) => {
@@ -170,11 +222,13 @@ for (const viewport of [
 		await expect(detail).toContainText('F-2026-095');
 		await capture('transaction');
 		await detail.getByRole('link', { name: 'Voir la facture' }).press('Enter');
+		await page.getByRole('button', { name: 'Voir la facture F-2026-095' }).click();
 		await expect(page.getByRole('img', { name: 'F-2026-095' })).toHaveAttribute(
 			'src',
 			'/api/files/' + original.id + '/content'
 		);
 		await capture('invoice');
+		await page.keyboard.press('Escape');
 		await page.goBack();
 		await expect(detail).toBeVisible();
 		await detail.getByRole('button', { name: 'Relevé importé' }).press('Enter');

@@ -1,3 +1,4 @@
+import { openPayment, originalButton, paymentOption, chooseInvoiceTerm } from './invoice-form.js';
 import { indy, shopify, ankorstore } from './invoice-pdf.js';
 import { created } from './seed.js';
 import { test, expect } from './services.js';
@@ -26,31 +27,31 @@ for (const viewport of [
 				buffer: await page.locator('article').screenshot()
 			};
 			await page.goto('/invoices');
-			const trigger = page.getByRole('button', { name: 'Importer des factures' });
-			await trigger.press('Enter');
-			const dialog = page.getByRole('dialog');
-			const input = dialog.getByLabel('Glisser des fichiers ou parcourir');
-			await expect(input).toBeFocused();
-			await capture('01-drop');
-			await input.drop({ files: [indy, scan] });
-			const source = dialog.getByLabel('Source');
-			await expect(source).toHaveValue('Indy');
+			const trigger = page.getByRole('button', { name: 'Importer une facture' });
+			const dialog = page.getByRole('dialog', { name: 'Vérifier la facture' });
+			const input = page.getByLabel('Glisser des fichiers ou parcourir');
+			const [picker] = await Promise.all([
+				page.waitForEvent('filechooser'),
+				trigger.press('Enter')
+			]);
+			await picker.setFiles([indy, scan]);
+			await expect(dialog.getByText(/^Indy ·/)).toBeVisible();
+			await capture('01-picker');
 			await dialog.getByRole('button', { name: 'Annuler' }).click();
 			await expect(dialog).toHaveCount(0);
 			expect(created(await api.GET('/api/files'))).toHaveLength(0);
 			expect(created(await api.GET('/api/invoices'))).toHaveLength(0);
 			await expect(trigger).toBeFocused();
-			await trigger.click();
 			await input.setInputFiles([indy, shopify, ankorstore, scan, { ...indy, name: 'copie.pdf' }]);
-			await expect(source).toHaveValue('Indy');
+			await expect(dialog.getByText(/^Indy ·/)).toBeVisible();
 			await expect(dialog.getByRole('link', { name: /Produit suggéré/ })).toHaveAttribute(
 				'href',
 				'/products/' + product.id
 			);
-			const reference = dialog.getByLabel('Référence');
-			const activity = dialog.getByLabel('Activité');
-			const net = dialog.getByRole('textbox', { name: 'HT', exact: true });
-			const vat = dialog.getByRole('textbox', { name: 'TVA', exact: true });
+			const reference = dialog.getByLabel('N° de facture');
+			const lines = dialog.getByRole('region', { name: 'Lignes de facture' });
+			const net = lines.getByRole('textbox', { name: 'HT', exact: true });
+			const vat = lines.getByRole('textbox', { name: 'TVA', exact: true });
 			const confirm = dialog.getByRole('button', { name: 'Confirmer l’import' });
 			const skip = dialog.getByRole('button', { name: 'Passer' });
 			await expect(reference).toHaveValue('F-202005-42');
@@ -60,39 +61,35 @@ for (const viewport of [
 			await expect(confirm).toBeInViewport();
 			await capture('02-indy');
 			async function complete() {
-				await activity.fill('Vente de produits');
+				await chooseInvoiceTerm(page, 'Activité', 'Vente de produits');
 				await net.fill('35');
 				await vat.fill('7');
 				await confirm.click();
 			}
 			await complete();
-			await expect(source).toHaveValue('Shopify');
+			await expect(dialog.getByRole('combobox', { name: 'Canal de vente' })).toHaveText('Shopify');
 			await expect(dialog.getByRole('alert')).toContainText('ne concordent pas');
-			await expect(dialog.getByLabel('Échéance')).toHaveValue('');
-			await expect(dialog.getByLabel('TTC (€)')).toHaveValue('27.61');
+			await expect(dialog.getByLabel('Échéance')).toHaveCount(0);
+			await expect(dialog.getByText('Shopify · 27.61 €')).toBeVisible();
 			await expect(net.last()).toHaveValue('3.00');
 			await capture('03-shopify');
 			await skip.click();
-			await expect(source).toHaveValue('Ankorstore');
+			await expect(dialog.getByRole('combobox', { name: 'Canal de vente' })).toHaveText(
+				'Ankorstore'
+			);
 			await expect(reference).toHaveValue('FR2032XY-901');
 			await expect(vat.last()).toHaveValue('0.60');
 			await capture('04-ankorstore');
 			await skip.click();
 			await expect(dialog.getByText(/Document non reconnu/)).toBeVisible();
-			await expect(source).toHaveValue('');
 			await capture('05-scan');
-			await source.fill('Papier');
 			await reference.fill('S-42');
-			await dialog.getByLabel('Client').fill('Atelier Lune');
-			await activity.fill('Vente de produits');
+			await chooseInvoiceTerm(page, 'Client', 'Atelier Lune');
+			await chooseInvoiceTerm(page, 'Activité', 'Vente de produits');
 			await dialog.getByLabel('Date d’émission').fill('2020-05-08');
-			await dialog.getByLabel('Échéance').fill('2020-05-31');
-			await dialog.getByLabel('Désignation').fill('Vase');
-			await net.fill('20');
-			await vat.fill('4');
-			await dialog.getByLabel('HT (€)').fill('20');
-			await dialog.getByLabel('TVA (€)').fill('4');
-			await dialog.getByLabel('TTC (€)').fill('24');
+			await dialog.getByRole('textbox', { name: 'HT', exact: true }).fill('20');
+			await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('4');
+			await expect(dialog.getByLabel('TTC')).toHaveValue('24,00');
 			await confirm.click();
 			await expect(dialog.getByRole('alert')).toContainText('existe déjà');
 			await expect(confirm).toBeDisabled();
@@ -109,32 +106,36 @@ for (const viewport of [
 			expect(created(await api.GET('/api/files'))).toHaveLength(2);
 			expect(created(await api.GET('/api/receipts')).page.total).toBe(0);
 			const original = invoices.find((row) => row.issued.source === 'Indy')!;
-			expect(original.outstanding).toBe('42.00');
+			expect(original.outstanding).toMatch(/^42(?:\.0+)?$/);
 			expect(original.original_ids).toHaveLength(1);
 			const search = page.getByRole('searchbox');
 			await search.fill('Étoile');
 			const row = page.getByRole('row', { name: /Boutique Étoile/ });
 			await expect(row.getByText('À relancer')).toBeInViewport();
+			await expect(row.getByRole('button', { name: 'Voir la facture F-202005-42' })).toBeVisible();
+			const viewOriginal = originalButton(page, 'F-202005-42');
+			await expect(viewOriginal).toHaveCount(0);
 			await row.getByRole('link').focus();
 			await capture('08-list');
 			await page.keyboard.press('Enter');
+			await viewOriginal.click();
 			const frame = page.locator('iframe');
 			await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
 			await capture('09-original');
-			for (const [date, net, vat, gross] of [
-				['2020-06-02', '10', '2', '12'],
-				['2020-06-12', '25', '5', '30']
+			await page.keyboard.press('Escape');
+			for (const [date, net, vat] of [
+				['2020-06-02', '10', '2'],
+				['2020-06-12', '25', '5']
 			]) {
-				await page.getByLabel('Date d’encaissement').fill(date);
-				await page.getByLabel('Origine').fill('Boutique');
-				await page.getByLabel('Nature').fill('Vente');
-				await page.getByLabel('Mode de paiement').fill('Virement');
-				await page.getByRole('textbox', { name: 'HT', exact: true }).fill(net);
-				await page.getByRole('textbox', { name: 'TVA', exact: true }).fill(vat);
-				await page.getByLabel('TTC').fill(gross);
-				await page.getByRole('button', { name: 'Enregistrer l’encaissement' }).click();
-				await expect(page.getByLabel('Enregistré', { exact: true })).toBeVisible();
-				const payment = page.getByText(date.split('-').reverse().join('/') + ' · Virement');
+				const collect = await openPayment(page);
+				await paymentOption(page, 'partial');
+				await collect.getByLabel('Date d’encaissement').fill(date);
+				await collect.getByRole('textbox', { name: 'HT', exact: true }).fill(net);
+				await collect.getByRole('textbox', { name: 'TVA', exact: true }).fill(vat);
+				await collect.getByRole('button', { name: 'Encaisser', exact: true }).click();
+				const payment = page.getByRole('row', {
+					name: new RegExp(date.split('-').reverse().join('/') + '.*Virement')
+				});
 				await expect(payment).toBeVisible();
 				await payment.scrollIntoViewIfNeeded();
 				await capture('payment-' + date);
@@ -149,6 +150,7 @@ for (const viewport of [
 				{ collection_date: '2020-06-02', gross: '12' }
 			]);
 			await row.getByRole('link').click();
+			await viewOriginal.click();
 			await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
 			const proof = await page.request.get('/api/files/' + original.original_ids[0] + '/content');
 			expect(await proof.body()).toEqual(indy.buffer);
@@ -166,22 +168,20 @@ test('can skip a failed preview and review an original above the PDF preview lim
 		await route.fulfill({ status: 503, json: { code: 'unavailable' } });
 	});
 	await page.goto('/invoices');
-	await page.getByRole('button', { name: 'Importer des factures' }).click();
+
 	const dialog = page.getByRole('dialog');
-	await dialog
-		.getByLabel('Glisser des fichiers ou parcourir')
-		.evaluate((input: HTMLInputElement) => {
-			const transfer = new DataTransfer();
-			transfer.items.add(new File(['%PDF-1.7'], 'busy.pdf'));
-			transfer.items.add(new File(['%PDF-1.7', new Uint8Array(16 * 1024 * 1024)], 'grand.pdf'));
-			input.files = transfer.files;
-			input.dispatchEvent(new Event('change', { bubbles: true }));
-		});
+	await page.getByLabel('Glisser des fichiers ou parcourir').evaluate((input: HTMLInputElement) => {
+		const transfer = new DataTransfer();
+		transfer.items.add(new File(['%PDF-1.7'], 'busy.pdf'));
+		transfer.items.add(new File(['%PDF-1.7', new Uint8Array(16 * 1024 * 1024)], 'grand.pdf'));
+		input.files = transfer.files;
+		input.dispatchEvent(new Event('change', { bubbles: true }));
+	});
 	await expect(dialog.getByRole('status')).toBeVisible();
 	release.resolve();
 	await expect(dialog.getByRole('alert')).toBeVisible();
 	await dialog.getByRole('button', { name: 'Passer' }).click();
-	await expect(dialog.getByLabel('Source')).toHaveValue('');
+	await expect(dialog.getByText(/Document non reconnu/)).toBeVisible();
 	await expect(dialog.getByText(/grand.pdf/)).toBeVisible();
 	await page.keyboard.press('Escape');
 	expect(created(await api.GET('/api/files'))).toHaveLength(0);

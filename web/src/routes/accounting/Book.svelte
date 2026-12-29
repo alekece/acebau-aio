@@ -24,6 +24,8 @@
 		active,
 		searchInput,
 		filtersInput,
+		toolbarActions,
+		rowActions,
 		cell,
 		error,
 		detail,
@@ -44,6 +46,8 @@
 		active: number;
 		searchInput?: Snippet;
 		filtersInput: Snippet;
+		toolbarActions?: Snippet;
+		rowActions?: Snippet<[Row]>;
 		cell: Snippet<[Row, Key]>;
 		error: string;
 		detail?: string;
@@ -72,13 +76,16 @@
 	{#if list === 'receipts' && count}<Button variant="secondary" onclick={() => selected.clear()}>
 			{m.receipt_selected({ count })} ×
 		</Button>{/if}
-	<Button class="ml-auto" onclick={onadd}>
-		<PlusIcon />{list === 'receipts' ? m.receipt_add() : m.purchase_add()}
-	</Button>
+	<div class="ml-auto flex flex-wrap justify-end gap-2">
+		{@render toolbarActions?.()}
+		<Button onclick={onadd}>
+			<PlusIcon />{list === 'receipts' ? m.receipt_add() : m.purchase_add()}
+		</Button>
+	</div>
 </div>
 
 {#if error}<p role="alert">{error}</p>
-{:else if detail}
+{:else if detail !== undefined}
 	<div class="min-w-0 rounded-lg border">
 		<Table.Root
 			class={list === 'purchases'
@@ -112,6 +119,7 @@
 							end={isAmount(key)}
 						/>
 					{/each}
+					{#if rowActions}<Table.Head class="text-right">{m.row_actions()}</Table.Head>{/if}
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
@@ -140,10 +148,13 @@
 								</Table.Cell>
 							{/if}
 						{/each}
+						{#if rowActions}<Table.Cell>
+								<div class="flex items-center justify-end gap-0.5">{@render rowActions(row)}</div>
+							</Table.Cell>{/if}
 					</Table.Row>
 				{:else}
 					<EmptyRow
-						columns={columns.length + 1}
+						columns={columns.length + (rowActions ? 2 : 1)}
 						icon={BookOpenIcon}
 						label={list === 'receipts' ? m.receipt_empty() : m.purchase_empty()}
 						filtered={!!active}

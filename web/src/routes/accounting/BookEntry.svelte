@@ -12,7 +12,7 @@
 		title,
 		children
 	}: { book: 'receipts' | 'purchases'; title?: string; children: Snippet<[() => void]> } = $props();
-	const label = $derived(book === 'receipts' ? m.receipts() : m.purchases());
+	const label = $derived(book === 'receipts' ? m.receipts() : m.finance_purchases());
 	const href = $derived(
 		book === 'receipts' ? resolve('/accounting?tab=receipts') : resolve('/accounting?tab=purchases')
 	);

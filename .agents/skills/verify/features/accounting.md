@@ -2,25 +2,27 @@
 
 ## Sub-features
 
-- Overview — inspect the empty receipts summary.
-- Receipts — follow its link to the ledger.
+- Overview and invoices — open the invoices behind the collections for the selected period.
+- Receipts book — inspect the export and return to the same selection.
 
 ## How to get to it (user POV)
 
-Open Comptabilité (`/accounting`) and follow Voir le livre.
+Open Comptabilité (`/accounting`), follow Voir les factures and choose Exporter le livre des recettes
+from Autres actions.
 
 ## Driving it with Playwright
 
-Preconditions: the seeded workshop has no receipts.
+Preconditions: the seeded workshop has no collections or invoices.
 
 Run `.agents/skills/verify/run.mjs accounting`.
 
-- Overview — check for Aucun encaissement and activate the Voir le livre link.
-- Receipts — the Livre des recettes tab is selected (`aria-selected="true"`)
-  and the footer shows 0 recettes.
+- Check for Aucun encaissement and follow Voir les factures.
+- Check that Factures is selected and shows 0 factures.
+- Open the export and check that Exporter en Excel is disabled. Cancel and go back.
+- Check that Voir les factures has focus again.
 
 ## Gotchas
 
-Both pages use the same empty message. Check the selected tab to prove navigation.
-On narrow screens the empty message can be outside the visible columns. Check the full count in the viewport.
-For amounts and populated periods, use [the overview tests](../../../../web/tests/overview.test.ts).
+An empty invoice list can result from a filter. The export covers collections in its own period.
+For populated periods, use the [overview](../../../../web/tests/overview.test.ts) and
+[invoice](../../../../web/tests/invoices.test.ts) tests.

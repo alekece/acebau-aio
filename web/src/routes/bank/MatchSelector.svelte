@@ -14,18 +14,31 @@
 	const personal = $derived(row.amount.startsWith('-') ? 'owner_withdrawal' : 'owner_contribution');
 	function choose(value: string) {
 		if (value === 'purchase') create(row);
+		else if (value === 'ignored') save(row, { category: 'ignored' });
 		else if (value === 'unclassified') save(row, value);
 		else if (value === 'reserve_transfer' || value === personal) save(row, { category: value });
 		else save(row, row.choices[Number(value)].link);
 	}
 </script>
 
-<Select.Root type="single" bind:value={() => '', choose} disabled={disabled || ignored}>
+<Select.Root
+	type="single"
+	bind:value={() => '', choose}
+	disabled={disabled ||
+		(!!row.payout_id && !row.choices.length && row.match.status === 'unclassified')}
+>
 	<Select.Trigger
-		class="w-full min-w-0 text-foreground data-placeholder:text-foreground"
+		class={[
+			'w-full min-w-0',
+			row.match.status === 'classified' && 'data-placeholder:text-foreground'
+		]}
 		aria-label={m.bank_match() + ' · ' + row.description}
 	>
-		<span class="truncate">{ignored ? '—' : row.match.label || m.bank_choose()}</span>
+		<span class="truncate">
+			{ignored
+				? m.bank_ignored()
+				: row.match.label || (canPurchase(row) ? m.bank_purchase_choose() : m.bank_choose())}
+		</span>
 	</Select.Trigger>
 	<Select.Content>
 		{#if row.match.status !== 'unclassified'}
@@ -39,9 +52,12 @@
 				</div>
 			</Select.Item>
 		{/each}
-		{#if row.classification === 'unclassified'}
+		{#if !row.payout_id}
 			<Select.Item value="reserve_transfer" label={categories.reserve_transfer()} />
 			<Select.Item value={personal} label={categories[personal]()} />
+		{/if}
+		{#if !ignored && !row.payout_id}
+			<Select.Item value="ignored" label={m.bank_ignore()} />
 		{/if}
 		{#if canPurchase(row)}
 			<Select.Item value="purchase" label={m.bank_purchase_create()}>

@@ -64,6 +64,10 @@ const kinds: Record<ItemKind, { label: () => string; page: (item: Item) => strin
 		label: m.item_kind_filament,
 		page: (item) => componentPage('filaments', String(item.id))
 	},
+	invoice: {
+		label: m.item_kind_invoice,
+		page: (item) => resolve('/invoices/[id]', { id: String(item.id) })
+	},
 	machine: {
 		label: m.item_kind_machine,
 		page: (item) =>
@@ -113,6 +117,14 @@ const kinds: Record<ItemKind, { label: () => string; page: (item: Item) => strin
 	product_version_option: {
 		label: m.item_kind_product_version_option,
 		page: (item) => versionPage(parent(item, 'product'), parent(item, 'product_version'))
+	},
+	purchase: {
+		label: m.item_kind_purchase,
+		page: (item) => resolve('/accounting/purchases/[id]', { id: String(item.id) })
+	},
+	receipt: {
+		label: m.item_kind_receipt,
+		page: (item) => resolve('/accounting/receipts/[id]', { id: String(item.id) })
 	},
 	recipe_line: {
 		label: m.item_kind_recipe_line,

@@ -75,7 +75,7 @@ pub trait BookLayout<E> {
     fn cells(&self, entry: &E) -> Vec<String>;
 
     /// The exact totals in the same order as the amount columns.
-    fn totals(&self, totals: Self::Totals) -> Vec<NonNegative<WidePrice>>;
+    fn totals(&self, totals: Self::Totals) -> Vec<Option<NonNegative<WidePrice>>>;
 }
 
 impl Ledger {
@@ -124,7 +124,11 @@ impl Ledger {
         let mut totals = vec!["Total".to_owned()];
 
         totals.resize(headings.len() - amounts.len(), String::new());
-        totals.extend(amounts.iter().map(ToString::to_string));
+        totals.extend(
+            amounts
+                .into_iter()
+                .map(|value| value.map(|v| v.to_string()).unwrap_or_default()),
+        );
 
         Book {
             name,
@@ -203,8 +207,8 @@ impl BookLayout<Receipt> for Ledger {
         ]
     }
 
-    fn totals(&self, totals: ReceiptTotals) -> Vec<NonNegative<WidePrice>> {
-        vec![totals.net, totals.vat, totals.gross]
+    fn totals(&self, totals: ReceiptTotals) -> Vec<Option<NonNegative<WidePrice>>> {
+        vec![Some(totals.net), Some(totals.vat), Some(totals.gross)]
     }
 }
 
@@ -248,9 +252,9 @@ impl BookLayout<Purchase> for Ledger {
 
         vec![
             payment.payment_date.to_string(),
-            payment.issue_date.to_string(),
+            payment.issue_date.map(|d| d.to_string()).unwrap_or_default(),
             payment.supplier.to_string(),
-            payment.category.to_string(),
+            payment.category.as_ref().map(ToString::to_string).unwrap_or_default(),
             payment.activity.as_ref().map(ToString::to_string).unwrap_or_default(),
             payment.payment_method.to_string(),
             payment.professional_share.to_string(),
@@ -259,7 +263,7 @@ impl BookLayout<Purchase> for Ledger {
                 .as_ref()
                 .map(ToString::to_string)
                 .unwrap_or_default(),
-            match payment.vat_status {
+            match purchase.review_status {
                 Pending => self.language.text("Pending", "En attente"),
                 Excluded => self.language.text("Excluded", "Exclue"),
                 Retained => self.language.text("Retained", "Retenue"),
@@ -278,21 +282,21 @@ impl BookLayout<Purchase> for Ledger {
                 .as_ref()
                 .map(ToString::to_string)
                 .unwrap_or_default(),
-            payment.net.value().to_string(),
-            payment.vat.value().to_string(),
+            payment.net.map(|v| v.value().to_string()).unwrap_or_default(),
+            payment.vat.map(|v| v.value().to_string()).unwrap_or_default(),
             payment.other_taxes.value().to_string(),
             payment.gross.value().to_string(),
-            payment.retained_vat.value().to_string(),
+            purchase.proposed_vat.value().to_string(),
         ]
     }
 
-    fn totals(&self, totals: PurchaseTotals) -> Vec<NonNegative<WidePrice>> {
+    fn totals(&self, totals: PurchaseTotals) -> Vec<Option<NonNegative<WidePrice>>> {
         vec![
             totals.net,
             totals.vat,
-            totals.other_taxes,
-            totals.gross,
-            totals.retained_vat,
+            Some(totals.other_taxes),
+            Some(totals.gross),
+            Some(totals.retained_vat),
         ]
     }
 }

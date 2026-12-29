@@ -50,6 +50,32 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn the_overview_only_suggests_the_last_closed_month_once(pool: PgPool) {
+        let previous: String = sqlx::query_scalar("SELECT to_char(current_date - interval '1 month', 'YYYY-MM-01')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let app = TestApp::new(pool);
+
+        app.set_business_dates(json!({"business_start":previous,"vat_liability":"exempt"}))
+            .await;
+
+        for prepared in [false, true] {
+            if prepared {
+                prepare(&app, &previous).await;
+            }
+
+            let result = overview(&app, "").await;
+            let reminders = result["actions"]["declarations"].as_array().unwrap();
+
+            assert_eq!(reminders.len(), 1);
+            assert_eq!(reminders[0]["period"], previous);
+            assert_eq!(reminders[0]["authority"], "urssaf");
+            assert_eq!(reminders[0]["id"].is_number(), prepared);
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn zero_declared_turnover_has_no_contribution_ratio(pool: PgPool) {
         let app = TestApp::new(pool);
 
@@ -71,6 +97,70 @@ mod tests {
         assert_eq!(overview["totals"]["declared"], "0");
         assert_eq!(overview["totals"]["contribution_ratio"], Value::Null);
         assert_eq!(overview["totals"]["net_income"], "0");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn accounting_keeps_non_recoverable_vat_in_purchase_costs(pool: PgPool) {
+        let app = TestApp::new(pool);
+
+        app.set_business_dates(json!({"business_start":"2025-01-01","vat_liability":"exempt"}))
+            .await;
+        let purchase = app
+            .create(
+                "/api/purchases",
+                &json!({
+                    "supplier":"Paper", "payment_date":"2025-04-19", "payment_method":"Card",
+                    "net":"80","vat":"16","other_taxes":"0","gross":"96","professional_share":"0.5",
+                    "vat_status":"retained","retained_vat":"8","vat_box":"20"
+                }),
+            )
+            .await;
+
+        assert_eq!(purchase["payment"]["vat_status"], "excluded");
+        assert_eq!(purchase["payment"]["retained_vat"], "0");
+        assert_eq!(purchase["payment"]["vat"], "16");
+        assert!(purchase["payment"]["deduction_month"].is_null());
+        assert_eq!(overview(&app, "?year=2025&month=4").await["totals"]["costs"], "48.0");
+
+        app.set_business_dates(json!({"vat_liability":{"from":"2025-01-01"}}))
+            .await;
+        let mut taxable = purchase["payment"].clone();
+        taxable["vat_status"] = json!("retained");
+        taxable["retained_vat"] = json!("8");
+        taxable["vat_box"] = json!("20");
+        taxable["payment_date"] = json!("2025-05-02");
+        app.create("/api/purchases", &taxable).await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "40.0");
+        app.set_business_dates(json!({"vat_liability":"exempt"})).await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "48.0");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchases_before_the_start_of_vat_liability_cost_the_full_amount(pool: PgPool) {
+        let app = TestApp::new(pool);
+        app.set_business_dates(json!({"business_start":"2025-01-01","vat_liability":{"from":"2025-04-15"}}))
+            .await;
+        let mut payment = json!({
+            "supplier":"Mica","payment_date":"2025-04-10","issue_date":"2025-04-10","payment_method":"Card",
+            "net":"80","vat":"16","other_taxes":"0","gross":"96","professional_share":"1",
+            "vat_status":"retained","retained_vat":"16","vat_box":"20"
+        });
+        let early = app.create("/api/purchases", &payment).await;
+        assert_eq!(early["payment"]["retained_vat"], "0");
+        assert_eq!(early["payment"]["vat_status"], "excluded");
+        assert_eq!(overview(&app, "?year=2025&month=4").await["totals"]["costs"], "96");
+
+        payment["payment_date"] = json!("2025-05-04");
+        payment["issue_date"] = json!("2025-05-02");
+        let eligible = app.create("/api/purchases", &payment).await;
+        assert_eq!(eligible["payment"]["retained_vat"], "16");
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "80");
+        app.set_business_dates(json!({"vat_liability":{"from":"2025-05-03"}}))
+            .await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "96");
+        app.set_business_dates(json!({"vat_liability":{"from":"2025-05-02"}}))
+            .await;
+        assert_eq!(overview(&app, "?year=2025&month=5").await["totals"]["costs"], "80");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -99,7 +189,7 @@ mod tests {
             .create(
                 "/api/purchases",
                 &json!({
-                    "supplier":"Lodge","reference":"F-7","issue_date":"2025-03-12","payment_date":"2025-04-08",
+                    "supplier":"Lodge","reference":"F-7","issue_date":"2025-04-06","payment_date":"2025-04-08",
                     "category":"Supplies","payment_method":"Card","net":"99","vat":"20","other_taxes":"1","gross":"120",
                     "professional_share":"0.5","vat_status":"retained","retained_vat":"10","vat_box":"20",
                     "original_month":"2025-04-01","deduction_month":"2025-05-01","catch_up_reason":"Late evidence"
@@ -180,6 +270,9 @@ mod tests {
         let year = overview(&app, "?year=2025").await;
 
         assert_eq!(year["monthly"][0]["indicators"], *totals);
+        assert_eq!(year["yearly"][0]["period"], "2025-01-01");
+        assert_eq!(year["yearly"][0]["indicators"], year["totals"]);
+        assert_eq!(year["yearly"][0]["activities"][1]["turnover"], "200");
         assert_eq!(year["monthly"][1]["indicators"]["turnover"], "0");
         assert_eq!(year["monthly"][2]["indicators"]["urssaf"], "85");
         assert_eq!(year["monthly"][2]["indicators"]["vat"], "30");
@@ -305,10 +398,11 @@ mod tests {
 
         assert_eq!(spending["monthly"][0]["activities"][1]["activity"], "Print");
         assert_eq!(spending["monthly"][0]["activities"][1]["turnover"], "0");
-        assert_eq!(spending["monthly"][0]["indicators"]["net_income"], "-10");
-        assert_eq!(spending["totals"]["costs"], "10");
-        assert_eq!(spending["totals"]["net_income"], "65");
-        assert_eq!(spending["totals"]["monthly_average"], "32.5000000000000000");
+        // October predates VAT liability, so the entire payment counts as a cost.
+        assert_eq!(spending["monthly"][0]["indicators"]["net_income"], "-12");
+        assert_eq!(spending["totals"]["costs"], "12");
+        assert_eq!(spending["totals"]["net_income"], "63");
+        assert_eq!(spending["totals"]["monthly_average"], "31.5000000000000000");
         assert_eq!(spending["totals"]["complete_income"], "75");
 
         app.create(
@@ -324,9 +418,9 @@ mod tests {
         let october = overview(&app, "?year=2025&month=10").await;
 
         assert_eq!(collected["totals"]["turnover"], "120");
-        assert_eq!(collected["totals"]["net_income"], "85");
+        assert_eq!(collected["totals"]["net_income"], "83");
         assert_eq!(collected["totals"]["complete_income"], "75");
-        assert_eq!(october["totals"]["net_income"], "10");
+        assert_eq!(october["totals"]["net_income"], "8");
         assert!(october["totals"]["complete_income"].is_null());
         assert!(october["totals"]["monthly_average"].is_null());
     }

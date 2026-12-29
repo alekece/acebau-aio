@@ -26,13 +26,13 @@ const purchase = {
 const bookNames = {
 	fr: {
 		accounting: 'Comptabilité',
-		receipts: 'Livre des recettes',
-		purchases: 'Registre des achats'
+		invoices: 'Factures',
+		purchases: 'Achats'
 	},
 	en: {
 		accounting: 'Accounting',
-		receipts: 'Receipts book',
-		purchases: 'Purchase register'
+		invoices: 'Invoices',
+		purchases: 'Purchases'
 	}
 };
 
@@ -48,23 +48,7 @@ for (const viewport of [
 			await page.setViewportSize(viewport);
 			await page.addInitScript((value) => localStorage.setItem('PARAGLIDE_LOCALE', value), locale);
 			created(await api.POST('/api/purchases', { body: purchase }));
-			created(
-				await api.POST('/api/receipts', {
-					body: {
-						collection_date: '2025-12-12',
-						customer: 'Camille Martin',
-						origin: 'Orbit',
-						activity: 'Design',
-						nature: 'Plan',
-						payment_method: 'Carte',
-						net: '10',
-						vat: '2',
-						gross: '12'
-					}
-				})
-			);
-
-			const receipts = page.getByRole('tab', { name: names.receipts, exact: true });
+			const invoices = page.getByRole('tab', { name: names.invoices, exact: true });
 			const purchases = page.getByRole('tab', { name: names.purchases, exact: true });
 			const breadcrumb = page.locator('header').getByRole('navigation');
 			const supplier = page.getByRole('link', { name: purchase.supplier, exact: true });
@@ -78,8 +62,8 @@ for (const viewport of [
 					});
 			}
 
-			async function expectBook(book: 'receipts' | 'purchases') {
-				const active = book === 'receipts' ? receipts : purchases;
+			async function expectBook(book: 'invoices' | 'purchases') {
+				const active = book === 'invoices' ? invoices : purchases;
 				await expect(active).toHaveAttribute('aria-selected', 'true');
 				await expect(
 					breadcrumb.getByRole('link', { name: names[book], exact: true })
@@ -88,19 +72,21 @@ for (const viewport of [
 					`${names.accounting} — ${names[book]}`
 				);
 				await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
-				for (const tab of [receipts, purchases]) await expect(tab).toBeInViewport({ ratio: 1 });
+				for (const tab of [invoices, purchases]) await expect(tab).toBeInViewport({ ratio: 1 });
 				await expect(tabList).toHaveJSProperty(
 					'scrollWidth',
 					await tabList.evaluate((list) => list.clientWidth)
 				);
 			}
 
-			await page.goto('/accounting?tab=receipts');
-			await expectBook('receipts');
-			await expect(page.getByRole('link', { name: 'Camille Martin', exact: true })).toBeVisible();
-			await capture('receipts');
+			await page.goto('/accounting?tab=invoices');
+			await expectBook('invoices');
+			await expect(page.getByRole('tab', { name: /Livre des recettes|Receipts book/ })).toHaveCount(
+				0
+			);
+			await capture('invoices');
 
-			await receipts.press('ArrowRight');
+			await invoices.press('ArrowRight');
 			await expect(purchases).toBeFocused();
 			await expectBook('purchases');
 			await expect(page).toHaveURL(/\/accounting\?tab=purchases$/);
@@ -118,8 +104,8 @@ for (const viewport of [
 			await expectBook('purchases');
 			await expect(supplier).toBeVisible();
 			await purchases.press('ArrowLeft');
-			await expect(receipts).toBeFocused();
-			await expectBook('receipts');
+			await expect(invoices).toBeFocused();
+			await expectBook('invoices');
 
 			await page.goto('/accounting?tab=purchases');
 			await expectBook('purchases');
@@ -128,128 +114,254 @@ for (const viewport of [
 	}
 }
 
-test('retains April VAT on a shared December payment and keeps the original proof and correction', async ({
+test('records TTC now and completes that same payment from the reminder before the VAT filing', async ({
+	page,
+	api
+}, testInfo) => {
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-03-15' } }
+		})
+	);
+	await page.setContent('<h1>Facture F-2</h1>');
+	const proof = { name: 'facture.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
+	const capture = async (name: string) => {
+		if (testInfo.project.use.screenshot === 'on')
+			await page.screenshot({ path: testInfo.outputPath(name + '.png'), animations: 'disabled' });
+	};
+	await page.goto('/accounting?tab=purchases');
+	await page.getByRole('button', { name: 'Ajouter une dépense' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox', { name: 'Fournisseur' }).click();
+	await page.getByPlaceholder('Rechercher…').last().fill('Atelier papier');
+	await page.getByRole('option', { name: /Créer « Atelier papier »/ }).click();
+	await dialog.getByLabel('Date de paiement').fill('2025-04-04');
+	await dialog.getByLabel('TTC').fill('96');
+	await expect(dialog.getByRole('textbox', { name: 'HT', exact: true })).toHaveCount(0);
+	await expect(dialog.getByLabel('Date d’émission')).toHaveCount(0);
+	await expect(dialog.getByRole('combobox', { name: 'Catégorie' })).toHaveText('Choisir…');
+	await expect(dialog.getByRole('combobox', { name: 'Mode de paiement' })).toHaveText(
+		'Carte bancaire'
+	);
+	await capture('ttc');
+	await page.route(
+		'**/api/purchases',
+		async (route) => {
+			const saved = await route.fetch();
+			expect(saved.status()).toBe(201);
+			await route.abort();
+		},
+		{ times: 1 }
+	);
+	await dialog.getByRole('button', { name: 'Ajouter la dépense' }).click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	await dialog.getByRole('button', { name: 'Ajouter la dépense' }).click();
+	await expect(dialog).toHaveCount(0);
+	const row = page.getByRole('row').filter({ hasText: 'Atelier papier' });
+	await expect(row).toContainText('À justifier');
+	const read = async () => created(await api.GET('/api/purchases'));
+	const initial = await read();
+	const id = initial.page.records[0].id;
+	expect(initial.page.total).toBe(1);
+	expect(initial.page.records[0].payment).toMatchObject({
+		gross: '96',
+		net: null,
+		vat: null,
+		vat_status: 'pending'
+	});
+	await capture('achats');
+	await page.goto('/accounting');
+	await page.getByRole('link', { name: /1 justificatif manquant/ }).click();
+	await expect(page).toHaveURL(/missing_evidence/);
+	await expect(row).toBeVisible();
+	const attach = async (file: typeof proof) => {
+		const [picker] = await Promise.all([
+			page.waitForEvent('filechooser'),
+			page.getByRole('button', { name: 'Ajouter un justificatif' }).click()
+		]);
+		await picker.setFiles(file);
+		await dialog.getByRole('textbox', { name: 'HT', exact: true }).fill('80');
+		await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('16');
+		await expect(dialog.getByLabel('TTC')).toBeDisabled();
+		await expect(dialog.getByLabel('TTC')).toHaveValue('96,00');
+	};
+	const save = dialog.getByRole('button', { name: 'Enregistrer' });
+	await attach({ ...proof, buffer: Buffer.from('bad') });
+	await save.click();
+	await expect(dialog.getByRole('alert')).toBeVisible();
+	expect(await read()).toEqual(initial);
+	await dialog.getByRole('button', { name: 'Annuler' }).click();
+	await attach(proof);
+	await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('17');
+	await save.click();
+	await expect(dialog.getByRole('alert')).toContainText('96,00');
+	await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('16');
+	await save.click();
+	await expect(dialog).toHaveCount(0);
+	await expect(row).toHaveCount(0);
+	const updated = await read();
+	expect(updated.page.total).toBe(1);
+	expect(updated.page.records[0]).toMatchObject({
+		id,
+		claimed_month: null,
+		payment: {
+			net: '80',
+			vat: '16',
+			gross: '96',
+			retained_vat: '16',
+			vat_status: 'retained',
+			payment_date: '2025-04-04'
+		}
+	});
+	await page.goto('/accounting/purchases/' + id);
+	await expect(page.getByText('À déduire')).toBeVisible();
+	await expect(page.getByText('facture.pdf')).toBeVisible();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('16,00');
+	await capture('deduction');
+	const issued = page.getByLabel('Date d’émission');
+	await expect(issued).toHaveValue('');
+	await issued.fill('2025-03-10');
+	await expect(page.getByText('À vérifier', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('0,00');
+	await expect(page.getByRole('textbox', { name: 'TVA', exact: true })).toHaveValue('16');
+	await issued.fill('2025-04-02');
+	await expect(page.getByText('À déduire')).toBeVisible();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('16,00');
+	await expect
+		.poll(async () => (await read()).page.records[0].payment.issue_date)
+		.toBe('2025-04-02');
+	await page.getByRole('button', { name: 'Aperçu' }).click();
+	await expect(dialog.locator('iframe')).toHaveAttribute('src', /^blob:.*#view=Fit/);
+	await page.keyboard.press('Escape');
+	const { declarations } = created(
+		await api.POST('/api/declarations', { body: { period: '2025-04-01' } })
+	);
+	const vat = declarations.find((r) => r.authority === 'tva')!;
+	created(
+		await api.POST('/api/declarations/{id}/filing', {
+			params: { path: { id: vat.id } },
+			body: { filing_date: '2025-05-20', amount: '-16', figures: [{ field: '20', amount: '16' }] }
+		})
+	);
+	await page.reload();
+	await expect(page.getByText('Déduite', { exact: true })).toBeVisible();
+	await expect(page.getByText('2025-04', { exact: true })).toBeVisible();
+	await page.getByRole('link', { name: 'Achats', exact: true }).click();
+	await expect(row).toContainText('Déduite');
+	await expect(row).toContainText('2025-04');
+});
+
+test('shows no deductible VAT on a supplier invoice for an exempt business', async ({
 	page,
 	api
 }) => {
-	await page.setContent('<h1>Facture F-2</h1>');
-	const proof = { name: 'facture.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
-	await page.goto('/accounting');
-	await page.getByRole('tab', { name: bookNames.fr.purchases }).click();
-	await page.getByRole('button', { name: 'Ajouter une dépense' }).click();
-	const dialog = page.getByRole('dialog');
-	for (const [name, value] of Object.entries({
-		Fournisseur: 'Atelier',
-		Référence: 'F-2',
-		Catégorie: 'Fournitures',
-		'Mode de paiement': 'Carte',
-		'Justification de la part professionnelle': 'Usage mixte',
-		HT: '49',
-		'TVA facturée': '10',
-		'Autres taxes': '1',
-		TTC: '60'
-	})) {
-		await dialog.getByRole('textbox', { name, exact: true }).fill(value);
-	}
-	await dialog.getByLabel('Date d’émission').fill('2025-12-01');
-	await dialog.getByLabel('Date de paiement').fill('2025-12-10');
-	await dialog.getByRole('spinbutton', { name: 'Part professionnelle' }).fill('50');
-	await dialog.getByRole('checkbox', { name: 'Dépense commune' }).click();
-	await dialog.getByRole('combobox', { name: 'Statut de la TVA' }).click();
-	await page.getByRole('option', { name: 'Retenue' }).click();
-	await dialog.getByLabel('TVA retenue').fill('5');
-	await dialog.getByRole('combobox', { name: 'Case CA3' }).click();
-	await page.getByRole('option', { name: /20 ·/ }).click();
-	await dialog.getByLabel('Mois d’origine').fill('2025-12');
-	await dialog.getByLabel('Mois de déduction').fill('2026-04');
-	await dialog.getByLabel('Motif du rattrapage').fill('Facture tardive');
-	const save = dialog.getByRole('button', { name: 'Enregistrer' });
-	await save.click();
-	const upload = page.getByLabel('Joindre un justificatif');
-	await expect(upload).toBeVisible();
-	await upload.setInputFiles({ ...proof, buffer: Buffer.from('bad') });
-	await expect(page.getByRole('alert')).toBeVisible();
-	await page.goBack();
-	await expect(page.getByText('1 dépense')).toBeVisible();
-	await page.getByRole('button', { name: /^Filtres/ }).click();
-	await page.getByRole('combobox', { name: 'Justificatif' }).click();
-	await page.getByRole('option', { name: 'Justificatif manquant' }).click();
-	await page.keyboard.press('Escape');
-	await page.getByRole('link', { name: 'Justificatif manquant' }).click();
-	await expect(upload).toBeFocused();
-	await upload.setInputFiles(proof);
-	const download = page.getByRole('link', { name: 'Télécharger' });
-	await expect(download).toBeVisible();
-	await page.getByRole('button', { name: 'Aperçu' }).click();
-	await expect(page.locator('iframe')).toBeVisible();
-	await expect(page.locator('iframe')).toHaveAttribute('src', /^blob:.*#view=Fit/);
-	const original = await download.getAttribute('href');
-	await page.getByRole('link', { name: bookNames.fr.purchases }).click();
-	await expect(page.getByText('0 dépenses', { exact: true })).toBeVisible();
-	await page.getByRole('button', { name: /^Filtres/ }).click();
-	await page.getByRole('combobox', { name: 'Justificatif' }).click();
-	await page.getByRole('option', { name: 'Justificatif joint' }).click();
-	await page.keyboard.press('Escape');
-	await page.getByRole('link', { name: 'Atelier' }).click();
-	await page.getByRole('textbox', { name: 'HT', exact: true }).fill('50,50');
-	await page.getByLabel('TTC').fill('61,50');
-	await page.getByLabel('Motif de la correction').fill('Montant corrigé');
-	await page.getByRole('button', { name: 'Corriger la dépense' }).click();
-	await expect(
-		page.getByText(
-			'HT 50,50 € · TVA facturée 10,00 € · Autres taxes 1,00 € · TTC 61,50 € · TVA retenue 5,00 €'
-		)
-	).toBeVisible();
-	await page.setViewportSize({ width: 390, height: 844 });
-	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
-	const supplier = page.getByRole('link', { name: 'Atelier' });
-	await supplier.focus();
-	await page.keyboard.press('Enter');
-	await expect(page.getByRole('spinbutton', { name: 'Part professionnelle' })).toHaveValue('50');
-	await expect(page.locator('html')).toHaveJSProperty('scrollWidth', 390);
-	await expect(page.getByLabel('Justification de la part professionnelle')).toHaveValue(
-		'Usage mixte'
+	created(await api.PATCH('/api/settings/business', { body: { vat_liability: 'exempt' } }));
+	await page.setContent('<h1>Facture F-3</h1>');
+	const row = created(
+		await api.POST('/api/purchases/confirm', {
+			body: {
+				purchase: {
+					...purchase,
+					original_month: null,
+					deduction_month: null,
+					catch_up_reason: null
+				},
+				file: { name: 'papier.pdf', content: (await page.pdf()).toString('base64') }
+			}
+		})
 	);
-	await expect(page.getByLabel('Mois de déduction')).toHaveValue('2026-04');
-	await expect(page.getByLabel('Motif du rattrapage')).toHaveValue('Facture tardive');
-	await expect(download).toHaveAttribute('href', original!);
-	await page
-		.locator('input[type=file]')
-		.setInputFiles({ ...proof, name: 'remplacement.pdf', buffer: await page.pdf() });
-	await expect(download).not.toHaveAttribute('href', original!);
-	const replacement = await download.getAttribute('href');
-	const correction = page.locator('details').filter({ hasText: 'Montant corrigé' });
-	await correction.locator('summary').click();
-	await expect(correction.getByRole('link', { name: 'Justificatif', exact: true })).toHaveAttribute(
-		'href',
-		replacement!
-	);
-	await page.getByText('Justificatifs précédents').click();
-	await expect(page.getByRole('link', { name: 'Version 1' })).toHaveAttribute('href', original!);
-	await expect(page.getByText(/\d{4}-\d{2}-\d{2} · Montant corrigé/)).toBeVisible();
-	const initial = page.locator('details').filter({ hasText: 'Saisie initiale' });
-	await initial.locator('summary').click();
-	await expect(page.getByText('60,00 €')).toBeVisible();
-	await expect(initial.getByRole('link', { name: 'Justificatif', exact: true })).toHaveAttribute(
-		'href',
-		original!
-	);
-
-	await page.getByRole('combobox', { name: 'Statut de la TVA' }).click();
-	await page.getByRole('option', { name: 'Exclue' }).click();
-	await page.getByLabel('Motif de la correction').fill('Déduction annulée');
-	await page.getByRole('button', { name: 'Corriger la dépense' }).click();
-	await expect(page.getByText('TVA retenue 0,00 €')).toBeVisible();
-	const book = created(await api.GET('/api/purchases'));
-	expect(book.page.total).toBe(1);
-	expect(book.page.records[0].payment).toMatchObject({
-		vat_status: 'excluded',
-		deduction_month: null,
-		vat_box: null,
-		catch_up_reason: null
-	});
+	await page.goto('/accounting/purchases/' + row.id);
+	await expect(page.getByText('Exclue', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('0,00');
+	await expect(page.getByRole('textbox', { name: 'TVA', exact: true })).toHaveValue('2');
 });
 
+test('preserves excluded and partially deductible VAT when correcting dates or retyping a value', async ({
+	page,
+	api
+}) => {
+	for (const vat_status of ['excluded', 'retained'] as const) {
+		const retained = vat_status === 'retained';
+		const retained_vat = retained ? '8' : '0';
+		const row = created(
+			await api.POST('/api/purchases', {
+				body: {
+					...purchase,
+					reference: vat_status,
+					net: '80',
+					vat: '16.00',
+					gross: '96',
+					vat_status,
+					retained_vat,
+					vat_box: retained ? '20' : null,
+					original_month: null,
+					deduction_month: null,
+					catch_up_reason: null
+				}
+			})
+		);
+		const read = async () =>
+			created(
+				await api.GET('/api/purchases/{purchase_id}', { params: { path: { purchase_id: row.id } } })
+			).payment;
+		await page.goto('/accounting/purchases/' + row.id);
+		await page.getByLabel('Date de paiement').fill('2026-01-03');
+		await expect.poll(read).toMatchObject({
+			payment_date: '2026-01-03',
+			deduction_month: retained ? '2026-01-01' : null,
+			vat_status,
+			retained_vat
+		});
+		const vat = page.getByRole('textbox', { name: 'TVA', exact: true });
+		await vat.fill('16');
+		await vat.blur();
+		await expect.poll(read).toMatchObject({ vat: '16', vat_status, retained_vat });
+		await page.reload();
+		await expect(page.getByLabel('TVA déductible')).toHaveValue(retained_vat + ',00');
+	}
+});
+
+test('adds an invoice at purchase time and edits its amounts in place without exposing the audit trail', async ({
+	page,
+	api
+}, testInfo) => {
+	await page.setContent('<h1>Fournitures</h1>');
+	const proof = { name: 'papier.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
+	await page.goto('/accounting?tab=purchases');
+	await page.getByRole('button', { name: 'Ajouter une dépense' }).click();
+	const dialog = page.getByRole('dialog');
+	await dialog.getByRole('combobox', { name: 'Fournisseur' }).click();
+	await page.getByPlaceholder('Rechercher…').last().fill('Atelier');
+	await page.getByRole('option', { name: /Créer « Atelier »/ }).click();
+	await dialog.locator('input[type=file]').setInputFiles(proof);
+	await dialog.getByRole('textbox', { name: 'HT', exact: true }).fill('80');
+	await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('16');
+	await expect(dialog.getByLabel('TTC')).toHaveValue('96,00');
+	if (testInfo.project.use.screenshot === 'on')
+		await page.screenshot({
+			path: testInfo.outputPath('justificatif.png'),
+			animations: 'disabled'
+		});
+	await dialog.getByRole('button', { name: 'Ajouter la dépense' }).click();
+	await page.getByRole('link', { name: 'Atelier' }).click();
+	await expect(page.getByText('Historique')).toHaveCount(0);
+	await expect(page.getByLabel('TTC')).toBeDisabled();
+	await page.getByRole('textbox', { name: 'HT', exact: true }).fill('81,50');
+	await page.getByRole('textbox', { name: 'HT', exact: true }).blur();
+	await expect(page.getByLabel('TTC')).toHaveValue('97,50');
+	await page.getByRole('spinbutton', { name: 'Part professionnelle' }).fill('50');
+	await page.getByRole('spinbutton', { name: 'Part professionnelle' }).blur();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('8,00');
+	const payment = async () => created(await api.GET('/api/purchases')).page.records[0].payment;
+	await expect.poll(async () => (await payment()).professional_share).toBe('0.5');
+	await page.reload();
+	await expect(page.getByLabel('TTC')).toHaveValue('97,50');
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('8,00');
+	await page.getByRole('link', { name: 'Achats', exact: true }).click();
+	await page.getByRole('button', { name: 'Supprimer', exact: true }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect(page.getByRole('link', { name: 'Atelier' })).toHaveCount(0);
+});
 test('filters by deduction month separately from payment and selects shared costs across pages', async ({
 	page,
 	api
@@ -275,7 +387,7 @@ test('filters by deduction month separately from payment and selects shared cost
 	await expect(page.getByText('8 dépenses')).toBeVisible();
 	await page.getByRole('button', { name: /^Filtres/ }).click();
 	for (const [name, choice] of [
-		['Statut de la TVA', 'Retenue'],
+		['Statut', 'À déduire'],
 		['Justificatif', 'Justificatif manquant'],
 		['Mois de déduction', '2026-04'],
 		['Affectation', 'Dépense commune'],
@@ -292,7 +404,7 @@ test('filters by deduction month separately from payment and selects shared cost
 	await page.getByLabel('Payée jusqu’au').fill('2025-12-31');
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('6 dépenses')).toBeVisible();
-	await expect(page.getByText('TTC 72,00 € · TVA retenue 12,00 €')).toBeVisible();
+	await expect(page.getByRole('cell', { name: '12,00 €' }).first()).toBeVisible();
 	await page.getByRole('combobox', { name: 'Lignes par page' }).click();
 	await page.getByRole('option', { name: '5 par page', exact: true }).click();
 	const header = page.getByRole('checkbox', { name: 'Sélectionner la page' });
@@ -312,23 +424,23 @@ test('filters by deduction month separately from payment and selects shared cost
 	await page.goBack();
 	await expect(page.getByText('6 lignes sélectionnées')).toBeVisible();
 	await expect(page.getByRole('row')).toHaveCount(2);
-	await expect(page.getByText('TTC 72,00 € · TVA retenue 12,00 €')).toBeVisible();
+	await expect(page.getByRole('cell', { name: '12,00 €' }).first()).toBeVisible();
 	await page.getByRole('button', { name: /^Filtres/ }).click();
 	await from.fill('2025-12-02');
 	await expect(page.getByText('6 dépenses')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Dossier ZIP' })).toHaveCount(0);
-	await page.getByRole('combobox', { name: 'Statut de la TVA' }).click();
+	await page.getByRole('combobox', { name: 'Statut' }).click();
 	await page.getByRole('option', { name: 'Exclue' }).click();
 	await expect(page.getByText('0 dépenses', { exact: true })).toBeVisible();
-	await page.getByRole('combobox', { name: 'Statut de la TVA' }).click();
-	await page.getByRole('option', { name: 'Retenue' }).click();
+	await page.getByRole('combobox', { name: 'Statut' }).click();
+	await page.getByRole('option', { name: 'À déduire' }).click();
 	await page.getByRole('combobox', { name: 'Mois de déduction' }).click();
 	await page.getByRole('option', { name: '2026-05' }).click();
 	await page.keyboard.press('Escape');
 	await expect(page.getByText('1 dépense', { exact: true })).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Dossier ZIP' })).toHaveCount(0);
-	await page.getByRole('tab', { name: bookNames.fr.receipts }).click();
-	await expect(page.getByRole('button', { name: 'Ajouter une recette' })).toBeVisible();
+	await page.getByRole('tab', { name: bookNames.fr.invoices }).click();
+	await expect(page.getByRole('button', { name: 'Importer une facture' })).toBeVisible();
 });
 
 for (const viewport of [
@@ -393,17 +505,18 @@ for (const viewport of [
 		await expect(payment).toHaveAttribute('aria-sort', 'descending');
 		await expect(page.getByRole('columnheader')).toHaveText(
 			viewport.width === 390
-				? ['', 'Date de paiement', 'Fournisseur', 'TTC']
+				? ['', 'Date de paiement', 'Fournisseur', 'TTC', 'Actions']
 				: [
 						'',
 						'Date de paiement',
 						'Fournisseur',
 						'Catégorie',
 						'HT',
-						'TVA facturée',
+						'TVA',
 						'TTC',
-						'Statut de la TVA',
-						'Mois de déduction'
+						'Statut',
+						'Mois de déduction',
+						'Actions'
 					]
 		);
 		await capture('purchases');
@@ -487,10 +600,10 @@ for (const viewport of [
 			.getByRole('link', { name: 'Justificatif manquant' });
 		await expect(warning).toBeInViewport();
 		await warning.click();
-		const upload = page.getByLabel('Joindre un justificatif');
+		const upload = page.getByRole('button', { name: 'Joindre un justificatif' });
 		await expect(upload).toBeFocused();
 		await expect(upload).toBeInViewport();
-		await upload.setInputFiles({
+		await page.locator('input[type=file]').setInputFiles({
 			name: 'facture.pdf',
 			mimeType: 'application/pdf',
 			buffer: mayProof
@@ -509,8 +622,11 @@ for (const viewport of [
 			buffer: replacement
 		});
 		await expect(current).not.toHaveAttribute('href', original!);
-		await page.getByText('Justificatifs précédents').click();
-		await expect(page.getByRole('link', { name: 'Version 1' })).toHaveAttribute('href', original!);
+		await expect(page.getByText('Justificatifs précédents')).toHaveCount(0);
+		const proofs = created(await api.GET('/api/purchases')).page.records.find(
+			(row) => row.payment.reference === 'Archive-5'
+		)!.evidence_ids;
+		expect(proofs).toHaveLength(2);
 		await page.goBack();
 		await expect(page.getByRole('searchbox')).toHaveValue(' Archive- ');
 		await expect(page.getByText('6 dépenses')).toBeVisible();

@@ -115,6 +115,74 @@
         }
       }
     },
+    "/api/bank-cashflow": {
+      "get": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Returns monthly account flows and totals by currency, ordered by account and month.",
+        "operationId": "bank_cashflow",
+        "responses": {
+          "200": {
+            "description": "Balances and flows through each confirmed month",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BankCashflow"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-matches": {
+      "get": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Lists available payment alternatives grouped by eligible movements.",
+        "operationId": "bank_matches",
+        "responses": {
+          "200": {
+            "description": "Unused payments including alternatives for classified movements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/BankMatches"
+                  }
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/bank-movements": {
       "get": {
         "tags": [
@@ -353,6 +421,290 @@
             }
           }
         }
+      },
+      "patch": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Replaces the reviewed classification atomically, retaining its link if the new choice is unavailable.",
+        "operationId": "reclassify_bank_movement",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "description": "The imported movement",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BankMovementId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MatchChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The newly classified movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankMovementRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown movement or record",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The previous link changed or the new one cannot match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-movements/{movement_id}/collection": {
+      "post": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Collects an outstanding invoice once and matches its receipt to the bank credit.",
+        "operationId": "collect_bank_invoice",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "description": "The unclassified credit",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BankMovementId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BankCollection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The movement with its receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankMovementRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid payment, balance or classification",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-movements/{movement_id}/payout": {
+      "put": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Confirms the gross, fee and net behind one credit. The receipt is matched separately.",
+        "operationId": "confirm_payout",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "description": "The previewed credit",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BankMovementId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The movement with its confirmed amounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankMovementRecord"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid export, ambiguous or stale match",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Removes the breakdown from an unreconciled credit.",
+        "operationId": "detach_payout",
+        "parameters": [
+          {
+            "name": "movement_id",
+            "in": "path",
+            "description": "The bank credit",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/BankMovementId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The original credit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankMovementRecord"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Absent or reconciled payout",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/bank-movements/{movement_id}/purchase": {
@@ -426,6 +778,57 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/bank-payouts/preview": {
+      "post": {
+        "tags": [
+          "bank"
+        ],
+        "summary": "Checks a Shopify Payments transaction export without storing it.",
+        "operationId": "preview_payouts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PayoutFile"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Paid euro charges, possible credits and count of unsupported rows",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayoutPreview"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unrecognized export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
             "content": {
               "application/json": {
                 "schema": {
@@ -965,6 +1368,79 @@
           },
           "404": {
             "description": "Unknown return or another authority",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Excludes or restores purchases on one draft CA3, leaving other returns and the register untouched.",
+        "operationId": "select_declaration_purchases",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly TVA return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Ca3Selection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "The selection has been applied"
+          },
+          "404": {
+            "description": "Unknown return or another authority",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A concurrent change prevented selection",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Already filed or invalid purchase selection",
             "content": {
               "application/json": {
                 "schema": {
@@ -2702,7 +3178,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/IssuedInvoice"
+                "$ref": "#/components/schemas/InvoiceRegistration"
               }
             }
           },
@@ -2742,12 +3218,53 @@
         }
       }
     },
+    "/api/invoices/amounts": {
+      "post": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Calculates an invoice's gross amount and checks any lines against its totals.",
+        "operationId": "invoice_amounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceAmountsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Invoice amounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceAmounts"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid invoice amounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/invoices/confirm": {
       "post": {
         "tags": [
           "invoices"
         ],
-        "summary": "Confirms a reviewed sales invoice with its original. The full balance remains due.",
+        "summary": "Confirms a reviewed sales invoice with its original and optional full payment.",
         "operationId": "confirm_invoice",
         "requestBody": {
           "content": {
@@ -2895,6 +3412,139 @@
           },
           "404": {
             "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Corrects an invoice and the corresponding details in the receipts book.",
+        "operationId": "revise_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/IssuedInvoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The corrected invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid invoice or conflict with payments or credits",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Removes an invoice and all its payments from current totals.",
+        "operationId": "cancel_invoice",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The invoice was withdrawn"
+          },
+          "404": {
+            "description": "Unknown invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented cancellation",
             "content": {
               "application/json": {
                 "schema": {
@@ -3146,6 +3796,77 @@
           },
           "422": {
             "description": "Malformed or inconsistent payment, or key already used for a different payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/invoices/{invoice_id}/payments/{receipt_id}": {
+      "delete": {
+        "tags": [
+          "invoices"
+        ],
+        "summary": "Removes one collection from the book and reopens its balance.",
+        "operationId": "cancel_payment",
+        "parameters": [
+          {
+            "name": "invoice_id",
+            "in": "path",
+            "description": "The invoice identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/InvoiceId"
+            }
+          },
+          {
+            "name": "receipt_id",
+            "in": "path",
+            "description": "The collection identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/ReceiptId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice with its new balance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvoiceRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment on this invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented cancellation",
             "content": {
               "application/json": {
                 "schema": {
@@ -8703,7 +9424,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/PaidPurchase"
+                "$ref": "#/components/schemas/PurchaseRegistration"
               }
             }
           },
@@ -8732,6 +9453,128 @@
           },
           "503": {
             "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/amounts": {
+      "post": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Computes the total and the professional share of invoiced VAT without recording a purchase.",
+        "operationId": "purchase_amounts",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseBreakdown"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Amounts in euros",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseAmounts"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid amount or share",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/purchases/confirm": {
+      "post": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Records a purchase or completes a previously recorded payment together with its proof.",
+        "operationId": "confirm_purchase",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseConfirmation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The purchase with its new proof",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseRecord"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown purchase",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented the update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The upload exceeds the size limit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid purchase, inconsistent payment or unsupported file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
             "content": {
               "application/json": {
                 "schema": {
@@ -9281,6 +10124,59 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "purchases"
+        ],
+        "summary": "Removes a purchase from the register and releases its bank movement. Filed returns remain intact.",
+        "operationId": "delete_purchase",
+        "parameters": [
+          {
+            "name": "purchase_id",
+            "in": "path",
+            "description": "The purchase identifier",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/PurchaseId"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Purchase removed"
+          },
+          "404": {
+            "description": "Unknown purchase",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent changes prevented removal",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/purchases/{purchase_id}/corrections": {
@@ -9536,6 +10432,15 @@
             }
           },
           {
+            "name": "months",
+            "in": "query",
+            "description": "Comma-separated calendar months (1–12), within the date limits.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "activity",
             "in": "query",
             "required": false,
@@ -9706,6 +10611,15 @@
             "schema": {
               "type": "string",
               "format": "date"
+            }
+          },
+          {
+            "name": "months",
+            "in": "query",
+            "description": "Comma-separated calendar months (1–12), within the date limits.",
+            "required": false,
+            "schema": {
+              "type": "string"
             }
           },
           {
@@ -11501,6 +12415,7 @@
         "required": [
           "totals",
           "monthly",
+          "yearly",
           "recent",
           "actions"
         ],
@@ -11511,17 +12426,23 @@
           "monthly": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/MonthlyIndicators"
+              "$ref": "#/components/schemas/PeriodIndicators"
             }
           },
           "recent": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/ReceiptRecord"
+              "$ref": "#/components/schemas/RecentReceipt"
             }
           },
           "totals": {
             "$ref": "#/components/schemas/Indicators"
+          },
+          "yearly": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PeriodIndicators"
+            }
           }
         }
       },
@@ -11629,6 +12550,33 @@
           }
         }
       },
+      "ActivityUsage": {
+        "type": "object",
+        "description": "Live records that still use a business activity.",
+        "required": [
+          "activity",
+          "invoices",
+          "purchases",
+          "receipts"
+        ],
+        "properties": {
+          "activity": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "invoices": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "purchases": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "receipts": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "Authority": {
         "type": "string",
         "enum": [
@@ -11645,6 +12593,18 @@
           "movement_count"
         ],
         "properties": {
+          "bank_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bic": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "currency": {
             "$ref": "#/components/schemas/CurrencyCode"
           },
@@ -11661,6 +12621,42 @@
       },
       "BankCandidate": {
         "oneOf": [
+          {
+            "type": "object",
+            "description": "An outstanding balance. Its date is the issue date, not a payment date.",
+            "required": [
+              "id",
+              "date",
+              "amount",
+              "customer",
+              "reference",
+              "kind"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Price"
+              },
+              "customer": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "date": {
+                "type": "string",
+                "format": "date"
+              },
+              "id": {
+                "$ref": "#/components/schemas/InvoiceId"
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "invoice"
+                ]
+              },
+              "reference": {
+                "$ref": "#/components/schemas/NonBlank"
+              }
+            }
+          },
           {
             "type": "object",
             "required": [
@@ -11709,7 +12705,6 @@
               "date",
               "amount",
               "supplier",
-              "reference",
               "kind"
             ],
             "properties": {
@@ -11730,7 +12725,14 @@
                 ]
               },
               "reference": {
-                "$ref": "#/components/schemas/NonBlank"
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "supplier": {
                 "$ref": "#/components/schemas/NonBlank"
@@ -11775,6 +12777,55 @@
           }
         ],
         "description": "An unmatched payment. Its date is the collection, purchase payment or settlement date.\nEuro credits are positive and debits negative."
+      },
+      "BankCashflow": {
+        "type": "object",
+        "description": "A calendar month of observed activity for an account or a whole currency.\nConsolidation removes reserve transfers from flows, never from a statement balance.",
+        "required": [
+          "currency",
+          "period",
+          "through",
+          "incoming",
+          "outgoing",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "type": "string"
+          },
+          "change": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Difference from the previous close, absent if any statement history is missing."
+          },
+          "currency": {
+            "$ref": "#/components/schemas/CurrencyCode"
+          },
+          "iban": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Absent for the total across accounts."
+          },
+          "incoming": {
+            "type": "string"
+          },
+          "outgoing": {
+            "type": "string"
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "through": {
+            "type": "string",
+            "format": "date",
+            "description": "Last date covered for every account included in the balance."
+          }
+        }
       },
       "BankCategory": {
         "type": "string",
@@ -11841,6 +12892,43 @@
         ],
         "description": "A manual decision about the full amount. A settlement names a paid return or a VAT credit received."
       },
+      "BankCollection": {
+        "type": "object",
+        "required": [
+          "invoice_id",
+          "payment_method"
+        ],
+        "properties": {
+          "invoice_id": {
+            "$ref": "#/components/schemas/InvoiceId"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        }
+      },
+      "BankMatches": {
+        "type": "object",
+        "description": "Movements sharing the same available alternatives. A confirmed match is never suggested elsewhere.",
+        "required": [
+          "movements",
+          "candidates"
+        ],
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankCandidate"
+            }
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BankMovementId"
+            }
+          }
+        }
+      },
       "BankMovementId": {
         "type": "integer",
         "format": "int64"
@@ -11899,6 +12987,38 @@
                 "type": "integer",
                 "format": "int32"
               },
+              "payout_date": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date"
+              },
+              "payout_fee": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payout_gross": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "payout_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The confirmed Shopify Payments transaction behind this net credit."
+              },
+              "payout_order": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "row_number": {
                 "type": "integer",
                 "format": "int32"
@@ -11935,13 +13055,16 @@
           "product_category",
           "material_category",
           "filament_kind",
-          "file_type"
+          "file_type",
+          "sales_channel",
+          "payment_method"
         ]
       },
       "BusinessSettings": {
         "type": "object",
         "description": "Dates are unknown until supplied. Every current receipt activity is included, even without a category.",
         "required": [
+          "activity_usage",
           "business_start",
           "vat_liability",
           "activities"
@@ -11953,12 +13076,28 @@
               "$ref": "#/components/schemas/ActivityCategory"
             }
           },
+          "activity_usage": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityUsage"
+            }
+          },
           "business_start": {
             "type": [
               "string",
               "null"
             ],
             "format": "date"
+          },
+          "trade_name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "vat_liability": {
             "oneOf": [
@@ -11988,6 +13127,16 @@
               "null"
             ],
             "format": "date"
+          },
+          "trade_name": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "vat_liability": {
             "oneOf": [
@@ -12396,6 +13545,40 @@
           "uncertain_allocation"
         ]
       },
+      "Ca3Invoice": {
+        "type": "object",
+        "description": "Invoice totals and original supporting a sale when the return was prepared.",
+        "required": [
+          "reference",
+          "customer",
+          "net",
+          "vat"
+        ],
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "net": {
+            "$ref": "#/components/schemas/WidePrice"
+          },
+          "original_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FileId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "vat": {
+            "$ref": "#/components/schemas/WidePrice"
+          }
+        }
+      },
       "Ca3Line": {
         "type": "object",
         "description": "One tax point, in exact euros. The receipt identifies a collection or advance.\nThe balance belongs to the sale itself.",
@@ -12504,6 +13687,12 @@
             "type": "string",
             "enum": [
               "missing_evidence"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "missing_invoice_date"
             ]
           },
           {
@@ -12675,6 +13864,17 @@
         "properties": {
           "facts": {
             "$ref": "#/components/schemas/SaleFacts"
+          },
+          "invoice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ca3Invoice",
+                "description": "Absent for standalone receipts and earlier returns without an invoice snapshot."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "issue": {
             "oneOf": [
@@ -12865,6 +14065,39 @@
             ]
           }
         ]
+      },
+      "Ca3Selection": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "exclude"
+            ],
+            "properties": {
+              "exclude": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PurchaseId"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "restore"
+            ],
+            "properties": {
+              "restore": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PurchaseId"
+                }
+              }
+            }
+          }
+        ],
+        "description": "Purchases to omit from this draft or previously omitted purchases to consider again."
       },
       "Ca3Unit": {
         "type": "string",
@@ -13113,7 +14346,8 @@
               "authority",
               "status",
               "filing_receipt_ids",
-              "payment_proof_ids"
+              "payment_proof_ids",
+              "excluded_purchases"
             ],
             "properties": {
               "amount": {
@@ -13136,6 +14370,13 @@
                   "null"
                 ],
                 "format": "date"
+              },
+              "excluded_purchases": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PurchaseId"
+                },
+                "description": "Purchases deliberately left out of this return, independent of register corrections."
               },
               "figures": {
                 "type": [
@@ -14307,6 +15548,45 @@
           }
         }
       },
+      "InvoiceAmounts": {
+        "type": "object",
+        "description": "Exact amount due and agreement with the optional itemisation.",
+        "required": [
+          "gross",
+          "lines_agree"
+        ],
+        "properties": {
+          "gross": {
+            "$ref": "#/components/schemas/Positive_Price"
+          },
+          "lines_agree": {
+            "type": "boolean"
+          }
+        }
+      },
+      "InvoiceAmountsInput": {
+        "type": "object",
+        "description": "Amounts entered before committing a sales invoice.",
+        "required": [
+          "net",
+          "vat",
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvoiceLine"
+            }
+          },
+          "net": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          }
+        }
+      },
       "InvoiceBreakdown": {
         "oneOf": [
           {
@@ -14378,6 +15658,24 @@
         ],
         "description": "How the invoice accounts for shipping and VAT."
       },
+      "InvoiceCollection": {
+        "type": "object",
+        "description": "Full payment made at the time an invoice is entered.",
+        "required": [
+          "collection_date",
+          "payment_method"
+        ],
+        "properties": {
+          "collection_date": {
+            "type": "string",
+            "format": "date"
+          },
+          "payment_method": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        },
+        "additionalProperties": false
+      },
       "InvoiceConfirmation": {
         "type": "object",
         "description": "A reviewed sales invoice and its PDF, JPEG or PNG original.",
@@ -14386,6 +15684,16 @@
           "file"
         ],
         "properties": {
+          "collection": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InvoiceCollection"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "file": {
             "$ref": "#/components/schemas/JsonFile"
           },
@@ -14422,6 +15730,38 @@
       },
       "InvoicePayment": {
         "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "balance"
+            ],
+            "properties": {
+              "balance": {
+                "type": "object",
+                "required": [
+                  "key",
+                  "collection_date",
+                  "payment_method",
+                  "gross"
+                ],
+                "properties": {
+                  "collection_date": {
+                    "type": "string",
+                    "format": "date"
+                  },
+                  "gross": {
+                    "$ref": "#/components/schemas/Positive_Price"
+                  },
+                  "key": {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  "payment_method": {
+                    "$ref": "#/components/schemas/NonBlank"
+                  }
+                }
+              }
+            }
+          },
           {
             "type": "object",
             "required": [
@@ -14552,10 +15892,15 @@
               "receipt_ids",
               "receipts",
               "credit_notes",
+              "collected",
               "outstanding",
               "overdue"
             ],
             "properties": {
+              "collected": {
+                "$ref": "#/components/schemas/WidePrice",
+                "description": "Sum actually received, excluding credits."
+              },
               "credit_notes": {
                 "type": "array",
                 "items": {
@@ -14606,6 +15951,29 @@
           }
         ]
       },
+      "InvoiceRegistration": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/IssuedInvoice"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "collection": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceCollection"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A manually entered invoice and its optional full payment."
+      },
       "InvoiceShipping": {
         "type": "object",
         "description": "Shipping charges already included in the printed totals.",
@@ -14637,14 +16005,13 @@
       },
       "IssuedInvoice": {
         "type": "object",
-        "description": "An external invoice. Its lines must add up to its totals.",
+        "description": "An external invoice. When itemised, its lines add up to its totals.",
         "required": [
           "source",
           "reference",
           "customer",
           "activity",
           "issue_date",
-          "due_date",
           "lines",
           "net",
           "vat",
@@ -14658,7 +16025,10 @@
             "$ref": "#/components/schemas/NonBlank"
           },
           "due_date": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date"
           },
           "gross": {
@@ -14680,8 +16050,19 @@
           "reference": {
             "$ref": "#/components/schemas/NonBlank"
           },
+          "sales_channel": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/NonBlank",
+            "description": "The original issuer or import format, independent of the chosen sales channel."
           },
           "vat": {
             "$ref": "#/components/schemas/NonNegative_Price"
@@ -14723,6 +16104,9 @@
         "type": "string",
         "description": "The kind of an item a deletion touches, or of an item one belongs to.",
         "enum": [
+          "invoice",
+          "purchase",
+          "receipt",
           "filament",
           "machine",
           "material",
@@ -15169,6 +16553,21 @@
           }
         }
       },
+      "MatchChange": {
+        "type": "object",
+        "required": [
+          "previous",
+          "replacement"
+        ],
+        "properties": {
+          "previous": {
+            "$ref": "#/components/schemas/BankClassification"
+          },
+          "replacement": {
+            "$ref": "#/components/schemas/BankClassification"
+          }
+        }
+      },
       "Material": {
         "type": "object",
         "description": "A supply that goes into a product, such as an E14 socket or a shipping box.",
@@ -15350,29 +16749,6 @@
           "business_start",
           "vat_liability"
         ]
-      },
-      "MonthlyIndicators": {
-        "type": "object",
-        "required": [
-          "period",
-          "indicators",
-          "activities"
-        ],
-        "properties": {
-          "activities": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/ActivityFigures"
-            }
-          },
-          "indicators": {
-            "$ref": "#/components/schemas/Indicators"
-          },
-          "period": {
-            "type": "string",
-            "format": "date"
-          }
-        }
       },
       "Movement": {
         "type": "object",
@@ -16254,16 +17630,11 @@
       },
       "PaidPurchase": {
         "type": "object",
-        "description": "A payment to a supplier. Gross includes VAT and other taxes.",
+        "description": "A payment to a supplier. Gross includes VAT and other taxes.\nNet and VAT are both absent until the invoice breakdown is known.",
         "required": [
           "supplier",
-          "reference",
-          "issue_date",
           "payment_date",
-          "category",
           "payment_method",
-          "net",
-          "vat",
           "other_taxes",
           "gross",
           "professional_share",
@@ -16294,7 +17665,14 @@
             ]
           },
           "category": {
-            "$ref": "#/components/schemas/NonBlank"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "deduction_month": {
             "type": [
@@ -16302,17 +17680,27 @@
               "null"
             ],
             "format": "date",
-            "description": "First day of the month selected for deduction."
+            "description": "Proposed deduction period. Omit both months for automatic allocation."
           },
           "gross": {
             "$ref": "#/components/schemas/Positive_Price"
           },
           "issue_date": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "date"
           },
           "net": {
-            "$ref": "#/components/schemas/NonNegative_Price"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "original_month": {
             "type": [
@@ -16337,7 +17725,14 @@
             "description": "Fraction used professionally, from 0 to 1."
           },
           "reference": {
-            "$ref": "#/components/schemas/NonBlank"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "retained_vat": {
             "$ref": "#/components/schemas/NonNegative_Price",
@@ -16357,7 +17752,14 @@
             ]
           },
           "vat": {
-            "$ref": "#/components/schemas/NonNegative_Price"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "vat_box": {
             "oneOf": [
@@ -16389,6 +17791,127 @@
           },
           "kind": {
             "$ref": "#/components/schemas/ItemKind"
+          }
+        }
+      },
+      "Payout": {
+        "type": "object",
+        "description": "A paid euro charge. The order total less the fee exactly equals the bank credit.",
+        "required": [
+          "id",
+          "order",
+          "date",
+          "gross",
+          "fee",
+          "net"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "fee": {
+            "type": "string"
+          },
+          "gross": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "net": {
+            "type": "string"
+          },
+          "order": {
+            "type": "string"
+          }
+        }
+      },
+      "PayoutConfirmation": {
+        "type": "object",
+        "required": [
+          "file",
+          "payout_id"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/PayoutFile"
+          },
+          "payout_id": {
+            "type": "string"
+          }
+        }
+      },
+      "PayoutCredit": {
+        "type": "object",
+        "required": [
+          "id",
+          "booked_on",
+          "description"
+        ],
+        "properties": {
+          "booked_on": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/BankMovementId"
+          }
+        }
+      },
+      "PayoutFile": {
+        "type": "object",
+        "required": [
+          "csv"
+        ],
+        "properties": {
+          "csv": {
+            "type": "string",
+            "description": "UTF-8 transaction CSV, including column names."
+          }
+        }
+      },
+      "PayoutMatch": {
+        "type": "object",
+        "required": [
+          "payout"
+        ],
+        "properties": {
+          "credit": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PayoutCredit",
+                "description": "Absent if already linked, ambiguous or without a matching Shopify credit."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "payout": {
+            "$ref": "#/components/schemas/Payout"
+          }
+        }
+      },
+      "PayoutPreview": {
+        "type": "object",
+        "required": [
+          "transactions",
+          "skipped"
+        ],
+        "properties": {
+          "skipped": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PayoutMatch"
+            }
           }
         }
       },
@@ -16441,7 +17964,7 @@
       },
       "PendingReturn": {
         "type": "object",
-        "description": "A return to prepare, pay or follow up. A new current-month obligation has no record yet.",
+        "description": "A return to prepare, pay or follow up. An obligation with no record yet has no identifier.",
         "required": [
           "period",
           "authority",
@@ -16473,6 +17996,29 @@
       "Percentage": {
         "$ref": "#/components/schemas/Scalar",
         "description": "A share between 0 and 1 inclusive: 0.35 for 35 %."
+      },
+      "PeriodIndicators": {
+        "type": "object",
+        "required": [
+          "period",
+          "indicators",
+          "activities"
+        ],
+        "properties": {
+          "activities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ActivityFigures"
+            }
+          },
+          "indicators": {
+            "$ref": "#/components/schemas/Indicators"
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          }
+        }
       },
       "PhoneNumber": {
         "type": "string",
@@ -17973,6 +19519,22 @@
           "payment_proof"
         ]
       },
+      "PurchaseAmounts": {
+        "type": "object",
+        "description": "Total paid and upper bound on the VAT attributable to the business.",
+        "required": [
+          "gross",
+          "professional_vat"
+        ],
+        "properties": {
+          "gross": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "professional_vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          }
+        }
+      },
       "PurchaseBook": {
         "type": "object",
         "description": "A page of the book, latest payments first, and totals across all its pages.",
@@ -17988,6 +19550,67 @@
             "$ref": "#/components/schemas/PurchaseTotals"
           }
         }
+      },
+      "PurchaseBreakdown": {
+        "type": "object",
+        "description": "The amounts shown on a supplier invoice and their professional use.",
+        "required": [
+          "net",
+          "vat",
+          "other_taxes",
+          "professional_share"
+        ],
+        "properties": {
+          "net": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "other_taxes": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          },
+          "professional_share": {
+            "$ref": "#/components/schemas/Percentage"
+          },
+          "vat": {
+            "$ref": "#/components/schemas/NonNegative_Price"
+          }
+        }
+      },
+      "PurchaseConfirmation": {
+        "type": "object",
+        "description": "A supplier payment and its evidence. Include the purchase ID when completing\nan existing payment, leaving its amount and date unchanged.",
+        "required": [
+          "purchase",
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "$ref": "#/components/schemas/JsonFile"
+          },
+          "key": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purchase": {
+            "$ref": "#/components/schemas/PaidPurchase"
+          },
+          "purchase_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PurchaseId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
       },
       "PurchaseCorrection": {
         "type": "object",
@@ -18055,9 +19678,20 @@
             "description": "A purchase and its library files, current proof first, followed by earlier versions.",
             "required": [
               "payment",
-              "evidence_ids"
+              "evidence_ids",
+              "claimed_month",
+              "review_status",
+              "proposed_vat"
             ],
             "properties": {
+              "claimed_month": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date",
+                "description": "Return period that actually claimed this purchase, absent when unconfirmed."
+              },
               "evidence_ids": {
                 "type": "array",
                 "items": {
@@ -18066,6 +19700,14 @@
               },
               "payment": {
                 "$ref": "#/components/schemas/PaidPurchase"
+              },
+              "proposed_vat": {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "VAT retained for the current costs, before a return confirms the deduction."
+              },
+              "review_status": {
+                "$ref": "#/components/schemas/VatStatus",
+                "description": "A retained amount outside the current VAT period needs review."
               }
             }
           },
@@ -18107,6 +19749,29 @@
           }
         }
       },
+      "PurchaseRegistration": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PaidPurchase"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "key": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A supplier payment with an optional key reused only when retrying the same draft."
+      },
       "PurchaseSelection": {
         "type": "object",
         "description": "Identifiers of purchases selected for an evidence download.",
@@ -18125,10 +19790,8 @@
       },
       "PurchaseTotals": {
         "type": "object",
-        "description": "Exact decimal amounts in euros across the whole selection, zero when empty.",
+        "description": "Exact decimal amounts in euros, zero when empty. An incomplete breakdown\nleaves the net and VAT totals unknown for the whole selection.",
         "required": [
-          "net",
-          "vat",
           "gross",
           "other_taxes",
           "retained_vat"
@@ -18138,7 +19801,14 @@
             "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "net": {
-            "$ref": "#/components/schemas/NonNegative_WidePrice"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "other_taxes": {
             "$ref": "#/components/schemas/NonNegative_WidePrice"
@@ -18147,7 +19817,14 @@
             "$ref": "#/components/schemas/NonNegative_WidePrice"
           },
           "vat": {
-            "$ref": "#/components/schemas/NonNegative_WidePrice"
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_WidePrice"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -18420,6 +20097,29 @@
           }
         }
       },
+      "RecentReceipt": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ReceiptRecord"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "invoice_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/InvoiceId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A collection from the selected period, linked to its invoice when one exists."
+      },
       "RecipeCostPreview": {
         "oneOf": [
           {
@@ -18666,6 +20366,8 @@
         "type": "string",
         "description": "The field through which an item refers to the item to delete.",
         "enum": [
+          "payment_method",
+          "sales_channel",
           "category_id",
           "collection_id",
           "environment_id",
@@ -19506,6 +21208,7 @@
         "type": "object",
         "description": "A single account and period, with movements in statement order.\nIncoming and outgoing totals include fees as reported in the account summary.",
         "required": [
+          "bank_name",
           "iban",
           "currency",
           "start",
@@ -19517,6 +21220,16 @@
           "movements"
         ],
         "properties": {
+          "bank_name": {
+            "type": "string"
+          },
+          "bic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The bank identifier printed on the statement, when present."
+          },
           "closing": {
             "type": "string"
           },
@@ -19900,9 +21613,28 @@
         "description": "Collections and deductions contributing to a return.",
         "required": [
           "receipts",
-          "purchases"
+          "purchases",
+          "fiscal_categories"
         ],
         "properties": {
+          "collected_net": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WidePrice",
+                "description": "Total collected HT including unassigned activities, for the Urssaf return."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fiscal_categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FiscalCategory"
+            },
+            "description": "Categories configured for this period, including those without receipts."
+          },
           "purchases": {
             "type": "array",
             "items": {

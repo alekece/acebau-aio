@@ -21,7 +21,7 @@ mod supplier_offer;
 
 use crate::Error;
 pub use crate::views::{
-    bank_candidate::BankCandidate,
+    bank_candidate::{BankCandidate, BankMatches},
     book::BookEntry,
     filament_brand::FilamentBrand,
     filament_colour::FilamentColour,

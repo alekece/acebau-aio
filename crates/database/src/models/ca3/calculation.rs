@@ -4,8 +4,8 @@ use serde::Serialize;
 use time::Date;
 
 use super::{
-    Ca3PurchaseBox, Ca3PurchaseField, Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, FORM_YEARS,
-    UnresolvedPurchase, UnresolvedSale,
+    Ca3Invoice, Ca3PurchaseBox, Ca3PurchaseField, Ca3Purchases, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue,
+    FORM_YEARS, UnresolvedPurchase, UnresolvedSale,
 };
 use crate::{
     Connection, Error, Executor, Handle, IsolationLevel, Record,
@@ -29,6 +29,8 @@ pub struct Ca3SaleInput {
     pub issue: Option<Ca3SaleIssue>,
     /// Current receipt revisions supporting the sale, in ascending order.
     pub receipt_entries: Vec<i64>,
+    /// Absent for standalone receipts and earlier returns without an invoice snapshot.
+    pub invoice: Option<Ca3Invoice>,
 }
 
 /// The reason a sale needed review when the return was prepared.
@@ -222,12 +224,13 @@ pub(in crate::models) struct Preparation {
 impl Preparation {
     pub(in crate::models) async fn new(
         connection: &mut impl Connection,
-        period: Date,
+        declaration: &Declaration,
         filing_date: Option<Date>,
     ) -> Result<Self, Error> {
+        let period = declaration.period;
         let settings = connection.singleton::<BusinessSettings>().fetch().await?;
         let sales = Ca3Sales::prepare(connection, period).await?;
-        let purchases = Ca3Purchases::prepare(connection, period, filing_date, settings.vat_liability).await?;
+        let purchases = Ca3Purchases::prepare(connection, declaration, filing_date, settings.vat_liability).await?;
         let mut warnings = Vec::new();
 
         let previous_month = period
@@ -481,7 +484,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
             return Err(Error::NotFound);
         }
 
-        let current = Preparation::new(&mut transaction, declaration.period, declaration.filing_date).await?;
+        let current = Preparation::new(&mut transaction, &declaration, declaration.filing_date).await?;
 
         let (filed, sources_changed): (Option<Calculation>, Option<bool>) =
             sqlx::query_as("SELECT ca3, ca3 <> $2 FROM monthly_returns WHERE id = $1")

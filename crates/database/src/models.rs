@@ -20,6 +20,7 @@ mod machine;
 mod machine_model;
 mod material;
 mod offer;
+pub mod payout;
 mod print_profile;
 mod printed_piece;
 mod printed_piece_version;
@@ -44,12 +45,14 @@ pub use crate::models::{
     builtin_referential::{
         Builtin, BuiltinReferential, Collections, FilamentKinds, FileTypes, MaterialCategories, ProductCategories,
     },
-    business_settings::{ActivityCategory, BusinessSettings, BusinessSettingsPatch, FiscalCategory, VatLiability},
+    business_settings::{
+        ActivityCategory, ActivityUsage, BusinessSettings, BusinessSettingsPatch, FiscalCategory, VatLiability,
+    },
     ca3::{
-        Ca3, Ca3Activity, Ca3Calculation, Ca3CreditBox, Ca3Estimate, Ca3Field, Ca3Filing, Ca3FilingWarning, Ca3Line,
-        Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine, Ca3Purchases,
-        Ca3SaleInput, Ca3SaleIssue, Ca3SaleIssueKind, Ca3Sales, Ca3SalesBox, Ca3SalesField, Ca3SalesIssue, Ca3Unit,
-        Ca3Warning, UnresolvedPurchase, UnresolvedSale,
+        Ca3, Ca3Activity, Ca3Calculation, Ca3CreditBox, Ca3Estimate, Ca3Field, Ca3Filing, Ca3FilingWarning, Ca3Invoice,
+        Ca3Line, Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine,
+        Ca3Purchases, Ca3SaleInput, Ca3SaleIssue, Ca3SaleIssueKind, Ca3Sales, Ca3SalesBox, Ca3SalesField,
+        Ca3SalesIssue, Ca3Selection, Ca3Unit, Ca3Warning, UnresolvedPurchase, UnresolvedSale,
     },
     declaration::{
         ActivityTurnover, Authority, CategoryTurnover, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
@@ -60,7 +63,10 @@ pub use crate::models::{
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},
     file::{File, FileField, FileId, FilePatch, FileType},
     financial_document::{DocumentPurpose, FinancialDocument},
-    invoice::{CreditNote, Invoice, InvoiceId, InvoiceLine, InvoicePayment, InvoiceReceipt, IssuedInvoice},
+    invoice::{
+        CreditNote, Invoice, InvoiceAmounts, InvoiceAmountsInput, InvoiceCollection, InvoiceId, InvoiceLine,
+        InvoicePayment, InvoiceReceipt, IssuedInvoice,
+    },
     machine::{LifetimeStatus, Machine, MachineFilter, MachineId, MachineMetadata, MachinePatch, MachineState},
     machine_model::{MachineModel, MachineModelId, MachineModelPatch},
     material::{Material, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial},
@@ -93,8 +99,8 @@ pub use crate::models::{
         ProductVersionOptionId, ProductVersionOptionPatch, ProductVersionOptionsExt,
     },
     purchase::{
-        PaidPurchase, Purchase, PurchaseBook, PurchaseCorrection, PurchaseEntry, PurchaseFilter, PurchaseId,
-        PurchaseTotals, VatBox, VatStatus,
+        PaidPurchase, Purchase, PurchaseAmounts, PurchaseBook, PurchaseBreakdown, PurchaseCorrection, PurchaseEntry,
+        PurchaseFilter, PurchaseId, PurchaseTotals, VatBox, VatStatus,
     },
     receipt::{Receipt, ReceiptBook, ReceiptCorrection, ReceiptEntry, ReceiptFilter, ReceiptId, ReceiptTotals},
     recipe_line::{

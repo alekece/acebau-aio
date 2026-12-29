@@ -87,7 +87,7 @@ for (const viewport of [
 		const selector = row.getByRole('combobox');
 		const option = (name: string) => page.getByRole('option', { name });
 		const confirm = row.getByRole('button', { name: 'Valider la suggestion' });
-		const ignore = row.getByRole('button', { name: 'Ignorer la transaction' });
+		const ignore = option('Ignorer la transaction');
 		await expect(row).toHaveCount(1);
 		await expect(row).toContainText('FAC-100');
 		await expect(confirm).toHaveCount(0);
@@ -133,7 +133,7 @@ for (const viewport of [
 		await page.keyboard.press('Escape');
 		await expect(search).toHaveValue('pa-12');
 		await search.fill('Azur');
-		const debit = row.filter({ hasText: 'PA-12' }).first();
+		const debit = row.filter({ hasText: 'Papeterie Azur' }).first();
 		const check = debit.getByRole('button', { name: 'Valider la suggestion' });
 		await debit.getByRole('combobox').focus();
 		await page.keyboard.press('Tab');
@@ -146,7 +146,12 @@ for (const viewport of [
 		await expect(confirm).toHaveCount(0);
 		await saved();
 		await debit.getByRole('combobox').click();
-		await expect(page.getByRole('option')).toHaveText(['À classer']);
+		await expect(page.getByRole('option')).toHaveText([
+			'À classer',
+			'Transfert interne',
+			'Prélèvement personnel',
+			'Ignorer la transaction'
+		]);
 		await capture('classified');
 		await option('À classer').click();
 		await expect(row.first()).toContainText('À classer');
@@ -156,10 +161,7 @@ for (const viewport of [
 		await expect(option('Transfert interne')).toBeVisible();
 		await expect(option('Prélèvement personnel')).toBeVisible();
 		await capture('unclassified');
-		await page.keyboard.press('Escape');
-		await ignore.first().hover();
-		await expect(tooltip).toHaveText('Ignorer la transaction');
-		await ignore.first().click();
+		await ignore.click();
 		await expect(row.first()).toContainText('Ignorée');
 		await saved();
 		await capture('ignored');
@@ -175,6 +177,13 @@ for (const viewport of [
 		await page.getByRole('searchbox').fill('Azur');
 		await expect(selector.first()).toHaveText('Transfert interne');
 		await capture('reserve');
+		await selector.first().click();
+		await option('Prélèvement personnel').click();
+		await expect(selector.first()).toHaveText('Prélèvement personnel');
+		await saved();
+		await page.reload();
+		await page.getByRole('searchbox').fill('Azur');
+		await expect(selector.first()).toHaveText('Prélèvement personnel');
 		expect(await books()).toEqual(before);
 	});
 }
@@ -196,9 +205,8 @@ test('keeps the original line available to retry a failed classification', async
 	);
 	await page.goto('/bank');
 	await page.getByRole('searchbox').fill('fac-100');
-	const ignore = page.getByRole('button', { name: 'Ignorer la transaction' });
-	await ignore.click();
-	await expect(ignore).toBeDisabled();
+	await page.getByRole('combobox').click();
+	await page.getByRole('option', { name: 'Ignorer la transaction' }).click();
 	await expect(page.getByRole('combobox')).toBeDisabled();
 	fail();
 	await expect(page.getByRole('alert')).toContainText('ne peut pas répondre');
@@ -244,4 +252,62 @@ test('keeps a proposed receipt in À classer until confirmed and allows matching
 	await page.getByRole('option', { name: /RL-03/ }).click();
 	await expect(row).toContainText('Classée');
 	await expect(selector).toHaveText('Recette · RL-03');
+});
+
+test('collects an unpaid invoice from a bank credit only after confirmation', async ({
+	page,
+	api
+}) => {
+	await importStatement(api);
+	const invoice = created(
+		await api.POST('/api/invoices', {
+			body: {
+				activity: 'Design',
+				customer: 'Atelier Lune',
+				reference: 'FAC-100',
+				source: 'Orbit',
+				issue_date: '2030-01-03',
+				due_date: '2030-01-31',
+				net: '100',
+				vat: '20',
+				gross: '120',
+				lines: [{ description: 'Affiche', net: '100', vat: '20' }]
+			}
+		})
+	);
+	await page.goto('/bank');
+	await page.getByRole('searchbox').fill('fac-100');
+	const row = page.locator('tbody tr');
+	await expect(row).toHaveCount(1);
+	await expect(row.getByRole('combobox')).toHaveText('FAC-100');
+	await row.getByRole('button', { name: 'Refuser la suggestion' }).click();
+	await expect(row.getByRole('combobox')).toHaveText('Rapprocher…');
+	await row.getByRole('combobox').click();
+	await page.getByRole('option', { name: /FAC-100/ }).click();
+	const dialog = page.getByRole('dialog', { name: 'Encaisser la facture' });
+	await expect(dialog.getByRole('combobox')).toHaveText('Virement');
+	await expect(dialog).toContainText(/120,00/);
+	await dialog.getByRole('button', { name: 'Annuler' }).click();
+	expect(created(await api.GET('/api/receipts')).page.total).toBe(0);
+	await page.reload();
+	await page.getByRole('searchbox').fill('fac-100');
+	await expect(row.getByRole('combobox')).toHaveText('Rapprocher…');
+	await row.getByRole('combobox').click();
+	await page.getByRole('option', { name: /FAC-100/ }).click();
+	await dialog.getByRole('button', { name: 'Encaisser' }).click();
+	await expect(row).toContainText('Classée');
+	await expect(row.getByRole('combobox')).toHaveText('FAC-100');
+	const statements = created(await api.GET('/api/bank-movements'));
+	const payment = statements.find((item) => item.description.includes('FAC-100'))!;
+	const receipts = created(await api.GET('/api/receipts')).page.records;
+	expect(receipts).toHaveLength(1);
+	expect(receipts[0].collection_date).toBe(payment.booked_on);
+	expect(receipts[0].payment_method).toBe('Virement');
+	expect(receipts[0].gross).toMatch(/^120(?:\.0+)?$/);
+	expect(payment.classification).toEqual({ receipt: receipts[0].id });
+	expect(
+		created(
+			await api.GET('/api/invoices/{invoice_id}', { params: { path: { invoice_id: invoice.id } } })
+		).receipt_ids
+	).toEqual([receipts[0].id]);
 });

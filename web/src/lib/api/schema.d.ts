@@ -38,6 +38,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/bank-cashflow': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Returns monthly account flows and totals by currency, ordered by account and month. */
+		get: operations['bank_cashflow'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/bank-matches': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists available payment alternatives grouped by eligible movements. */
+		get: operations['bank_matches'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/bank-movements': {
 		parameters: {
 			query?: never;
@@ -86,6 +120,42 @@ export interface paths {
 		delete?: never;
 		options?: never;
 		head?: never;
+		/** Replaces the reviewed classification atomically, retaining its link if the new choice is unavailable. */
+		patch: operations['reclassify_bank_movement'];
+		trace?: never;
+	};
+	'/api/bank-movements/{movement_id}/collection': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Collects an outstanding invoice once and matches its receipt to the bank credit. */
+		post: operations['collect_bank_invoice'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/bank-movements/{movement_id}/payout': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		/** Confirms the gross, fee and net behind one credit. The receipt is matched separately. */
+		put: operations['confirm_payout'];
+		post?: never;
+		/** Removes the breakdown from an unreconciled credit. */
+		delete: operations['detach_payout'];
+		options?: never;
+		head?: never;
 		patch?: never;
 		trace?: never;
 	};
@@ -100,6 +170,23 @@ export interface paths {
 		put?: never;
 		/** Records a purchase and matches it to an unclassified euro debit for its exact total including taxes. */
 		post: operations['create_bank_purchase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/bank-payouts/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Checks a Shopify Payments transaction export without storing it. */
+		post: operations['preview_payouts'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -247,7 +334,8 @@ export interface paths {
 		delete?: never;
 		options?: never;
 		head?: never;
-		patch?: never;
+		/** Excludes or restores purchases on one draft CA3, leaving other returns and the register untouched. */
+		patch: operations['select_declaration_purchases'];
 		trace?: never;
 	};
 	'/api/declarations/{id}/sales': {
@@ -590,6 +678,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/invoices/amounts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Calculates an invoice's gross amount and checks any lines against its totals. */
+		post: operations['invoice_amounts'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/invoices/confirm': {
 		parameters: {
 			query?: never;
@@ -599,7 +704,7 @@ export interface paths {
 		};
 		get?: never;
 		put?: never;
-		/** Confirms a reviewed sales invoice with its original. The full balance remains due. */
+		/** Confirms a reviewed sales invoice with its original and optional full payment. */
 		post: operations['confirm_invoice'];
 		delete?: never;
 		options?: never;
@@ -633,9 +738,11 @@ export interface paths {
 		};
 		/** Reads an invoice and its current balance. */
 		get: operations['get_invoice'];
-		put?: never;
+		/** Corrects an invoice and the corresponding details in the receipts book. */
+		put: operations['revise_invoice'];
 		post?: never;
-		delete?: never;
+		/** Removes an invoice and all its payments from current totals. */
+		delete: operations['cancel_invoice'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -687,6 +794,23 @@ export interface paths {
 		/** Applies one receipt. Repeat a new payment with the same key and values to retrieve the current invoice. */
 		post: operations['pay_invoice'];
 		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/invoices/{invoice_id}/payments/{receipt_id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes one collection from the book and reopens its balance. */
+		delete: operations['cancel_payment'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -1644,6 +1768,40 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/purchases/amounts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Computes the total and the professional share of invoiced VAT without recording a purchase. */
+		post: operations['purchase_amounts'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/purchases/confirm': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records a purchase or completes a previously recorded payment together with its proof. */
+		post: operations['confirm_purchase'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/purchases/evidence': {
 		parameters: {
 			query?: never;
@@ -1696,7 +1854,8 @@ export interface paths {
 		get: operations['get_purchase'];
 		put?: never;
 		post?: never;
-		delete?: never;
+		/** Removes a purchase from the register and releases its bank movement. Filed returns remain intact. */
+		delete: operations['delete_purchase'];
 		options?: never;
 		head?: never;
 		patch?: never;
@@ -2114,9 +2273,10 @@ export interface components {
 		/** @description The selected figures and up to five latest collections, with global reminders. */
 		AccountingOverview: {
 			actions: components['schemas']['PendingActions'];
-			monthly: components['schemas']['MonthlyIndicators'][];
-			recent: components['schemas']['ReceiptRecord'][];
+			monthly: components['schemas']['PeriodIndicators'][];
+			recent: components['schemas']['RecentReceipt'][];
 			totals: components['schemas']['Indicators'];
+			yearly: components['schemas']['PeriodIndicators'][];
 		};
 		/** @description A named activity and its category, null when unassigned. */
 		ActivityCategory: {
@@ -2138,10 +2298,22 @@ export interface components {
 			net: components['schemas']['NonNegative_WidePrice'];
 			receipt_ids: components['schemas']['ReceiptId'][];
 		};
+		/** @description Live records that still use a business activity. */
+		ActivityUsage: {
+			activity: components['schemas']['NonBlank'];
+			/** Format: int64 */
+			invoices: number;
+			/** Format: int64 */
+			purchases: number;
+			/** Format: int64 */
+			receipts: number;
+		};
 		/** @enum {string} */
 		Authority: 'tva' | 'urssaf';
 		/** @description One confirmed statement account and currency, including accounts with no movements. */
 		BankAccountSummary: {
+			bank_name?: string | null;
+			bic?: string | null;
 			currency: components['schemas']['CurrencyCode'];
 			iban: components['schemas']['Iban'];
 			/**
@@ -2160,6 +2332,16 @@ export interface components {
 					customer: components['schemas']['NonBlank'];
 					/** Format: date */
 					date: string;
+					id: components['schemas']['InvoiceId'];
+					/** @enum {string} */
+					kind: 'invoice';
+					reference: components['schemas']['NonBlank'];
+			  }
+			| {
+					amount: components['schemas']['Price'];
+					customer: components['schemas']['NonBlank'];
+					/** Format: date */
+					date: string;
 					id: components['schemas']['ReceiptId'];
 					/** @enum {string} */
 					kind: 'receipt';
@@ -2172,7 +2354,7 @@ export interface components {
 					id: components['schemas']['PurchaseId'];
 					/** @enum {string} */
 					kind: 'purchase';
-					reference: components['schemas']['NonBlank'];
+					reference?: components['schemas']['NonBlank'] | null;
 					supplier: components['schemas']['NonBlank'];
 			  }
 			| {
@@ -2186,6 +2368,27 @@ export interface components {
 					/** Format: date */
 					period: string;
 			  };
+		/**
+		 * @description A calendar month of observed activity for an account or a whole currency.
+		 *     Consolidation removes reserve transfers from flows, never from a statement balance.
+		 */
+		BankCashflow: {
+			balance: string;
+			/** @description Difference from the previous close, absent if any statement history is missing. */
+			change?: string | null;
+			currency: components['schemas']['CurrencyCode'];
+			/** @description Absent for the total across accounts. */
+			iban?: string | null;
+			incoming: string;
+			outgoing: string;
+			/** Format: date */
+			period: string;
+			/**
+			 * Format: date
+			 * @description Last date covered for every account included in the balance.
+			 */
+			through: string;
+		};
 		/**
 		 * @description A movement that leaves business income unchanged.
 		 * @enum {string}
@@ -2206,6 +2409,15 @@ export interface components {
 			| {
 					settlement: components['schemas']['DeclarationId'];
 			  };
+		BankCollection: {
+			invoice_id: components['schemas']['InvoiceId'];
+			payment_method: components['schemas']['NonBlank'];
+		};
+		/** @description Movements sharing the same available alternatives. A confirmed match is never suggested elsewhere. */
+		BankMatches: {
+			candidates: components['schemas']['BankCandidate'][];
+			movements: components['schemas']['BankMovementId'][];
+		};
 		/** Format: int64 */
 		BankMovementId: number;
 		BankMovementRecord: {
@@ -2222,6 +2434,13 @@ export interface components {
 			iban: components['schemas']['Iban'];
 			/** Format: int32 */
 			page: number;
+			/** Format: date */
+			payout_date?: string | null;
+			payout_fee?: string | null;
+			payout_gross?: string | null;
+			/** @description The confirmed Shopify Payments transaction behind this net credit. */
+			payout_id?: string | null;
+			payout_order?: string | null;
 			/** Format: int32 */
 			row_number: number;
 		} & {
@@ -2237,12 +2456,20 @@ export interface components {
 		 * @enum {string}
 		 */
 		BuiltinReferential:
-			'collection' | 'product_category' | 'material_category' | 'filament_kind' | 'file_type';
+			| 'collection'
+			| 'product_category'
+			| 'material_category'
+			| 'filament_kind'
+			| 'file_type'
+			| 'sales_channel'
+			| 'payment_method';
 		/** @description Dates are unknown until supplied. Every current receipt activity is included, even without a category. */
 		BusinessSettings: {
 			activities: components['schemas']['ActivityCategory'][];
+			activity_usage: components['schemas']['ActivityUsage'][];
 			/** Format: date */
 			business_start: string | null;
+			trade_name?: components['schemas']['NonBlank'] | null;
 			vat_liability: components['schemas']['VatLiability'] | null;
 		};
 		/**
@@ -2253,6 +2480,7 @@ export interface components {
 			activities?: components['schemas']['ActivityCategory'][];
 			/** Format: date */
 			business_start?: string | null;
+			trade_name?: components['schemas']['NonBlank'] | null;
 			vat_liability?: components['schemas']['VatLiability'] | null;
 		};
 		/**
@@ -2347,6 +2575,14 @@ export interface components {
 		};
 		/** @enum {string} */
 		Ca3FilingWarning: 'missing_calculation' | 'unconfirmed_credit_use' | 'uncertain_allocation';
+		/** @description Invoice totals and original supporting a sale when the return was prepared. */
+		Ca3Invoice: {
+			customer: components['schemas']['NonBlank'];
+			net: components['schemas']['WidePrice'];
+			original_id?: components['schemas']['FileId'] | null;
+			reference: components['schemas']['NonBlank'];
+			vat: components['schemas']['WidePrice'];
+		};
 		/**
 		 * @description One tax point, in exact euros. The receipt identifies a collection or advance.
 		 *     The balance belongs to the sale itself.
@@ -2376,6 +2612,7 @@ export interface components {
 		Ca3PurchaseIssue:
 			| 'pending'
 			| 'missing_evidence'
+			| 'missing_invoice_date'
 			| {
 					/** Format: date */
 					already_claimed: string;
@@ -2424,6 +2661,7 @@ export interface components {
 		/** @description Treatment and evidence of a sale at the time of preparation. */
 		Ca3SaleInput: {
 			facts: components['schemas']['SaleFacts'];
+			invoice?: components['schemas']['Ca3Invoice'] | null;
 			issue?: components['schemas']['Ca3SaleIssue'] | null;
 			/** @description Current receipt revisions supporting the sale, in ascending order. */
 			receipt_entries: number[];
@@ -2473,6 +2711,14 @@ export interface components {
 			| 'missing_invoice_date'
 			| 'before_liability'
 			| 'unsupported_period';
+		/** @description Purchases to omit from this draft or previously omitted purchases to consider again. */
+		Ca3Selection:
+			| {
+					exclude: components['schemas']['PurchaseId'][];
+			  }
+			| {
+					restore: components['schemas']['PurchaseId'][];
+			  };
 		/** @enum {string} */
 		Ca3Unit: 'HT' | 'VAT';
 		/** @enum {string} */
@@ -2558,6 +2804,8 @@ export interface components {
 			authority: components['schemas']['Authority'];
 			/** Format: date */
 			credit_date?: string | null;
+			/** @description Purchases deliberately left out of this return, independent of register corrections. */
+			excluded_purchases: components['schemas']['PurchaseId'][];
 			figures?: components['schemas']['DeclaredFigure'][] | null;
 			/** Format: date */
 			filing_date?: string | null;
@@ -2900,6 +3148,17 @@ export interface components {
 			vat_payments?: number | null;
 			versement_liberatoire?: components['schemas']['NonNegative_WidePrice'] | null;
 		};
+		/** @description Exact amount due and agreement with the optional itemisation. */
+		InvoiceAmounts: {
+			gross: components['schemas']['Positive_Price'];
+			lines_agree: boolean;
+		};
+		/** @description Amounts entered before committing a sales invoice. */
+		InvoiceAmountsInput: {
+			lines: components['schemas']['InvoiceLine'][];
+			net: components['schemas']['NonNegative_Price'];
+			vat: components['schemas']['NonNegative_Price'];
+		};
 		/** @description How the invoice accounts for shipping and VAT. */
 		InvoiceBreakdown:
 			| {
@@ -2916,8 +3175,15 @@ export interface components {
 					merchandise_vat: string;
 					merchandise_vat_rate: string;
 			  };
+		/** @description Full payment made at the time an invoice is entered. */
+		InvoiceCollection: {
+			/** Format: date */
+			collection_date: string;
+			payment_method: components['schemas']['NonBlank'];
+		};
 		/** @description A reviewed sales invoice and its PDF, JPEG or PNG original. */
 		InvoiceConfirmation: {
+			collection?: components['schemas']['InvoiceCollection'] | null;
 			file: components['schemas']['JsonFile'];
 			invoice: components['schemas']['IssuedInvoice'];
 		};
@@ -2934,6 +3200,15 @@ export interface components {
 		};
 		/** @description A new collection with a stable key for retries, or a whole receipt already in the book. */
 		InvoicePayment:
+			| {
+					balance: {
+						/** Format: date */
+						collection_date: string;
+						gross: components['schemas']['Positive_Price'];
+						key: components['schemas']['NonBlank'];
+						payment_method: components['schemas']['NonBlank'];
+					};
+			  }
 			| {
 					new: {
 						key: components['schemas']['NonBlank'];
@@ -2967,6 +3242,8 @@ export interface components {
 			receipt_id: components['schemas']['ReceiptId'];
 		};
 		InvoiceRecord: {
+			/** @description Sum actually received, excluding credits. */
+			collected: components['schemas']['WidePrice'];
 			credit_notes: components['schemas']['CreditNote'][];
 			issued: components['schemas']['IssuedInvoice'];
 			/** @description Library files, current original first, followed by earlier versions. */
@@ -2979,6 +3256,10 @@ export interface components {
 		} & {
 			id: components['schemas']['InvoiceId'];
 		};
+		/** @description A manually entered invoice and its optional full payment. */
+		InvoiceRegistration: components['schemas']['IssuedInvoice'] & {
+			collection?: components['schemas']['InvoiceCollection'] | null;
+		};
 		/** @description Shipping charges already included in the printed totals. */
 		InvoiceShipping: {
 			net: string;
@@ -2990,18 +3271,20 @@ export interface components {
 		 * @enum {string}
 		 */
 		InvoiceSource: 'Indy' | 'Shopify' | 'Ankorstore';
-		/** @description An external invoice. Its lines must add up to its totals. */
+		/** @description An external invoice. When itemised, its lines add up to its totals. */
 		IssuedInvoice: {
 			activity: components['schemas']['NonBlank'];
 			customer: components['schemas']['NonBlank'];
 			/** Format: date */
-			due_date: string;
+			due_date?: string | null;
 			gross: components['schemas']['Positive_Price'];
 			/** Format: date */
 			issue_date: string;
 			lines: components['schemas']['InvoiceLine'][];
 			net: components['schemas']['NonNegative_Price'];
 			reference: components['schemas']['NonBlank'];
+			sales_channel?: components['schemas']['NonBlank'] | null;
+			/** @description The original issuer or import format, independent of the chosen sales channel. */
 			source: components['schemas']['NonBlank'];
 			vat: components['schemas']['NonNegative_Price'];
 		};
@@ -3023,6 +3306,9 @@ export interface components {
 		 * @enum {string}
 		 */
 		ItemKind:
+			| 'invoice'
+			| 'purchase'
+			| 'receipt'
 			| 'filament'
 			| 'machine'
 			| 'material'
@@ -3181,6 +3467,10 @@ export interface components {
 			 */
 			under_target: boolean | null;
 		};
+		MatchChange: {
+			previous: components['schemas']['BankClassification'];
+			replacement: components['schemas']['BankClassification'];
+		};
 		/** @description A supply that goes into a product, such as an E14 socket or a shipping box. */
 		Material: {
 			category_id?: components['schemas']['ReferentialEntryId'] | null;
@@ -3242,12 +3532,6 @@ export interface components {
 		 * @enum {string}
 		 */
 		MissingSetting: 'business_start' | 'vat_liability';
-		MonthlyIndicators: {
-			activities: components['schemas']['ActivityFigures'][];
-			indicators: components['schemas']['Indicators'];
-			/** Format: date */
-			period: string;
-		};
 		/** @description One change to the account balance, in the statement currency. */
 		Movement: {
 			/** @description Credits are positive and debits negative. */
@@ -3514,20 +3798,23 @@ export interface components {
 			/** Format: date */
 			start: string;
 		};
-		/** @description A payment to a supplier. Gross includes VAT and other taxes. */
+		/**
+		 * @description A payment to a supplier. Gross includes VAT and other taxes.
+		 *     Net and VAT are both absent until the invoice breakdown is known.
+		 */
 		PaidPurchase: {
 			activity?: components['schemas']['NonBlank'] | null;
 			catch_up_reason?: components['schemas']['NonBlank'] | null;
-			category: components['schemas']['NonBlank'];
+			category?: components['schemas']['NonBlank'] | null;
 			/**
 			 * Format: date
-			 * @description First day of the month selected for deduction.
+			 * @description Proposed deduction period. Omit both months for automatic allocation.
 			 */
 			deduction_month?: string | null;
 			gross: components['schemas']['Positive_Price'];
 			/** Format: date */
-			issue_date: string;
-			net: components['schemas']['NonNegative_Price'];
+			issue_date?: string | null;
+			net?: components['schemas']['NonNegative_Price'] | null;
 			/**
 			 * Format: date
 			 * @description First day of the original eligibility month.
@@ -3539,12 +3826,12 @@ export interface components {
 			payment_method: components['schemas']['NonBlank'];
 			/** @description Fraction used professionally, from 0 to 1. */
 			professional_share: components['schemas']['Percentage'];
-			reference: components['schemas']['NonBlank'];
+			reference?: components['schemas']['NonBlank'] | null;
 			/** @description Zero unless retained, then at most the professional share of invoiced VAT. */
 			retained_vat: components['schemas']['NonNegative_Price'];
 			supplier: components['schemas']['NonBlank'];
 			supporting_note?: components['schemas']['NonBlank'] | null;
-			vat: components['schemas']['NonNegative_Price'];
+			vat?: components['schemas']['NonNegative_Price'] | null;
 			vat_box?: components['schemas']['VatBox'] | null;
 			vat_status: components['schemas']['VatStatus'];
 		};
@@ -3557,6 +3844,38 @@ export interface components {
 			id: number;
 			kind: components['schemas']['ItemKind'];
 		};
+		/** @description A paid euro charge. The order total less the fee exactly equals the bank credit. */
+		Payout: {
+			/** Format: date */
+			date: string;
+			fee: string;
+			gross: string;
+			id: string;
+			net: string;
+			order: string;
+		};
+		PayoutConfirmation: {
+			file: components['schemas']['PayoutFile'];
+			payout_id: string;
+		};
+		PayoutCredit: {
+			/** Format: date */
+			booked_on: string;
+			description: string;
+			id: components['schemas']['BankMovementId'];
+		};
+		PayoutFile: {
+			/** @description UTF-8 transaction CSV, including column names. */
+			csv: string;
+		};
+		PayoutMatch: {
+			credit?: components['schemas']['PayoutCredit'] | null;
+			payout: components['schemas']['Payout'];
+		};
+		PayoutPreview: {
+			skipped: number;
+			transactions: components['schemas']['PayoutMatch'][];
+		};
 		/** @description Outstanding work across all periods and activities. */
 		PendingActions: {
 			declarations: components['schemas']['PendingReturn'][];
@@ -3567,7 +3886,7 @@ export interface components {
 			suggestions: number;
 			unclassified: number;
 		};
-		/** @description A return to prepare, pay or follow up. A new current-month obligation has no record yet. */
+		/** @description A return to prepare, pay or follow up. An obligation with no record yet has no identifier. */
 		PendingReturn: {
 			authority: components['schemas']['Authority'];
 			id?: components['schemas']['DeclarationId'] | null;
@@ -3577,6 +3896,12 @@ export interface components {
 		};
 		/** @description A share between 0 and 1 inclusive: 0.35 for 35 %. */
 		Percentage: components['schemas']['Scalar'];
+		PeriodIndicators: {
+			activities: components['schemas']['ActivityFigures'][];
+			indicators: components['schemas']['Indicators'];
+			/** Format: date */
+			period: string;
+		};
 		/**
 		 * @description A phone number in its international E.164 form, such as `+33297000000`: a `+`, then 7 to 15 digits starting with
 		 *     the country code, a French number having 9 digits after `+33`.
@@ -4057,10 +4382,32 @@ export interface components {
 		};
 		/** @enum {string} */
 		Proof: 'filing_receipt' | 'payment_proof';
+		/** @description Total paid and upper bound on the VAT attributable to the business. */
+		PurchaseAmounts: {
+			gross: components['schemas']['NonNegative_Price'];
+			professional_vat: components['schemas']['NonNegative_Price'];
+		};
 		/** @description A page of the book, latest payments first, and totals across all its pages. */
 		PurchaseBook: {
 			page: components['schemas']['PurchaseRecordPage'];
 			totals: components['schemas']['PurchaseTotals'];
+		};
+		/** @description The amounts shown on a supplier invoice and their professional use. */
+		PurchaseBreakdown: {
+			net: components['schemas']['NonNegative_Price'];
+			other_taxes: components['schemas']['NonNegative_Price'];
+			professional_share: components['schemas']['Percentage'];
+			vat: components['schemas']['NonNegative_Price'];
+		};
+		/**
+		 * @description A supplier payment and its evidence. Include the purchase ID when completing
+		 *     an existing payment, leaving its amount and date unchanged.
+		 */
+		PurchaseConfirmation: {
+			file: components['schemas']['JsonFile'];
+			key?: components['schemas']['NonBlank'] | null;
+			purchase: components['schemas']['PaidPurchase'];
+			purchase_id?: components['schemas']['PurchaseId'] | null;
 		};
 		/** @description A full replacement of the purchase's values and the reason for changing them. */
 		PurchaseCorrection: {
@@ -4081,8 +4428,17 @@ export interface components {
 		 */
 		PurchaseId: number;
 		PurchaseRecord: {
+			/**
+			 * Format: date
+			 * @description Return period that actually claimed this purchase, absent when unconfirmed.
+			 */
+			claimed_month: string | null;
 			evidence_ids: components['schemas']['FileId'][];
 			payment: components['schemas']['PaidPurchase'];
+			/** @description VAT retained for the current costs, before a return confirms the deduction. */
+			proposed_vat: components['schemas']['NonNegative_Price'];
+			/** @description A retained amount outside the current VAT period needs review. */
+			review_status: components['schemas']['VatStatus'];
 		} & {
 			id: components['schemas']['PurchaseId'];
 		};
@@ -4093,17 +4449,24 @@ export interface components {
 			/** @description How many values the whole list holds. */
 			total: number;
 		};
+		/** @description A supplier payment with an optional key reused only when retrying the same draft. */
+		PurchaseRegistration: components['schemas']['PaidPurchase'] & {
+			key?: components['schemas']['NonBlank'] | null;
+		};
 		/** @description Identifiers of purchases selected for an evidence download. */
 		PurchaseSelection: {
 			purchase_ids: components['schemas']['PurchaseId'][];
 		};
-		/** @description Exact decimal amounts in euros across the whole selection, zero when empty. */
+		/**
+		 * @description Exact decimal amounts in euros, zero when empty. An incomplete breakdown
+		 *     leaves the net and VAT totals unknown for the whole selection.
+		 */
 		PurchaseTotals: {
 			gross: components['schemas']['NonNegative_WidePrice'];
-			net: components['schemas']['NonNegative_WidePrice'];
+			net?: components['schemas']['NonNegative_WidePrice'] | null;
 			other_taxes: components['schemas']['NonNegative_WidePrice'];
 			retained_vat: components['schemas']['NonNegative_WidePrice'];
-			vat: components['schemas']['NonNegative_WidePrice'];
+			vat?: components['schemas']['NonNegative_WidePrice'] | null;
 		};
 		/**
 		 * Format: int32
@@ -4182,6 +4545,10 @@ export interface components {
 			net: components['schemas']['NonNegative_WidePrice'];
 			vat: components['schemas']['NonNegative_WidePrice'];
 		};
+		/** @description A collection from the selected period, linked to its invoice when one exists. */
+		RecentReceipt: components['schemas']['ReceiptRecord'] & {
+			invoice_id?: components['schemas']['InvoiceId'] | null;
+		};
 		/** @description What a proposed recipe element would cost, without adding it to a recipe. */
 		RecipeCostPreview:
 			| {
@@ -4257,6 +4624,8 @@ export interface components {
 		 * @enum {string}
 		 */
 		ReferenceField:
+			| 'payment_method'
+			| 'sales_channel'
 			| 'category_id'
 			| 'collection_id'
 			| 'environment_id'
@@ -4583,6 +4952,9 @@ export interface components {
 		 *     Incoming and outgoing totals include fees as reported in the account summary.
 		 */
 		Statement: {
+			bank_name: string;
+			/** @description The bank identifier printed on the statement, when present. */
+			bic?: string | null;
 			closing: string;
 			currency: components['schemas']['CurrencyCode'];
 			/** Format: date */
@@ -4670,6 +5042,9 @@ export interface components {
 		Supply: 'goods' | 'services';
 		/** @description Collections and deductions contributing to a return. */
 		SupportingLines: {
+			collected_net?: components['schemas']['WidePrice'] | null;
+			/** @description Categories configured for this period, including those without receipts. */
+			fiscal_categories: components['schemas']['FiscalCategory'][];
 			purchases: components['schemas']['Deduction'][];
 			receipts: components['schemas']['ReceiptRecord'][];
 			/** @description Empty without collections. Absent for TVA and filings made before categories were recorded. */
@@ -4801,6 +5176,64 @@ export interface operations {
 				};
 				content: {
 					'application/json': components['schemas']['BankAccountSummary'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	bank_cashflow: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Balances and flows through each confirmed month */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankCashflow'][];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	bank_matches: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Unused payments including alternatives for classified movements */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankMatches'][];
 				};
 			};
 			/** @description The database cannot be reached */
@@ -4965,6 +5398,227 @@ export interface operations {
 			};
 		};
 	};
+	reclassify_bank_movement: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The imported movement */
+				movement_id: components['schemas']['BankMovementId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['MatchChange'];
+			};
+		};
+		responses: {
+			/** @description The newly classified movement */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankMovementRecord'];
+				};
+			};
+			/** @description Unknown movement or record */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the match */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The previous link changed or the new one cannot match */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	collect_bank_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The unclassified credit */
+				movement_id: components['schemas']['BankMovementId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['BankCollection'];
+			};
+		};
+		responses: {
+			/** @description The movement with its receipt */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankMovementRecord'];
+				};
+			};
+			/** @description Unknown movement */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid payment, balance or classification */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	confirm_payout: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The previewed credit */
+				movement_id: components['schemas']['BankMovementId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PayoutConfirmation'];
+			};
+		};
+		responses: {
+			/** @description The movement with its confirmed amounts */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankMovementRecord'];
+				};
+			};
+			/** @description Concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid export, ambiguous or stale match */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	detach_payout: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The bank credit */
+				movement_id: components['schemas']['BankMovementId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The original credit */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['BankMovementRecord'];
+				};
+			};
+			/** @description Absent or reconciled payout */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	create_bank_purchase: {
 		parameters: {
 			query?: never;
@@ -5018,6 +5672,48 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_payouts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PayoutFile'];
+			};
+		};
+		responses: {
+			/** @description Paid euro charges, possible credits and count of unsupported rows */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PayoutPreview'];
+				};
+			};
+			/** @description Unrecognized export */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -5444,6 +6140,67 @@ export interface operations {
 			};
 			/** @description Unknown return or another authority */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	select_declaration_purchases: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly TVA return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['Ca3Selection'];
+			};
+		};
+		responses: {
+			/** @description The selection has been applied */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unknown return or another authority */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description A concurrent change prevented selection */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Already filed or invalid purchase selection */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -6810,7 +7567,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['IssuedInvoice'];
+				'application/json': components['schemas']['InvoiceRegistration'];
 			};
 		};
 		responses: {
@@ -6834,6 +7591,39 @@ export interface operations {
 			};
 			/** @description The database cannot be reached */
 			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	invoice_amounts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['InvoiceAmountsInput'];
+			};
+		};
+		responses: {
+			/** @description Invoice amounts */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceAmounts'];
+				};
+			};
+			/** @description Invalid invoice amounts */
+			422: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -6968,6 +7758,117 @@ export interface operations {
 			};
 			/** @description Unknown invoice */
 			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	revise_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['IssuedInvoice'];
+			};
+		};
+		responses: {
+			/** @description The corrected invoice */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'];
+				};
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid invoice or conflict with payments or credits */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	cancel_invoice: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The invoice was withdrawn */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unknown invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented cancellation */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -7158,6 +8059,58 @@ export interface operations {
 			};
 			/** @description Malformed or inconsistent payment, or key already used for a different payment */
 			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	cancel_payment: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The invoice identifier */
+				invoice_id: components['schemas']['InvoiceId'];
+				/** @description The collection identifier */
+				receipt_id: components['schemas']['ReceiptId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The invoice with its new balance */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['InvoiceRecord'];
+				};
+			};
+			/** @description No such payment on this invoice */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented cancellation */
+			409: {
 				headers: {
 					[name: string]: unknown;
 				};
@@ -11167,7 +12120,7 @@ export interface operations {
 		};
 		requestBody: {
 			content: {
-				'application/json': components['schemas']['PaidPurchase'];
+				'application/json': components['schemas']['PurchaseRegistration'];
 			};
 		};
 		responses: {
@@ -11190,6 +12143,108 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	purchase_amounts: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PurchaseBreakdown'];
+			};
+		};
+		responses: {
+			/** @description Amounts in euros */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseAmounts'];
+				};
+			};
+			/** @description Invalid amount or share */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	confirm_purchase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['PurchaseConfirmation'];
+			};
+		};
+		responses: {
+			/** @description The purchase with its new proof */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['PurchaseRecord'];
+				};
+			};
+			/** @description Unknown purchase */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented the update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The upload exceeds the size limit */
+			413: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Invalid purchase, inconsistent payment or unsupported file */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
@@ -11455,6 +12510,54 @@ export interface operations {
 			};
 		};
 	};
+	delete_purchase: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The purchase identifier */
+				purchase_id: components['schemas']['PurchaseId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Purchase removed */
+			204: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content?: never;
+			};
+			/** @description Unknown purchase */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent changes prevented removal */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	correct_purchase: {
 		parameters: {
 			query?: never;
@@ -11630,6 +12733,8 @@ export interface operations {
 				from?: string;
 				/** @description Latest collection date, inclusive. */
 				to?: string;
+				/** @description Comma-separated calendar months (1–12), within the date limits. */
+				months?: string;
 				activity?: components['schemas']['NonBlank'];
 				payment_method?: components['schemas']['NonBlank'];
 				origin?: components['schemas']['NonBlank'];
@@ -11725,6 +12830,8 @@ export interface operations {
 				from?: string;
 				/** @description Latest collection date, inclusive. */
 				to?: string;
+				/** @description Comma-separated calendar months (1–12), within the date limits. */
+				months?: string;
 				activity?: components['schemas']['NonBlank'];
 				payment_method?: components['schemas']['NonBlank'];
 				origin?: components['schemas']['NonBlank'];

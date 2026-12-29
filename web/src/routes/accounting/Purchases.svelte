@@ -1,4 +1,7 @@
 <script lang="ts">
+	import EyeIcon from '@lucide/svelte/icons/eye';
+	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
+	import TrashIcon from '@lucide/svelte/icons/trash-2';
 	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
@@ -12,25 +15,23 @@
 	import type { components } from '#lib/api/schema.js';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
-	import { Badge } from '#lib/components/ui/badge/index.js';
+	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
+	import { savesEnded } from '#lib/autosave.svelte.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import { IsMobile } from '#lib/hooks/is-mobile.svelte.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { money } from './book.js';
+	import PurchaseStatus from './PurchaseStatus.svelte';
+	import PurchasePreview from './PurchasePreview.svelte';
+	import PurchaseAttach from './PurchaseAttach.svelte';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import Book from './Book.svelte';
+	import { money } from './book.js';
 	import BookFilter from './BookFilter.svelte';
 	import PurchaseSelection from './PurchaseSelection.svelte';
 	import PurchaseForm from './PurchaseForm.svelte';
-	import {
-		fields,
-		isAmount,
-		statuses,
-		totals,
-		valueOfPurchase,
-		type PurchaseRow
-	} from './purchases.js';
+	import { fields, isAmount, statuses, valueOfPurchase, type PurchaseRow } from './purchases.js';
 
 	const extra = [
 		'reference',
@@ -64,7 +65,7 @@
 			return 'max-md:w-full max-md:pr-1';
 		}
 		if (key === 'payment_date') return header ? 'max-md:w-full' : 'max-md:hidden';
-		if (key === 'gross') return 'max-md:font-semibold';
+		if (key === 'gross' && !header) return 'font-semibold';
 		if (key === 'vat_status' && !view.hidden.has('gross')) return 'max-md:hidden';
 		return '';
 	}
@@ -86,6 +87,19 @@
 	let all = $state.raw<PurchaseRow[]>();
 	let error = $state('');
 	let editing = $state(false);
+	let fileInput = $state<HTMLInputElement>();
+	let attaching = $state<File>();
+	let preview = $state<PurchaseRow>();
+	let deleting = $state<PurchaseRow>();
+	let confirming = $state(false);
+	const missing = $derived((all ?? []).filter((row) => !row.evidence_ids.length));
+	let revision = $state(0);
+	function reload() {
+		editing = false;
+		attaching = undefined;
+		all = undefined;
+		revision++;
+	}
 	const active = $derived(Object.values(selected).filter(Boolean).length);
 	const view = new TableView<PurchaseRow>(
 		() => book?.page.records ?? [],
@@ -94,8 +108,11 @@
 				key,
 				(r: PurchaseRow) => {
 					if (key === 'evidence') return r.evidence_ids.length ? 1 : 0;
+					if (key === 'deduction_month') return r.claimed_month ?? '';
+					if (key === 'vat_status') return r.review_status;
+					if (key === 'retained_vat') return new Big(r.proposed_vat);
 					const value = r.payment[key] ?? '';
-					return isAmount(key) ? new Big(value) : value;
+					return isAmount(key) && value ? new Big(value) : value;
 				}
 			])
 		)
@@ -155,6 +172,8 @@
 	});
 	const chosen = $derived(view.matching.filter((row) => checked.has(row.id)));
 	$effect(() => {
+		savesEnded();
+		void revision;
 		const unfiltered = !query.search && !active;
 		const controller = new AbortController();
 		const signal = controller.signal;
@@ -189,9 +208,7 @@
 	{isAmount}
 	{active}
 	{error}
-	detail={book
-		? totals.map((key) => fields[key]() + ' ' + money(book!.totals[key])).join(' · ')
-		: undefined}
+	detail={book ? '' : undefined}
 	onreset={reset}
 	onclear={active || search
 		? () => {
@@ -203,10 +220,53 @@
 	onopen={(row: PurchaseRow) => void goto(href(row))}
 	selected={checked}
 	{columnClass}
-	selectLabel={(row: PurchaseRow) => m.purchase_select({ reference: row.payment.reference })}
+	selectLabel={(row: PurchaseRow) =>
+		m.purchase_select({ reference: row.payment.reference ?? row.payment.supplier })}
 >
+	{#snippet toolbarActions()}
+		<input
+			hidden
+			type="file"
+			aria-label={m.purchase_new_proof()}
+			accept=".pdf,.png,.jpeg,.jpg"
+			bind:this={fileInput}
+			onchange={(e) => {
+				attaching = e.currentTarget.files?.[0];
+				e.currentTarget.value = '';
+			}}
+		/>
+		<Button variant="outline" disabled={!missing.length} onclick={() => fileInput?.click()}>
+			<PaperclipIcon />{m.purchase_new_proof()}
+		</Button>
+	{/snippet}
+	{#snippet rowActions(row: PurchaseRow)}
+		{#if row.evidence_ids.length}
+			<IconButton label={m.file_library_preview()} onclick={() => (preview = row)}>
+				<EyeIcon />
+			</IconButton>
+		{:else}
+			<IconButton
+				label={m.purchase_missing()}
+				class="hover:bg-warning/10 hover:text-warning"
+				href={href(row) + '#proof'}
+			>
+				<TriangleAlertIcon />
+			</IconButton>
+		{/if}
+		<IconButton
+			label={m.delete()}
+			tone="destructive"
+			onclick={() => {
+				deleting = row;
+				confirming = true;
+			}}
+		>
+			<TrashIcon />
+		</IconButton>
+	{/snippet}
 	{#snippet searchInput()}
 		<SearchInput
+			placeholder={m.purchase_search()}
 			bind:value={
 				() => search,
 				(v) => {
@@ -271,57 +331,28 @@
 	{#snippet cell(row: PurchaseRow, key: Column)}
 		{@const payment = row.payment}
 		{#if key === 'supplier'}
-			<div class="flex items-center gap-1">
-				<RowLink href={href(row)}>
-					<span class="block max-w-48 truncate max-md:max-w-36">{payment.supplier}</span>
-				</RowLink>
-				{#if !row.evidence_ids.length}
-					<Button
-						variant="ghost"
-						size="icon-xs"
-						class="text-muted-foreground [&_svg]:size-4!"
-						aria-label={m.purchase_missing()}
-						title={m.purchase_missing()}
-						href={href(row) + '#proof'}
-					>
-						<TriangleAlertIcon />
-					</Button>
-				{/if}
-			</div>
+			<RowLink href={href(row)}>
+				<span class="block max-w-48 truncate max-md:max-w-24">{payment.supplier}</span>
+			</RowLink>
 			{#if !view.hidden.has('payment_date')}<div class="text-xs text-muted-foreground md:hidden">
 					{valueOfPurchase(payment, 'payment_date')}
 				</div>{/if}
-			{#if view.hidden.has('reference')}<div
-					class="max-w-48 truncate text-xs text-muted-foreground max-md:hidden"
-				>
-					{payment.reference}
-				</div>{/if}
-		{:else if key === 'category'}
-			{payment.category}
-			{#if view.hidden.has('activity')}<div class="text-xs text-muted-foreground">
-					{valueOfPurchase(payment, 'activity')}
-				</div>{/if}
+		{:else if key === 'deduction_month'}
+			{row.claimed_month?.slice(0, 7) ?? '—'}
 		{:else if key === 'evidence'}
 			{row.evidence_ids.length ? m.purchase_attached() : m.purchase_missing()}
 		{:else if key === 'vat_status'}
-			{@render status(row)}
+			<PurchaseStatus {row} />
+		{:else if key === 'retained_vat'}
+			{payment.vat == null ? '—' : money(row.proposed_vat)}
 		{:else}
 			{valueOfPurchase(payment, key)}
 			{#if key === 'gross' && !view.hidden.has('vat_status')}<div class="md:hidden">
-					{@render status(row)}
+					<PurchaseStatus {row} />
 				</div>{/if}
 		{/if}
 	{/snippet}
 </Book>
-{#snippet status(row: PurchaseRow)}
-	{@const value = row.payment.vat_status}
-	<Badge
-		class="rounded-md text-xs"
-		variant={value === 'pending' ? 'warning' : value === 'retained' ? 'success' : 'muted'}
-	>
-		{statuses[value]()}
-	</Badge>
-{/snippet}
 {#if chosen.length}
 	<PurchaseSelection
 		rows={chosen}
@@ -334,8 +365,32 @@
 	/>
 {/if}
 {#if editing}
-	<PurchaseForm
-		onsaved={(row: PurchaseRow) => void goto(href(row))}
-		onclose={() => (editing = false)}
+	<PurchaseForm rows={all} onsaved={reload} onclose={() => (editing = false)} />
+{/if}
+{#if attaching}
+	<PurchaseAttach
+		file={attaching}
+		rows={missing}
+		onsaved={reload}
+		onclose={() => (attaching = undefined)}
+	/>
+{/if}
+{#if preview}
+	<PurchasePreview row={preview} onclose={() => (preview = undefined)} />
+{/if}
+{#if deleting}
+	<DeleteDialog
+		bind:open={confirming}
+		title={m.delete_title({ name: deleting.payment.supplier })}
+		description={m.purchase_remove()}
+		action={async () => {
+			if (!deleting) return;
+			const purchase_id = deleting.id;
+			await ApiError.unwrap(
+				api.DELETE('/api/purchases/{purchase_id}', { params: { path: { purchase_id } } })
+			);
+			checked.delete(purchase_id);
+			reload();
+		}}
 	/>
 {/if}

@@ -138,20 +138,37 @@ for (const viewport of [
 				await page.getByRole('option', { name, exact: true }).click();
 				await expect(april).toHaveAttribute('aria-pressed', 'true');
 			}
+			const year = page.getByRole('combobox', { name: 'Année' });
+			await expect(year).toContainText(String(new Date().getFullYear()));
+			await expect(page.getByRole('combobox', { name: 'Mois' })).toBeEnabled();
+			await year.click();
+			await page.getByRole('option', { name: 'Toutes les années' }).click();
 			await expect(net).toContainText('Détail incomplet');
-			await expect(page.getByRole('combobox', { name: 'Année' })).toContainText('Depuis le début');
+			await expect(year).toContainText('Toutes les années');
 			await expect(page.getByRole('combobox', { name: 'Mois' })).toBeDisabled();
 			await expect(activity).toContainText('Toutes les activités');
 			await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
 			await expect(page.getByRole('link', { name: /justificatif manquant/ })).toContainText(
 				'Carton Nord'
 			);
-			const bank = page.getByRole('link', { name: /transactions? à classer/ });
-			await expect(bank).toContainText('18 transactions à classer');
-			await expect(bank).toContainText('3 suggestions');
+			const bank = page.getByRole('link', { name: /transactions? à rapprocher/ });
+			await expect(bank).toContainText('18 transactions à rapprocher');
+			// The €120 credit fits both an earlier receipt and three open invoices.
+			const matches = created(await api.GET('/api/bank-matches'));
+			const choices = matches.find((group) => group.candidates.some((c) => c.kind === 'invoice'));
+			expect(choices?.candidates.map((c) => c.kind)).toEqual([
+				'invoice',
+				'invoice',
+				'invoice',
+				'receipt'
+			]);
+			await expect(bank).toContainText('2 suggestions');
 			await net.hover();
 			await capture('overview');
-			await april.press('Enter');
+			await page.getByRole('button', { name: /^2025 ·/ }).press('Enter');
+			await expect(year).toContainText('2025');
+			await expect(page.getByRole('combobox', { name: 'Mois' })).toContainText('Tous les mois');
+			await april.click();
 			await expect(net).toContainText(/105,00\s*€ \/ mois/);
 			await page.getByRole('tab', { name: 'Revenu net' }).click();
 			await expect(april).toHaveAccessibleName(/105,00/);
@@ -183,7 +200,7 @@ for (const viewport of [
 			await select('Location');
 			await expect(page.locator('strong')).toHaveCount(6);
 			await expect(balance).toContainText('120,00');
-			await expect(bank).toContainText('3 suggestions');
+			await expect(bank).toContainText('2 suggestions');
 			await capture('before-first-collection');
 			await balance.press('Enter');
 			await expect(page.locator('tbody')).toContainText('F-3');
@@ -229,8 +246,8 @@ for (const viewport of [
 			await expect(page).toHaveURL(/accounting\/receipts\/\d+/);
 			await page.goBack();
 			await expect(recent).toBeFocused();
-			await page.getByRole('link', { name: /Voir le livre/ }).click();
-			await expect(page.getByRole('tab', { name: 'Livre des recettes' })).toHaveAttribute(
+			await page.getByRole('link', { name: /Voir les factures/ }).click();
+			await expect(page.getByRole('tab', { name: 'Factures' })).toHaveAttribute(
 				'aria-selected',
 				'true'
 			);
@@ -310,8 +327,10 @@ for (const viewport of [
 					animations: 'disabled',
 					fullPage: viewport.width === 390
 				});
+			await page.getByRole('combobox', { name: 'Année' }).click();
+			await page.getByRole('option', { name: '2025', exact: true }).click();
 			const april = chart.getByRole('button', { name: /^avril 2025/ });
-			await april.press('Enter');
+			await april.click();
 			await chart.getByRole('tab', { name: 'Règlements' }).click();
 			await expect(april).toHaveAttribute('aria-pressed', 'true');
 			await expect(april).toHaveAccessibleName(/Urssaf payée/);
@@ -396,12 +415,14 @@ test('keeps negative income below the zero tick and distinguishes missing from z
 		period: '2025-0' + (i + 1) + '-01',
 		indicators: { ...row.indicators, net_income }
 	}));
-	await page.route('**/api/accounting', (route) =>
+	await page.route('**/api/accounting*', (route) =>
 		route.fulfill({
 			json: { ...overview, monthly, actions: { ...overview.actions, missing_settings: [] } }
 		})
 	);
 	await page.goto('/accounting');
+	await page.getByRole('combobox', { name: 'Année' }).click();
+	await page.getByRole('option', { name: '2025', exact: true }).click();
 	await expect(page.getByText('Rien à traiter')).toBeVisible();
 	await expect(page.getByText('Aucun encaissement')).toBeVisible();
 	await page.getByRole('tab', { name: 'Revenu net' }).click();

@@ -12,8 +12,9 @@ WITH months AS (
     FROM activity_collections GROUP BY period
 ), expenses AS (
     SELECT date_trunc('month', payment_date::timestamp)::date AS period,
-           activity, gross * professional_share - retained_vat AS cost
-    FROM purchases WHERE payment_date >= $1 AND payment_date < $2::date + interval '1 month'
+           activity, gross * professional_share - proposed_vat AS cost
+    FROM purchase_register
+    WHERE payment_date >= $1 AND payment_date < $2::date + interval '1 month'
 ), spending AS (
     SELECT period, sum(cost) FILTER (WHERE $3 IS NULL OR activity = $3) AS costs,
            sum(cost) FILTER (WHERE $3 IS NOT NULL AND activity IS NULL) AS shared
@@ -65,11 +66,12 @@ WITH months AS (
     FROM filed r LEFT JOIN charges c ON c.period = r.period AND c.activity IS NOT DISTINCT FROM $3
     LEFT JOIN attribution a ON a.period = r.period AND a.activity = $3
 ), monthly AS (
-    SELECT *, social_contributions + training + versement_liberatoire AS charges
+    SELECT *, date_trunc('year', period::timestamp)::date AS first_day,
+           social_contributions + training + versement_liberatoire AS charges
     FROM months LEFT JOIN collections USING (period) LEFT JOIN spending USING (period)
     LEFT JOIN balances USING (period) LEFT JOIN debits USING (period) LEFT JOIN filings USING (period)
 ), totals AS (
-    SELECT period,
+    SELECT coalesce(period, first_day) AS period, first_day IS NOT NULL AS yearly,
            count(*) FILTER (WHERE id IS NOT NULL OR $4::date IS NULL
                             OR period >= date_trunc('month', $4::timestamp)) AS months,
            count(id) AS filed,
@@ -88,13 +90,19 @@ WITH months AS (
            sum(charges) AS charges,
            count(charges) AS complete_months,
            sum(coalesce(turnover, 0) - coalesce(costs, 0) - charges) AS complete_income
-    FROM monthly GROUP BY ROLLUP(period)
+    FROM monthly GROUP BY GROUPING SETS ((period), (first_day), ())
 ), income AS (
     SELECT *, CASE WHEN months = 0 THEN turnover - costs
                    WHEN complete_months = months THEN turnover - costs - charges END AS net_income
     FROM totals
+), series AS (
+    SELECT false AS yearly, * FROM activities
+    UNION ALL
+    SELECT true, date_trunc('year', period::timestamp)::date, activity, sum(turnover),
+           sum(declared), sum(social_contributions), sum(training), sum(versement_liberatoire)
+    FROM activities GROUP BY 2, activity
 )
-SELECT i.period, months, months - filed AS unfiled, i.turnover::text, receipts, outstanding::text, invoices,
+SELECT i.period, i.yearly, months, months - filed AS unfiled, i.turnover::text, receipts, outstanding::text, invoices,
        costs::text, shared::text, social::text AS social_contributions, i.training::text,
        tax::text AS versement_liberatoire, i.declared::text,
        (social / nullif(i.declared, 0))::text AS contribution_ratio,
@@ -108,4 +116,4 @@ SELECT i.period, months, months - filed AS unfiled, i.turnover::text, receipts, 
        a.activity, coalesce(a.turnover, 0)::text AS activity_turnover, a.declared::text AS activity_declared,
        a.social_contributions::text AS activity_social, a.training::text AS activity_training,
        a.versement_liberatoire::text AS activity_tax
-FROM income i LEFT JOIN activities a USING (period) ORDER BY i.period NULLS FIRST, a.activity
+FROM income i LEFT JOIN series a USING (period, yearly) ORDER BY i.period NULLS FIRST, i.yearly, a.activity

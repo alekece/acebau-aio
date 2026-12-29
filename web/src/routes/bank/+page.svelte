@@ -1,6 +1,8 @@
 <script lang="ts">
 	import CheckIcon from '@lucide/svelte/icons/check';
 	import EyeIcon from '@lucide/svelte/icons/eye';
+	import PlusIcon from '@lucide/svelte/icons/plus';
+	import UndoIcon from '@lucide/svelte/icons/undo-2';
 	import WalletIcon from '@lucide/svelte/icons/wallet';
 	import XIcon from '@lucide/svelte/icons/x';
 	import { goto } from '$app/navigation';
@@ -26,13 +28,16 @@
 	import BookEntry from '../accounting/BookEntry.svelte';
 	import type { PurchaseRow } from '../accounting/purchases.js';
 	import PurchaseForm from '../accounting/PurchaseForm.svelte';
+	import InvoiceTerm from '../invoices/InvoiceTerm.svelte';
 	import BookFilter from '../accounting/BookFilter.svelte';
 	import { bookDate } from '../accounting/book.js';
 	import type { Snapshot } from './$types';
 	import {
 		classify,
 		canPurchase,
-		type Classification,
+		type Match,
+		type Collectible,
+		collect,
 		type Movement,
 		loadBank,
 		amount,
@@ -43,12 +48,17 @@
 	} from './bank.js';
 	import MatchSelector from './MatchSelector.svelte';
 	import TransactionDetail from './TransactionDetail.svelte';
+	import BankBalances from './BankBalances.svelte';
+	import PayoutDetail from './PayoutDetail.svelte';
+	import PayoutImport from './PayoutImport.svelte';
+	import Original from '../accounting/Original.svelte';
 	import StatementImport from './StatementImport.svelte';
 
 	const autosave = new Autosave(() => Promise.resolve());
 	let bank = $state.raw<Bank>();
 	let error = $state('');
 	let selected = $state<number>();
+	let statement = $state<Transaction>();
 	let dismissed = $state<number[]>([]);
 	const rows = $derived(
 		bank?.rows.map((row) =>
@@ -64,7 +74,7 @@
 			text: (row) =>
 				[row.match, ...row.choices.map((choice) => choice.details)].flatMap((match) => [
 					match.label,
-					match.invoice?.issued.reference ?? ''
+					match.purchase?.payment.reference ?? ''
 				])
 		},
 		account: { key: account, text: () => '', filter: account },
@@ -75,7 +85,13 @@
 				view.filters.status === 'unclassified' && row.suggestion ? 'unclassified' : row.match.status
 		}
 	});
-	view.perPage = 10;
+	const columns = $derived({
+		date: m.bank_date(),
+		account: m.bank_account(),
+		match: m.bank_match(),
+		status: m.bank_status()
+	});
+	view.rememberHiddenColumns('bank', ['date', 'account', 'match', 'status'], ['account']);
 	const controller = new AbortController();
 	onMount(() => {
 		loadBank(controller.signal).then(
@@ -166,15 +182,31 @@
 		if (debit && debit.id === source?.id) history.back();
 		void autosave.save(refresh);
 	}
-	function save(row: Transaction, link: Classification) {
+	let collection = $state.raw<{ row: Transaction; invoice: Collectible }>();
+	let method = $state('');
+	async function recordPayment() {
+		if (!collection || !method || saving) return;
+		const { row, invoice } = collection;
+		collection = undefined;
+		await autosave.save(async () => {
+			await collect(row, invoice, method);
+			await refresh();
+		});
+	}
+	function save(row: Transaction, link: Match) {
 		if (saving) return;
 		selected = undefined;
+		if (link !== 'unclassified' && 'kind' in link) {
+			method = '';
+			collection = { row, invoice: link };
+			return;
+		}
 		void autosave.save(async () => {
 			if (link === 'unclassified' && row.suggestion) {
 				dismissed.push(row.id);
 				return;
 			}
-			await classify(row.id, link);
+			await classify(row, link);
 			if (link === 'unclassified' && row.match.status !== 'ignored' && !dismissed.includes(row.id))
 				dismissed.push(row.id);
 			await refresh();
@@ -183,9 +215,13 @@
 </script>
 
 {#snippet statusBadge(status: (typeof statuses)[keyof typeof statuses])}
-	<Badge variant={status.variant} class="rounded-md border-none text-xs font-normal">
-		{status.label()}
-	</Badge>
+	{#if status === statuses.unclassified}
+		<span class="text-muted-foreground" aria-hidden="true">—</span><span class="sr-only">
+			{status.label()}
+		</span>
+	{:else}
+		<Badge variant={status.variant} class="rounded-md text-xs">{status.label()}</Badge>
+	{/if}
 {/snippet}
 
 <svelte:head><title>{debit ? m.purchase_add() : m.bank()} · {m.app_name()}</title></svelte:head>
@@ -198,36 +234,15 @@
 {:else}
 	<PageHeader {autosave}><h1 class="truncate text-sm font-medium">{m.bank()}</h1></PageHeader>
 {/if}
-<div class={[debit ? 'hidden' : 'flex', 'min-w-0 flex-col gap-6 p-4 md:p-6 md:pt-12']}>
+<div class={[debit ? 'hidden' : 'flex', 'min-w-0 flex-col gap-5 p-4 md:px-6']}>
 	{#if error}<p role="alert">{error}</p>
 	{:else if bank}
-		<section>
-			<h2 class="mb-2 text-sm font-semibold">{m.bank_accounts()}</h2>
-			<div class="grid gap-4 xl:grid-cols-2">
-				{#each bank.accounts as item (account(item))}
-					{@const count = item.movement_count}
-					<div class="flex flex-wrap items-center gap-3 rounded-lg border px-4 py-3 text-sm">
-						<WalletIcon class="size-5 text-muted-foreground" />
-						<div class="min-w-0 font-semibold wrap-anywhere">
-							{item.iban}
-							<p class="text-xs font-normal text-muted-foreground">{item.currency}</p>
-						</div>
-						<span class="ml-auto text-xs text-muted-foreground">
-							{count === 0
-								? m.bank_none()
-								: count === 1
-									? m.bank_one({ count })
-									: m.bank_other({ count })}
-						</span>
-					</div>
-				{:else}<p class="text-sm text-muted-foreground">{m.bank_none()}</p>{/each}
-			</div>
-		</section>
+		<BankBalances accounts={bank.accounts} history={bank.history} />
 		<section class="min-w-0">
-			<h2 class="mb-2 text-sm font-semibold">{m.bank_transactions()}</h2>
+			<h2 class="sr-only">{m.bank_transactions()}</h2>
 			<div class="mb-4 flex flex-wrap items-center gap-2">
 				<SearchInput bind:value={view.search} placeholder={m.bank_search()} />
-				<ListControls {view} columns={{}}>
+				<ListControls {view} {columns}>
 					<BookFilter
 						label={m.bank_account()}
 						value={view.filters.account}
@@ -242,7 +257,6 @@
 						onchange={(value: string | undefined) => view.filter('status', value ?? '')}
 					/>
 				</ListControls>
-				<StatementImport onimported={imported} />
 				{#each Object.entries(view.filters) as [key, value] (key)}
 					<Button
 						size="sm"
@@ -253,6 +267,10 @@
 						<span class="truncate">{key === 'status' ? statusLabel(value) : value}</span><XIcon />
 					</Button>
 				{/each}
+				<div class="ml-auto flex flex-wrap justify-end gap-2">
+					<PayoutImport onchange={refresh} />
+					<StatementImport onimported={imported} />
+				</div>
 			</div>
 			<div class="rounded-lg border">
 				<Table.Root
@@ -260,12 +278,21 @@
 				>
 					<Table.Header>
 						<Table.Row class="bg-muted/50">
-							<Table.Head class="w-[14%] max-xl:hidden">{m.bank_date()}</Table.Head>
+							{#if !view.hidden.has('date')}<Table.Head class="w-[13%]">
+									{m.bank_date()}
+								</Table.Head>{/if}
 							<Table.Head>{m.bank_description()}</Table.Head>
-							<Table.Head class="w-[24%] max-xl:hidden">{m.bank_match()}</Table.Head>
-							<Table.Head class="w-[14%] max-xl:hidden">{m.bank_status()}</Table.Head>
-							<Table.Head class="w-[41%] text-right xl:w-[15%]">{m.bank_amount()}</Table.Head>
-							<Table.Head class="w-24 text-right max-xl:hidden">{m.row_actions()}</Table.Head>
+							{#if !view.hidden.has('account')}<Table.Head class="w-[12%]">
+									{m.bank_account()}
+								</Table.Head>{/if}
+							<Table.Head class="w-[15%] text-right">{m.bank_amount()}</Table.Head>
+							{#if !view.hidden.has('match')}<Table.Head class="w-[22%]">
+									{m.bank_match()}
+								</Table.Head>{/if}
+							{#if !view.hidden.has('status')}<Table.Head class="w-[14%]">
+									{m.bank_status()}
+								</Table.Head>{/if}
+							<Table.Head class="w-32 text-right">{m.row_actions()}</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
@@ -281,9 +308,13 @@
 										if (isRowClick(event)) selected = row.id;
 									}}
 								>
-									<Table.Cell class="max-xl:hidden">{bookDate(row.booked_on)}</Table.Cell>
+									{#if !view.hidden.has('date')}
+										<Table.Cell class="max-xl:hidden">{bookDate(row.booked_on)}</Table.Cell>
+									{/if}
 									<Table.Cell class="min-w-0 py-2.5 wrap-anywhere whitespace-normal">
-										<span class="block text-xs xl:hidden">{bookDate(row.booked_on)}</span>
+										{#if !view.hidden.has('date')}<span class="block text-xs xl:hidden">
+												{bookDate(row.booked_on)}
+											</span>{/if}
 										<Dialog.Trigger id={`transaction-${row.id}`}>
 											{#snippet child({ props })}<Button
 													{...props}
@@ -293,57 +324,84 @@
 													{row.description}
 												</Button>{/snippet}
 										</Dialog.Trigger>
-										<div class="text-xs text-muted-foreground">{account(row)}</div>
+										{#if row.payout_id}
+											<div data-row-click-ignore><PayoutDetail {row} onchange={refresh} /></div>
+										{/if}
+										{#if !view.hidden.has('account')}
+											<div class="text-xs text-muted-foreground xl:hidden">{account(row)}</div>
+										{/if}
 									</Table.Cell>
-									<Table.Cell
-										data-row-click-ignore
-										class="min-w-0 max-xl:col-start-1 max-xl:row-start-2 max-xl:pt-0"
-									>
-										<MatchSelector {row} {create} {save} disabled={saving} />
-									</Table.Cell>
-									<Table.Cell class="max-xl:hidden">
-										{@render statusBadge(status)}
-									</Table.Cell>
+									{#if !view.hidden.has('account')}
+										<Table.Cell class="max-xl:hidden" title={account(row)}>
+											•••• {row.iban.slice(-4)}
+										</Table.Cell>
+									{/if}
 									<Table.Cell
 										class="text-right font-semibold wrap-anywhere whitespace-normal tabular-nums max-xl:col-start-2 max-xl:row-start-1 max-xl:max-w-36"
 									>
-										{amount(row)}
-										<div class="mt-1 text-xs font-normal xl:hidden">
-											{@render statusBadge(status)}
-										</div>
+										<span class={row.amount.startsWith('-') ? 'text-destructive' : 'text-success'}>
+											{amount(row)}
+										</span>
+										{#if !view.hidden.has('status')}
+											<div class="mt-1 text-xs font-normal xl:hidden">
+												{@render statusBadge(status)}
+											</div>
+										{/if}
 									</Table.Cell>
-									<Table.Cell data-row-click-ignore class="max-xl:pt-0">
+									{#if !view.hidden.has('match')}
+										<Table.Cell
+											data-row-click-ignore
+											class="min-w-0 max-xl:col-start-1 max-xl:row-start-2 max-xl:pt-0"
+										>
+											<MatchSelector {row} {create} {save} disabled={saving} />
+										</Table.Cell>
+									{/if}
+									{#if !view.hidden.has('status')}
+										<Table.Cell class="max-xl:hidden">{@render statusBadge(status)}</Table.Cell>
+									{/if}
+									<Table.Cell
+										data-row-click-ignore
+										class="max-xl:col-start-2 max-xl:row-start-2 max-xl:pt-0"
+									>
 										<div class="flex justify-end gap-0.5">
 											{#if row.match.status === 'ignored'}
 												<IconButton
-													class="text-foreground"
 													label={m.bank_restore()}
 													disabled={saving}
 													onclick={() => save(row, 'unclassified')}
 												>
-													<EyeIcon />
+													<UndoIcon />
 												</IconButton>
-											{:else if row.classification === 'unclassified'}
-												{#if row.suggestion}
-													{@const suggestion = row.suggestion}
-													<IconButton
-														class="text-foreground"
-														label={m.bank_confirm()}
-														disabled={saving}
-														onclick={() => save(row, suggestion.link)}
-													>
-														<CheckIcon />
-													</IconButton>
-												{/if}
+											{:else if row.suggestion}
+												{@const suggestion = row.suggestion}
 												<IconButton
-													class="text-foreground"
-													label={m.bank_ignore()}
+													label={m.bank_confirm()}
+													class="hover:bg-success/10 hover:text-success focus-visible:text-success"
 													disabled={saving}
-													onclick={() => save(row, { category: 'ignored' })}
+													onclick={() => save(row, suggestion.link)}
+												>
+													<CheckIcon />
+												</IconButton>
+												<IconButton
+													tone="destructive"
+													label={m.bank_reject()}
+													disabled={saving}
+													onclick={() => save(row, 'unclassified')}
 												>
 													<XIcon />
 												</IconButton>
+											{:else if canPurchase(row)}
+												<IconButton
+													label={m.bank_purchase_create()}
+													disabled={saving}
+													onclick={() => create(row)}
+												>
+													<PlusIcon />
+												</IconButton>
 											{/if}
+											<IconButton label={m.bank_view_statement()} onclick={() => (statement = row)}>
+												<EyeIcon />
+											</IconButton>
 										</div>
 									</Table.Cell>
 								</Table.Row>
@@ -351,7 +409,7 @@
 							</Dialog.Root>
 						{:else}
 							<EmptyRow
-								columns={6}
+								columns={7 - view.hidden.size}
 								icon={WalletIcon}
 								label={m.bank_none()}
 								filtered
@@ -370,3 +428,46 @@
 		</section>
 	{:else}<p>{m.action_pending()}</p>{/if}
 </div>
+
+<Dialog.Root
+	open={!!statement}
+	onOpenChange={(open) => {
+		if (!open) statement = undefined;
+	}}
+>
+	<Dialog.Content class="sm:max-w-4xl">
+		<Dialog.Title>{m.bank_statement()}</Dialog.Title>
+		{#if statement}<Original id={statement.file_id} title={m.bank_statement()} controls />{/if}
+	</Dialog.Content>
+</Dialog.Root>
+
+{#if collection}
+	<Dialog.Root
+		open
+		onOpenChange={(open) => {
+			if (!open) collection = undefined;
+		}}
+	>
+		<Dialog.Content>
+			<Dialog.Header>
+				<Dialog.Title>{m.invoice_payment_title()}</Dialog.Title>
+				<Dialog.Description>
+					{collection.invoice.reference} · {collection.invoice.customer}
+				</Dialog.Description>
+			</Dialog.Header>
+			<div class="flex flex-wrap justify-between gap-2">
+				<span>{m.receipt_collected()} · {bookDate(collection.row.booked_on)}</span>
+				<strong class="tabular-nums">
+					{amount({ ...collection.row, amount: collection.invoice.amount })}
+				</strong>
+			</div>
+			<InvoiceTerm kind="payment_method" preferred="Virement" bind:value={method} />
+			<Dialog.Footer>
+				<Button variant="outline" onclick={() => (collection = undefined)}>{m.cancel()}</Button>
+				<Button disabled={!method || saving} onclick={recordPayment}>
+					{m.invoice_payment_action()}
+				</Button>
+			</Dialog.Footer>
+		</Dialog.Content>
+	</Dialog.Root>
+{/if}

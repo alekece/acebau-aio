@@ -3,6 +3,7 @@
 /// Issued invoices and the amounts printed on them.
 pub mod invoice;
 
+pub mod payout;
 pub mod pdf;
 
 /// Bank statements, their movements and balance checks.

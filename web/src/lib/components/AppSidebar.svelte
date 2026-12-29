@@ -2,7 +2,6 @@
 	import BookOpenIcon from '@lucide/svelte/icons/book-open';
 	import BoxesIcon from '@lucide/svelte/icons/boxes';
 	import ClipboardListIcon from '@lucide/svelte/icons/clipboard-list';
-	import FileTextIcon from '@lucide/svelte/icons/file-text';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import LampIcon from '@lucide/svelte/icons/lamp';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
@@ -21,9 +20,8 @@
 	];
 	const finance = [
 		{ href: resolve('/accounting'), label: m.accounting, icon: BookOpenIcon },
-		{ href: resolve('/invoices'), label: m.invoices, icon: FileTextIcon },
-		{ href: resolve('/bank'), label: m.bank, icon: WalletIcon },
-		{ href: resolve('/declarations'), label: m.declarations, icon: ClipboardListIcon }
+		{ href: resolve('/declarations'), label: m.declarations, icon: ClipboardListIcon },
+		{ href: resolve('/bank'), label: m.bank, icon: WalletIcon }
 	];
 	const libraryAndSettings = [
 		{ href: resolve('/files'), label: m.nav_files, icon: FolderOpenIcon },
@@ -36,7 +34,9 @@
 		{#each items as item (item.href)}
 			<Sidebar.MenuItem>
 				<Sidebar.MenuButton
-					isActive={(page.shallow?.url ?? page.url).pathname.startsWith(item.href)}
+					isActive={(page.shallow?.url ?? page.url).pathname.startsWith(item.href) ||
+						(item.href === resolve('/accounting') &&
+							page.url.pathname.startsWith(resolve('/invoices')))}
 					tooltipContent={item.label()}
 				>
 					{#snippet child({ props })}

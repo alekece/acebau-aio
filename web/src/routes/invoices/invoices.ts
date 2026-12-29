@@ -10,26 +10,36 @@ export type InvoiceReview = {
 	preview: components['schemas']['InvoicePreview'];
 };
 
-export const columnHeadings = {
+export const headings = {
 	issue_date: m.invoice_issue,
 	reference: m.receipt_reference,
 	customer: m.receipt_customer,
+	sales_channel: m.invoice_short_channel,
 	activity: m.receipt_activity,
 	net: m.receipt_net,
 	vat: m.settings_vat,
 	gross: m.receipt_gross,
 	due_date: m.invoice_due,
-	collection_date: m.receipt_collection,
+	collection_date: m.receipt_collected,
 	status: m.invoice_status
 };
-export const columns = Object.keys(columnHeadings) as (keyof typeof columnHeadings)[];
-export const headings = {
-	...columnHeadings,
-	reference: m.purchase_reference,
-	issue_date: m.receipt_issue,
-	source: m.invoice_source,
-	outstanding: m.invoice_balance
-};
+export const columns = Object.keys(headings) as (keyof typeof headings)[];
+export function today() {
+	return new Intl.DateTimeFormat('sv-SE', {
+		year: 'numeric',
+		month: '2-digit',
+		day: '2-digit'
+	}).format(new Date());
+}
+
+export function channel(issued: Invoice['issued']) {
+	return issued.sales_channel ?? issued.source;
+}
+
+export function periods(dates: string[]) {
+	const months = dates.map((date) => date.slice(0, 7));
+	return [...new Set([...months, ...months.map((month) => month.slice(0, 4))])].sort().reverse();
+}
 
 export function settled(row: Invoice) {
 	return new Big(row.outstanding).eq(0);
@@ -49,18 +59,48 @@ export function shown(row: Invoice, key: keyof typeof headings) {
 	switch (key) {
 		case 'status':
 			return status(row).label;
-		case 'outstanding':
-			return money(row.outstanding);
+		case 'sales_channel':
+			return channel(row.issued);
 		case 'net':
 		case 'vat':
 		case 'gross':
 			return money(row.issued[key]);
 		case 'issue_date':
 		case 'due_date':
-			return bookDate(row.issued[key]);
+			return row.issued[key] ? bookDate(row.issued[key]) : '—';
 		case 'collection_date':
 			return row.receipts.map((receipt) => bookDate(receipt.collection_date)).join(', ') || '—';
 		default:
 			return row.issued[key];
 	}
+}
+
+export function breakdown(issued: Invoice['issued']) {
+	function amounts({ net, vat }: Pick<Invoice['issued'], 'net' | 'vat'>) {
+		return { net: net.trim().replace(',', '.'), vat: vat.trim().replace(',', '.') };
+	}
+	return {
+		...amounts(issued),
+		lines: issued.lines.map((line) => ({ description: line.description.trim(), ...amounts(line) }))
+	};
+}
+
+export function checkedInvoice(issued: Invoice['issued'], gross?: string) {
+	if (
+		!issued.reference.trim() ||
+		!issued.customer.trim() ||
+		!issued.issue_date ||
+		!issued.activity.trim() ||
+		!gross
+	)
+		return;
+	if (issued.due_date && issued.due_date < issued.issue_date) return;
+	return {
+		...issued,
+		...breakdown(issued),
+		gross: new Big(gross).toString(),
+		reference: issued.reference.trim(),
+		customer: issued.customer.trim(),
+		due_date: issued.due_date || null
+	};
 }

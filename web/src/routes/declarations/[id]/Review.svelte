@@ -1,4 +1,7 @@
 <script lang="ts">
+	import PencilIcon from '@lucide/svelte/icons/pencil';
+	import { resolve } from '$app/paths';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import { ApiError } from '#lib/api/errors.js';
 	import { Badge } from '#lib/components/ui/badge/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -22,6 +25,7 @@
 					<Table.Head class="max-sm:hidden">{m.receipt_reference()}</Table.Head>
 					<Table.Head>{m.ca3_issue()}</Table.Head>
 					<Table.Head class="text-right">{m.settings_vat()}</Table.Head>
+					<Table.Head class="w-20 text-right">{m.row_actions()}</Table.Head>
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
@@ -29,7 +33,7 @@
 					{@const source = 'source' in row ? row.source : row}
 					{@const sale = 'source' in row ? saleInput(ca3.current, row.source) : undefined}
 					{#await readSource(source)}
-						<Table.Row><Table.Cell colspan={4}>{m.action_pending()}</Table.Cell></Table.Row>
+						<Table.Row><Table.Cell colspan={5}>{m.action_pending()}</Table.Cell></Table.Row>
 					{:then record}
 						<Table.Row>
 							<Table.Cell class="h-11 wrap-anywhere whitespace-normal max-sm:px-2">
@@ -44,29 +48,31 @@
 							</Table.Cell>
 							<Table.Cell class="whitespace-normal max-sm:px-1">
 								<div class="flex flex-wrap items-center gap-2">
-									<Badge variant="warning" class="h-auto rounded-md whitespace-normal">
+									<Badge variant="warning" class="h-auto rounded-md text-xs whitespace-normal">
 										{reason(row.issue)}
 									</Badge>
-									{#if sale}<SaleFacts source={sale.source} facts={sale.facts} editable />{/if}
 								</div>
 							</Table.Cell>
 							<Table.Cell class="text-right tabular-nums max-sm:px-2">
-								{money(record.vat)}
+								{record.vat == null ? '—' : money(record.vat)}
+							</Table.Cell>
+							<Table.Cell class="text-right">
+								{#if sale}<SaleFacts source={sale.source} facts={sale.facts} editable />
+								{:else if 'purchase_id' in row}<IconButton
+										label={m.purchase_correct()}
+										href={resolve('/accounting/purchases/[id]', { id: String(row.purchase_id) })}
+									>
+										<PencilIcon />
+									</IconButton>{/if}
 							</Table.Cell>
 						</Table.Row>
 					{:catch e}<Table.Row>
-							<Table.Cell colspan={4} class="whitespace-normal">
+							<Table.Cell colspan={5} class="whitespace-normal">
 								<p role="alert">
 									{sourceName(source)} · {reason(row.issue)} · {ApiError.message(e)}
 								</p>
 							</Table.Cell>
 						</Table.Row>{/await}
-				{:else}
-					<Table.Row>
-						<Table.Cell colspan={4} class="h-11 text-center text-muted-foreground">
-							{m.ca3_clear()}
-						</Table.Cell>
-					</Table.Row>
 				{/each}
 			</Table.Body>
 		</Table.Root>

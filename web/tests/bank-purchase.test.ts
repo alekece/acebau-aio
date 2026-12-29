@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import type { Page, Route } from '@playwright/test';
+import type { Route } from '@playwright/test';
 import { created, importStatement } from './seed.js';
 import { expect, test } from './services.js';
 
@@ -13,14 +13,6 @@ const statement = readFileSync(
 	.replace('357,50', '289,60')
 	.replaceAll('345,00', '277,10');
 const file = { name: 'releve.pdf', content: Buffer.from(statement, 'latin1').toString('base64') };
-
-async function fillPurchase(page: Page, date: string) {
-	await page.locator('#purchase-reference').fill('AZ-2030');
-	await page.locator('#purchase-issue_date').fill(date);
-	await page.locator('#purchase-payment_method').fill('Carte');
-	await page.locator('#purchase-category').fill('Papier');
-	await page.locator('#activity').fill('Design');
-}
 
 for (const viewport of [
 	{ width: 1440, height: 900 },
@@ -81,8 +73,7 @@ for (const viewport of [
 		await page.getByRole('button', { name: 'Annuler' }).click();
 		await expect(page).toHaveURL('/bank');
 		await expect(search).toHaveValue('Azur');
-		await label.press('Enter');
-		const create = page.getByRole('button', { name });
+		const create = row.getByRole('button', { name });
 		await create.hover();
 		await create.focus();
 		await capture('transaction');
@@ -96,55 +87,54 @@ for (const viewport of [
 		await expect(supplier).toBeFocused();
 		await expect(page.locator('#purchase-payment_date')).toHaveValue(debit.booked_on);
 		await expect(page.getByText('Débit à retrouver')).toContainText('80,40');
-		for (const field of ['net', 'vat', 'gross']) {
-			const input = page.locator('#purchase-' + field);
-			await expect(input).toHaveValue('');
-			await expect(input).toHaveJSProperty('required', true);
-		}
+		await expect(page.locator('#purchase-net')).toHaveCount(0);
+		await expect(page.locator('#purchase-vat')).toHaveCount(0);
+		await expect(page.locator('#purchase-gross')).toHaveValue('80.40');
 		await capture('purchase');
 		await page.locator('#purchase-gross').scrollIntoViewIfNeeded();
 		await capture('amounts');
-		await fillPurchase(page, debit.booked_on);
 		const submit = page.getByRole('button', { name: 'Enregistrer', exact: true });
-		await page.locator('#purchase-net').fill('67');
-		await page.locator('#purchase-vat').fill('13');
 		await page.locator('#purchase-gross').fill('80');
 		await submit.click();
 		await expect(page.getByRole('alert')).toContainText(/80,40/);
 		await capture('mismatch');
 		expect(await purchases()).toEqual([]);
 		expect(await movements()).toEqual(before);
-		await expect(page.locator('#purchase-net')).toHaveValue('67');
-		await page.locator('#purchase-vat').fill('13,40');
 		await page.locator('#purchase-gross').fill('80,40');
 		await submit.press('Enter');
 		await expect(page.locator('header [aria-label="Enregistré"]')).toHaveCount(1);
-		await expect(selector).toContainText('AZ-2030');
+		await expect(selector).toContainText('Papeterie Azur');
 		await expect(search).toHaveValue('Azur');
 		await capture('saved');
 		await activeSection('/bank', 'saved');
 		await page.goForward();
 		await expect(page).toHaveURL('/bank');
 		await expect(search).toHaveValue('Azur');
-		await expect(selector).toContainText('AZ-2030');
+		await expect(selector).toContainText('Papeterie Azur');
 		await activeSection('/bank', 'forward-saved');
 		await capture('forward-saved');
 		const book = await purchases();
 		expect(book).toHaveLength(1);
+		expect(book[0].payment).toMatchObject({
+			net: null,
+			vat: null,
+			vat_status: 'pending',
+			payment_date: debit.booked_on
+		});
 		expect((await movements()).find((row) => row.id === debit.id)?.classification).toEqual({
 			purchase: book[0].id
 		});
 		await page.reload();
 		await label.press('Enter');
-		await expect(page.getByRole('button', { name })).toHaveCount(0);
+		await expect(page.getByRole('dialog').getByRole('button', { name })).toHaveCount(0);
 		await page.getByRole('link', { name: 'Ouvrir l’achat' }).click();
 		await expect(page).toHaveURL('/accounting/purchases/' + book[0].id);
-		await expect(page.locator('#purchase-reference')).toHaveValue('AZ-2030');
+		await expect(page.locator('#purchase-supplier')).toContainText('Papeterie Azur');
 		await capture('linked');
 		await page.locator('#purchase-gross').scrollIntoViewIfNeeded();
 		await capture('linked-amounts');
 		await page.goBack();
-		await expect(page.getByRole('dialog')).toContainText('AZ-2030');
+		await expect(page.getByRole('dialog')).toContainText('Ouvrir l’achat');
 	});
 }
 
@@ -158,12 +148,15 @@ for (const nextDraft of [true, false]) {
 			await page.goto('/bank');
 			async function start(amount: RegExp) {
 				await page.getByRole('row').filter({ hasText: amount }).getByRole('combobox').click();
-				await page.getByRole('option', { name: 'Créer une dépense' }).click();
+				await page
+					.getByRole('listbox')
+					.filter({ visible: true })
+					.last()
+					.getByRole('option', { name: 'Créer une dépense' })
+					.click();
+				await expect(page.getByRole('listbox')).toHaveCount(0);
 			}
 			await start(/-80,40/);
-			await fillPurchase(page, await page.locator('#purchase-payment_date').inputValue());
-			await page.locator('#purchase-net').fill('67');
-			await page.locator('#purchase-vat').fill('13,40');
 			await page.locator('#purchase-gross').fill('80,40');
 			const submitted = Promise.withResolvers<Route>();
 			await page.route('**/api/bank-movements/*/purchase', submitted.resolve, { times: 1 });
@@ -178,7 +171,9 @@ for (const nextDraft of [true, false]) {
 				await supplier.fill('Atelier Bleu');
 			}
 			await route.fulfill({ response });
-			await expect(page.locator('tr').filter({ hasText: /-80,40/ })).toContainText('AZ-2030');
+			await expect(page.locator('tr').filter({ hasText: /-80,40/ })).toContainText(
+				'Papeterie Azur'
+			);
 			if (!nextDraft) {
 				await page.goForward();
 				await expect(page).toHaveURL('/bank');

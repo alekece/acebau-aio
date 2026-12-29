@@ -2,15 +2,94 @@
 
 use acebau_database::{
     Connection, Database, Record,
-    models::{BankClassification, BankMovement, BankMovementFilter, BankMovementId, PaidPurchase, Purchase},
-    views::BankCandidate,
+    models::{BankClassification, BankMovement, BankMovementFilter, BankMovementId, InvoiceId, PaidPurchase, Purchase},
+    types::NonBlank,
+    views::{BankCandidate, BankMatches},
 };
 use axum::{extract::State, http::StatusCode};
+use serde::Deserialize;
+use utoipa::ToSchema;
 
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 
 type BankMovementRecord = Record<BankMovement>;
 type PurchaseRecord = Record<Purchase>;
+
+#[derive(Deserialize, ToSchema)]
+pub struct MatchChange {
+    previous: BankClassification,
+    replacement: BankClassification,
+}
+
+#[derive(Deserialize, ToSchema)]
+pub struct BankCollection {
+    invoice_id: InvoiceId,
+    payment_method: NonBlank,
+}
+
+/// Collects an outstanding invoice once and matches its receipt to the bank credit.
+#[utoipa::path(
+    post, path = "/api/bank-movements/{movement_id}/collection", tag = "bank",
+    params(("movement_id" = BankMovementId, Path, description = "The unclassified credit")),
+    request_body = BankCollection,
+    responses(
+        (status = OK, description = "The movement with its receipt", body = BankMovementRecord),
+        (status = NOT_FOUND, description = "Unknown movement", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid payment, balance or classification", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent update", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
+    ),
+)]
+pub async fn collect_bank_invoice(
+    State(mut database): State<Database>,
+    Path(id): Path<BankMovementId>,
+    Json(body): Json<BankCollection>,
+) -> Result<Json<BankMovementRecord>, ErrorResponse> {
+    Ok(Json(
+        database
+            .repository::<BankMovement>()
+            .collect_invoice(id, body.invoice_id, body.payment_method)
+            .await?,
+    ))
+}
+
+/// Lists available payment alternatives grouped by eligible movements.
+#[utoipa::path(
+    get, path = "/api/bank-matches", tag = "bank",
+    responses(
+        (status = OK, description = "Unused payments including alternatives for classified movements", body = Vec<BankMatches>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn bank_matches(State(mut database): State<Database>) -> Result<Json<Vec<BankMatches>>, ErrorResponse> {
+    Ok(Json(database.view::<BankMatches>().alternatives().await?))
+}
+
+/// Replaces the reviewed classification atomically, retaining its link if the new choice is unavailable.
+#[utoipa::path(
+    patch, path = "/api/bank-movements/{movement_id}/classification", tag = "bank",
+    params(("movement_id" = BankMovementId, Path, description = "The imported movement")),
+    request_body = MatchChange,
+    responses(
+        (status = OK, description = "The newly classified movement", body = BankMovementRecord),
+        (status = NOT_FOUND, description = "Unknown movement or record", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "The previous link changed or the new one cannot match", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented the match", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn reclassify_bank_movement(
+    State(mut database): State<Database>,
+    Path(id): Path<BankMovementId>,
+    Json(change): Json<MatchChange>,
+) -> Result<Json<BankMovementRecord>, ErrorResponse> {
+    Ok(Json(
+        database
+            .repository::<BankMovement>()
+            .reclassify(id, change.previous, change.replacement)
+            .await?,
+    ))
+}
 
 /// Lists imported movements by descending booking date, including their original statement and row.
 #[utoipa::path(
@@ -141,6 +220,69 @@ mod tests {
         }
 
         record
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_bank_credit_collects_the_balance_once_on_its_booking_date(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "16 KiB");
+        import_month(&app).await;
+        let credit = &movements(&app, "search=fac-100").await[0];
+        let uri = format!("{MOVEMENTS}/{}/collection", credit["id"]);
+        let invoice = app
+            .create(
+                "/api/invoices",
+                &json!({
+                    "source":"Orbit","customer":"Atelier Matin","activity":"Design","reference":"F-100",
+                    "issue_date":"2030-01-03","lines":[],"net":"100","vat":"20","gross":"120"
+                }),
+            )
+            .await;
+        let request = json!({"invoice_id":invoice["id"], "payment_method":"Virement"});
+
+        let choices = candidates(&app, credit).await;
+
+        assert_eq!(choices.len(), 1);
+        assert_eq!(choices[0]["kind"], "invoice");
+        assert_eq!(choices[0]["id"], invoice["id"]);
+
+        let debit = movements(&app, "")
+            .await
+            .into_iter()
+            .find(|row| row["amount"].as_str().unwrap().starts_with('-'))
+            .unwrap();
+        let wrong = format!("{MOVEMENTS}/{}/collection", debit["id"]);
+
+        assert_eq!(
+            app.json("POST", &wrong, &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get("/api/receipts").await.1["page"]["total"], 0);
+
+        let (status, matched) = app.json("POST", &uri, &request).await;
+
+        assert_eq!(status, StatusCode::OK, "{matched}");
+        assert_eq!(
+            app.json("POST", &uri, &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let (_, book) = app.get("/api/receipts").await;
+        let record = &book["page"]["records"][0];
+
+        assert_eq!(book["page"]["total"], 1);
+        assert_eq!(record["collection_date"], credit["booked_on"]);
+        assert_eq!(record["id"], matched["classification"]["receipt"]);
+        assert_eq!(record["payment_method"], "Virement");
+        assert_eq!(book["totals"]["gross"], "120");
+        assert!(candidates(&app, credit).await.is_empty());
+
+        classify(&app, credit, json!("unclassified"), StatusCode::OK).await;
+        assert_eq!(
+            app.json("POST", &uri, &request).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(candidates(&app, credit).await[0]["kind"], "receipt");
+        assert_eq!(app.get("/api/receipts").await.1, book);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -501,5 +643,35 @@ mod tests {
         rejected(&debit, &purchase).await;
         purchase["reference"] = json!("A28");
         rejected(&debit, &purchase).await;
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn changing_a_classification_checks_the_prior_decision_and_preserves_it_on_failure(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool, "16 KiB");
+
+        import_month(&app).await;
+
+        let debit = &movements(&app, "search=vir-001").await[1];
+        let transfer = json!({"category":"reserve_transfer"});
+        let withdrawal = json!({"category":"owner_withdrawal"});
+        let uri = format!("{MOVEMENTS}/{}/classification", debit["id"]);
+
+        classify(&app, debit, transfer.clone(), StatusCode::OK).await;
+
+        for change in [
+            json!({"previous":transfer, "replacement":{"category":"owner_contribution"}}),
+            json!({"previous":withdrawal, "replacement":"unclassified"}),
+        ] {
+            assert_eq!(
+                app.json("PATCH", &uri, &change).await.0,
+                StatusCode::UNPROCESSABLE_ENTITY
+            );
+            assert_eq!(movements(&app, "search=vir-001").await[1]["classification"], transfer);
+        }
+
+        let change = json!({"previous": transfer, "replacement": withdrawal});
+
+        assert_eq!(app.json("PATCH", &uri, &change).await.0, StatusCode::OK);
+        assert_eq!(movements(&app, "search=vir-001").await[1]["classification"], withdrawal);
     }
 }

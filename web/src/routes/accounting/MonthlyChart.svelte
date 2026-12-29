@@ -1,5 +1,6 @@
 <script lang="ts">
 	import Big from 'big.js';
+	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import type { components } from '#lib/api/schema.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -16,7 +17,7 @@
 		metric = $bindable(),
 		choose
 	}: {
-		monthly: components['schemas']['MonthlyIndicators'][];
+		monthly: components['schemas']['PeriodIndicators'][];
 		activity: string;
 		activities: string[];
 		period: string;
@@ -42,6 +43,7 @@
 					? [m.overview_collected(), m.overview_charges()]
 					: [m.overview_vat(), m.overview_urssaf()]
 	);
+	const yearly = $derived(!period);
 	const bars = $derived(
 		monthly
 			.filter((row) => row.period.startsWith(period.slice(0, 4)))
@@ -58,7 +60,7 @@
 				return {
 					period,
 					values,
-					description: periodLabel(period) + ' · ' + description,
+					description: (yearly ? period.slice(0, 4) : periodLabel(period)) + ' · ' + description,
 					extent: metric === 'turnover' ? [t.turnover] : values
 				};
 			})
@@ -104,10 +106,7 @@
 		</Tabs.Root>
 		<div class="flex flex-wrap gap-3 text-xs">
 			{#each labels as label, i (i)}<span class="wrap-anywhere">
-					<span
-						class="mr-1.5 inline-block size-2.5 rounded-xs"
-						style:background={colors[i % colors.length]}
-					></span>{label}
+					<SwatchDot color={colors[i % colors.length]} class="mr-1.5 size-2.5" />{label}
 				</span>{/each}
 		</div>
 	</div>
@@ -133,7 +132,8 @@
 						aria-label={bar.description}
 						title={bar.description}
 						aria-pressed={active}
-						onclick={() => choose(active ? period.slice(0, 4) : bar.period)}
+						onclick={() =>
+							choose(yearly ? bar.period.slice(0, 4) : active ? period.slice(0, 4) : bar.period)}
 					>
 						<span
 							class={[
@@ -160,13 +160,14 @@
 								{/if}
 							{/each}
 						</span>
-						{#if i === 0 || bar.period.slice(5, 7) === '01' || i % 3 === 0}
-							<span class="absolute top-full mt-2 text-[11px] capitalize">
-								{bar.period.slice(5, 7) === '01' || i === 0
-									? bar.period.slice(0, 4)
-									: short.format(new Date(bar.period))}
-							</span>
-						{/if}
+						<span
+							class={[
+								'absolute top-full mt-2 text-[11px] capitalize',
+								!yearly && i % 3 !== 0 && 'max-md:hidden'
+							]}
+						>
+							{yearly ? bar.period.slice(0, 4) : short.format(new Date(bar.period))}
+						</span>
 					</Button>
 				{/each}
 			</div>

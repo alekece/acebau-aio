@@ -2,36 +2,60 @@
 	import { page } from '$app/state';
 	import { pushState } from '$app/navigation';
 	import { ApiError } from '#lib/api/errors.js';
+	import type { components } from '#lib/api/schema.js';
 	import { Button } from '#lib/components/ui/button/index.js';
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import * as purchases from '../../accounting/purchases.js';
 	import * as receipts from '../../accounting/receipts.js';
 	import * as invoices from '../../invoices/invoices.js';
-	import { money } from '../../accounting/book.js';
+	import { bookDate, money } from '../../accounting/book.js';
 	import Original from '../../accounting/Original.svelte';
 	import SaleFacts from './SaleFacts.svelte';
 	import { readSource, sourceName, saleInput, type Source, type Calculation } from './ca3.js';
 	import type { Lines } from './urssaf.js';
+	const trigger = $props.id();
 	let {
+		id = trigger,
 		source,
 		calculation,
 		lines,
-		receiptId,
+		line,
+		filed = false,
 		label,
 		review,
 		amount
 	}: {
+		id?: string;
 		source: Source;
 		calculation: Calculation;
 		lines?: Lines | null;
-		receiptId?: receipts.RecordRow['id'] | null;
+		line?: components['schemas']['Ca3Line'];
+		filed?: boolean;
 		label?: string;
 		review?: Awaited<ReturnType<typeof readSource>>;
 		amount?: string;
 	} = $props();
-	const id = $props.id();
+	const purchaseKeys = Object.keys(purchases.fields).filter(
+		(key): key is keyof purchases.Purchase => key !== 'evidence'
+	);
 	const sale = $derived('purchase_id' in source ? undefined : saleInput(calculation, source));
+	const purchase = $derived(
+		'purchase_id' in source
+			? lines?.purchases.find((row) => row.id === source.purchase_id)
+			: undefined
+	);
+	const receipt = $derived(
+		'purchase_id' in source
+			? undefined
+			: lines?.receipts.find((row) => row.id === (line?.receipt_id ?? source.receipt_id))
+	);
+
+	async function preview() {
+		if (review) return review;
+		if (filed || purchase || (receipt && !line?.source.invoice_id)) return;
+		return readSource(source);
+	}
 </script>
 
 <Button
@@ -60,15 +84,19 @@
 			}}
 		>
 			<Dialog.Title>{sourceName(source)}</Dialog.Title>
-			{#await review ?? readSource(source)}
+			{#await preview()}
 				<p>{m.action_pending()}</p>
 			{:then record}
-				{@const invoice = record.invoice}
-				{@const purchase =
-					lines?.purchases.find((r) => r.id === record.purchase?.id)?.payment ??
-					record.purchase?.payment}
-				{@const receipt =
-					lines?.receipts.find((r) => r.id === (receiptId ?? record.receipt?.id)) ?? record.receipt}
+				{@const invoice = record?.invoice}
+				{@const issued = filed ? sale?.invoice : undefined}
+				{@const payment = purchase?.payment ?? record?.purchase?.payment}
+				{@const collection = receipt ?? record?.receipt}
+				{@const original =
+					'evidence_id' in source
+						? source.evidence_id
+						: filed
+							? issued?.original_id
+							: record?.original}
 				<dl
 					class="grid gap-3 tabular-nums sm:grid-cols-2 [&_dd]:font-medium [&_dt]:text-muted-foreground"
 				>
@@ -79,33 +107,61 @@
 								<dd>{invoices.shown(invoice, key)}</dd>
 							</div>
 						{/each}
-					{:else if purchase}
-						{#each [...purchases.information, ...purchases.amounts, ...purchases.review] as key (key)}
-							{#if purchase[key]}<div>
+					{:else if payment}
+						{#each purchaseKeys as key (key)}
+							{#if payment[key]}<div>
 									<dt>{purchases.fields[key]()}</dt>
-									<dd>{purchases.valueOfPurchase(purchase, key)}</dd>
+									<dd>{purchases.valueOfPurchase(payment, key)}</dd>
 								</div>{/if}
 						{/each}
+					{:else if line && (!collection || issued)}
+						{#if issued}
+							<div>
+								<dt>{m.receipt_reference()}</dt>
+								<dd>{issued.reference}</dd>
+							</div>
+							<div>
+								<dt>{m.receipt_customer()}</dt>
+								<dd>{issued.customer}</dd>
+							</div>
+						{/if}
+						{#if line.tax_date !== collection?.collection_date && line.tax_date !== collection?.vat_date}
+							<div>
+								<dt>{m.receipt_vat_date()}</dt>
+								<dd>{bookDate(line.tax_date)}</dd>
+							</div>
+						{/if}
+						<div>
+							<dt>{m.receipt_net()}</dt>
+							<dd>{money(issued?.net ?? line.net)}</dd>
+						</div>
+						<div>
+							<dt>{m.settings_vat()}</dt>
+							<dd>{money(issued?.vat ?? line.vat)}</dd>
+						</div>
 					{/if}
-					{#if receipt}
-						{#if invoice}
+					{#if collection}
+						{#if invoice || issued}
 							<div class="col-span-full border-t pt-3 font-semibold">
 								<dt class="inline">{m.bank_receipt()}</dt>
-								<dd class="inline">{receipt.id}</dd>
+								<dd class="inline">{collection.id}</dd>
 							</div>
 						{/if}
 						{#each receipts.keys as key (key)}
-							{#if receipt[key]}<div>
+							{#if collection[key]}<div>
 									<dt>{receipts.fields[key]()}</dt>
-									<dd>{receipts.valueOfReceipt(receipt, key)}</dd>
+									<dd>{receipts.valueOfReceipt(collection, key)}</dd>
 								</div>{/if}
 						{/each}
 					{/if}
 					{#if sale}<SaleFacts facts={sale.facts} source={sale.source} />{/if}
 				</dl>
-				{#if record.original}<Original
-						id={record.original}
-						title={record.reference ?? sourceName(source)}
+				{#if original}<Original
+						id={original}
+						title={payment?.reference ??
+							issued?.reference ??
+							record?.reference ??
+							sourceName(source)}
 					/>{/if}
 				{#if invoice}
 					<ul class="divide-y">

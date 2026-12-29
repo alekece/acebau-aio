@@ -25,8 +25,8 @@ for (const [locale, settings, status] of [
 		);
 		await expect(groups.last().getByRole('link')).toHaveText(
 			locale === 'fr'
-				? ['Comptabilité', 'Factures', 'Banque', 'Déclarations']
-				: ['Accounting', 'Invoices', 'Bank', 'Declarations']
+				? ['Comptabilité', 'Déclarations', 'Banque']
+				: ['Accounting', 'Declarations', 'Bank']
 		);
 		await expect(sidebar.getByRole('link', { name: settings })).toBeVisible();
 		await expect(sidebar.getByText(status, { exact: true })).toHaveCount(0);
