@@ -3,8 +3,8 @@
 use acebau_database::{
     Connection, Database, Record,
     models::{
-        CreditNote, DocumentPurpose, File, FinancialDocument, Invoice, InvoiceId, InvoicePayment, IssuedInvoice,
-        ProductId, Receipt,
+        CreditNote, DocumentPurpose, File, FinancialDocument, Invoice, InvoiceAmounts, InvoiceAmountsInput,
+        InvoiceCollection, InvoiceId, InvoicePayment, IssuedInvoice, ProductId, Receipt, ReceiptId,
     },
     views::ProductCandidate,
 };
@@ -32,12 +32,21 @@ type FileRecord = Record<File>;
 /// An invoice upload within the size limits for uploads and previews.
 pub(super) struct InvoicePdf(Vec<u8>);
 
+/// A manually entered invoice and its optional full payment.
+#[derive(Deserialize, ToSchema)]
+pub struct InvoiceRegistration {
+    #[serde(flatten)]
+    invoice: IssuedInvoice,
+    collection: Option<InvoiceCollection>,
+}
+
 /// A reviewed sales invoice and its PDF, JPEG or PNG original.
 #[derive(Deserialize, ToSchema)]
 #[serde(deny_unknown_fields)]
 pub struct InvoiceConfirmation {
     invoice: IssuedInvoice,
     file: JsonFile,
+    collection: Option<InvoiceCollection>,
 }
 
 impl<S: Send + Sync> FromRequest<S> for InvoiceConfirmation
@@ -116,6 +125,21 @@ where
     }
 }
 
+/// Calculates an invoice's gross amount and checks any lines against its totals.
+#[utoipa::path(
+    post, path = "/api/invoices/amounts", tag = "invoices",
+    request_body = InvoiceAmountsInput,
+    responses(
+        (status = OK, description = "Invoice amounts", body = InvoiceAmounts),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid invoice amounts", body = ErrorResponse),
+    ),
+)]
+pub async fn invoice_amounts(
+    Json(breakdown): Json<InvoiceAmountsInput>,
+) -> Result<Json<InvoiceAmounts>, ErrorResponse> {
+    Ok(Json(breakdown.amounts()?))
+}
+
 /// Lists invoices in due date order.
 #[utoipa::path(
     get, path = "/api/invoices", tag = "invoices",
@@ -131,7 +155,7 @@ pub async fn list_invoices(State(mut database): State<Database>) -> Result<Json<
 /// Records an externally issued invoice.
 #[utoipa::path(
     post, path = "/api/invoices", tag = "invoices",
-    request_body = IssuedInvoice,
+    request_body = InvoiceRegistration,
     responses(
         (status = CREATED, description = "The invoice", body = InvoiceRecord),
         (status = UNPROCESSABLE_ENTITY, description = "Malformed or inconsistent invoice, or duplicate source and reference", body = ErrorResponse),
@@ -140,11 +164,16 @@ pub async fn list_invoices(State(mut database): State<Database>) -> Result<Json<
 )]
 pub async fn register_invoice(
     State(mut database): State<Database>,
-    Json(body): Json<IssuedInvoice>,
+    Json(body): Json<InvoiceRegistration>,
 ) -> Result<(StatusCode, Json<InvoiceRecord>), ErrorResponse> {
     Ok((
         StatusCode::CREATED,
-        Json(database.repository::<Invoice>().register(&body).await?),
+        Json(
+            database
+                .repository::<Invoice>()
+                .register(&body.invoice, body.collection)
+                .await?,
+        ),
     ))
 }
 
@@ -166,7 +195,7 @@ pub(super) async fn preview_invoice(
     Ok(Json(file.preview(&mut database).await?))
 }
 
-/// Confirms a reviewed sales invoice with its original. The full balance remains due.
+/// Confirms a reviewed sales invoice with its original and optional full payment.
 #[utoipa::path(
     post, path = "/api/invoices/confirm", tag = "invoices",
     request_body = InvoiceConfirmation,
@@ -182,7 +211,7 @@ pub async fn confirm_invoice(
     body: InvoiceConfirmation,
 ) -> Result<(StatusCode, Json<InvoiceRecord>), ErrorResponse> {
     let file = library.receive(FileUpload::Json(body.file)).await?;
-    let invoice = library.confirm_invoice(&body.invoice, file).await?;
+    let invoice = library.confirm_invoice(&body.invoice, body.collection, file).await?;
 
     Ok((StatusCode::CREATED, Json(invoice)))
 }
@@ -202,6 +231,69 @@ pub async fn get_invoice(
     Path(id): Path<InvoiceId>,
 ) -> Result<Json<InvoiceRecord>, ErrorResponse> {
     Ok(Json(database.repository::<Invoice>().fetch_by_id(id).await?))
+}
+
+/// Corrects an invoice and the corresponding details in the receipts book.
+#[utoipa::path(
+    put, path = "/api/invoices/{invoice_id}", tag = "invoices",
+    params(("invoice_id" = InvoiceId, Path, description = "The invoice identifier")),
+    request_body = IssuedInvoice,
+    responses(
+        (status = OK, description = "The corrected invoice", body = InvoiceRecord),
+        (status = NOT_FOUND, description = "Unknown invoice", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid invoice or conflict with payments or credits", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented the update", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn revise_invoice(
+    State(mut database): State<Database>,
+    Path(id): Path<InvoiceId>,
+    Json(issued): Json<IssuedInvoice>,
+) -> Result<Json<InvoiceRecord>, ErrorResponse> {
+    Ok(Json(database.repository::<Invoice>().revise(id, &issued).await?))
+}
+
+/// Removes an invoice and all its payments from current totals.
+#[utoipa::path(
+    delete, path = "/api/invoices/{invoice_id}", tag = "invoices",
+    params(("invoice_id" = InvoiceId, Path, description = "The invoice identifier")),
+    responses(
+        (status = NO_CONTENT, description = "The invoice was withdrawn"),
+        (status = NOT_FOUND, description = "Unknown invoice", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented cancellation", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn cancel_invoice(
+    State(mut database): State<Database>,
+    Path(id): Path<InvoiceId>,
+) -> Result<StatusCode, ErrorResponse> {
+    database.repository::<Invoice>().cancel(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes one collection from the book and reopens its balance.
+#[utoipa::path(
+    delete, path = "/api/invoices/{invoice_id}/payments/{receipt_id}", tag = "invoices",
+    params(
+        ("invoice_id" = InvoiceId, Path, description = "The invoice identifier"),
+        ("receipt_id" = ReceiptId, Path, description = "The collection identifier"),
+    ),
+    responses(
+        (status = OK, description = "The invoice with its new balance", body = InvoiceRecord),
+        (status = NOT_FOUND, description = "No such payment on this invoice", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented cancellation", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn cancel_payment(
+    State(mut database): State<Database>,
+    Path((id, receipt)): Path<(InvoiceId, ReceiptId)>,
+) -> Result<Json<InvoiceRecord>, ErrorResponse> {
+    Ok(Json(
+        database.repository::<Invoice>().cancel_payment(id, receipt).await?,
+    ))
 }
 
 /// Reduces the balance without adding a receipt.
@@ -485,6 +577,91 @@ mod tests {
         json!({"collection_date":date,"issue_date":null,"vat_date":null,
             "customer":"Lodge","activity":"Design","reference":null,"origin":"Store","nature":"Sale",
             "payment_method":"Card","net":net,"vat":vat,"gross":gross})
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn manual_invoice_collects_once_and_only_in_the_selected_months(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut issued = invoice();
+
+        let (_, totals) = app
+            .json(
+                "POST",
+                "/api/invoices/amounts",
+                &json!({"net":"99.99","vat":"20.01","lines":issued["lines"]}),
+            )
+            .await;
+        assert_eq!(totals, json!({"gross":"120","lines_agree":false}));
+
+        issued["due_date"] = Value::Null;
+        issued["lines"] = json!([]);
+        issued["sales_channel"] = json!("Direct");
+        issued["collection"] = json!({"collection_date": "2020-04-04", "payment_method": "Card"});
+
+        let created = app.create("/api/invoices", &issued).await;
+        assert_eq!(created["collected"], "120");
+        assert_eq!(created["outstanding"], "0");
+        assert_eq!(created["overdue"], false);
+        assert_eq!(
+            app.json("POST", "/api/invoices", &issued).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(
+            app.get("/api/receipts?months=3,5").await.1["page"]["records"],
+            json!([])
+        );
+        assert_eq!(
+            app.get("/api/receipts?months=13").await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let book = app.get("/api/receipts?months=2,4").await.1;
+        assert_eq!(book["totals"]["gross"], "120");
+        assert_eq!(book["page"]["records"][0]["origin"], "Direct");
+        assert_eq!(book["page"]["records"][0]["collection_date"], "2020-04-04");
+        app.assert_workbook("/api/receipts/export?months=2,4", &[("E2", "F1")])
+            .await;
+
+        let path = format!("/api/invoices/{}", created["id"]);
+        let mut changed = created["issued"].clone();
+        changed["customer"] = json!("Lotus");
+        changed["reference"] = json!("F2");
+        assert_eq!(app.json("PUT", &path, &changed).await.0, StatusCode::OK);
+        let corrected = app.get("/api/receipts").await.1;
+        assert_eq!(corrected["page"]["records"][0]["customer"], "Lotus");
+        assert_eq!(corrected["page"]["records"][0]["reference"], "F2");
+        assert_eq!(corrected["totals"]["gross"], "120");
+        changed["gross"] = json!("110");
+        assert_eq!(
+            app.json("PUT", &path, &changed).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get("/api/receipts").await.1, corrected);
+
+        let entry = &created["receipt_ids"][0];
+        let cancel = format!("{path}/payments/{entry}");
+        assert_eq!(app.delete(&cancel).await.1["outstanding"], "120");
+        assert_eq!(app.get("/api/receipts").await.1["page"]["records"], json!([]));
+        assert_eq!(
+            app.get(&format!("/api/receipts/{entry}/history"))
+                .await
+                .1
+                .as_array()
+                .unwrap()
+                .len(),
+            2
+        );
+
+        let pay =
+            json!({"balance":{"key":"once","collection_date":"2020-04-08","payment_method":"Transfer","gross":"120"}});
+        let uri = format!("{path}/payments");
+        let (status, paid) = app.json("POST", &uri, &pay).await;
+        assert_eq!(status, StatusCode::OK, "{paid}");
+        assert_eq!(app.json("POST", &uri, &pay).await.1, paid);
+        assert_eq!(app.get("/api/receipts").await.1["totals"]["gross"], "120");
+        assert_eq!(app.delete(&path).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&path).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(app.get("/api/receipts").await.1["page"]["records"], json!([]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

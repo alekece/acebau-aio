@@ -1,13 +1,16 @@
 //! The purchases book and the history of each purchase.
 
 use acebau_database::{
-    Connection, Database, PageQuery, Record,
+    Connection, Database, IsolationLevel, PageQuery, Record,
     models::{
-        DocumentPurpose, File, FinancialDocument, PaidPurchase, Purchase, PurchaseBook, PurchaseCorrection,
-        PurchaseEntry, PurchaseFilter, PurchaseId,
+        DocumentPurpose, File, FinancialDocument, PaidPurchase, Purchase, PurchaseAmounts, PurchaseBook,
+        PurchaseBreakdown, PurchaseCorrection, PurchaseEntry, PurchaseFilter, PurchaseId,
     },
 };
-use axum::{extract::State, http::StatusCode};
+use axum::{
+    extract::{FromRef, FromRequest, Request, State},
+    http::StatusCode,
+};
 
 use crate::{
     file::{FileLibrary, FileUpload},
@@ -20,6 +23,100 @@ use crate::{
 
 type PurchaseRecord = Record<Purchase>;
 type FileRecord = Record<File>;
+
+/// A supplier payment and its evidence. Include the purchase ID when completing
+/// an existing payment, leaving its amount and date unchanged.
+#[derive(serde::Deserialize, utoipa::ToSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PurchaseConfirmation {
+    purchase_id: Option<PurchaseId>,
+    purchase: PaidPurchase,
+    file: JsonFile,
+}
+
+impl<S: Send + Sync> FromRequest<S> for PurchaseConfirmation
+where
+    FileLibrary: FromRef<S>,
+{
+    type Rejection = ErrorResponse;
+
+    async fn from_request(request: Request, state: &S) -> Result<Self, ErrorResponse> {
+        JsonFile::read(request, FileLibrary::from_ref(state).file_limit()).await
+    }
+}
+
+/// Computes the total and the professional share of invoiced VAT without recording a purchase.
+#[utoipa::path(
+    post, path = "/api/purchases/amounts", tag = "purchases",
+    request_body = PurchaseBreakdown,
+    responses(
+        (status = OK, description = "Amounts in euros", body = PurchaseAmounts),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid amount or share", body = ErrorResponse),
+    ),
+)]
+pub async fn purchase_amounts(
+    Json(breakdown): Json<PurchaseBreakdown>,
+) -> Result<Json<PurchaseAmounts>, ErrorResponse> {
+    Ok(Json(breakdown.amounts()?))
+}
+
+/// Records a purchase or completes a previously recorded payment together with its proof.
+#[utoipa::path(
+    post, path = "/api/purchases/confirm", tag = "purchases",
+    request_body = PurchaseConfirmation,
+    responses(
+        (status = CREATED, description = "The purchase with its new proof", body = PurchaseRecord),
+        (status = NOT_FOUND, description = "Unknown purchase", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Invalid purchase, inconsistent payment or unsupported file", body = ErrorResponse),
+        (status = PAYLOAD_TOO_LARGE, description = "The upload exceeds the size limit", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented the update", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn confirm_purchase(
+    State(library): State<FileLibrary>,
+    State(mut database): State<Database>,
+    body: PurchaseConfirmation,
+) -> Result<(StatusCode, Json<PurchaseRecord>), ErrorResponse> {
+    let file = library.receive(FileUpload::Json(body.file)).await?;
+    let mut transaction = database.begin_with(IsolationLevel::Serializable).await?;
+    let record = match body.purchase_id {
+        Some(id) => {
+            transaction
+                .repository::<Purchase>()
+                .complete(id, &body.purchase)
+                .await?
+        }
+        None => transaction.repository::<Purchase>().record(&body.purchase).await?,
+    };
+    let document = FinancialDocument {
+        purpose: DocumentPurpose::PurchaseEvidence,
+        record_id: record.id.0,
+    };
+    library.create(&mut transaction, file, None, Some(document)).await?;
+    let record = transaction.repository::<Purchase>().fetch_by_id(record.id).await?;
+    transaction.commit().await?;
+    Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Removes a purchase from the register and releases its bank movement. Filed returns remain intact.
+#[utoipa::path(
+    delete, path = "/api/purchases/{purchase_id}", tag = "purchases",
+    params(("purchase_id" = PurchaseId, Path, description = "The purchase identifier")),
+    responses(
+        (status = NO_CONTENT, description = "Purchase removed"),
+        (status = NOT_FOUND, description = "Unknown purchase", body = ErrorResponse),
+        (status = CONFLICT, description = "Concurrent changes prevented removal", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn delete_purchase(
+    State(mut database): State<Database>,
+    Path(id): Path<PurchaseId>,
+) -> Result<StatusCode, ErrorResponse> {
+    database.repository::<Purchase>().retire(id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
 
 /// Lists purchases by descending payment date with totals over the whole selection.
 #[utoipa::path(
@@ -171,6 +268,100 @@ mod tests {
             "vat_status":"retained", "retained_vat":"5", "vat_box":"20", "original_month":"2025-12-01",
             "deduction_month":"2026-04-01","catch_up_reason":"Late evidence"
         })
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchase_amounts_preview_respects_the_professional_share_without_recording_a_purchase(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut input = json!({"net":"80","vat":"16","professional_share":"0.5","other_taxes":"0"});
+        let (status, values) = app.json("POST", "/api/purchases/amounts", &input).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(values, json!({"gross":"96","professional_vat":"8"}));
+        input["professional_share"] = json!("1.1");
+        assert_eq!(
+            app.json("POST", "/api/purchases/amounts", &input).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get("/api/purchases").await.1["page"]["total"], 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn purchase_without_breakdown_is_completed_on_the_same_payment_and_claimed_only_at_filing(pool: PgPool) {
+        let app = TestApp::new(pool);
+        app.set_business_dates(json!({"business_start":"2025-03-01","vat_liability":{"from":"2025-03-01"}}))
+            .await;
+        let mut payment = json!({
+            "supplier":"Paper Studio", "payment_date":"2025-04-04", "payment_method":"Card",
+            "gross":"96", "other_taxes":"0", "professional_share":"1",
+            "vat_status":"pending", "retained_vat":"0"
+        });
+        let created = app.create("/api/purchases", &payment).await;
+        let uri = format!("/api/purchases/{}", created["id"]);
+        let (_, book) = app.get("/api/purchases?missing_evidence=true").await;
+        assert_eq!(book["page"]["records"], json!([created]));
+        assert_eq!(book["totals"]["gross"], "96");
+        assert!(book["totals"]["net"].is_null());
+        assert!(book["totals"]["vat"].is_null());
+        assert!(created["payment"]["net"].is_null());
+        assert!(created["payment"]["vat"].is_null());
+        assert!(created["claimed_month"].is_null());
+
+        let (_, returns) = app
+            .json("POST", "/api/declarations", &json!({"period":"2025-04-01"}))
+            .await;
+        let april = format!("/api/declarations/{}", returns["declarations"][0]["id"]);
+        let deductions = format!("{april}/purchases");
+        assert_eq!(app.get(&deductions).await.1["deductible_vat"], "0");
+
+        payment["net"] = json!("80");
+        assert_eq!(
+            app.json("POST", "/api/purchases", &payment).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        payment["vat"] = json!("16");
+        payment["vat_status"] = json!("retained");
+        payment["retained_vat"] = json!("16");
+        payment["vat_box"] = json!("20");
+        let mut confirmation = json!({
+            "purchase_id":created["id"], "purchase":payment, "file":{"name":"bill.pdf","content":"YmFk"}
+        });
+        assert_eq!(
+            app.json("POST", "/api/purchases/confirm", &confirmation).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get(&uri).await.1, created);
+        confirmation["file"]["content"] = json!("JVBERi0xLjc=");
+        confirmation["purchase"]["gross"] = json!("97");
+        confirmation["purchase"]["net"] = json!("81");
+        assert_eq!(
+            app.json("POST", "/api/purchases/confirm", &confirmation).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(app.get(&uri).await.1, created);
+        confirmation["purchase"]["gross"] = json!("96");
+        confirmation["purchase"]["net"] = json!("80");
+        let confirmed = app.create("/api/purchases/confirm", &confirmation).await;
+        assert_eq!(confirmed["id"], created["id"]);
+        assert_eq!(confirmed["payment"]["payment_date"], "2025-04-04");
+        assert_eq!(confirmed["evidence_ids"].as_array().unwrap().len(), 1);
+        assert!(confirmed["claimed_month"].is_null());
+        assert_eq!(app.get("/api/purchases").await.1["page"]["total"], 1);
+        assert_eq!(app.get(&deductions).await.1["deductible_vat"], "16");
+        app.create(
+            &format!("{april}/filing"),
+            &json!({"filing_date":"2025-05-20","amount":"-16","figures":[{"field":"20","amount":"16"}]}),
+        )
+        .await;
+        assert_eq!(app.get(&uri).await.1["claimed_month"], "2025-04-01");
+        confirmation["purchase_id"] = Value::Null;
+        confirmation["purchase"]["supplier"] = json!("Studio Nord");
+        let late = app.create("/api/purchases/confirm", &confirmation).await;
+        assert_eq!(late["payment"]["original_month"], "2025-04-01");
+        assert_eq!(late["payment"]["deduction_month"], "2025-05-01");
+        assert!(late["claimed_month"].is_null());
+        assert_eq!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&uri).await.0, StatusCode::NOT_FOUND);
+        assert_eq!(app.get(&april).await.1["filed"]["purchases"][0]["id"], created["id"]);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

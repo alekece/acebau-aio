@@ -476,6 +476,48 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn renaming_a_payment_method_preserves_the_original_book_entries(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let methods = app.referential("payment_method").await;
+        let method = create(&app, &methods, json!({"name":"Local card"})).await;
+        let receipt = app
+            .create(
+                "/api/receipts",
+                &json!({
+                    "collection_date":"2025-03-01","customer":"Studio Plume","origin":"Direct","activity":"Design",
+                    "nature":"Sale","payment_method":"Local card","net":"40","vat":"8","gross":"48"
+                }),
+            )
+            .await;
+        let purchase = app
+            .create(
+                "/api/purchases",
+                &json!({
+                    "payment_date":"2025-03-01","supplier":"Linen Shop","payment_method":"Local card",
+                    "gross":"96","vat_status":"pending","other_taxes":"0","professional_share":"1","retained_vat":"0"
+                }),
+            )
+            .await;
+        let uri = format!("{methods}/entries/{}", method["id"]);
+        let (status, result) = app.json("PATCH", &uri, &json!({"name":"Workshop card"})).await;
+
+        assert_eq!(status, StatusCode::OK, "{result}");
+
+        for (book, id, label) in [
+            ("receipts", &receipt["id"], "receipt"),
+            ("purchases", &purchase["id"], "purchase"),
+        ] {
+            let (status, history) = app.get(&format!("/api/{book}/{id}/history")).await;
+
+            assert_eq!(status, StatusCode::OK, "{history}");
+            assert_eq!(history[0][label]["payment_method"], "Local card", "{history}");
+            assert_eq!(history[1][label]["payment_method"], "Workshop card");
+            assert_eq!(history[0][label]["gross"], history[1][label]["gross"]);
+            assert_eq!(app.get(&format!("/api/{book}")).await.1["page"]["total"], 1);
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn the_referentials_answer_with_their_sizes_built_in_ones_first(pool: PgPool) {
         let app = TestApp::new(pool);
         let collections = app.referential("collection").await;
@@ -511,6 +553,8 @@ mod tests {
                 json!({ "builtin": "material_category", "shape": "plain", "size": 2 }),
                 json!({ "builtin": "filament_kind", "shape": "plain", "size": 9 }),
                 json!({ "builtin": "file_type", "shape": "plain", "size": 0 }),
+                json!({ "builtin": "sales_channel", "shape": "plain", "size": 3 }),
+                json!({ "builtin": "payment_method", "shape": "plain", "size": 5 }),
                 json!({ "name": "Couleur", "shape": "colour", "size": 0 }),
                 json!({ "name": "Taille", "shape": "code", "size": 0 }),
             ]

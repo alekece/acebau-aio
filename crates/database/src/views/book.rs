@@ -136,7 +136,7 @@ mod tests {
              VALUES ('Paper', 'P1', '2026-03-01', '2026-03-01', 'Print', 'Paper', 'Card', 10, 2, 0, 12, 1, 'pending', 0),
                     ('Pen', 'P3', '2026-03-01', '2026-03-03', NULL, 'Pen', 'Card', 10, 2, 0, 12, 1, 'pending', 0),
                     ('Ink', 'P2', '2026-03-01', '2026-03-02', NULL, 'Ink', 'Card', 20, 4, 0, 24, 1, 'pending', 0)
-             RETURNING *, reference AS invoice_reference, ARRAY[]::bigint[] AS evidence_ids",
+             RETURNING *, reference AS invoice_reference, ARRAY[]::bigint[] AS evidence_ids, NULL::date AS claimed_month",
         )
         .fetch_all(&pool)
         .await
@@ -157,8 +157,8 @@ mod tests {
             filter,
             &entries[..2],
             PurchaseTotals {
-                net: total("30"),
-                vat: total("6"),
+                net: Some(total("30")),
+                vat: Some(total("6")),
                 gross: total("36"),
                 other_taxes: total("0"),
                 retained_vat: total("0"),
@@ -174,8 +174,8 @@ mod tests {
             },
             &[],
             PurchaseTotals {
-                net: total("0"),
-                vat: total("0"),
+                net: Some(total("0")),
+                vat: Some(total("0")),
                 gross: total("0"),
                 other_taxes: total("0"),
                 retained_vat: total("0"),

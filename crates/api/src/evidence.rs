@@ -37,7 +37,7 @@ struct Manifest {
 #[derive(Serialize)]
 struct Proof {
     purchase_id: i64,
-    reference: String,
+    reference: Option<String>,
     file: Option<String>,
 }
 
@@ -114,7 +114,7 @@ impl Evidence {
         for purchase in self.purchases {
             let mut proof = Proof {
                 purchase_id: purchase.id.0,
-                reference: purchase.payment.reference.to_string(),
+                reference: purchase.payment.reference.as_ref().map(ToString::to_string),
                 file: None,
             };
 

@@ -222,12 +222,13 @@ pub(in crate::models) struct Preparation {
 impl Preparation {
     pub(in crate::models) async fn new(
         connection: &mut impl Connection,
-        period: Date,
+        declaration: &Declaration,
         filing_date: Option<Date>,
     ) -> Result<Self, Error> {
+        let period = declaration.period;
         let settings = connection.singleton::<BusinessSettings>().fetch().await?;
         let sales = Ca3Sales::prepare(connection, period).await?;
-        let purchases = Ca3Purchases::prepare(connection, period, filing_date, settings.vat_liability).await?;
+        let purchases = Ca3Purchases::prepare(connection, declaration, filing_date, settings.vat_liability).await?;
         let mut warnings = Vec::new();
 
         let previous_month = period
@@ -481,7 +482,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
             return Err(Error::NotFound);
         }
 
-        let current = Preparation::new(&mut transaction, declaration.period, declaration.filing_date).await?;
+        let current = Preparation::new(&mut transaction, &declaration, declaration.filing_date).await?;
 
         let (filed, sources_changed): (Option<Calculation>, Option<bool>) =
             sqlx::query_as("SELECT ca3, ca3 <> $2 FROM monthly_returns WHERE id = $1")

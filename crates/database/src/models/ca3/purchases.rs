@@ -1,3 +1,5 @@
+use std::collections::BTreeSet;
+
 use acebau_unit::WidePrice;
 #[cfg(feature = "serde")]
 use serde::Serialize;
@@ -6,7 +8,7 @@ use time::{Date, Month};
 
 use super::FORM_YEARS;
 use crate::{
-    Connection, Error, Handle, IsolationLevel,
+    Connection, Error, Executor, Handle, IsolationLevel,
     handle::AsRepository,
     models::{Authority, BusinessSettings, Declaration, DeclarationId, FileId, PurchaseId, VatBox, VatLiability},
     types::{NonBlank, Percentage},
@@ -183,10 +185,11 @@ pub struct Ca3Purchases {
 impl Ca3Purchases {
     pub(super) async fn prepare(
         connection: &mut impl Connection,
-        period: Date,
+        declaration: &Declaration,
         filing_date: Option<Date>,
         liability: Option<VatLiability>,
     ) -> Result<Self, Error> {
+        let period = declaration.period;
         let filing = sqlx::query_scalar(
             "SELECT coalesce($1::date, greatest(current_date, ($2::date + interval '1 month')::date))",
         )
@@ -196,10 +199,10 @@ impl Ca3Purchases {
         .await?;
 
         let candidates = sqlx::query_as::<_, Candidate>(
-            "SELECT id, entry_id, evidence_id, issue_date, payment_date, original_month, deduction_month,
+            "SELECT id, entry_id, evidence_id, coalesce(issue_date, payment_date) AS issue_date, payment_date, original_month, deduction_month,
                     original_filing_date, claimed_in, confirmed
              FROM ca3_purchases WHERE deduction_month = $1 OR
-             (vat_status = 'pending' AND least(original_month, payment_date, issue_date) < $1::date + interval '1 month')
+             (vat_status = 'pending' AND vat IS NOT NULL AND least(original_month, payment_date, issue_date) < $1::date + interval '1 month')
              ORDER BY id",
         )
         .bind(period)
@@ -210,6 +213,10 @@ impl Ca3Purchases {
         let mut review = Vec::new();
 
         for candidate in candidates {
+            if declaration.excluded_purchases.contains(&candidate.id) {
+                continue;
+            }
+
             match candidate.issue(liability, filing) {
                 Some(issue) => review.push(UnresolvedPurchase {
                     purchase_id: candidate.id,
@@ -250,7 +257,63 @@ impl Ca3Purchases {
     }
 }
 
+/// Purchases to omit from this draft or previously omitted purchases to consider again.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum Ca3Selection {
+    Exclude(Vec<PurchaseId>),
+    Restore(Vec<PurchaseId>),
+}
+
 impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
+    /// Updates the draft in one operation. Fails with [Error::NotFound] for a missing
+    /// return or another authority, and [Error::InvalidValue] after filing or when
+    /// the selection is empty or contains an unavailable purchase.
+    pub async fn select_purchases(mut self, id: DeclarationId, selection: Ca3Selection) -> Result<(), Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let declaration = transaction.repository::<Declaration>().fetch_by_id(id).await?;
+
+        if declaration.authority != Authority::Tva {
+            return Err(Error::NotFound);
+        }
+        if declaration.filing_date.is_some() {
+            return Err(Error::InvalidValue("already filed".into()));
+        }
+
+        let mut excluded = declaration.excluded_purchases.iter().copied().collect::<BTreeSet<_>>();
+        let valid = match selection {
+            Ca3Selection::Exclude(ids) => {
+                let settings = transaction.singleton::<BusinessSettings>().fetch().await?;
+                let eligible =
+                    Ca3Purchases::prepare(&mut transaction, &declaration, None, settings.vat_liability).await?;
+                let proposed = eligible
+                    .fields
+                    .iter()
+                    .flat_map(|field| &field.activities)
+                    .flat_map(|activity| &activity.lines)
+                    .map(|line| line.purchase_id)
+                    .collect::<BTreeSet<_>>();
+
+                !ids.is_empty() && ids.into_iter().all(|id| proposed.contains(&id) && excluded.insert(id))
+            }
+            Ca3Selection::Restore(ids) => !ids.is_empty() && ids.iter().all(|id| excluded.remove(id)),
+        };
+
+        if !valid {
+            return Err(Error::InvalidValue("invalid purchase selection".into()));
+        }
+
+        sqlx::query("UPDATE monthly_returns SET excluded_purchases = $2 WHERE id = $1")
+            .bind(id)
+            .bind(excluded.into_iter().collect::<Vec<_>>())
+            .execute(transaction.executor())
+            .await?;
+        transaction.commit().await?;
+
+        Ok(())
+    }
+
     /// Prepares current deductions without changing filed amounts.
     /// Fails with [Error::NotFound] for another authority or a missing return.
     pub async fn purchases(mut self, id: DeclarationId) -> Result<Ca3Purchases, Error> {
@@ -265,7 +328,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
 
         let purchases = Ca3Purchases::prepare(
             &mut transaction,
-            declaration.period,
+            &declaration,
             declaration.filing_date,
             settings.vat_liability,
         )

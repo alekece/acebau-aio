@@ -13,7 +13,7 @@ pub use calculation::{
 };
 pub use purchases::{
     Ca3PurchaseActivity, Ca3PurchaseBox, Ca3PurchaseField, Ca3PurchaseIssue, Ca3PurchaseLine, Ca3Purchases,
-    UnresolvedPurchase,
+    Ca3Selection, UnresolvedPurchase,
 };
 #[cfg(feature = "serde")]
 use serde::Serialize;

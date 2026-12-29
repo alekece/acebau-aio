@@ -15,7 +15,7 @@ use crate::{
     handle::AsRepository,
     models::{BankMovement, BankMovementFilter, Invoice},
     types::{NonBlank, NonNegative, Positive},
-    views::BookEntry,
+    views::{BookEntry, accounting::RecentReceipt},
 };
 
 type ReceiptPage = Page<Record<Receipt>>;
@@ -81,6 +81,10 @@ pub struct ReceiptFilter {
     pub from: Option<Date>,
     /// Latest collection date, inclusive.
     pub to: Option<Date>,
+    /// Comma-separated calendar months (1–12), within the date limits.
+    #[cfg_attr(feature = "serde", serde(default, deserialize_with = "ReceiptFilter::months"))]
+    #[cfg_attr(feature = "utoipa", param(value_type = Option<String>))]
+    pub months: Option<Vec<i16>>,
     pub activity: Option<NonBlank>,
     pub payment_method: Option<NonBlank>,
     pub origin: Option<NonBlank>,
@@ -90,13 +94,28 @@ pub struct ReceiptFilter {
 }
 
 impl ReceiptFilter {
+    #[cfg(feature = "serde")]
+    fn months<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<Vec<i16>>, D::Error> {
+        let raw = <String as serde::Deserialize>::deserialize(input)?;
+        raw.split(',')
+            .map(|s| {
+                s.parse()
+                    .ok()
+                    .filter(|n| (1..=12).contains(n))
+                    .ok_or_else(|| serde::de::Error::custom("expected a month number between 1 and 12"))
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map(Some)
+    }
+
     const SELECTION: &'static str = "FROM receipts
         LEFT JOIN (
-            SELECT p.receipt_id, i.reference AS linked_reference, i.issue_date AS linked_issue_date
+            SELECT p.receipt_id, p.invoice_id, i.reference AS linked_reference, i.issue_date AS linked_issue_date
             FROM invoice_payments p JOIN issued_invoices i ON i.id = p.invoice_id
         ) linked ON linked.receipt_id = receipts.id
         WHERE ($1::date IS NULL OR collection_date >= $1)
           AND ($2::date IS NULL OR collection_date <= $2)
+          AND ($8::smallint[] IS NULL OR extract(month FROM collection_date)::smallint = ANY($8))
           AND ($3::text IS NULL OR activity = $3)
           AND ($4::text IS NULL OR payment_method = $4)
           AND ($5::text IS NULL OR origin = $5)
@@ -105,6 +124,16 @@ impl ReceiptFilter {
               OR strpos(lower(coalesce(reference, linked_reference)), lower($7)) > 0
               OR strpos(lower(origin), lower($7)) > 0
               OR strpos(lower(nature), lower($7)) > 0)";
+
+    pub(crate) fn recent(&self) -> QueryAs<'_, Postgres, RecentReceipt, PgArguments> {
+        self.records(
+            "id, invoice_id, collection_date, coalesce(issue_date, linked_issue_date) AS issue_date,
+             vat_date, customer, coalesce(reference, linked_reference) AS reference, origin, nature,
+             activity, payment_method, net, vat, gross",
+            Some(5),
+            0,
+        )
+    }
 
     pub(crate) fn book_entries(&self, limit: Option<i64>) -> QueryAs<'_, Postgres, BookEntry<Receipt>, PgArguments> {
         self.records(
@@ -135,7 +164,7 @@ impl ReceiptFilter {
         limit: Option<i64>,
         offset: usize,
     ) -> QueryAs<'_, Postgres, T, PgArguments> {
-        self.query(columns, &format!("ORDER BY {} LIMIT $8 OFFSET $9", Receipt::ORDER_BY))
+        self.query(columns, &format!("ORDER BY {} LIMIT $9 OFFSET $10", Receipt::ORDER_BY))
             .bind(limit)
             .bind(offset.to_sql())
     }
@@ -152,6 +181,7 @@ impl ReceiptFilter {
             .bind(&self.origin)
             .bind(&self.nature)
             .bind(&self.search)
+            .bind(&self.months)
     }
 }
 
@@ -222,7 +252,7 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
         Ok(record)
     }
 
-    async fn append(
+    pub(super) async fn append(
         &mut self,
         receipt: &Receipt,
         correction: Option<(ReceiptId, &NonBlank)>,
@@ -238,7 +268,7 @@ impl<C: Connection> Handle<'_, C, Receipt, AsRepository> {
             (original_id, reason, collection_date, issue_date, vat_date, customer, reference, origin, nature,
              activity, payment_method, net, vat, gross)
             SELECT $1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14
-            WHERE $1::bigint IS NULL OR EXISTS (SELECT FROM receipt_entries WHERE initial_id = $1)
+            WHERE $1::bigint IS NULL OR EXISTS (SELECT FROM receipts WHERE id = $1)
             RETURNING *",
         )
         .bind(original)

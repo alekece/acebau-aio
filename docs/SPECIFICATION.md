@@ -539,6 +539,12 @@ preview shows the account, currency, dates, signed amounts, balance checks, reje
 overlaps. Distinct same-day payments can both be kept. The owner can inspect a movement, its statement and
 its linked document.
 
+Confirming a credit against an unpaid invoice collects the remaining balance on the bank date and links
+the receipt in one operation. For a single paid euro charge in a
+[Shopify Payments transaction CSV](https://help.shopify.com/en/manual/payments/shopify-payments/payouts/view-details),
+the owner can confirm the corresponding credit. The receipt matches the order total. The statement keeps the
+net credit and the breakdown shows the fee. Ambiguous and grouped payouts stay unmatched.
+
 The owner checks suggested matches and their reasons or chooses records manually. Ambiguous or partial
 matches need review and allocations must balance before confirmation. Matching an existing receipt, purchase
 or settlement never records it twice. An expense created from a debit keeps its exact total. Ignoring or

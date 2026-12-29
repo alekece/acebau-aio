@@ -22,6 +22,9 @@ pub(crate) const IMPACT_ITEMS_SQL: &str = concat!(
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
 pub enum ItemKind {
+    Invoice,
+    Purchase,
+    Receipt,
     Filament,
     Machine,
     Material,
@@ -45,6 +48,8 @@ pub enum ItemKind {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
 pub enum ReferenceField {
+    PaymentMethod,
+    SalesChannel,
     CategoryId,
     CollectionId,
     EnvironmentId,

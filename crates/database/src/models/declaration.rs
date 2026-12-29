@@ -223,6 +223,8 @@ pub struct Declaration {
     pub credit_date: Option<Date>,
     pub filing_receipt_ids: Vec<FileId>,
     pub payment_proof_ids: Vec<FileId>,
+    /// Purchases deliberately left out of this return, independent of register corrections.
+    pub excluded_purchases: Vec<PurchaseId>,
 }
 
 impl Identity for Declaration {
@@ -285,6 +287,10 @@ pub struct SupportingLines {
     pub purchases: Vec<Deduction>,
     /// Empty without collections. Absent for TVA and filings made before categories were recorded.
     pub urssaf: Option<Vec<CategoryTurnover>>,
+    /// Total collected HT including unassigned activities, for the Urssaf return.
+    pub collected_net: Option<WidePrice>,
+    /// Categories configured for this period, including those without receipts.
+    pub fiscal_categories: Vec<FiscalCategory>,
 }
 
 #[derive(Debug, FromRow)]
@@ -312,6 +318,24 @@ impl Entries {
             .fetch_all(connection.executor())
             .await?;
 
+        let mut fiscal_categories = Vec::new();
+        let collected_net = if let Some(categories) = &self.activity_categories {
+            for category in categories.iter().filter_map(|item| item.category) {
+                if !fiscal_categories.contains(&category) {
+                    fiscal_categories.push(category);
+                }
+            }
+
+            Some(
+                sqlx::query_scalar("SELECT coalesce(sum(net),0)::text FROM receipt_entries WHERE entry_id = ANY($1)")
+                    .bind(&self.receipt_entries)
+                    .fetch_one(connection.executor())
+                    .await?,
+            )
+        } else {
+            None
+        };
+
         let urssaf = match self.activity_categories {
             Some(categories) => Some(
                 sqlx::query_as(
@@ -337,6 +361,8 @@ impl Entries {
             receipts,
             purchases,
             urssaf,
+            collected_net,
+            fiscal_categories,
         })
     }
 }
@@ -396,9 +422,7 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
 
         let preparation = match declaration.authority {
             Authority::Urssaf => None,
-            Authority::Tva => {
-                Some(Preparation::new(&mut transaction, declaration.period, Some(filing.filing_date)).await?)
-            }
+            Authority::Tva => Some(Preparation::new(&mut transaction, &declaration, Some(filing.filing_date)).await?),
         };
 
         sqlx::query(
@@ -460,10 +484,19 @@ impl<C: Connection> Handle<'_, C, Declaration, AsRepository> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
         let declaration = transaction.repository::<Declaration>().fetch_by_id(id).await?;
 
-        let current = sqlx::query_as::<_, Entries>("SELECT * FROM declaration_sources WHERE id = $1")
-            .bind(id)
-            .fetch_one(transaction.executor())
-            .await?;
+        // Drafts also show configured categories with no collections. A filed comparison
+        // only uses the categories of activities that actually supplied a receipt.
+        let current = sqlx::query_as::<_, Entries>(
+            "SELECT receipt_entries, purchase_entries,
+                    CASE WHEN $2 AND activity_categories IS NOT NULL
+                         THEN ARRAY(SELECT a FROM activity_categories a ORDER BY activity)
+                         ELSE activity_categories END AS activity_categories
+             FROM declaration_sources WHERE id = $1",
+        )
+        .bind(id)
+        .bind(declaration.status == DeclarationStatus::Preparing)
+        .fetch_one(transaction.executor())
+        .await?;
 
         let filed =
             sqlx::query_as::<_, Entries>("SELECT * FROM monthly_returns WHERE id = $1 AND filing_date IS NOT NULL")

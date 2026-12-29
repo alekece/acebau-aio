@@ -9,8 +9,9 @@ use std::{collections::HashMap, convert::Infallible};
 use acebau_database::{
     Connection, Database, Error, Record,
     models::{
-        File, FileField, FileId, FilePatch, FileType, FinancialDocument, Invoice, IssuedInvoice, NewProductVersion,
-        ProductVariant, ProductVariantFilter, ProductVersion, ProductVersionFile, ProductVersionFileFilter,
+        File, FileField, FileId, FilePatch, FileType, FinancialDocument, Invoice, InvoiceCollection, IssuedInvoice,
+        NewProductVersion, ProductVariant, ProductVariantFilter, ProductVersion, ProductVersionFile,
+        ProductVersionFileFilter,
     },
     types::FileName,
     views::FileListing,
@@ -247,6 +248,7 @@ impl FileLibrary {
     pub async fn confirm_invoice(
         &mut self,
         invoice: &IssuedInvoice,
+        collection: Option<InvoiceCollection>,
         file: ReceivedFile,
     ) -> Result<Record<Invoice>, ErrorResponse> {
         let key = StorageKey::generate();
@@ -255,7 +257,7 @@ impl FileLibrary {
 
         let record = transaction
             .repository::<Invoice>()
-            .confirm(invoice, metadata, file.content.header())
+            .confirm(invoice, collection, metadata, file.content.header())
             .await?;
 
         self.storage.keep(file.content, &key).await?;

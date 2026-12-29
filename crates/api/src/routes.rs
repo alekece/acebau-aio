@@ -14,6 +14,7 @@ pub mod machine_models;
 pub mod machines;
 pub mod materials;
 pub mod offers;
+mod payouts;
 pub mod printed_pieces;
 pub mod products;
 pub mod purchases;
@@ -49,10 +50,18 @@ impl Default for Routes {
                 .routes(routes!(health::health))
                 .routes(routes!(accounting::get_accounting))
                 .routes(routes!(bank::list_bank_accounts))
+                .routes(routes!(payouts::preview_payouts))
+                .routes(routes!(payouts::confirm_payout, payouts::detach_payout))
+                .routes(routes!(bank::bank_cashflow))
                 .routes(routes!(bank_movements::list_bank_movements))
                 .routes(routes!(bank_movements::list_bank_candidates))
-                .routes(routes!(bank_movements::classify_bank_movement))
+                .routes(routes!(bank_movements::bank_matches))
+                .routes(routes!(
+                    bank_movements::classify_bank_movement,
+                    bank_movements::reclassify_bank_movement
+                ))
                 .routes(routes!(bank_movements::create_bank_purchase))
+                .routes(routes!(bank_movements::collect_bank_invoice))
                 .routes(routes!(
                     declarations::list_declarations,
                     declarations::prepare_declarations
@@ -60,11 +69,20 @@ impl Default for Routes {
                 .routes(routes!(declarations::get_declaration))
                 .routes(routes!(declarations::get_declaration_ca3))
                 .routes(routes!(declarations::get_declaration_sales))
-                .routes(routes!(declarations::get_declaration_purchases))
+                .routes(routes!(
+                    declarations::get_declaration_purchases,
+                    declarations::select_declaration_purchases
+                ))
                 .routes(routes!(declarations::file_declaration))
                 .routes(routes!(declarations::settle_declaration))
                 .routes(routes!(invoices::list_invoices, invoices::register_invoice))
-                .routes(routes!(invoices::get_invoice))
+                .routes(routes!(
+                    invoices::get_invoice,
+                    invoices::revise_invoice,
+                    invoices::cancel_invoice
+                ))
+                .routes(routes!(invoices::invoice_amounts))
+                .routes(routes!(invoices::cancel_payment))
                 .routes(routes!(invoices::credit_invoice))
                 .routes(routes!(invoices::eligible_receipts))
                 .routes(routes!(invoices::pay_invoice))
@@ -72,7 +90,8 @@ impl Default for Routes {
                 .routes(routes!(books::export_receipts))
                 .routes(routes!(books::export_purchases))
                 .routes(routes!(books::export_evidence, books::export_selected_evidence))
-                .routes(routes!(purchases::get_purchase))
+                .routes(routes!(purchases::get_purchase, purchases::delete_purchase))
+                .routes(routes!(purchases::purchase_amounts))
                 .routes(routes!(purchases::purchase_history))
                 .routes(routes!(purchases::correct_purchase))
                 .routes(routes!(receipts::list_receipts, receipts::create_receipt))
@@ -255,6 +274,7 @@ impl Default for Routes {
                         .routes(routes!(invoices::confirm_invoice))
                         .routes(routes!(invoices::upload_original))
                         .routes(routes!(purchases::upload_evidence))
+                        .routes(routes!(purchases::confirm_purchase))
                         // The form limits its own body, after the largest file the API receives.
                         .layer(DefaultBodyLimit::disable()),
                 ),

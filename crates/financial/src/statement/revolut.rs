@@ -200,7 +200,20 @@ impl RevolutPage {
             return Err(Unsupported);
         }
 
+        let bic = self.rows().find_map(|row| match row.cells {
+            [.., Cell(353, label), Cell(376, value)]
+                if label == "BIC"
+                    && matches!(value.len(), 8 | 11)
+                    && value.bytes().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit()) =>
+            {
+                Some(value.clone())
+            }
+            _ => None,
+        });
+
         Ok(Statement {
+            bank_name: "Revolut".into(),
+            bic,
             iban,
             currency: CurrencyCode::EUR,
             start,
@@ -692,10 +705,15 @@ mod tests {
         let second = format!("{HEADER}\n{CREDIT}");
         let addressed = first.replace(
             "665 353 IBAN",
-            "665 40 Adresse fictive\n665 353 IBAN\n645 353 BIC\n645 376 BICFICTIF",
+            "665 40 Adresse fictive\n665 353 IBAN\n645 353 BIC\n645 376 TESTFRPP",
         );
 
-        assert!(RevolutFormat::parse(&pdf(&[&addressed, &second])).is_ok());
+        assert_eq!(
+            RevolutFormat::parse(&pdf(&[&addressed, &second])).unwrap()[0]
+                .bic
+                .as_deref(),
+            Some("TESTFRPP")
+        );
 
         for extra in ["665 353 Autre", "665 376 Autre", "665 40 Autre", "665 125 Autre"] {
             let invalid = addressed.replace("665 353 IBAN", &format!("{extra}\n665 353 IBAN"));

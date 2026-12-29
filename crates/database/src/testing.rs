@@ -499,6 +499,9 @@ pub(crate) async fn assert_replacement_contract<E>(
 async fn item_exists(database: &mut Database, kind: ItemKind, id: i64) -> bool {
     let query = match kind {
         ItemKind::Filament => "SELECT EXISTS (SELECT FROM filaments WHERE id = $1)",
+        ItemKind::Invoice => "SELECT EXISTS (SELECT FROM invoices WHERE id = $1)",
+        ItemKind::Receipt => "SELECT EXISTS (SELECT FROM receipts WHERE id = $1)",
+        ItemKind::Purchase => "SELECT EXISTS (SELECT FROM purchases WHERE id = $1)",
         ItemKind::Machine => "SELECT EXISTS (SELECT FROM machines WHERE id = $1)",
         ItemKind::Material => "SELECT EXISTS (SELECT FROM materials WHERE id = $1)",
         ItemKind::Offer => "SELECT EXISTS (SELECT FROM offers WHERE id = $1)",

@@ -3,7 +3,7 @@
 use acebau_database::{
     Connection, Database,
     models::FileId,
-    views::bank::{BankAccountSummary, StatementPreview},
+    views::bank::{BankAccountSummary, BankCashflow, StatementPreview},
 };
 use acebau_financial::statement::{Error as StatementError, Source};
 use axum::extract::{FromRef, FromRequest, Request, State};
@@ -56,6 +56,18 @@ pub async fn list_bank_accounts(
     State(mut database): State<Database>,
 ) -> Result<Json<Vec<BankAccountSummary>>, ErrorResponse> {
     Ok(Json(database.view::<BankAccountSummary>().fetch_all().await?))
+}
+
+/// Returns monthly account flows and totals by currency, ordered by account and month.
+#[utoipa::path(
+    get, path = "/api/bank-cashflow", tag = "bank",
+    responses(
+        (status = OK, description = "Balances and flows through each confirmed month", body = Vec<BankCashflow>),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn bank_cashflow(State(mut database): State<Database>) -> Result<Json<Vec<BankCashflow>>, ErrorResponse> {
+    Ok(Json(database.view::<BankCashflow>().fetch_all().await?))
 }
 
 /// Checks every account in a Revolut Pro EUR PDF without retaining it.
@@ -333,8 +345,8 @@ pub(super) mod tests {
         let expected = (
             StatusCode::OK,
             json!([
-                {"iban":"FR4900000000000000000000001", "currency":"EUR", "movement_count":2},
-                {"iban":"FR7600000000000000000000000", "currency":"EUR", "movement_count":0}
+                {"iban":"FR4900000000000000000000001", "currency":"EUR", "movement_count":2,"bank_name":"Revolut","bic":null},
+                {"iban":"FR7600000000000000000000000", "currency":"EUR", "movement_count":0,"bank_name":"Revolut","bic":null}
             ]),
         );
 
@@ -351,5 +363,66 @@ pub(super) mod tests {
 
         assert_eq!(confirm(&app, &overlapping, &replay, StatusCode::OK).await, original);
         assert_eq!(app.get(ACCOUNTS).await, expected);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn monthly_cashflow_preserves_balances_and_counts_internal_transfers_only_by_account(pool: PgPool) {
+        let app = TestApp::with_file_limit(pool.clone(), "16 KiB");
+        let file = import_month(&app).await;
+        let history = "/api/bank-cashflow";
+        let (status, recorded) = app.get(history).await;
+
+        assert_eq!(status, StatusCode::OK, "{recorded}");
+        assert_eq!(recorded[0]["balance"], "727.00");
+        assert_eq!(recorded[0]["change"], "377.00");
+
+        sqlx::query(
+            "INSERT INTO bank_statements(file_id, iban, currency, start_date, end_date, opening, closing)
+             SELECT $1, iban, 'USD', '2029-11-01', '2029-12-28',
+                    CASE WHEN iban LIKE 'FR49%' THEN 710 ELSE 2700 END,
+                    CASE WHEN iban LIKE 'FR49%' THEN 2327.60 ELSE 3200 END
+             FROM bank_statements WHERE file_id = $1",
+        )
+        .bind(file.as_i64().unwrap())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        sqlx::query(
+            "INSERT INTO bank_movements
+             (file_id, page, row_number, iban, currency, booked_on, position, description, amount, balance, category)
+             SELECT file_id, 10, n, iban, currency, '2029-12-01', n, 'Orbit',
+                    CASE n WHEN 1 THEN 2117.60 WHEN 2 THEN -500 ELSE 500 END,
+                    CASE n WHEN 1 THEN 2827.60 WHEN 2 THEN 2327.60 ELSE 3200 END,
+                    CASE WHEN n > 1 THEN 'reserve_transfer'::bank_category END
+             FROM bank_statements CROSS JOIN generate_series(1, 3) AS n
+             WHERE currency = 'USD' AND (iban LIKE 'FR49%') = (n < 3)",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (status, totals) = app.get(history).await;
+
+        assert_eq!(status, StatusCode::OK, "{totals}");
+        let other = totals
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row["currency"] == "USD")
+            .collect::<Vec<_>>();
+        assert_eq!(other.len(), 6);
+        assert_eq!(other[0]["balance"], "3410");
+        assert_eq!(other[0]["incoming"], "0");
+        assert_eq!(other[1]["through"], "2029-12-28");
+        assert_eq!(other[1]["balance"], "5527.60");
+        assert_eq!(other[1]["change"], "2117.60");
+        assert_eq!(other[1]["incoming"], "2117.60");
+        assert_eq!(other[1]["outgoing"], "0");
+        let professional = other.iter().find(|row| row["balance"] == "2327.60").unwrap();
+        let reserve = other.iter().find(|row| row["balance"] == "3200").unwrap();
+
+        assert_eq!(professional["outgoing"], "500");
+        assert_eq!(reserve["incoming"], "500");
     }
 }

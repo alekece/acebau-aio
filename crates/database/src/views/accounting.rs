@@ -15,10 +15,21 @@ use crate::{
         Receipt, ReceiptFilter,
     },
     types::{NonBlank, NonNegative},
-    views::BankCandidate,
+    views::BankMatches,
 };
 
 type ReceiptRecord = Record<Receipt>;
+
+/// A collection from the selected period, linked to its invoice when one exists.
+#[derive(FromRow)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct RecentReceipt {
+    #[sqlx(flatten)]
+    #[cfg_attr(feature = "serde", serde(flatten))]
+    pub receipt: ReceiptRecord,
+    pub invoice_id: Option<InvoiceId>,
+}
 
 /// All available months and all activities by default.
 #[derive(Default)]
@@ -35,7 +46,7 @@ pub struct AccountingFilter {
 struct History {
     first_month: Date,
     last_month: Date,
-    current_month: Date,
+    last_closed_month: Date,
 }
 
 impl History {
@@ -124,6 +135,7 @@ pub struct ActivityFigures {
 
 #[derive(FromRow)]
 struct IndicatorRow {
+    yearly: bool,
     period: Option<Date>,
     #[sqlx(flatten)]
     indicators: Indicators,
@@ -137,13 +149,13 @@ struct IndicatorRow {
 
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
-pub struct MonthlyIndicators {
+pub struct PeriodIndicators {
     pub period: Date,
     pub indicators: Indicators,
     pub activities: Vec<ActivityFigures>,
 }
 
-/// A return to prepare, pay or follow up. A new current-month obligation has no record yet.
+/// A return to prepare, pay or follow up. An obligation with no record yet has no identifier.
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PendingReturn {
@@ -229,19 +241,12 @@ impl PendingActions {
             })
             .await?;
 
-        let mut matches = BTreeMap::new();
-
-        if !unclassified.is_empty() {
-            for candidate in connection.view::<BankCandidate>().find(None).await? {
-                *matches.entry(candidate.amount().value()).or_insert(0usize) += 1;
-            }
-        }
-
-        let suggestions = unclassified
+        let suggestions = BankMatches::read(connection, &unclassified)
+            .await?
             .iter()
-            .filter_map(|movement| movement.euros())
-            .filter(|amount| matches.get(amount) == Some(&1))
-            .count();
+            .filter(|group| group.candidates.len() == 1)
+            .map(|group| group.movements.len())
+            .sum();
 
         Ok(Self {
             overdue,
@@ -259,8 +264,9 @@ impl PendingActions {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct AccountingOverview {
     pub totals: Indicators,
-    pub monthly: Vec<MonthlyIndicators>,
-    pub recent: Vec<ReceiptRecord>,
+    pub monthly: Vec<PeriodIndicators>,
+    pub yearly: Vec<PeriodIndicators>,
+    pub recent: Vec<RecentReceipt>,
     pub actions: PendingActions,
 }
 
@@ -274,11 +280,11 @@ impl<C: Connection> Handle<'_, C, AccountingOverview, AsView> {
         let history = sqlx::query_as::<_, History>(
             "SELECT date_trunc('month', min(day)::timestamp)::date AS first_month,
                     date_trunc('month', max(day)::timestamp)::date AS last_month,
-                    date_trunc('month', current_date)::date AS current_month
+                    (date_trunc('month', current_date) - interval '1 month')::date AS last_closed_month
              FROM (SELECT current_date AS day UNION ALL SELECT $1::date
                    UNION ALL SELECT collection_date FROM receipts
                    UNION ALL SELECT payment_date FROM purchases
-                   UNION ALL SELECT issue_date FROM issued_invoices
+                   UNION ALL SELECT issue_date FROM issued_invoices WHERE cancelled_on IS NULL
                    UNION ALL SELECT period FROM monthly_returns
                    UNION ALL SELECT payment_date FROM monthly_returns) dates",
         )
@@ -299,18 +305,20 @@ impl<C: Connection> Handle<'_, C, AccountingOverview, AsView> {
 
         let totals = rows.next().ok_or(Error::NotFound)?.indicators;
         let mut monthly = BTreeMap::new();
+        let mut yearly = BTreeMap::new();
 
         for row in rows {
             let Some(period) = row.period else { continue };
 
-            let month = monthly.entry(period).or_insert_with(|| MonthlyIndicators {
+            let series = if row.yearly { &mut yearly } else { &mut monthly };
+            let interval = series.entry(period).or_insert_with(|| PeriodIndicators {
                 period,
                 indicators: row.indicators,
                 activities: Vec::new(),
             });
 
             if let Some(activity) = row.activity {
-                month.activities.push(ActivityFigures {
+                interval.activities.push(ActivityFigures {
                     activity,
                     turnover: row.activity_turnover,
                     declared: row.activity_declared,
@@ -330,23 +338,18 @@ impl<C: Connection> Handle<'_, C, AccountingOverview, AsView> {
             ),
             ..Default::default()
         }
-        .book_entries(Some(5))
+        .recent()
         .fetch_all(transaction.executor())
-        .await?
-        .into_iter()
-        .map(|mut entry| {
-            entry.record.data.reference = entry.invoice_reference;
-            entry.record
-        })
-        .collect();
+        .await?;
 
-        let actions = PendingActions::read(&mut transaction, history.current_month, &settings).await?;
+        let actions = PendingActions::read(&mut transaction, history.last_closed_month, &settings).await?;
 
         transaction.commit().await?;
 
         Ok(AccountingOverview {
             totals,
             monthly: monthly.into_values().collect(),
+            yearly: yearly.into_values().collect(),
             recent,
             actions,
         })

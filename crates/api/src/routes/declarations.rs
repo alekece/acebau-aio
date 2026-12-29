@@ -3,8 +3,8 @@
 use acebau_database::{
     Connection, Database, Record,
     models::{
-        Ca3, Ca3Purchases, Ca3Sales, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth, DocumentPurpose,
-        File, Filing, FinancialDocument, PreparedDeclarations, Settlement,
+        Ca3, Ca3Purchases, Ca3Sales, Ca3Selection, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
+        DocumentPurpose, File, Filing, FinancialDocument, PreparedDeclarations, Settlement,
     },
 };
 use axum::{extract::State, http::StatusCode};
@@ -128,6 +128,30 @@ pub async fn get_declaration_purchases(
     Path(id): Path<DeclarationId>,
 ) -> Result<Json<Ca3Purchases>, ErrorResponse> {
     Ok(Json(database.repository::<Declaration>().purchases(id).await?))
+}
+
+/// Excludes or restores purchases on one draft CA3, leaving other returns and the register untouched.
+#[utoipa::path(
+    patch, path = "/api/declarations/{id}/purchases", tag = "declarations", request_body = Ca3Selection,
+    params(("id" = DeclarationId, Path, description = "The monthly TVA return")),
+    responses(
+        (status = NO_CONTENT, description = "The selection has been applied"),
+        (status = NOT_FOUND, description = "Unknown return or another authority", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Already filed or invalid purchase selection", body = ErrorResponse),
+        (status = CONFLICT, description = "A concurrent change prevented selection", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn select_declaration_purchases(
+    State(mut database): State<Database>,
+    Path(id): Path<DeclarationId>,
+    Json(selection): Json<Ca3Selection>,
+) -> Result<StatusCode, ErrorResponse> {
+    database
+        .repository::<Declaration>()
+        .select_purchases(id, selection)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Records the filing and preserves the supporting lines.
@@ -269,7 +293,14 @@ mod tests {
         let may = prepare(&app, json!({"period":"2025-05-01"})).await;
         let quiet = format!("/api/declarations/{}", may["declarations"][1]["id"]);
 
-        assert_eq!(app.get(&quiet).await.1["current"]["urssaf"], json!([]));
+        let month = app.get(&quiet).await.1;
+
+        assert_eq!(month["current"]["urssaf"], json!([]));
+        assert_eq!(month["current"]["collected_net"], "0");
+        assert_eq!(
+            month["current"]["fiscal_categories"],
+            json!(["bic_goods", "bnc_services"])
+        );
 
         let april = prepare(&app, json!({"period":"2025-04-01"})).await;
         let tva = format!("/api/declarations/{}", april["declarations"][0]["id"]);
@@ -277,6 +308,7 @@ mod tests {
         let prepared = app.get(&urssaf).await.1;
 
         assert_eq!(app.get(&tva).await.1["current"]["urssaf"], Value::Null);
+        assert_eq!(prepared["current"]["collected_net"], "365.011");
         assert_eq!(
             prepared["current"]["urssaf"],
             json!([

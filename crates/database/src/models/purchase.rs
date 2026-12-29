@@ -56,21 +56,71 @@ pub enum VatBox {
     Other,
 }
 
+/// The amounts shown on a supplier invoice and their professional use.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PurchaseBreakdown {
+    pub net: NonNegative<Price>,
+    pub vat: NonNegative<Price>,
+    pub other_taxes: NonNegative<Price>,
+    pub professional_share: Percentage,
+}
+
+/// Total paid and upper bound on the VAT attributable to the business.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct PurchaseAmounts {
+    pub gross: NonNegative<Price>,
+    pub professional_vat: NonNegative<Price>,
+}
+
+impl PurchaseBreakdown {
+    fn gross(&self) -> Exact<Price> {
+        Exact::from(*self.net) + Exact::from(*self.vat) + Exact::from(*self.other_taxes)
+    }
+
+    fn professional_vat(&self) -> Exact<Price> {
+        Exact::from(*self.vat).scaled(self.professional_share.value())
+    }
+
+    /// Gives the exact amounts or [Error::InvalidValue] when a result cannot be represented.
+    pub fn amounts(&self) -> Result<PurchaseAmounts, Error> {
+        let exact = |value: Exact<Price>| {
+            let price = value
+                .clone()
+                .carried()
+                .map_err(|error| Error::InvalidValue(error.into()))?;
+            if Exact::from(price) != value {
+                return Err(Error::InvalidValue("amount exceeds decimal precision".into()));
+            }
+            Ok(NonNegative::new(price)?)
+        };
+
+        Ok(PurchaseAmounts {
+            gross: exact(self.gross())?,
+            professional_vat: exact(self.professional_vat())?,
+        })
+    }
+}
+
 /// A payment to a supplier. Gross includes VAT and other taxes.
+/// Net and VAT are both absent until the invoice breakdown is known.
 #[derive(Debug, Clone, PartialEq, Eq, FromRow)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PaidPurchase {
     pub supplier: NonBlank,
-    pub reference: NonBlank,
-    pub issue_date: Date,
+    pub reference: Option<NonBlank>,
+    pub issue_date: Option<Date>,
     pub payment_date: Date,
     /// Absent for a cost shared across activities.
     pub activity: Option<NonBlank>,
-    pub category: NonBlank,
+    pub category: Option<NonBlank>,
     pub payment_method: NonBlank,
-    pub net: NonNegative<Price>,
-    pub vat: NonNegative<Price>,
+    pub net: Option<NonNegative<Price>>,
+    pub vat: Option<NonNegative<Price>>,
     pub other_taxes: NonNegative<Price>,
     pub gross: Positive<Price>,
     /// Fraction used professionally, from 0 to 1.
@@ -82,25 +132,61 @@ pub struct PaidPurchase {
     pub vat_box: Option<VatBox>,
     /// First day of the original eligibility month.
     pub original_month: Option<Date>,
-    /// First day of the month selected for deduction.
+    /// Proposed deduction period. Omit both months for automatic allocation.
     pub deduction_month: Option<Date>,
     /// Required only when deduction follows the original month.
     pub catch_up_reason: Option<NonBlank>,
 }
 
 impl PaidPurchase {
-    fn validate(&self) -> Result<(), Error> {
-        if Exact::from(*self.net) + Exact::from(*self.vat) + Exact::from(*self.other_taxes) != Exact::from(*self.gross)
-        {
-            return Err(Error::InvalidValue(
-                "gross must equal net plus VAT and other taxes".into(),
-            ));
+    async fn propose_month(&mut self, connection: &mut impl Connection) -> Result<(), Error> {
+        if self.vat_status != VatStatus::Retained || self.original_month.is_some() || self.deduction_month.is_some() {
+            return Ok(());
         }
 
-        if Exact::from(*self.retained_vat) > Exact::from(*self.vat).scaled(self.professional_share.value()) {
-            return Err(Error::InvalidValue(
-                "retained VAT exceeds the professional share".into(),
-            ));
+        let month = self
+            .payment_date
+            .replace_day(1)
+            .map_err(|error| Error::InvalidValue(error.into()))?;
+        let deduction = sqlx::query_scalar(
+            "SELECT greatest($1::date, (max(period) + interval '1 month')::date)
+             FROM monthly_returns WHERE authority = 'tva' AND filing_date IS NOT NULL",
+        )
+        .bind(month)
+        .fetch_one(connection.executor())
+        .await?;
+
+        self.original_month = Some(month);
+        self.deduction_month = Some(deduction);
+        if deduction > month {
+            self.catch_up_reason = Some(NonBlank::new("Purchase completed after filing")?);
+        }
+
+        Ok(())
+    }
+
+    fn validate(&self) -> Result<(), Error> {
+        match (self.net, self.vat) {
+            (Some(net), Some(vat)) => {
+                let breakdown = PurchaseBreakdown {
+                    net,
+                    vat,
+                    other_taxes: self.other_taxes,
+                    professional_share: self.professional_share,
+                };
+                if breakdown.gross() != Exact::from(*self.gross) {
+                    return Err(Error::InvalidValue(
+                        "gross must equal net plus VAT and other taxes".into(),
+                    ));
+                }
+                if Exact::from(*self.retained_vat) > breakdown.professional_vat() {
+                    return Err(Error::InvalidValue(
+                        "retained VAT exceeds the professional share".into(),
+                    ));
+                }
+            }
+            (None, None) if self.vat_status == VatStatus::Pending && *self.other_taxes == Price::default() => {}
+            _ => return Err(Error::InvalidValue("missing purchase breakdown".into())),
         }
 
         let retained = self.vat_status == VatStatus::Retained;
@@ -139,6 +225,9 @@ pub struct Purchase {
     #[sqlx(flatten)]
     pub payment: PaidPurchase,
     pub evidence_ids: Vec<FileId>,
+    /// Return period that actually claimed this purchase, absent when unconfirmed.
+    #[cfg_attr(feature = "utoipa", schema(required))]
+    pub claimed_month: Option<Date>,
 }
 
 impl Identity for Purchase {
@@ -218,7 +307,8 @@ impl PurchaseFilter {
     pub(crate) async fn summary(&self, connection: &mut impl Connection) -> Result<(usize, PurchaseTotals), Error> {
         let (count, net, vat, gross, other_taxes, retained_vat) = self
             .query(
-                "count(*), coalesce(sum(net),0)::text, coalesce(sum(vat),0)::text,
+                "count(*), CASE WHEN count(net) = count(*) THEN coalesce(sum(net),0)::text END,
+                 CASE WHEN count(vat) = count(*) THEN coalesce(sum(vat),0)::text END,
                  coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(retained_vat),0)::text",
                 "",
             )
@@ -270,13 +360,14 @@ impl PurchaseFilter {
     }
 }
 
-/// Exact decimal amounts in euros across the whole selection, zero when empty.
+/// Exact decimal amounts in euros, zero when empty. An incomplete breakdown
+/// leaves the net and VAT totals unknown for the whole selection.
 #[derive(Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PurchaseTotals {
-    pub net: NonNegative<WidePrice>,
-    pub vat: NonNegative<WidePrice>,
+    pub net: Option<NonNegative<WidePrice>>,
+    pub vat: Option<NonNegative<WidePrice>>,
     pub gross: NonNegative<WidePrice>,
     pub other_taxes: NonNegative<WidePrice>,
     pub retained_vat: NonNegative<WidePrice>,
@@ -306,6 +397,26 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         self.append(purchase, None).await
     }
 
+    /// Completes an existing payment from a supplier document. A different payment date,
+    /// gross amount or missing breakdown fails with [Error::InvalidValue].
+    pub async fn complete(mut self, id: PurchaseId, purchase: &PaidPurchase) -> Result<Record<Purchase>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let current = transaction.repository::<Purchase>().fetch_by_id(id).await?;
+        if current.payment.payment_date != purchase.payment_date
+            || current.payment.gross != purchase.gross
+            || purchase.vat.is_none()
+        {
+            return Err(Error::InvalidValue("the invoice must match the payment".into()));
+        }
+        let correction = PurchaseCorrection {
+            reason: NonBlank::new("Purchase evidence received")?,
+            purchase: purchase.clone(),
+        };
+        let record = transaction.repository::<Purchase>().correct(id, &correction).await?;
+        transaction.commit().await?;
+        Ok(record)
+    }
+
     /// Preserves the previous values and evidence. Has the same limits as recording a payment.
     /// Fails with [Error::NotFound] for an unknown purchase or [Error::InvalidValue] when the
     /// corrected total conflicts with a bank movement.
@@ -318,8 +429,6 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         purchase: &PaidPurchase,
         correction: Option<(PurchaseId, &NonBlank)>,
     ) -> Result<Record<Purchase>, Error> {
-        purchase.validate()?;
-
         let (original, reason) = correction.unzip();
 
         let isolation = if original.is_some() {
@@ -329,6 +438,9 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         };
 
         let mut transaction = self.begin_with(isolation).await?;
+        let mut purchase = purchase.clone();
+        purchase.propose_month(&mut transaction).await?;
+        purchase.validate()?;
 
         if let Some(id) = original {
             let filter = BankMovementFilter {
@@ -340,15 +452,7 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
                 movement.check_amount(-purchase.gross.value())?;
             }
 
-            sqlx::query(
-                "UPDATE purchase_entries SET superseded = true,
-                previous_evidence_id = (SELECT evidence_ids[1] FROM purchases WHERE id = $1)
-             WHERE id = $1 AND NOT superseded RETURNING id",
-            )
-            .bind(id)
-            .fetch_optional(transaction.executor())
-            .await?
-            .ok_or(Error::NotFound)?;
+            Purchase::supersede(&mut transaction, id).await?;
         }
 
         let id = sqlx::query_scalar(
@@ -391,6 +495,18 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
         Ok(record)
     }
 
+    /// Retires a purchase and releases its bank match. Filed lines and original
+    /// documents remain intact. Fails with [Error::NotFound] for an unknown purchase.
+    pub async fn retire(mut self, id: PurchaseId) -> Result<(), Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        Purchase::supersede(&mut transaction, id).await?;
+        sqlx::query("UPDATE bank_movements SET purchase_id = NULL WHERE purchase_id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+        transaction.commit().await
+    }
+
     /// The original followed by every correction in recording order. Fails with [Error::NotFound]
     /// for an unknown purchase.
     pub async fn history(mut self, id: PurchaseId) -> Result<Vec<PurchaseEntry>, Error> {
@@ -431,5 +547,20 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
             page: Page::new(records, offset, count),
             totals,
         })
+    }
+}
+
+impl Purchase {
+    async fn supersede(connection: &mut impl Connection, id: PurchaseId) -> Result<(), Error> {
+        sqlx::query(
+            "UPDATE purchase_entries SET superseded = true,
+                previous_evidence_id = (SELECT evidence_ids[1] FROM purchases WHERE id = $1)
+             WHERE id = $1 AND NOT superseded RETURNING id",
+        )
+        .bind(id)
+        .fetch_optional(connection.executor())
+        .await?
+        .ok_or(Error::NotFound)?;
+        Ok(())
     }
 }

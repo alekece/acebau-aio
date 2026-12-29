@@ -50,6 +50,32 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn the_overview_only_suggests_the_last_closed_month_once(pool: PgPool) {
+        let previous: String = sqlx::query_scalar("SELECT to_char(current_date - interval '1 month', 'YYYY-MM-01')")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        let app = TestApp::new(pool);
+
+        app.set_business_dates(json!({"business_start":previous,"vat_liability":"exempt"}))
+            .await;
+
+        for prepared in [false, true] {
+            if prepared {
+                prepare(&app, &previous).await;
+            }
+
+            let result = overview(&app, "").await;
+            let reminders = result["actions"]["declarations"].as_array().unwrap();
+
+            assert_eq!(reminders.len(), 1);
+            assert_eq!(reminders[0]["period"], previous);
+            assert_eq!(reminders[0]["authority"], "urssaf");
+            assert_eq!(reminders[0]["id"].is_number(), prepared);
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn zero_declared_turnover_has_no_contribution_ratio(pool: PgPool) {
         let app = TestApp::new(pool);
 
@@ -180,6 +206,9 @@ mod tests {
         let year = overview(&app, "?year=2025").await;
 
         assert_eq!(year["monthly"][0]["indicators"], *totals);
+        assert_eq!(year["yearly"][0]["period"], "2025-01-01");
+        assert_eq!(year["yearly"][0]["indicators"], year["totals"]);
+        assert_eq!(year["yearly"][0]["activities"][1]["turnover"], "200");
         assert_eq!(year["monthly"][1]["indicators"]["turnover"], "0");
         assert_eq!(year["monthly"][2]["indicators"]["urssaf"], "85");
         assert_eq!(year["monthly"][2]["indicators"]["vat"], "30");

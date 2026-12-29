@@ -84,11 +84,28 @@ impl ActivityCategory {
     }
 }
 
+/// Live records that still use a business activity.
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::Type)]
+#[sqlx(type_name = "activity_usage")]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct ActivityUsage {
+    pub activity: NonBlank,
+    pub invoices: i64,
+    pub purchases: i64,
+    pub receipts: i64,
+}
+
 /// Dates are unknown until supplied. Every current receipt activity is included, even without a category.
 #[derive(Debug, Default, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct BusinessSettings {
+    #[cfg_attr(feature = "serde", serde(default, skip_serializing_if = "Option::is_none"))]
+    pub trade_name: Option<NonBlank>,
+    #[cfg_attr(feature = "serde", serde(default))]
+    #[cfg_attr(feature = "utoipa", schema(required))]
+    pub activity_usage: Vec<ActivityUsage>,
     #[cfg_attr(feature = "utoipa", schema(required))]
     pub business_start: Option<Date>,
     #[cfg_attr(feature = "utoipa", schema(required))]
@@ -99,6 +116,8 @@ pub struct BusinessSettings {
 impl FromRow<'_, PgRow> for BusinessSettings {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
         Ok(Self {
+            trade_name: row.try_get("trade_name")?,
+            activity_usage: row.try_get("activity_usage")?,
             business_start: row.try_get("business_start")?,
             vat_liability: VatLiability::from_row(row)?,
             activities: row.try_get("activities")?,
@@ -112,6 +131,9 @@ impl FromRow<'_, PgRow> for BusinessSettings {
 #[cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct BusinessSettingsPatch {
+    #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
+    #[cfg_attr(feature = "utoipa", schema(nullable = true))]
+    pub trade_name: Option<Option<NonBlank>>,
     #[cfg_attr(feature = "serde", serde(default, with = "::serde_with::rust::double_option"))]
     #[cfg_attr(feature = "utoipa", schema(nullable = true))]
     pub business_start: Option<Option<Date>>,
@@ -128,10 +150,19 @@ impl<C: Connection> Singleton<BusinessSettings> for C {
 
     async fn fetch(&mut self) -> Result<BusinessSettings, Error> {
         Ok(sqlx::query_as(
-            "SELECT business_start, coalesce(vat_exempt, false) AS vat_exempt, vat_start,
+            "WITH usage AS (
+                SELECT activity, count(*) FILTER (WHERE kind = 'invoice') AS invoices,
+                       count(*) FILTER (WHERE kind = 'purchase') AS purchases,
+                       count(*) FILTER (WHERE kind = 'receipt') AS receipts
+                FROM (SELECT activity, 'invoice' AS kind FROM issued_invoices WHERE cancelled_on IS NULL
+                      UNION ALL SELECT activity, 'purchase' FROM purchases WHERE activity IS NOT NULL
+                      UNION ALL SELECT activity, 'receipt' FROM receipts) records
+                GROUP BY activity
+             )
+             SELECT trade_name, business_start, coalesce(vat_exempt, false) AS vat_exempt, vat_start,
+                    ARRAY(SELECT ROW(usage.*)::activity_usage FROM usage ORDER BY activity) AS activity_usage,
                     ARRAY(SELECT ROW(activity, category)::activity_categories
-                          FROM (SELECT DISTINCT activity FROM receipts) r
-                          FULL JOIN activity_categories USING (activity) ORDER BY activity) AS activities
+                          FROM usage FULL JOIN activity_categories USING (activity) ORDER BY activity) AS activities
              FROM (VALUES (true)) AS business(id) LEFT JOIN business_settings USING (id)",
         )
         .fetch_one(self.executor())
@@ -143,8 +174,9 @@ impl<C: Connection> Singleton<BusinessSettings> for C {
         let liability = patch.vat_liability.flatten();
 
         sqlx::query(
-            "INSERT INTO business_settings AS b (business_start, vat_exempt, vat_start) VALUES ($1, $2, $3)
+            "INSERT INTO business_settings AS b (business_start, vat_exempt, vat_start, trade_name) VALUES ($1, $2, $3, $6)
              ON CONFLICT (id) DO UPDATE SET
+                trade_name = CASE WHEN $7 THEN excluded.trade_name ELSE b.trade_name END,
                 business_start = CASE WHEN $4 THEN excluded.business_start ELSE b.business_start END,
                 vat_exempt = CASE WHEN $5 THEN excluded.vat_exempt ELSE b.vat_exempt END,
                 vat_start = CASE WHEN $5 THEN excluded.vat_start ELSE b.vat_start END",
@@ -154,6 +186,8 @@ impl<C: Connection> Singleton<BusinessSettings> for C {
         .bind(liability.and_then(VatLiability::start))
         .bind(patch.business_start.is_some())
         .bind(patch.vat_liability.is_some())
+        .bind(patch.trade_name.as_ref().and_then(Option::as_ref))
+        .bind(patch.trade_name.is_some())
         .execute(transaction.executor())
         .await?;
 
@@ -170,12 +204,13 @@ impl<C: Connection> Singleton<BusinessSettings> for C {
         let mut transaction = self.begin().await?;
 
         let inserted = sqlx::query(
-            "INSERT INTO business_settings (business_start, vat_exempt, vat_start) VALUES ($1, $2, $3)
+            "INSERT INTO business_settings (business_start, vat_exempt, vat_start, trade_name) VALUES ($1, $2, $3, $4)
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(value.business_start)
         .bind(value.vat_liability == Some(VatLiability::Exempt))
         .bind(value.vat_liability.and_then(VatLiability::start))
+        .bind(&value.trade_name)
         .execute(transaction.executor())
         .await?;
 
