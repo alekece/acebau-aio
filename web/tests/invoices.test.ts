@@ -468,6 +468,8 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	page,
 	api
 }) => {
+	// One recorded journey covers both document previews, two payments and a lost response.
+	test.setTimeout(60_000);
 	await page.setContent('<h1>Facture F-120</h1>');
 	const proof = { name: 'facture.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
 	await page.goto('/accounting');
