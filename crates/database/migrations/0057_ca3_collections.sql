@@ -1,7 +1,7 @@
 -- A balance without a receipt on an older return covered the whole remaining invoice.
 -- Compare the filed amount with the proposal before treating that allocation as certain.
 CREATE VIEW ca3_filed_sales AS
-SELECT r.period, line.source, line.receipt_id,
+SELECT r.period, line.source, line.receipt_id, line.tax_date,
        line.receipt_id IS NULL AND submitted.amount IS NOT DISTINCT FROM box.amount::numeric
          AND NOT EXISTS (SELECT FROM unnest(r.figures) a WHERE box.field = '08' AND a.field = 'A1'
                          AND a.amount <> box.amount::numeric) AS settled_balance
@@ -10,7 +10,18 @@ CROSS JOIN LATERAL unnest((r.ca3).sales) box
 CROSS JOIN LATERAL unnest(box.activities) activity
 CROSS JOIN LATERAL unnest(activity.lines) line
 LEFT JOIN LATERAL unnest(r.figures) submitted ON submitted.field = box.field
-WHERE box.field IN ('08', 'E2', 'F2');
+WHERE box.field IN ('08', 'E2', 'F2')
+UNION ALL
+-- Manual figures can cover an unresolved input absent from the proposed boxes.
+SELECT r.period, i.source, e.id, NULL, false
+FROM monthly_returns r
+CROSS JOIN LATERAL unnest((r.ca3).sale_inputs) i
+LEFT JOIN receipt_entries e ON e.entry_id = ANY(i.receipt_entries)
+WHERE i.issue IS DISTINCT FROM NULL AND EXISTS (
+    SELECT FROM unnest(r.figures) f
+    LEFT JOIN LATERAL unnest((r.ca3).sales) b ON b.field = f.field
+    WHERE f.field IN ('A1','08','E2','F2') AND f.amount > coalesce(b.amount::numeric, 0)
+);
 
 -- The cash estimate uses the customer's payment, before settlement fees. A moved
 -- receipt or an uncertain allocation needs review instead of a second charge.
@@ -29,10 +40,12 @@ LEFT JOIN LATERAL (
     SELECT bool_or(f.settled_balance) AS settled_balance
     FROM ca3_filed_sales f
     WHERE (f.receipt_id = s.receipt_id OR (f.source).receipt_id = s.receipt_id
-           OR (f.source = s.id AND (f.receipt_id IS NULL OR EXISTS (
-               SELECT FROM invoice_payments p
-               WHERE p.receipt_id = f.receipt_id AND p.cancelled_on IS NOT NULL
-           ))))
+           OR (f.source = s.id AND (
+               -- Earlier advances were already subtracted from the historic balance.
+               (f.receipt_id IS NULL AND (f.tax_date IS NULL OR s.collection_date >= f.tax_date))
+               OR EXISTS (SELECT FROM invoice_payments p
+                          WHERE p.receipt_id = f.receipt_id AND p.cancelled_on IS NOT NULL)
+           )))
       AND f.period <> date_trunc('month', s.collection_date::timestamp)
 ) prior ON true
 WHERE s.receipt_id IS NOT NULL AND prior.settled_balance IS NOT TRUE

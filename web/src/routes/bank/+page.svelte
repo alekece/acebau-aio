@@ -260,7 +260,7 @@
 					<StatementImport onimported={imported} />
 				</div>
 			</div>
-			<div class="rounded-lg border [overflow-anchor:none]">
+			<div class="rounded-lg border">
 				<Table.Root
 					class="table-fixed max-xl:block [&_tbody]:max-xl:block [&_td]:max-xl:h-auto [&_thead]:max-xl:hidden"
 				>

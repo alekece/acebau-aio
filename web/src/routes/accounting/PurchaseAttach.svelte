@@ -43,7 +43,12 @@
 	let error = $state('');
 	function label(id: string) {
 		const entry = rows.find((r) => String(r.id) === id)!.payment;
-		return [entry.supplier, bookDate(entry.payment_date), money(entry.gross), entry.reference]
+		return [
+			entry.supplier,
+			bookDate(entry.payment_date),
+			rows.length > 1 ? money(entry.gross) : null,
+			entry.reference
+		]
 			.filter(Boolean)
 			.join(' · ');
 	}

@@ -26,7 +26,7 @@
 		<Select.Trigger class="w-full min-w-0" aria-label={label}>
 			<span class="truncate">{value ? display(value) : m.list_all()}</span>
 		</Select.Trigger>
-		<Select.Content>
+		<Select.Content preventScroll>
 			<Select.Item value="" label={m.list_all()} />
 			{#each choices as choice (choice)}<Select.Item
 					value={choice}
