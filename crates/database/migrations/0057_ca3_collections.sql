@@ -2,7 +2,7 @@
 -- Compare the filed amount with the proposal before treating that allocation as certain.
 CREATE VIEW ca3_filed_sales AS
 SELECT r.period, line.source, line.receipt_id, line.tax_date,
-       (SELECT i.receipt_entries FROM unnest((r.ca3).sale_inputs) i WHERE i.source = line.source) AS receipt_entries,
+       box.field, (i.facts).supply, i.receipt_entries,
        line.receipt_id IS NULL AND submitted.amount IS NOT DISTINCT FROM box.amount::numeric
          AND NOT EXISTS (SELECT FROM unnest(r.figures) a WHERE box.field = '08' AND a.field = 'A1'
                          AND a.amount <> box.amount::numeric) AS settled_balance
@@ -10,11 +10,12 @@ FROM monthly_returns r
 CROSS JOIN LATERAL unnest((r.ca3).sales) box
 CROSS JOIN LATERAL unnest(box.activities) activity
 CROSS JOIN LATERAL unnest(activity.lines) line
+LEFT JOIN LATERAL unnest((r.ca3).sale_inputs) i ON i.source = line.source
 LEFT JOIN LATERAL unnest(r.figures) submitted ON submitted.field = box.field
 WHERE box.field IN ('08', 'E2', 'F2')
 UNION ALL
 -- Manual figures can cover an unresolved input absent from the proposed boxes.
-SELECT r.period, i.source, e.id, NULL, i.receipt_entries, false
+SELECT r.period, i.source, e.id, NULL, NULL, NULL, i.receipt_entries, false
 FROM monthly_returns r
 CROSS JOIN LATERAL unnest((r.ca3).sale_inputs) i
 LEFT JOIN receipt_entries e ON e.entry_id = ANY(i.receipt_entries)
@@ -46,11 +47,13 @@ LEFT JOIN LATERAL (
                SELECT FROM invoice_payments p
                WHERE p.receipt_id = f.receipt_id AND p.cancelled_on IS NOT NULL
            ))))
-      -- Only advances already recorded at filing reduced the legacy balance.
-      -- A later backdated receipt has no such evidence and needs review.
+      -- Only recorded advances that reduced the filed balance may be counted separately.
+      -- F2 and pre-2023 goods included the full sale regardless of earlier receipts.
       AND NOT EXISTS (
           SELECT FROM receipt_entries e
-          WHERE f.receipt_id IS NULL AND e.entry_id = ANY(f.receipt_entries)
+          WHERE f.receipt_id IS NULL AND f.field IN ('08','E2')
+            AND (f.supply = 'services' OR e.collection_date >= date '2023-01-01')
+            AND e.entry_id = ANY(f.receipt_entries)
             AND e.id = s.receipt_id AND e.collection_date < f.tax_date
             AND e.collection_date = s.collection_date AND e.net = s.net AND e.vat = s.collected_vat
       )

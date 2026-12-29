@@ -251,6 +251,48 @@ async fn ca3_reviews_undated_intra_community_sales_on_collection(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+async fn ca3_does_not_repeat_an_earlier_collection_covered_by_a_filed_f2_balance(pool: PgPool) {
+    let app = business(pool.clone(), "2025-03-01").await;
+    let mut entry = receipt("2025-04-28", "100", "0", "100");
+    entry["issue_date"] = json!("2025-05-02");
+    let created = app.create("/api/receipts", &entry).await;
+    let uri = format!("/api/receipts/{}", created["id"]);
+    revise(
+        &app,
+        &uri,
+        json!({"sale_date":"2025-04-28","supply":"goods","zero_vat_reason":"intra_community_supply",
+            "evidence":"Dispatch R2 to Belgium, buyer VAT ID checked, statement filed"}),
+    )
+    .await;
+    assert_eq!(field(&sales(&app, "2025-04-01").await, "F2")["amount"], "100");
+    let may = declaration(&app, "2025-05-01").await;
+
+    // Legacy F2 included the full sale even when the receipt preceded the invoice.
+    sqlx::query(
+        "UPDATE monthly_returns SET filing_date = '2025-06-04', amount = 0,
+             figures = ARRAY[ROW('F2',100)::declared_figure], receipt_entries = '{}', purchase_entries = '{}',
+             ca3 = ROW('2025-05-01',false,ARRAY[
+                 ROW('F2','100','0',ARRAY[
+                     ROW('Design','100','0',ARRAY[
+                         ROW(ROW(NULL,1)::sale_source,NULL,'2025-05-02','100','0')::ca3_line
+                     ])::ca3_activity
+                 ])::ca3_sales_field
+             ],'{}',ARRAY[ROW(ROW(NULL,1)::sale_source,
+                     ROW('2025-04-28','goods',NULL,NULL,'intra_community_supply','Dispatch R2')::ca3_sale_facts,NULL,
+                     ARRAY(SELECT entry_id FROM receipts),NULL)::ca3_sale_input
+             ],'{}','{}',NULL,ROW('0','0',0,'0')::ca3_estimate,'{}')::ca3_calculation
+         WHERE authority = 'tva' AND period = '2025-05-01'",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    let april = sales(&app, "2025-04-01").await;
+    assert_eq!(april["fields"], json!([]));
+    assert_eq!(april["review"][0]["issue"], "prior_filing");
+    assert_eq!(field(&ca3(&app, &may).await["filed"], "F2")["amount"], "100");
+}
+
+#[sqlx::test(migrator = "acebau_database::MIGRATOR")]
 async fn ca3_rounds_after_combining_activities_and_keeps_filed_receipts(pool: PgPool) {
     let app = business(pool, "2024-01-01").await;
     let entry = receipt("2024-04-23", "1.25", "0.25", "1.50");
