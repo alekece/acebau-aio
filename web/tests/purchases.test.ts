@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import type { Download } from '@playwright/test';
-import { created, setBusinessDates } from './seed.js';
+import { created } from './seed.js';
 import { expect, test } from './services.js';
 
 const purchase = {
@@ -118,7 +118,11 @@ test('records TTC now and completes that same payment from the reminder before t
 	page,
 	api
 }, testInfo) => {
-	await setBusinessDates(api);
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-03-15' } }
+		})
+	);
 	await page.setContent('<h1>Facture F-2</h1>');
 	const proof = { name: 'facture.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
 	const capture = async (name: string) => {
@@ -216,7 +220,13 @@ test('records TTC now and completes that same payment from the reminder before t
 	await capture('deduction');
 	const issued = page.getByLabel('Date d’émission');
 	await expect(issued).toHaveValue('');
+	await issued.fill('2025-03-10');
+	await expect(page.getByText('À vérifier', { exact: true })).toBeVisible();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('0,00');
+	await expect(page.getByRole('textbox', { name: 'TVA', exact: true })).toHaveValue('16');
 	await issued.fill('2025-04-02');
+	await expect(page.getByText('À déduire')).toBeVisible();
+	await expect(page.getByLabel('TVA déductible')).toHaveValue('16,00');
 	await expect
 		.poll(async () => (await read()).page.records[0].payment.issue_date)
 		.toBe('2025-04-02');

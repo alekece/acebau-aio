@@ -109,7 +109,7 @@ struct Candidate {
     entry_id: i64,
     evidence_id: Option<FileId>,
     issue_date: Option<Date>,
-    payment_date: Date,
+    outside_vat: bool,
     original_month: Option<Date>,
     deduction_month: Option<Date>,
     original_filing_date: Option<Date>,
@@ -138,11 +138,7 @@ impl Candidate {
             return Some(Ca3PurchaseIssue::UnconfirmedLiability);
         };
 
-        if start > original
-            && ((start.year(), start.month()) != (original.year(), original.month())
-                || self.issue_date.is_some_and(|date| date < start)
-                || self.payment_date < start)
-        {
+        if self.outside_vat || (original.year(), original.month()) < (start.year(), start.month()) {
             return Some(Ca3PurchaseIssue::UnconfirmedLiability);
         }
 
@@ -207,8 +203,8 @@ impl Ca3Purchases {
         .await?;
 
         let candidates = sqlx::query_as::<_, Candidate>(
-            "SELECT id, entry_id, evidence_id, issue_date, payment_date, original_month, deduction_month,
-                    original_filing_date, claimed_in, confirmed
+            "SELECT id, entry_id, evidence_id, issue_date, original_month, deduction_month,
+                    original_filing_date, claimed_in, confirmed, purchase_outside_vat(payment_date, issue_date) AS outside_vat
              FROM ca3_purchases WHERE deduction_month = $1 OR
              (vat_status = 'pending' AND vat IS NOT NULL AND least(original_month, payment_date, issue_date) < $1::date + interval '1 month')
              ORDER BY id",

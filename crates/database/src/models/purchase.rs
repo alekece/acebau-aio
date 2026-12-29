@@ -245,11 +245,15 @@ pub struct Purchase {
     /// Return period that actually claimed this purchase, absent when unconfirmed.
     #[cfg_attr(feature = "utoipa", schema(required))]
     pub claimed_month: Option<Date>,
+    /// A retained amount outside the current VAT period needs review.
+    pub review_status: VatStatus,
+    /// VAT retained for the current costs, before a return confirms the deduction.
+    pub proposed_vat: NonNegative<Price>,
 }
 
 impl Identity for Purchase {
     type Id = PurchaseId;
-    const TABLE: &'static str = "purchases";
+    const TABLE: &'static str = "purchase_register";
     const ORDER_BY: &'static str = "payment_date DESC, id DESC";
 }
 
@@ -303,7 +307,7 @@ pub struct PurchaseFilter {
 }
 
 impl PurchaseFilter {
-    const SELECTION: &'static str = "FROM purchases
+    const SELECTION: &'static str = "FROM purchase_register
         WHERE ($1::date IS NULL OR payment_date >= $1)
           AND ($2::date IS NULL OR payment_date <= $2)
           AND ($3::text IS NULL OR activity = $3)
@@ -314,7 +318,7 @@ impl PurchaseFilter {
           AND ($8::text IS NULL OR strpos(lower(supplier), lower($8)) > 0
               OR strpos(lower(reference), lower($8)) > 0)
           AND ($9::boolean IS NULL OR (cardinality(evidence_ids) = 0) = $9)
-          AND ($10::vat_status IS NULL OR vat_status = $10)
+          AND ($10::vat_status IS NULL OR review_status = $10)
           AND ($11::bigint[] IS NULL OR id = ANY($11))";
 
     pub(crate) fn book_entries(&self) -> QueryAs<'_, Postgres, BookEntry<Purchase>, PgArguments> {
@@ -326,7 +330,7 @@ impl PurchaseFilter {
             .query(
                 "count(*), CASE WHEN count(net) = count(*) THEN coalesce(sum(net),0)::text END,
                  CASE WHEN count(vat) = count(*) THEN coalesce(sum(vat),0)::text END,
-                 coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(retained_vat),0)::text",
+                 coalesce(sum(gross),0)::text, coalesce(sum(other_taxes),0)::text, coalesce(sum(proposed_vat),0)::text",
                 "",
             )
             .fetch_one(connection.executor())
@@ -419,7 +423,7 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
     ) -> Result<Option<Record<Purchase>>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
         let existing: Option<Record<Purchase>> = sqlx::query_as(
-            "SELECT p.* FROM purchases p JOIN financial_documents d ON d.record_id = p.id
+            "SELECT p.* FROM purchase_register p JOIN financial_documents d ON d.record_id = p.id
              JOIN files f ON f.id = d.file_id
              WHERE d.purpose = 'purchase_evidence' AND f.content_hash = $1",
         )
@@ -494,7 +498,7 @@ impl<C: Connection> Handle<'_, C, Purchase, AsRepository> {
 
         if let Some(key) = key {
             let previous: Option<Record<Purchase>> = sqlx::query_as(
-                "SELECT * FROM purchases WHERE id = (SELECT id FROM purchase_entries WHERE creation_key = $1)",
+                "SELECT * FROM purchase_register WHERE id = (SELECT id FROM purchase_entries WHERE creation_key = $1)",
             )
             .bind(key)
             .fetch_optional(transaction.executor())

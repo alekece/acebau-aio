@@ -176,7 +176,6 @@
 		<PurchaseDetail
 			{row}
 			bind:values
-			{amounts}
 			saving={autosave.status === 'saving'}
 			onchange={changed}
 			onsaved={(saved: PurchaseRow) => {

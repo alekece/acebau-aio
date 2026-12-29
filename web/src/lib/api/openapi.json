@@ -19679,7 +19679,9 @@
             "required": [
               "payment",
               "evidence_ids",
-              "claimed_month"
+              "claimed_month",
+              "review_status",
+              "proposed_vat"
             ],
             "properties": {
               "claimed_month": {
@@ -19698,6 +19700,14 @@
               },
               "payment": {
                 "$ref": "#/components/schemas/PaidPurchase"
+              },
+              "proposed_vat": {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "VAT retained for the current costs, before a return confirms the deduction."
+              },
+              "review_status": {
+                "$ref": "#/components/schemas/VatStatus",
+                "description": "A retained amount outside the current VAT period needs review."
               }
             }
           },

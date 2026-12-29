@@ -27,6 +27,7 @@
 	import PurchaseAttach from './PurchaseAttach.svelte';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import Book from './Book.svelte';
+	import { money } from './book.js';
 	import BookFilter from './BookFilter.svelte';
 	import PurchaseSelection from './PurchaseSelection.svelte';
 	import PurchaseForm from './PurchaseForm.svelte';
@@ -108,6 +109,8 @@
 				(r: PurchaseRow) => {
 					if (key === 'evidence') return r.evidence_ids.length ? 1 : 0;
 					if (key === 'deduction_month') return r.claimed_month ?? '';
+					if (key === 'vat_status') return r.review_status;
+					if (key === 'retained_vat') return new Big(r.proposed_vat);
 					const value = r.payment[key] ?? '';
 					return isAmount(key) && value ? new Big(value) : value;
 				}
@@ -340,6 +343,8 @@
 			{row.evidence_ids.length ? m.purchase_attached() : m.purchase_missing()}
 		{:else if key === 'vat_status'}
 			<PurchaseStatus {row} />
+		{:else if key === 'retained_vat'}
+			{payment.vat == null ? '—' : money(row.proposed_vat)}
 		{:else}
 			{valueOfPurchase(payment, key)}
 			{#if key === 'gross' && !view.hidden.has('vat_status')}<div class="md:hidden">

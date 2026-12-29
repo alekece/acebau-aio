@@ -263,7 +263,7 @@ impl BookLayout<Purchase> for Ledger {
                 .as_ref()
                 .map(ToString::to_string)
                 .unwrap_or_default(),
-            match payment.vat_status {
+            match purchase.review_status {
                 Pending => self.language.text("Pending", "En attente"),
                 Excluded => self.language.text("Excluded", "Exclue"),
                 Retained => self.language.text("Retained", "Retenue"),
@@ -286,7 +286,7 @@ impl BookLayout<Purchase> for Ledger {
             payment.vat.map(|v| v.value().to_string()).unwrap_or_default(),
             payment.other_taxes.value().to_string(),
             payment.gross.value().to_string(),
-            payment.retained_vat.value().to_string(),
+            purchase.proposed_vat.value().to_string(),
         ]
     }
 

@@ -3,7 +3,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { statuses, type PurchaseRow } from './purchases.js';
 	let { row }: { row: PurchaseRow } = $props();
-	const status = $derived(row.payment.vat_status);
+	const status = $derived(row.review_status);
 </script>
 
 {#if row.claimed_month}

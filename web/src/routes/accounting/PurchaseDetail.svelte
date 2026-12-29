@@ -20,25 +20,16 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import PurchaseAttach from './PurchaseAttach.svelte';
 	import PurchasePreview from './PurchasePreview.svelte';
-	import {
-		boxes,
-		fields,
-		payment,
-		type Amounts,
-		type Purchase,
-		type PurchaseRow
-	} from './purchases.js';
+	import { boxes, fields, type Purchase, type PurchaseRow } from './purchases.js';
 	let {
 		row,
 		values = $bindable(),
-		amounts,
 		saving,
 		onchange,
 		onsaved
 	}: {
 		row: PurchaseRow;
 		values: Purchase;
-		amounts?: Promise<Amounts>;
 		saving: boolean;
 		onchange: () => void;
 		onsaved: (row: PurchaseRow) => void;
@@ -138,19 +129,14 @@
 			<Field.Field>
 				<Field.Label for="deductible">{fields.retained_vat()}</Field.Label>
 				<InputGroup.Root class="bg-muted/50">
-					{#await amounts}
-						<InputGroup.Input id="deductible" disabled />
-					{:then result}
-						{@const amount = result && payment(values, result, row.payment).retained_vat}
-						<InputGroup.Input
-							id="deductible"
-							disabled
-							class="disabled:opacity-100"
-							value={amount ? new Big(amount).toFixed(2).replace('.', ',') : '—'}
-						/>
-					{:catch}
-						<InputGroup.Input id="deductible" disabled />
-					{/await}
+					<InputGroup.Input
+						id="deductible"
+						disabled
+						class="disabled:opacity-100"
+						value={row.payment.vat == null
+							? '—'
+							: new Big(row.proposed_vat).toFixed(2).replace('.', ',')}
+					/>
 					<InputGroup.Addon align="inline-end">€</InputGroup.Addon>
 				</InputGroup.Root>
 			</Field.Field>

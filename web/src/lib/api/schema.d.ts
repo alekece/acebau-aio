@@ -4435,6 +4435,10 @@ export interface components {
 			claimed_month: string | null;
 			evidence_ids: components['schemas']['FileId'][];
 			payment: components['schemas']['PaidPurchase'];
+			/** @description VAT retained for the current costs, before a return confirms the deduction. */
+			proposed_vat: components['schemas']['NonNegative_Price'];
+			/** @description A retained amount outside the current VAT period needs review. */
+			review_status: components['schemas']['VatStatus'];
 		} & {
 			id: components['schemas']['PurchaseId'];
 		};

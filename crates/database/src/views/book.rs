@@ -136,7 +136,8 @@ mod tests {
              VALUES ('Paper', 'P1', '2026-03-01', '2026-03-01', 'Print', 'Paper', 'Card', 10, 2, 0, 12, 1, 'pending', 0),
                     ('Pen', 'P3', '2026-03-01', '2026-03-03', NULL, 'Pen', 'Card', 10, 2, 0, 12, 1, 'pending', 0),
                     ('Ink', 'P2', '2026-03-01', '2026-03-02', NULL, 'Ink', 'Card', 20, 4, 0, 24, 1, 'pending', 0)
-             RETURNING *, reference AS invoice_reference, ARRAY[]::bigint[] AS evidence_ids, NULL::date AS claimed_month",
+             RETURNING *, reference AS invoice_reference, ARRAY[]::bigint[] AS evidence_ids, NULL::date AS claimed_month,
+                       vat_status AS review_status, retained_vat AS proposed_vat",
         )
         .fetch_all(&pool)
         .await
