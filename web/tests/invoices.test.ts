@@ -1,6 +1,7 @@
 import {
 	openManualInvoice,
 	openPayment,
+	originalButton,
 	paymentOption,
 	chooseInvoiceTerm
 } from './invoice-form.js';
@@ -132,7 +133,7 @@ for (const viewport of [
 		await page.keyboard.press('Enter');
 
 		await expect(page.getByRole('heading', { name: 'F-RETARD', exact: true })).toBeVisible();
-		await page.getByRole('button', { name: 'Voir la facture F-RETARD' }).click();
+		await originalButton(page, 'F-RETARD').click();
 		const preview = page.getByRole('img', { name: 'F-RETARD' });
 		await preview.scrollIntoViewIfNeeded();
 		await expect(preview).toBeInViewport();
@@ -374,7 +375,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	).toHaveCount(0);
 	await page.keyboard.press('Escape');
 	await pending.getByRole('cell', { name: 'Galerie Orme' }).click();
-	await expect(page.getByRole('button', { name: 'Voir la facture F-V19-1' })).toBeVisible();
+	await expect(originalButton(page, 'F-V19-1')).toBeVisible();
 	await expect(page.getByText('Reste à encaisser')).toBeVisible();
 	await expect(page.getByText(source, { exact: true })).toBeVisible();
 	await capture('02-awaiting-payment-desktop');
@@ -416,7 +417,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	await expect(reference).toHaveCSS('box-shadow', /^(?!none$).+/);
 	await capture('04-keyboard-focus-narrow');
 	await page.keyboard.press('Enter');
-	await page.getByRole('button', { name: 'Voir la facture F-V19-1' }).click();
+	await originalButton(page, 'F-V19-1').click();
 	const preview = page.getByRole('img', { name: 'F-V19-1' });
 	await expect(preview).toBeVisible();
 	await capture('05-awaiting-payment-narrow');
@@ -483,7 +484,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	await upload.setInputFiles({ ...proof, buffer: Buffer.from('bad') });
 	await expect(page.getByRole('alert')).toBeVisible();
 	await upload.setInputFiles(proof);
-	await page.getByRole('button', { name: 'Voir la facture F-120' }).click();
+	await originalButton(page, 'F-120').click();
 	const frame = page.locator('iframe');
 	await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
 	const width = await frame.evaluate((el) => el.clientWidth);
@@ -552,7 +553,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	await page.keyboard.press('Escape');
 	await page.getByRole('link', { name: /F-120/ }).click();
 	await expect(page.getByRole('row', { name: /12\/04\/2020.*Carte bancaire/ })).toBeVisible();
-	await page.getByRole('button', { name: 'Voir la facture F-120' }).click();
+	await originalButton(page, 'F-120').click();
 	await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
 	expect(created(await api.GET('/api/invoices'))).toMatchObject([
 		{ issued: invoice.issued, original_ids: invoice.original_ids, outstanding: '0' }
@@ -575,7 +576,7 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 		buffer: Buffer.from(image, 'base64')
 	});
 	await expect(page.getByText('original.png')).toBeVisible();
-	await page.getByRole('button', { name: 'Voir la facture F-120' }).click();
+	await originalButton(page, 'F-120').click();
 	await expect(page.getByRole('img', { name: 'F-120' })).toBeVisible();
 	await page.evaluate(() => (window.print = () => (document.title = 'printed')));
 	await print.click();

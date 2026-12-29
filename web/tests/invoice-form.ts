@@ -1,6 +1,13 @@
 import type { Page } from '@playwright/test';
 import { expect } from './services.js';
 
+// The list offers an identically named preview while the detail page is loading.
+export function originalButton(page: Page, reference: string) {
+	return page
+		.getByRole('region', { name: 'Original de la facture', exact: true })
+		.getByRole('button', { name: `Voir la facture ${reference}`, exact: true });
+}
+
 export async function chooseInvoiceTerm(page: Page, label: string, value: string) {
 	const input = page.getByRole('combobox', { name: label, exact: true });
 	await input.click();

@@ -1,4 +1,4 @@
-import { openPayment, paymentOption, chooseInvoiceTerm } from './invoice-form.js';
+import { openPayment, originalButton, paymentOption, chooseInvoiceTerm } from './invoice-form.js';
 import { indy, shopify, ankorstore } from './invoice-pdf.js';
 import { created } from './seed.js';
 import { test, expect } from './services.js';
@@ -112,10 +112,13 @@ for (const viewport of [
 			await search.fill('Étoile');
 			const row = page.getByRole('row', { name: /Boutique Étoile/ });
 			await expect(row.getByText('À relancer')).toBeInViewport();
+			await expect(row.getByRole('button', { name: 'Voir la facture F-202005-42' })).toBeVisible();
+			const viewOriginal = originalButton(page, 'F-202005-42');
+			await expect(viewOriginal).toHaveCount(0);
 			await row.getByRole('link').focus();
 			await capture('08-list');
 			await page.keyboard.press('Enter');
-			await page.getByRole('button', { name: 'Voir la facture F-202005-42' }).click();
+			await viewOriginal.click();
 			const frame = page.locator('iframe');
 			await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
 			await capture('09-original');
@@ -147,7 +150,7 @@ for (const viewport of [
 				{ collection_date: '2020-06-02', gross: '12' }
 			]);
 			await row.getByRole('link').click();
-			await page.getByRole('button', { name: 'Voir la facture F-202005-42' }).click();
+			await viewOriginal.click();
 			await expect(frame).toHaveAttribute('src', /^blob:.*#view=Fit/);
 			const proof = await page.request.get('/api/files/' + original.original_ids[0] + '/content');
 			expect(await proof.body()).toEqual(indy.buffer);
