@@ -27,7 +27,7 @@
 	},
 	"devDependencies": {
 		"@eslint/js": "^10.0.1",
-		"@fontsource-variable/inter": "^6.0.0",
+		"@fontsource-variable/inter": "^6.0.1",
 		"@inlang/paraglide-js": "^3.5.1",
 		"@internationalized/date": "^3.12.4",
 		"@lucide/svelte": "^1.96.0",
