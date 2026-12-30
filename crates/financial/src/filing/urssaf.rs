@@ -4,7 +4,7 @@ use acebau_unit::Decimal;
 use thiserror::Error;
 use time::{Date, macros::format_description};
 use winnow::{
-    Parser,
+    Parser, Result as ParseResult,
     combinator::terminated,
     error::{ContextError, StrContext},
     token::{rest, take_till, take_until},
@@ -53,26 +53,41 @@ impl UrssafFormat {
         let lines = pdf
             .form_text(FormLayout::SeparateFields)
             .map_err(|_| UrssafError::Unsupported)?;
+        Self::from_runs(&lines)
+    }
+
+    fn from_runs(lines: &[String]) -> Result<FilingPreview, UrssafError> {
+        // A newline separates decoded runs. An embedded one would create a false field.
+        for (index, line) in lines.iter().enumerate() {
+            if let Some(column) = line.chars().position(|c| matches!(c, '\n' | '\r')) {
+                return Err(UrssafError::Invalid {
+                    field: "text run",
+                    run: index + 1,
+                    column: column + 1,
+                });
+            }
+        }
+
         if lines
             .get(1)
             .is_some_and(|s| s.starts_with("Régime micro-social simplifié - "))
         {
-            Self::mobile(&lines)
+            Self::mobile(lines)
         } else if lines
             .iter()
             .any(|s| s.replace('Ø', "é") == "Millésime de la déclaration")
         {
-            Self::portal(&lines)
+            Self::portal(lines)
         } else {
             Err(UrssafError::Unsupported)
         }
     }
 
-    fn amount(input: &mut &str) -> winnow::Result<Decimal> {
+    fn amount(input: &mut &str) -> ParseResult<Decimal> {
         terminated(take_until(1.., '€').verify_map(FilingPreview::euros), '€').parse_next(input)
     }
 
-    fn line<'a>(input: &mut &'a str) -> winnow::Result<&'a str> {
+    fn line<'a>(input: &mut &'a str) -> ParseResult<&'a str> {
         terminated(take_till(0.., '\n'), '\n').parse_next(input)
     }
 
@@ -303,7 +318,17 @@ Montant  payer
 86 ⁄
 Paiement(s) effectuØ(s)
 60 ⁄";
-        let result = UrssafFormat::portal(&lines(text)).unwrap();
+        let result = UrssafFormat::from_runs(&lines(text)).unwrap();
+        let mut embedded = lines(text);
+        embedded[7].push_str("\n900 ⁄");
+        assert_eq!(
+            UrssafFormat::from_runs(&embedded).unwrap_err(),
+            UrssafError::Invalid {
+                field: "text run",
+                run: 8,
+                column: 6
+            }
+        );
         assert_eq!(
             UrssafFormat::portal(&lines(&text.replace("86 ⁄", "invalid"))).unwrap_err(),
             UrssafError::Invalid {
@@ -342,7 +367,7 @@ Montant totaux700 €80 €70 €3 €7 €
 0 €0 €
 (LMTC)
 0 €0 €";
-        let result = UrssafFormat::mobile(&lines(text)).unwrap();
+        let result = UrssafFormat::from_runs(&lines(text)).unwrap();
         for (invalid, expected) in [
             (
                 text.replace("80 €", "oops €"),
