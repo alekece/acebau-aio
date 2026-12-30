@@ -25,6 +25,7 @@
 		searchInput,
 		filtersInput,
 		toolbarActions,
+		complete,
 		rowActions,
 		cell,
 		error,
@@ -47,6 +48,7 @@
 		searchInput?: Snippet;
 		filtersInput: Snippet;
 		toolbarActions?: Snippet;
+		complete?: Snippet;
 		rowActions?: Snippet<[Row]>;
 		cell: Snippet<[Row, Key]>;
 		error: string;
@@ -85,6 +87,8 @@
 </div>
 
 {#if error}<p role="alert">{error}</p>
+{:else if detail !== undefined && complete && !scope.length}
+	{@render complete()}
 {:else if detail !== undefined}
 	<div class="min-w-0 rounded-lg border">
 		<Table.Root

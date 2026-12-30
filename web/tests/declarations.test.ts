@@ -1,6 +1,13 @@
 import type { Page, TestInfo } from '@playwright/test';
 
-import { type Client, created, setBusinessDates } from './seed.js';
+import {
+	attachFiling,
+	proof,
+	documentUpload,
+	type Client,
+	created,
+	setBusinessDates
+} from './seed.js';
 import { expect, test } from './services.js';
 
 const desktop = { width: 1440, height: 900 };
@@ -50,6 +57,7 @@ test('finds both returns for a month and restores the list when returning', asyn
 	);
 	const urssaf = returns.find((row) => row.authority === 'urssaf')!;
 	const params = { path: { id: urssaf.id } };
+	await attachFiling(api, params.path.id);
 	created(
 		await api.POST('/api/declarations/{id}/filing', {
 			params,
@@ -226,6 +234,7 @@ test('keeps filed history visible when preparation fails or needs business setti
 		await api.POST('/api/declarations', { body: { period: '2020-04-01' } })
 	);
 	const urssaf = declarations.find((row) => row.authority === 'urssaf')!;
+	await attachFiling(api, urssaf.id);
 	created(
 		await api.POST('/api/declarations/{id}/filing', {
 			params: { path: { id: urssaf.id } },
@@ -358,10 +367,15 @@ test('reviews collected Urssaf turnover, preserves the filing and replaces each 
 	const category = page.getByRole('button', { name: /Voir le détail · Ventes de marchandises/ });
 	await expect(page.getByRole('button', { name: /Copier le montant/ })).toHaveCount(1);
 	await expect(page.getByText('Aucune recette à vérifier.')).toHaveCount(0);
+	await expect(page.getByRole('table').locator('tfoot')).toHaveCount(0);
 	await capture(page, testInfo, 'turnover');
 	await category.click();
 	await expect(page.getByRole('dialog').getByText('Atelier')).toBeVisible();
 	await expect(page.getByText('Boutique')).toBeVisible();
+	await expect(page.getByRole('dialog').getByRole('link')).toHaveAttribute(
+		'href',
+		'/settings?tab=business'
+	);
 	await capture(page, testInfo, 'activities');
 	const dialog = page.getByRole('dialog');
 	for (const [customer, amount] of [
@@ -377,6 +391,7 @@ test('reviews collected Urssaf turnover, preserves the filing and replaces each 
 		}
 		const source = page.getByRole('dialog', { name: customer, exact: true });
 		await expect(source).toContainText(customer);
+		await expect(page.locator('[role="dialog"]')).toHaveCount(1);
 		await expect(source).toContainText(amount + ',00');
 		await expect(source.getByRole('textbox')).toHaveCount(0);
 		await expect(source.getByRole('button', { name: 'Corriger la recette' })).toHaveCount(0);
@@ -395,18 +410,12 @@ test('reviews collected Urssaf turnover, preserves the filing and replaces each 
 	await page.setViewportSize(desktop);
 
 	const proofs = page.getByRole('button', { name: 'Justificatifs', exact: true });
-	const attach = async (proof: string, name: string) => {
-		await dialog
-			.getByRole('region', { name: proof })
-			.getByLabel(new RegExp(proof))
-			.setInputFiles({
-				name,
-				mimeType: 'image/png',
-				buffer: Buffer.from(
-					'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-					'base64'
-				)
-			});
+	const attach = async (label: string, name: string) => {
+		await dialog.getByRole('region', { name: label }).getByLabel(new RegExp(label)).setInputFiles({
+			name,
+			mimeType: 'image/png',
+			buffer: proof
+		});
 		await expect(dialog.getByText(name)).toBeVisible();
 	};
 	const close = async () => {
@@ -419,6 +428,9 @@ test('reviews collected Urssaf turnover, preserves the filing and replaces each 
 	const file = page.getByRole('button', { name: 'Enregistrer le dépôt' });
 	await file.click();
 	await dialog.getByLabel('Date de dépôt').fill('2020-05-28');
+	await expect(
+		dialog.getByLabel('Prestations de services commerciales ou artisanales')
+	).toBeHidden();
 	await expect(dialog.getByLabel('Ventes de marchandises')).toHaveValue('300');
 	await dialog.getByLabel('Montant dû').fill('85');
 	await dialog.getByLabel('Cotisations sociales').first().fill('80,00');
@@ -460,13 +472,14 @@ test('reviews collected Urssaf turnover, preserves the filing and replaces each 
 	await expect(page.getByText(/données ont changé/)).toBeVisible();
 	await expect(page.getByText('02/06/2020')).toBeVisible();
 	await expect(page.getByText('28/05/2020')).toBeVisible();
-	await expect(page.getByRole('table').first()).toContainText(/310,00\s*€/);
-	await expect(page.getByRole('table').last()).toContainText(/300,00\s*€/);
+	await page.getByText('Livre actuel', { exact: true }).click();
+	await expect(page.getByRole('table').last()).toContainText(/310,00\s*€/);
+	await expect(page.getByRole('table').first()).toContainText(/300,00\s*€/);
 	await page.getByRole('button', { name: 'Détail du montant dû' }).click();
 	await expect(page.getByText(/80,00\s*€/)).toBeVisible();
 	await close();
 	await capture(page, testInfo, 'corrected');
-	await category.last().click();
+	await category.first().click();
 	await page.getByRole('button', { name: /Lodge/ }).click();
 	await expect(page.getByRole('dialog', { name: 'Lodge', exact: true })).toContainText(
 		/100,00\s*€/
@@ -484,6 +497,15 @@ test('reviews collected Urssaf turnover, preserves the filing and replaces each 
 		await capture(page, testInfo, 'proof-' + kind);
 	}
 });
+
+async function provideProof(page: Page) {
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('button', { name: 'Enregistrer le dépôt' })).toBeHidden();
+	await dialog
+		.getByRole('button', { name: /Justificatif de dépôt/ })
+		.setInputFiles({ name: 'retour.png', mimeType: 'image/png', buffer: proof });
+	await expect(dialog.getByText('retour.png')).toBeVisible();
+}
 
 test('keeps unassigned receipts visible and records a quiet month without inventing charges or a payment', async ({
 	api,
@@ -523,6 +545,7 @@ test('keeps unassigned receipts visible and records a quiet month without invent
 	).toHaveCount(3);
 	await page.getByRole('button', { name: 'Joindre', exact: true }).click();
 	const dialog = page.getByRole('dialog');
+	await provideProof(page);
 	await dialog.getByLabel('Date de dépôt').fill('2020-06-15');
 	await dialog.getByLabel('Montant dû').fill('0');
 	await dialog.getByLabel('Cotisations sociales').fill('0');
@@ -534,16 +557,6 @@ test('keeps unassigned receipts visible and records a quiet month without invent
 	expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(narrow.width);
 	await capture(page, testInfo, 'zero');
 });
-
-const proof = Buffer.from(
-	'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
-	'base64'
-);
-function documentUpload() {
-	const form = new FormData();
-	form.append('file', new Blob([Uint8Array.from(proof)]), 'original.png');
-	return { body: { file: 'original.png' }, bodySerializer: () => form };
-}
 
 async function openAprilCa3(api: Client, page: Page, includeZeroRated: boolean) {
 	created(
@@ -590,6 +603,19 @@ async function openAprilCa3(api: Client, page: Page, includeZeroRated: boolean) 
 			await api.PATCH('/api/invoices/{invoice_id}/sale', {
 				params,
 				body: { supply: 'goods', sale_date: '2025-04-10' }
+			})
+		);
+		created(
+			await api.POST('/api/invoices/{invoice_id}/payments', {
+				params,
+				body: {
+					balance: {
+						key: 'paid-' + invoice.id,
+						collection_date: '2025-04-13',
+						payment_method: 'Carte',
+						gross: invoice.issued.gross
+					}
+				}
 			})
 		);
 	}
@@ -666,7 +692,7 @@ test('inspects CA3 sources, documents untaxed sales and copies deductions', asyn
 	await expect(page.getByText('Design', { exact: true })).toBeVisible();
 	for (const viewport of [desktop, narrow]) {
 		await page.setViewportSize(viewport);
-		const source = button(/Facture 1/);
+		const source = button(/Facture F-1/);
 		await source.focus();
 		const prior = await source.boundingBox();
 		await source.press('Enter');
@@ -699,19 +725,30 @@ test('inspects CA3 sources, documents untaxed sales and copies deductions', asyn
 	await dialog.getByRole('button', { name: 'Enregistrer' }).click();
 	await expect(button(/Voir le détail · E2.*Autres/)).toBeVisible();
 	await complete('Lodge').click();
+	await expect(dialog.getByRole('heading')).toContainText('Facture F-2');
 	await dialog.getByRole('combobox', { name: 'Motif d’absence de TVA' }).click();
 	await page.getByRole('option', { name: /Livraisons intracommunautaires/ }).click();
-	await dialog.getByLabel('Élément justificatif').fill('Bon de livraison 12');
-	await dialog.getByRole('button', { name: 'Enregistrer' }).click();
+	const evidence = dialog.getByLabel('Élément justificatif');
+	await evidence.fill('Bon de livraison 12');
+	await page.route(
+		'**/api/invoices/*/sale',
+		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
+		{ times: 1 }
+	);
+	const save = dialog.getByRole('button', { name: 'Enregistrer' });
+	await save.click();
+	await expect(dialog.getByRole('alert')).toHaveText(/L'API ne peut pas répondre/);
+	await expect(evidence).toHaveValue('Bon de livraison 12');
+	await save.click();
 	await expect(page.getByRole('heading', { name: 'Opérations à vérifier' })).toHaveCount(0);
 	await a1.click();
 	await capture(page, testInfo, 'ca3-boxes');
 	await button(/Voir le détail · F2.*Livraisons/).click();
-	await button(/Facture 2/).click();
+	await button(/Facture F-2/).click();
 	await expect(dialog).toContainText('Bon de livraison 12');
 	await expect(dialog.getByRole('img')).toHaveJSProperty('naturalWidth', 1);
 	await page.keyboard.press('Escape');
-	await expect(button(/Facture 2/)).toBeFocused();
+	await expect(button(/Facture F-2/)).toBeFocused();
 	await button(/Voir le détail · 08.*TVA collectée/).click();
 	await expect(page.getByRole('table').first()).toContainText(/1\s*494,00/);
 	const first = page
@@ -731,7 +768,8 @@ test('inspects CA3 sources, documents untaxed sales and copies deductions', asyn
 	await button(/Copier le montant · 20/).click();
 	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('198');
 	await capture(page, testInfo, 'ca3-deductions');
-	await button('Joindre').click();
+	await page.getByRole('button', { name: 'Joindre', exact: true }).click();
+	await provideProof(page);
 	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('1046');
 });
 
@@ -746,7 +784,7 @@ test('preserves CA3 filing, payment and evidence after the original records chan
 			.setInputFiles({ name, mimeType: 'image/png', buffer: proof });
 		await expect(dialog.getByText(name, { exact: true })).toBeVisible();
 	};
-	await button('Joindre').click();
+	await page.getByRole('button', { name: 'Joindre', exact: true }).click();
 	await attach('dépôt', 'depot.png');
 	await page.keyboard.press('Escape');
 	await button('Enregistrer le dépôt').click();
@@ -773,10 +811,13 @@ test('preserves CA3 filing, payment and evidence after the original records chan
 	await page.reload();
 	await expect(page.getByText(/données ont changé/)).toBeVisible();
 	await expect(page.getByText('14/05/2025')).toBeVisible();
-	await expect(page.getByRole('table').last()).toContainText(/7\s*470/);
+	await expect(page.getByText('Montants figurant sur la déclaration')).toBeVisible();
+	await expect(page.getByText(/Un montant déclaré diffère/)).toBeVisible();
+	await page.getByText('Calcul au dépôt', { exact: true }).click();
+	await expect(page.getByRole('table').first()).toContainText(/7\s*470/);
 	await capture(page, testInfo, 'ca3-filed');
 	await a1.click();
-	await button(/Facture 1/).click();
+	await button(/Facture F-1/).click();
 	await expect(dialog).toContainText('10/04/2025');
 	await page.goBack();
 	const invoice = { path: { invoice_id: 1 } };
@@ -795,8 +836,9 @@ test('preserves CA3 filing, payment and evidence after the original records chan
 		true
 	);
 	await page.reload();
+	await page.getByText('Calcul au dépôt', { exact: true }).click();
 	await a1.click();
-	await button(/Facture 1/).click();
+	await button(/Facture F-1/).click();
 	await expect(dialog).toContainText(/7\s*470,00/);
 	await expect(dialog).toContainText(/1\s*494,00/);
 	await expect(dialog.getByRole('img')).toHaveAttribute('src', `/api/files/${original}/content`);
@@ -839,8 +881,11 @@ test('highlights a declared CA3 box absent from the proposal even when the balan
 	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
 	await page.getByRole('button', { name: 'Joindre', exact: true }).click();
 	const dialog = page.getByRole('dialog');
+	await provideProof(page);
 	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
 	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('0');
+	await expect(dialog.getByLabel(/E2 ·/)).toBeHidden();
+	await dialog.getByText('Autres cases').click();
 	await expect(dialog.getByLabel(/E2 ·/)).toHaveValue('');
 	await dialog.getByLabel(/E2 ·/).fill('350');
 	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
@@ -866,8 +911,10 @@ test('records a CA3 refund separately and carries only box 27 to the next month'
 	const receive = page.getByRole('button', { name: 'Confirmer le remboursement' });
 	const dialog = page.getByRole('dialog');
 	await file.click();
+	await provideProof(page);
 	await dialog.getByLabel('Date de dépôt').fill('2025-04-10');
 	await dialog.getByLabel('Solde déclaré').fill('-800');
+	await dialog.getByText('Autres cases').click();
 	await dialog.getByLabel(/26 ·/).fill('785');
 	await dialog.getByLabel(/27 ·/).fill('15');
 	await capture(page, testInfo, 'ca3-split');
@@ -885,6 +932,7 @@ test('records a CA3 refund separately and carries only box 27 to the next month'
 	await expect(page.getByRole('link', { name: /mars 2025 · 27/ })).toBeVisible();
 	await capture(page, testInfo, 'ca3-carry');
 	await file.click();
+	await provideProof(page);
 	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
 	await expect(dialog.getByLabel(/22 ·/)).toHaveValue('15');
 	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('-15');
@@ -921,43 +969,56 @@ async function aprilServiceInvoice(api: Client) {
 	return { sale, invoice };
 }
 
-test('keeps the debit date after a failed save and includes the service in CA3 box A1', async ({
+test('reports only collected sales and links the previous VAT period when carry-forward is unknown', async ({
 	api,
 	page,
 	context
 }) => {
 	await context.grantPermissions(['clipboard-write', 'clipboard-read']);
 	const { invoice } = await aprilServiceInvoice(api);
-	await page.goto('/declarations');
-	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
-	await page.getByRole('button', { name: 'Compléter la vente' }).click();
-	const dialog = page.getByRole('dialog');
-	await dialog.getByLabel('Date de livraison ou de prestation').fill('2025-04-20');
-	await dialog.getByRole('combobox', { name: 'Nature de la vente' }).click();
-	await page.getByRole('option', { name: 'Services' }).click();
-	await dialog.getByRole('combobox', { name: 'Exigibilité de la TVA' }).click();
-	await page.getByRole('option', { name: 'Débits' }).click();
-	const date = dialog.getByLabel('Date du débit');
-	await date.fill('2025-04-25');
-	await page.route(
-		`**/api/invoices/${invoice.id}/sale`,
-		(route) => route.fulfill({ status: 503, json: { code: 'unavailable' } }),
-		{ times: 1 }
+	const params = { path: { invoice_id: invoice.id } };
+	created(
+		await api.PATCH('/api/invoices/{invoice_id}/sale', {
+			params,
+			body: {
+				supply: 'services',
+				sale_date: '2025-04-20',
+				service_timing: 'debits',
+				debit_date: '2025-04-25'
+			}
+		})
 	);
-	const save = dialog.getByRole('button', { name: 'Enregistrer' });
-	await save.click();
-	await expect(dialog.getByRole('alert')).toHaveText(/L'API ne peut pas répondre/);
-	await expect(date).toHaveValue('2025-04-25');
-	await save.click();
-	await expect(dialog).toBeHidden();
+	created(await api.POST('/api/declarations', { body: { period: '2025-05-01' } }));
+	created(
+		await api.POST('/api/invoices/{invoice_id}/payments', {
+			params,
+			body: {
+				balance: {
+					collection_date: '2025-05-06',
+					key: 'collected',
+					payment_method: 'Virement',
+					gross: '120'
+				}
+			}
+		})
+	);
+	await page.goto('/declarations');
+	await page.getByRole('link', { name: /mai 2025 · TVA/ }).click();
 	await expect(page.getByRole('heading', { name: 'Opérations à vérifier' })).toHaveCount(0);
+	await expect(page.getByText('Ventes selon les encaissements')).toBeVisible();
 	await page.getByRole('button', { name: /Copier le montant · A1/ }).click();
 	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('100');
 	await page.getByRole('button', { name: /Voir le détail · A1.*Ventes/ }).click();
-	await page.getByRole('button', { name: /Facture 1/ }).click();
-	await expect(dialog.getByText('Débits', { exact: true })).toBeVisible();
-	await expect(dialog.getByText('25/04/2025', { exact: true })).toBeVisible();
+	await page.getByRole('button', { name: /Facture F-25.*06.05.2025/ }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('06/05/2025');
 	await expect(dialog.locator('input')).toHaveCount(0);
+	await page.goBack();
+	await expect(page.getByRole('row', { name: /Solde estimé/ })).toContainText('—');
+	await page.getByRole('button', { name: /Vérifier le report · avril 2025/ }).click();
+	await expect(page.getByRole('heading', { name: /TVA.*avril 2025/ })).toBeVisible();
+	await expect(page.getByRole('button', { name: /Copier le montant · A1/ })).toHaveCount(0);
+	await expect(page.getByRole('row', { name: /Solde estimé/ })).toContainText('0,00');
 });
 
 test('shows the invoice instalment behind current and filed CA3 amounts', async ({
@@ -1012,7 +1073,7 @@ test('shows the invoice instalment behind current and filed CA3 amounts', async 
 	await page.getByRole('link', { name: /avril 2025 · TVA/ }).click();
 	const dialog = page.getByRole('dialog');
 	const inspect = async () => {
-		await page.getByRole('button', { name: /Facture 1/ }).click();
+		await page.getByRole('button', { name: /Facture F-25/ }).click();
 		await expect(dialog).toContainText('F-25');
 		await expect(dialog).toContainText('100,00');
 		await expect(dialog).toContainText('Carte');
@@ -1024,6 +1085,7 @@ test('shows the invoice instalment behind current and filed CA3 amounts', async 
 	await capture(page, testInfo, 'ca3-instalment');
 	await page.goBack();
 	await page.getByRole('button', { name: 'Joindre', exact: true }).click();
+	await provideProof(page);
 	await dialog.getByLabel('Date de dépôt').fill('2025-05-10');
 	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
 	await expect(page.getByText('À payer', { exact: true })).toBeVisible();
@@ -1039,6 +1101,7 @@ test('shows the invoice instalment behind current and filed CA3 amounts', async 
 	await page.reload();
 	await expect(page.getByText(/données ont changé/)).toBeVisible();
 	await page.setViewportSize(narrow);
+	await page.getByText('Calcul au dépôt', { exact: true }).click();
 	await page.getByRole('button', { name: /Voir le détail · 08.*TVA collectée/ }).click();
 	await inspect();
 	await dialog.getByText('Carte').scrollIntoViewIfNeeded();
@@ -1047,6 +1110,7 @@ test('shows the invoice instalment behind current and filed CA3 amounts', async 
 	await page.goBack();
 	expect((await api.DELETE('/api/invoices/{invoice_id}', { params })).response.ok).toBe(true);
 	await page.reload();
+	await page.getByText('Calcul au dépôt', { exact: true }).click();
 	await page.getByRole('button', { name: /Voir le détail · 08.*TVA collectée/ }).click();
 	await inspect();
 	await expect(dialog).toContainText('24/04/2025');
@@ -1074,6 +1138,7 @@ test('prepares only the last completed month and confirms deposit and payment fr
 	);
 	const october = created(await api.POST('/api/declarations', { body: { period: '2025-10-01' } }));
 	const prior = october.declarations.find((row) => row.authority === 'tva')!;
+	await attachFiling(api, prior.id);
 	created(
 		await api.POST('/api/declarations/{id}/filing', {
 			params: { path: { id: prior.id } },
@@ -1142,14 +1207,15 @@ test('prepares only the last completed month and confirms deposit and payment fr
 	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('2050');
 	await actions.getByRole('button', { name: /Copier le montant · TVA à 20/ }).click();
 	await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe('930');
-	await actions.getByRole('button', { name: /Enregistrer le dépôt · TVA/ }).click();
+	const search = page.getByRole('searchbox');
+	await search.fill('octobre');
+	await expect(actions).toBeHidden();
+	await search.clear();
+	await actions.getByRole('button', { name: /Joindre la déclaration · TVA/ }).click();
+	await provideProof(page);
 	const dialog = page.getByRole('dialog');
 	await expect(dialog.getByLabel('Date de dépôt')).toHaveValue('2025-12-15');
 	await expect(dialog.getByLabel('Solde déclaré')).toHaveValue('790');
-	await dialog
-		.getByRole('button', { name: /Justificatif de dépôt/ })
-		.setInputFiles({ name: 'retour.png', mimeType: 'image/png', buffer: proof });
-	await expect(dialog.getByText('retour.png')).toBeVisible();
 	await dialog.getByRole('button', { name: 'Enregistrer le dépôt' }).click();
 	const confirm = actions.getByRole('button', { name: /Confirmer le paiement · TVA/ });
 	await expect(confirm).toBeVisible();
@@ -1161,7 +1227,7 @@ test('prepares only the last completed month and confirms deposit and payment fr
 	await dialog.getByRole('button', { name: 'Confirmer le paiement' }).click();
 	await expect(confirm).toHaveCount(0);
 	await expect(
-		actions.getByRole('button', { name: /Enregistrer le dépôt · Urssaf/ })
+		actions.getByRole('button', { name: /Joindre la déclaration · Urssaf/ })
 	).toBeVisible();
 	const rows = created(await api.GET('/api/declarations'));
 	const november = rows.find((row) => row.period === '2025-11-01' && row.authority === 'tva')!;
@@ -1175,4 +1241,8 @@ test('prepares only the last completed month and confirms deposit and payment fr
 	await page.goto('/declarations?status=paid&authority=tva&paid=2025-12');
 	await expect(page.getByRole('table').locator('tbody tr')).toHaveCount(1);
 	await expect(page.getByRole('table')).toContainText('Payée');
+	await expect(actions).toBeHidden();
+	await expect(page.getByText('TVA payée en décembre 2025')).toBeVisible();
+	await page.getByRole('button', { name: 'Voir toutes les périodes' }).click();
+	await expect(actions).toBeVisible();
 });

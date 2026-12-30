@@ -1,7 +1,7 @@
 <script lang="ts">
 	import More from '@lucide/svelte/icons/ellipsis';
 	import * as Menu from '#lib/components/ui/dropdown-menu/index.js';
-	import * as InputGroup from '#lib/components/ui/input-group/index.js';
+	import InvoiceAmounts from './InvoiceAmounts.svelte';
 	import { Checkbox } from '#lib/components/ui/checkbox/index.js';
 	import { onMount, untrack } from 'svelte';
 	import { api } from '#lib/api/client.js';
@@ -14,7 +14,7 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { money, bookDate } from '../accounting/book.js';
 	import type { RecordRow } from '../accounting/receipts.js';
-	import { today, channel, type Invoice } from './invoices.js';
+	import { today, type Invoice } from './invoices.js';
 
 	let {
 		invoice,
@@ -35,6 +35,7 @@
 	const storageKey = $derived('acebau.pendingPayment.' + invoice.id);
 	let retry = $state<string | null>(null);
 	onMount(() => {
+		if (!existing) void available();
 		try {
 			retry = sessionStorage.getItem(storageKey);
 		} catch {
@@ -51,15 +52,13 @@
 		}
 	}
 	let partial = $state(false);
-	let net = $state('');
-	let vat = $state('');
+	let amounts = $state({ net: '', vat: '', lines: [] });
+	let gross = $state<string>();
+	let linking = $state(false);
 	let dirty = $state(false);
 	let discard = $state(false);
 	let candidates = $state<RecordRow[]>();
 	async function available() {
-		pending = true;
-		error = '';
-		discard = false;
 		try {
 			candidates = await ApiError.unwrap(
 				api.GET('/api/invoices/{invoice_id}/receipts/eligible', {
@@ -68,8 +67,6 @@
 			);
 		} catch (e) {
 			error = ApiError.message(e);
-		} finally {
-			pending = false;
 		}
 	}
 	async function link(receipt_id: number) {
@@ -90,11 +87,10 @@
 			pending = false;
 		}
 	}
-	async function newPayment(key: string) {
+	function newPayment(key: string) {
 		if (!partial)
 			return { balance: { key, collection_date, payment_method, gross: invoice.outstanding } };
-		const body = { net: net.replace(',', '.'), vat: vat.replace(',', '.'), lines: [] };
-		const { gross } = await ApiError.unwrap(api.POST('/api/invoices/amounts', { body }));
+		if (!gross) return;
 		const { activity, customer } = invoice.issued;
 		return {
 			new: {
@@ -102,12 +98,12 @@
 				receipt: {
 					collection_date,
 					payment_method,
-					origin: channel(invoice.issued),
+					origin: invoice.issued.sales_channel ?? invoice.issued.source,
 					customer,
 					activity,
 					nature: activity,
-					net: body.net,
-					vat: body.vat,
+					net: amounts.net.trim().replace(',', '.'),
+					vat: amounts.vat.trim().replace(',', '.'),
 					gross
 				}
 			}
@@ -115,7 +111,7 @@
 	}
 	async function pay(event: SubmitEvent) {
 		event.preventDefault();
-		if (candidates || pending || !collection_date || !payment_method) return;
+		if (linking || pending || !collection_date || !payment_method) return;
 		pending = true;
 		error = '';
 		const invoice_id = invoice.id;
@@ -149,7 +145,8 @@
 				);
 			} else {
 				const key = previous ?? crypto.randomUUID();
-				const body = await newPayment(key);
+				const body = newPayment(key);
+				if (!body) return;
 				remember(key);
 				const updated = await ApiError.unwrap(
 					api.POST('/api/invoices/{invoice_id}/payments', {
@@ -177,7 +174,7 @@
 >
 	<Dialog.Content
 		class="sm:max-w-lg"
-		showCloseButton={!pending}
+		showCloseButton={!pending && !existing}
 		escapeKeydownBehavior={pending ? 'ignore' : 'close'}
 		interactOutsideBehavior={pending ? 'ignore' : 'close'}
 		aria-describedby={undefined}
@@ -210,7 +207,7 @@
 				</div>
 				{#if removing}
 					<p>{m.invoice_cancel_payment_message({ reference: invoice.issued.reference })}</p>
-				{:else if candidates}
+				{:else if linking && candidates}
 					{#if dirty && candidates.length}
 						<Field.Field orientation="horizontal">
 							<Checkbox id="discard-payment" bind:checked={discard} /><Field.Label
@@ -242,7 +239,7 @@
 								{m.invoice_link()}
 							</Button>
 						</div>
-					{:else}<p>{m.invoice_no_receipts()}</p>{/each}
+					{/each}
 				{:else}
 					<div class="grid items-start gap-4 sm:grid-cols-2">
 						<Field.Field>
@@ -250,31 +247,49 @@
 							<Input type="date" id="collect-date" required bind:value={collection_date} />
 						</Field.Field>
 						<InvoiceTerm kind="payment_method" bind:value={payment_method} />
-						{#if partial}
-							{#each ['net', 'vat'] as const as key (key)}
-								<Field.Field>
-									<Field.Label for={'partial-' + key} required>
-										{key === 'net' ? m.receipt_net() : m.settings_vat()}
-									</Field.Label>
-									<InputGroup.Root>
-										<InputGroup.Input
-											id={'partial-' + key}
-											inputmode="decimal"
-											required
-											bind:value={
-												() => (key === 'net' ? net : vat),
-												(v) => {
-													if (key === 'net') net = v;
-													else vat = v;
-												}
-											}
-										/>
-										<InputGroup.Addon align="inline-end" class="border-l pl-2">€</InputGroup.Addon>
-									</InputGroup.Root>
-								</Field.Field>
-							{/each}
-						{/if}
 					</div>
+					{#if !existing}
+						<div>
+							<Field.Field orientation="horizontal">
+								<Checkbox
+									id="partial-payment"
+									bind:checked={partial}
+									disabled={pending}
+									aria-controls="partial-amounts"
+								/>
+								<Field.Label for="partial-payment">{m.invoice_partial_action()}</Field.Label>
+							</Field.Field>
+							<div
+								id="partial-amounts"
+								inert={!partial}
+								class={[
+									'grid transition-[grid-template-rows,opacity,visibility] duration-200 ease-out motion-reduce:transition-none',
+									partial ? 'grid-rows-[1fr] opacity-100' : 'invisible grid-rows-[0fr] opacity-0'
+								]}
+							>
+								<div class="min-h-0 overflow-clip [overflow-clip-margin:4px]">
+									<fieldset disabled={!partial} class="min-w-0 pt-3">
+										<InvoiceAmounts bind:issued={amounts} bind:gross />
+									</fieldset>
+								</div>
+							</div>
+						</div>
+						{#if candidates?.length && !retry}
+							<Button
+								type="button"
+								class="h-auto justify-self-start p-0"
+								variant="link"
+								disabled={pending}
+								onclick={() => {
+									linking = true;
+									discard = false;
+									error = '';
+								}}
+							>
+								{m.invoice_existing()}
+							</Button>
+						{/if}
+					{/if}
 				{/if}
 				{#if retry && !pending}<p role="status">{m.invoice_pending()}</p>
 					<Button
@@ -291,7 +306,7 @@
 			</form>
 		</Dialog.Body>
 		<Dialog.Footer>
-			{#if !existing && !candidates}
+			{#if existing && !removing}
 				<Menu.Root>
 					<Menu.Trigger>
 						{#snippet child({ props })}<Button
@@ -306,38 +321,31 @@
 							</Button>{/snippet}
 					</Menu.Trigger>
 					<Menu.Content align="start">
-						<Menu.CheckboxItem bind:checked={partial} closeOnSelect>
-							{m.invoice_partial_action()}
-						</Menu.CheckboxItem>
-						<Menu.Item disabled={!!retry} onSelect={available}>{m.invoice_existing()}</Menu.Item>
+						<Menu.Item variant="destructive" onSelect={() => (removing = true)}>
+							{m.invoice_cancel_payment()}
+						</Menu.Item>
 					</Menu.Content>
 				</Menu.Root>
 			{/if}
-			{#if existing && !removing}<Button
-					class="mr-auto text-destructive"
-					variant="ghost"
-					disabled={pending}
-					onclick={() => (removing = true)}
-				>
-					{m.invoice_cancel_payment()}
-				</Button>{/if}
 			<Button
 				variant="outline"
 				disabled={pending}
 				onclick={() => {
-					if (candidates) {
+					if (linking) {
+						linking = false;
 						candidates = undefined;
+						void available();
 						error = '';
 					} else if (removing) removing = false;
 					else onclose();
 				}}
 			>
-				{m.cancel()}
+				{existing && !removing ? m.close() : m.cancel()}
 			</Button>
-			{#if !candidates}<Button
+			{#if !linking}<Button
 					type="submit"
 					form="invoice-payment"
-					disabled={pending || !payment_method || !collection_date}
+					disabled={pending || !payment_method || !collection_date || (partial && !gross)}
 					variant={removing ? 'destructive' : 'default'}
 				>
 					{removing ? m.invoice_cancel_payment() : existing ? m.save() : m.invoice_payment_action()}

@@ -83,7 +83,9 @@
 				document.getElementById(id)?.focus({ preventScroll: true });
 			}}
 		>
-			<Dialog.Title>{sourceName(source)}</Dialog.Title>
+			<Dialog.Title>
+				{sourceName(source, sale?.invoice?.reference ?? review?.reference)}
+			</Dialog.Title>
 			{#await preview()}
 				<p>{m.action_pending()}</p>
 			{:then record}

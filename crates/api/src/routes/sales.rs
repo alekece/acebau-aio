@@ -208,7 +208,7 @@ mod tests {
         let tva = format!("/api/declarations/{}", month["declarations"][0]["id"]);
         let filing = json!({"filing_date":"2025-05-15","amount":"0","figures":[{"field":"E2","amount":"50"}]});
 
-        app.create(&format!("{tva}/filing"), &filing).await;
+        app.file_return(&tva, &filing).await;
 
         let filed = app.get(&tva).await;
         let facts = json!({"sale_date":"2025-04-16","supply":"services","zero_vat_reason":"service_outside_france"});

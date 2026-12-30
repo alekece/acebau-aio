@@ -67,11 +67,46 @@ pub struct PurchaseBreakdown {
     pub professional_share: Percentage,
 }
 
+/// A supplier breakdown or a payment whose VAT is still to be checked against the invoice.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Deserialize), serde(untagged, deny_unknown_fields))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum PurchaseEstimate {
+    Invoiced(PurchaseBreakdown),
+    Paid {
+        net: NonNegative<Price>,
+        gross: NonNegative<Price>,
+        professional_share: Percentage,
+    },
+}
+
+impl PurchaseEstimate {
+    /// Returns the VAT and total without retaining any deduction. Fails with [Error::InvalidValue]
+    /// if net exceeds the paid amount or the result cannot be represented exactly.
+    pub fn amounts(self) -> Result<PurchaseAmounts, Error> {
+        match self {
+            Self::Invoiced(breakdown) => breakdown.amounts(),
+            Self::Paid {
+                net,
+                gross,
+                professional_share,
+            } => PurchaseBreakdown {
+                net,
+                vat: PurchaseBreakdown::exact(Exact::from(*gross) - Exact::from(*net))?,
+                other_taxes: NonNegative::new(Price::default())?,
+                professional_share,
+            }
+            .amounts(),
+        }
+    }
+}
+
 /// Total paid and upper bound on the VAT attributable to the business.
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct PurchaseAmounts {
+    pub vat: NonNegative<Price>,
     pub gross: NonNegative<Price>,
     pub professional_vat: NonNegative<Price>,
 }
@@ -85,22 +120,23 @@ impl PurchaseBreakdown {
         Exact::from(*self.vat).scaled(self.professional_share.value())
     }
 
+    fn exact(value: Exact<Price>) -> Result<NonNegative<Price>, Error> {
+        let price = value
+            .clone()
+            .carried()
+            .map_err(|error| Error::InvalidValue(error.into()))?;
+        if Exact::from(price) != value {
+            return Err(Error::InvalidValue("amount exceeds decimal precision".into()));
+        }
+        Ok(NonNegative::new(price)?)
+    }
+
     /// Gives the exact amounts or [Error::InvalidValue] when a result cannot be represented.
     pub fn amounts(&self) -> Result<PurchaseAmounts, Error> {
-        let exact = |value: Exact<Price>| {
-            let price = value
-                .clone()
-                .carried()
-                .map_err(|error| Error::InvalidValue(error.into()))?;
-            if Exact::from(price) != value {
-                return Err(Error::InvalidValue("amount exceeds decimal precision".into()));
-            }
-            Ok(NonNegative::new(price)?)
-        };
-
         Ok(PurchaseAmounts {
-            gross: exact(self.gross())?,
-            professional_vat: exact(self.professional_vat())?,
+            vat: self.vat,
+            gross: Self::exact(self.gross())?,
+            professional_vat: Self::exact(self.professional_vat())?,
         })
     }
 }

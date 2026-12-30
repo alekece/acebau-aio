@@ -301,7 +301,7 @@ mod tests {
         let declaration = format!("/api/declarations/{}", returns["declarations"][0]["id"]);
         let filing = json!({"filing_date":"2025-05-10","amount":"45","figures":[{"field":"Services","amount":"300"}]});
 
-        app.create(&format!("{declaration}/filing"), &filing).await;
+        app.file_return(&declaration, &filing).await;
 
         let filed = app.get(&declaration).await.1;
         let change = json!({"activities":[

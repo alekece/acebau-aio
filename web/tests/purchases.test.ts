@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import type { Download } from '@playwright/test';
-import { created } from './seed.js';
+import { attachFiling, created, proof as imageProof } from './seed.js';
 import { expect, test } from './services.js';
 
 const purchase = {
@@ -193,12 +193,14 @@ test('records TTC now and completes that same payment from the reminder before t
 	await dialog.getByRole('button', { name: 'Annuler' }).click();
 	await attach(proof);
 	await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('17');
-	await save.click();
 	await expect(dialog.getByRole('alert')).toContainText('96,00');
 	await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('16');
 	await save.click();
 	await expect(dialog).toHaveCount(0);
 	await expect(row).toHaveCount(0);
+	await expect(page.getByText('Tous les achats sont justifiés')).toBeVisible();
+	await page.getByRole('button', { name: 'Voir les achats' }).click();
+	await expect(row).toHaveCount(1);
 	const updated = await read();
 	expect(updated.page.total).toBe(1);
 	expect(updated.page.records[0]).toMatchObject({
@@ -237,6 +239,7 @@ test('records TTC now and completes that same payment from the reminder before t
 		await api.POST('/api/declarations', { body: { period: '2025-04-01' } })
 	);
 	const vat = declarations.find((r) => r.authority === 'tva')!;
+	await attachFiling(api, vat.id);
 	created(
 		await api.POST('/api/declarations/{id}/filing', {
 			params: { path: { id: vat.id } },
@@ -333,9 +336,13 @@ test('adds an invoice at purchase time and edits its amounts in place without ex
 	await dialog.getByRole('combobox', { name: 'Fournisseur' }).click();
 	await page.getByPlaceholder('Rechercher…').last().fill('Atelier');
 	await page.getByRole('option', { name: /Créer « Atelier »/ }).click();
+	await dialog.getByLabel('TTC').fill('96');
 	await dialog.locator('input[type=file]').setInputFiles(proof);
+	await expect(dialog.getByText(/Payé · 96,00/)).toBeVisible();
+	await expect(dialog.getByLabel('TTC')).toHaveValue('96,00');
 	await dialog.getByRole('textbox', { name: 'HT', exact: true }).fill('80');
-	await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('16');
+	await dialog.getByRole('button', { name: /Utiliser 16,00/ }).click();
+	await expect(dialog.getByRole('textbox', { name: 'TVA', exact: true })).toHaveValue('16');
 	await expect(dialog.getByLabel('TTC')).toHaveValue('96,00');
 	if (testInfo.project.use.screenshot === 'on')
 		await page.screenshot({
@@ -597,7 +604,7 @@ for (const viewport of [
 		const warning = page
 			.getByRole('row')
 			.filter({ has: missing })
-			.getByRole('link', { name: 'Justificatif manquant' });
+			.getByRole('link', { name: 'Joindre un justificatif' });
 		await expect(warning).toBeInViewport();
 		await warning.click();
 		const upload = page.getByRole('button', { name: 'Joindre un justificatif' });
@@ -682,3 +689,67 @@ async function readEvidence(download: Download) {
 		}
 	};
 }
+
+test('checks the proposed VAT against the paid amount when attaching the last missing proof on mobile', async ({
+	page,
+	api
+}, testInfo) => {
+	await page.setViewportSize({ width: 390, height: 844 });
+	created(
+		await api.PATCH('/api/settings/business', {
+			body: { business_start: '2025-01-01', vat_liability: { from: '2025-01-01' } }
+		})
+	);
+	const payment = created(
+		await api.POST('/api/purchases', {
+			body: {
+				supplier: 'Papier Iris',
+				payment_date: '2025-06-11',
+				payment_method: 'Carte',
+				gross: '96',
+				other_taxes: '0',
+				professional_share: '1',
+				vat_status: 'pending',
+				retained_vat: '0'
+			}
+		})
+	);
+	await page.goto('/accounting?tab=purchases&missing_evidence');
+	const [picker] = await Promise.all([
+		page.waitForEvent('filechooser'),
+		page.getByRole('button', { name: 'Ajouter un justificatif' }).click()
+	]);
+	await picker.setFiles({ name: 'papier.png', mimeType: 'image/png', buffer: imageProof });
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByText(/Payé · 96,00/)).toBeVisible();
+	await expect(dialog.getByText(/Papier Iris/)).not.toContainText('96,00');
+	const net = dialog.getByRole('textbox', { name: 'HT', exact: true });
+	const vat = dialog.getByRole('textbox', { name: 'TVA', exact: true });
+	await net.fill('79,50');
+	await expect(dialog.getByRole('button', { name: /Utiliser 16,50/ })).toBeVisible();
+	await net.fill('80');
+	await expect(vat).toHaveValue('');
+	await dialog.getByRole('button', { name: /Utiliser 16,00/ }).click();
+	await expect(vat).toHaveValue('16');
+	await expect(dialog.getByLabel('TTC')).toHaveValue('96,00');
+	await vat.fill('15');
+	await expect(dialog.getByRole('alert')).toContainText('96,00');
+	const save = dialog.getByRole('button', { name: 'Enregistrer' });
+	await save.click();
+	await expect(dialog).toBeVisible();
+	await vat.fill('');
+	await dialog.getByRole('button', { name: /Utiliser 16,00/ }).click();
+	await expect(dialog.getByLabel('TTC')).toHaveValue('96,00');
+	await expect(save).toBeEnabled();
+	if (testInfo.project.use.screenshot === 'on')
+		await page.screenshot({ path: testInfo.outputPath('confirmed-amounts-390.png') });
+	await save.click();
+	await expect(page.getByText('Tous les achats sont justifiés')).toBeVisible();
+	await page.getByRole('button', { name: 'Voir les achats' }).click();
+	await expect(page).not.toHaveURL(/missing_evidence/);
+	await expect(page.getByRole('row').filter({ hasText: 'Papier Iris' })).toBeVisible();
+	const book = created(await api.GET('/api/purchases'));
+	expect(book.page.records).toMatchObject([
+		{ id: payment.id, payment: { gross: '96', net: '80', vat: '16' } }
+	]);
+});

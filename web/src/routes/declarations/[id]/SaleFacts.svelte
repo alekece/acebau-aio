@@ -1,4 +1,5 @@
 <script lang="ts">
+	import Big from 'big.js';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import { refreshAll } from '$app/navigation';
@@ -16,8 +17,19 @@
 	let {
 		facts,
 		source,
-		editable = false
-	}: { facts: Facts; source: Sale; editable?: boolean } = $props();
+		editable = false,
+		reference,
+		vat,
+		issue
+	}: {
+		facts: Facts;
+		source: Sale;
+		editable?: boolean;
+		reference?: string | null;
+		vat?: string | null;
+		issue?: string;
+	} = $props();
+	const untaxed = $derived(vat != null && new Big(vat).eq(0));
 	const labels = {
 		sale_date: m.ca3_sale_date,
 		supply: m.ca3_supply,
@@ -124,7 +136,10 @@
 				</IconButton>{/snippet}
 		</Dialog.Trigger>
 		<Dialog.Content>
-			<Dialog.Title>{m.ca3_complete()} · {sourceName(source)}</Dialog.Title>
+			<Dialog.Header>
+				<Dialog.Title>{sourceName(source, reference)} · {m.ca3_complete()}</Dialog.Title>
+				<Dialog.Description>{issue}</Dialog.Description>
+			</Dialog.Header>
 			<form onsubmit={save} class="grid gap-3">
 				<Field.Field>
 					<Field.Label for="sale_date">{labels.sale_date()}</Field.Label><Input
@@ -134,7 +149,7 @@
 					/>
 				</Field.Field>
 				{@render choice('supply')}
-				{#if draft.supply === 'services'}
+				{#if !untaxed && draft.supply === 'services'}
 					{@render choice('service_timing')}
 					{#if draft.service_timing === 'debits'}
 						<Field.Field>
@@ -146,7 +161,7 @@
 						</Field.Field>
 					{/if}
 				{/if}
-				{@render choice('zero_vat_reason')}
+				{#if untaxed || facts.zero_vat_reason}{@render choice('zero_vat_reason')}{/if}
 				<Field.Field>
 					<Field.Label for="evidence">{labels.evidence()}</Field.Label><Input
 						id="evidence"

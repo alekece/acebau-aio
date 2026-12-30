@@ -191,7 +191,8 @@ impl PendingActions {
             }
 
             let pending = match record.status {
-                DeclarationStatus::Preparing | DeclarationStatus::PaymentDue => true,
+                DeclarationStatus::Preparing => record.period <= current,
+                DeclarationStatus::PaymentDue => true,
                 DeclarationStatus::CreditPending => !Ca3Filing::fully_carried(&record),
                 DeclarationStatus::Paid | DeclarationStatus::CreditReceived | DeclarationStatus::ZeroDue => false,
             };

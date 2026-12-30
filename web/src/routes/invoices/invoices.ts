@@ -32,10 +32,6 @@ export function today() {
 	}).format(new Date());
 }
 
-export function channel(issued: Invoice['issued']) {
-	return issued.sales_channel ?? issued.source;
-}
-
 export function periods(dates: string[]) {
 	const months = dates.map((date) => date.slice(0, 7));
 	return [...new Set([...months, ...months.map((month) => month.slice(0, 4))])].sort().reverse();
@@ -60,7 +56,7 @@ export function shown(row: Invoice, key: keyof typeof headings) {
 		case 'status':
 			return status(row).label;
 		case 'sales_channel':
-			return channel(row.issued);
+			return row.issued.sales_channel ?? '—';
 		case 'net':
 		case 'vat':
 		case 'gross':
@@ -75,7 +71,7 @@ export function shown(row: Invoice, key: keyof typeof headings) {
 	}
 }
 
-export function breakdown(issued: Invoice['issued']) {
+export function breakdown(issued: Pick<Invoice['issued'], 'net' | 'vat' | 'lines'>) {
 	function amounts({ net, vat }: Pick<Invoice['issued'], 'net' | 'vat'>) {
 		return { net: net.trim().replace(',', '.'), vat: vat.trim().replace(',', '.') };
 	}

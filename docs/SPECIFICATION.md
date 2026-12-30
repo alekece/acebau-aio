@@ -567,8 +567,9 @@ Each row opens its own return. Each official field has one labelled company amou
 symbol. Its detail breaks the figure down by activity and opens the source records read-only. Returning restores
 the same group, position and focus. Unresolved cases stay visible before the return is ready.
 
-- **TVA** uses the CA3 for the period. A1 and 08 show HT bases, with VAT in the detail for 08. Boxes 19 and
-  20 show deductible VAT on equipment and other purchases respectively. Check eligibility dates and prior periods.
+- **TVA** estimates sales from payments collected during the period across all activities, before platform fees.
+  A1 and 08 show HT bases, with VAT in the detail for 08. Boxes 19 and 20 show deductible VAT on equipment and
+  other purchases respectively. Check eligibility dates and prior periods.
   The separate estimate shows VAT due on sales, deductible VAT from the purchase register, applicable credit
   and the estimated amount due or credit. Omit totals calculated by the portal from the copy list.
 - **Urssaf** prepares one amount to declare per fiscal category, based on turnover collected in the month
@@ -578,8 +579,8 @@ the same group, position and focus. Unresolved cases stay visible before the ret
 Sales known to predate VAT liability stay in the books and out of CA3, even if collected later. They need no
 zero-VAT reason. From the start date, a sale without VAT needs a reason on its invoice or standalone receipt.
 The owner can complete the reason during CA3 review. Source previews stay read-only and originals are preserved.
-Zero VAT, unreadable VAT or a foreign address alone cannot establish a CA3 box. Sales with missing dates or
-unresolved treatment stay visible for review and out of any box whose treatment is unconfirmed.
+Zero VAT, unreadable VAT or a foreign address alone cannot establish a CA3 box. Sales with unresolved treatment
+stay visible for review and out of any box whose treatment is unconfirmed.
 
 The owner records the filing date after filing on the official portal. The return keeps the declared figures
 and supporting lines, along with the information used to prepare the filing. The return shows differences after
@@ -588,8 +589,8 @@ the reported amounts for social contributions, training and any final income tax
 missing amounts from reported zeros.
 
 The amount paid and its date are recorded separately. An amount due stays open until payment is confirmed.
-A zero balance creates no payment task. A VAT credit has its own follow-up and date. Filing and settlement
-each accept their own proof before or after confirmation. The owner can reopen or replace either proof.
+A zero balance creates no payment task. A VAT credit has its own follow-up and date. New filings require an
+attached return. Payment proof remains optional. The owner can reopen or replace either proof.
 
 ### Acceptance
 
@@ -605,8 +606,8 @@ each accept their own proof before or after confirmation. The owner can reopen o
   review. Complete the missing VAT reason for a later sale during review. The return traces the treatment to
   the invoice or standalone receipt and preserves the original.
 - Collect 100 € HT and 200 € HT in April from two activities in the same fiscal category. Urssaf prepares one
-  amount of 300 € with both receipts. Record an April return filed on 28 May with 85 € of reported charges and
-  attach the filing receipt. The charges count in April. Confirm the 2 June debit and attach payment proof.
+  amount of 300 € with both receipts. Attach the filing receipt and record an April return filed on 28 May with
+  85 € of reported charges. The charges count in April. Confirm the 2 June debit and attach payment proof.
   June shows the payment. Correct an April receipt and reopen the April return. The difference appears alongside
   the unchanged filing and both proofs remain available.
 

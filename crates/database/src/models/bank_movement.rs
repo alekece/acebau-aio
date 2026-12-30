@@ -1,5 +1,7 @@
 //! Imported bank movements and the owner's decisions about them.
 
+use std::collections::BTreeMap;
+
 use acebau_financial::statement::{CurrencyCode, Iban};
 use acebau_unit::{Decimal, Price};
 use sqlx::{FromRow, Row, postgres::PgRow};
@@ -128,6 +130,53 @@ impl BankMovement {
     }
 }
 
+/// Two unclassified movements with a unique, shared transfer reference.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct BankTransfer {
+    pub debit: BankMovementId,
+    pub credit: BankMovementId,
+}
+
+impl BankTransfer {
+    fn pairs(movements: &[Record<BankMovement>]) -> Vec<Self> {
+        let mut groups = BTreeMap::new();
+
+        for row in movements {
+            let Some((_, reference)) = row.description.rsplit_once("Référence :") else {
+                continue;
+            };
+            let reference = reference.trim();
+
+            if reference.is_empty() || row.payout_id.is_some() || row.amount == Decimal::ZERO {
+                continue;
+            }
+
+            groups
+                .entry((row.booked_on, &row.currency, row.amount.abs(), reference))
+                .or_insert_with(Vec::new)
+                .push(row);
+        }
+
+        groups
+            .into_values()
+            .filter_map(|group| {
+                let [a, b] = group.as_slice() else { return None };
+                if a.iban == b.iban || a.amount != -b.amount {
+                    return None;
+                }
+                let (debit, credit) = if a.amount < Decimal::ZERO { (a, b) } else { (b, a) };
+
+                Some(Self {
+                    debit: debit.id,
+                    credit: credit.id,
+                })
+            })
+            .collect()
+    }
+}
+
 /// Limits on statement rows across all imported accounts.
 #[derive(Default, Debug)]
 #[cfg_attr(feature = "serde", derive(serde::Deserialize))]
@@ -170,6 +219,40 @@ impl<C: Connection> ReadOnlyRepository<BankMovement> for C {
 }
 
 impl<C: Connection> Handle<'_, C, BankMovement, AsRepository> {
+    /// Unambiguous internal transfers between two imported accounts.
+    pub async fn transfer_pairs(self) -> Result<Vec<BankTransfer>, Error> {
+        let rows = self
+            .find(BankMovementFilter {
+                unclassified: Some(true),
+                ..Default::default()
+            })
+            .await?;
+
+        Ok(BankTransfer::pairs(&rows))
+    }
+
+    /// Classifies both movements or neither. Returns [Error::InvalidValue] when the
+    /// accounts, reference, date and amounts no longer identify a unique pair.
+    pub async fn classify_transfer(mut self, pair: BankTransfer) -> Result<(), Error> {
+        let mut transaction = self.begin_with(IsolationLevel::Serializable).await?;
+        let pairs = transaction.repository::<BankMovement>().transfer_pairs().await?;
+
+        if !pairs.contains(&pair) {
+            return Err(Error::InvalidValue("the transfer is no longer available".into()));
+        }
+
+        for id in [pair.debit, pair.credit] {
+            transaction
+                .repository::<BankMovement>()
+                .classify(id, BankClassification::Category(BankCategory::ReserveTransfer))
+                .await?;
+        }
+
+        transaction.commit().await?;
+
+        Ok(())
+    }
+
     /// All unused payments that balance this movement. Classified movements have no candidates.
     /// Fails with [Error::NotFound] for an unknown movement or [Error::IsolationLevel] inside a
     /// transaction weaker than repeatable read.

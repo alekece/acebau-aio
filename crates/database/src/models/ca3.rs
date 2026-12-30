@@ -42,8 +42,7 @@ pub struct Ca3Invoice {
     pub original_id: Option<FileId>,
 }
 
-/// One tax point, in exact euros. The receipt identifies a collection or advance.
-/// The balance belongs to the sale itself.
+/// One payment in exact euros. Older filings can include balances without a receipt.
 #[derive(Debug, sqlx::Type)]
 #[sqlx(type_name = "ca3_line")]
 #[cfg_attr(feature = "serde", derive(Serialize))]
@@ -103,6 +102,7 @@ pub enum Ca3SalesIssue {
     ConflictingDate,
     MissingInvoiceDate,
     BeforeLiability,
+    PriorFiling,
     UnsupportedPeriod,
 }
 
@@ -120,7 +120,8 @@ struct Candidate {
     sale: Record<Sale>,
     credited: bool,
     standard_rate: bool,
-    conflicting_date: bool,
+    charged: bool,
+    prior_filing: bool,
     missing_invoice_date: bool,
     before_liability: bool,
     receipt_entries: Vec<i64>,
@@ -130,12 +131,15 @@ struct Candidate {
 impl Candidate {
     fn issue(&self) -> Option<Ca3SalesIssue> {
         match self.sale.review {
+            _ if self.prior_filing => Some(Ca3SalesIssue::PriorFiling),
             _ if self.credited => Some(Ca3SalesIssue::CreditNote),
+            _ if self.before_liability => Some(Ca3SalesIssue::BeforeLiability),
             SaleReview::Documented if self.missing_invoice_date => Some(Ca3SalesIssue::MissingInvoiceDate),
-            SaleReview::Documented if self.conflicting_date => Some(Ca3SalesIssue::ConflictingDate),
-            SaleReview::Documented if self.before_liability => Some(Ca3SalesIssue::BeforeLiability),
-            SaleReview::Documented if self.sale.facts.zero_vat_reason.is_none() && !self.standard_rate => {
-                Some(Ca3SalesIssue::UnconfirmedRate)
+            _ if self.charged
+                && self.sale.facts.zero_vat_reason.is_none()
+                && self.sale.review != SaleReview::MissingLiability =>
+            {
+                (!self.standard_rate).then_some(Ca3SalesIssue::UnconfirmedRate)
             }
             SaleReview::Documented => None,
             review => Some(Ca3SalesIssue::Facts(review)),
@@ -166,23 +170,20 @@ impl Ca3Sales {
         let candidates = sqlx::query_as::<_, Candidate>(
             "SELECT id, vat, sale_date, supply, service_timing, debit_date, zero_vat_reason, evidence,
                     vat_exempt, vat_start, cardinality(credits) > 0 AS credited,
-                    standard_rate AND bool_and(receipt_id IS NULL OR ca3_standard_rate(net, collected_vat)) AS standard_rate,
-                    bool_or(vat_date IS NOT NULL AND vat_date IS DISTINCT FROM tax_date) AS conflicting_date,
+                    standard_rate AND bool_and(ca3_standard_rate(net, collected_vat)) AS standard_rate,
+                    vat = 'charged' AS charged, bool_or(prior_filing) AS prior_filing,
                     zero_vat_reason IS NOT DISTINCT FROM 'intra_community_supply'
                         AND balance_date IS NULL AS missing_invoice_date,
-                    coalesce(bool_or(least(balance_date, tax_date) < vat_start), false) AS before_liability,
-                    coalesce(array_agg(DISTINCT entry_id ORDER BY entry_id) FILTER (WHERE entry_id IS NOT NULL),
-                             '{}'::bigint[]) AS receipt_entries,
+                    coalesce(bool_or(collection_date < vat_start), false) AS before_liability,
+                    array_agg(entry_id ORDER BY entry_id) AS receipt_entries,
                     (SELECT ROW(i.reference, i.customer, i.net::text, i.vat::text,
                         (SELECT max(file_id) FROM financial_documents
                          WHERE purpose = 'sales_invoice' AND record_id = i.id))::ca3_invoice
-                     FROM issued_invoices i WHERE i.id = (sale_tax_points.id).invoice_id) AS invoice
-             FROM sale_tax_points
+                     FROM issued_invoices i WHERE i.id = (ca3_collections.id).invoice_id) AS invoice
+             FROM ca3_collections
+             WHERE date_trunc('month', collection_date::timestamp) = $1::date
              GROUP BY id, vat, sale_date, supply, service_timing, debit_date, zero_vat_reason, evidence,
                       vat_exempt, vat_start, credits, standard_rate, balance_date
-             HAVING bool_or(EXISTS (SELECT FROM unnest(credits || ARRAY[issued, sale_date, debit_date,
-                          collection_date, vat_date, tax_date, coalesce(balance_date, invoice_deadline)]) d
-                          WHERE date_trunc('month', d::timestamp) = $1::date))
              ORDER BY id",
         )
         .bind(period)

@@ -60,6 +60,10 @@ for (const viewport of [
 			await expect(vat).toHaveValue('');
 			await expect(confirm).toBeInViewport();
 			await capture('02-indy');
+			await expect(dialog.getByText('Remise sur la facture · -2.04 € HT')).toBeVisible();
+			await dialog.getByRole('button', { name: '1 ligne à vérifier' }).click();
+			await expect(vat).toBeFocused();
+			await expect(vat).toBeInViewport();
 			async function complete() {
 				await chooseInvoiceTerm(page, 'Activité', 'Vente de produits');
 				await net.fill('35');
@@ -143,7 +147,10 @@ for (const viewport of [
 			await expect(page.getByText('Encaissée', { exact: true })).toBeVisible();
 			await page.goBack();
 			await expect(search).toHaveValue('Étoile');
-			await expect(row.getByText('Encaissée')).toBeInViewport();
+			if (viewport.width === 390) {
+				await expect(row.getByText('F-202005-42')).toBeInViewport();
+				await expect(row.getByText(/12\/06\/2020/)).toBeInViewport();
+			} else await expect(row.getByText('Encaissée')).toBeInViewport();
 			await capture('10-back');
 			expect(created(await api.GET('/api/receipts')).page.records).toMatchObject([
 				{ collection_date: '2020-06-12', gross: '30' },

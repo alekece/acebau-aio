@@ -73,6 +73,8 @@ for (const viewport of [
 			context,
 			page
 		}, info) => {
+			// This journey checks both lists across reloads, a second tab and a fresh browser context.
+			test.setTimeout(60_000);
 			const { product, version, variant } = await seedProduct(api);
 			const file = await upload(api, fileName, 'synthetic PDF');
 			const productUrl = `/products/${product.id}`;

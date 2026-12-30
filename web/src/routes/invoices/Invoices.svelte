@@ -40,16 +40,7 @@
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 
-	import {
-		headings,
-		columns,
-		shown,
-		status,
-		settled,
-		channel,
-		periods,
-		type Invoice
-	} from './invoices.js';
+	import { headings, columns, shown, status, settled, periods, type Invoice } from './invoices.js';
 	import InvoiceImport from './InvoiceImport.svelte';
 
 	let adding = $state<File[]>();
@@ -127,8 +118,7 @@
 		reference: (r) => r.issued.reference,
 		customer: (r) => r.issued.customer,
 		activity: (r) => r.issued.activity,
-		sales_channel: (r) => channel(r.issued),
-		source: (r) => r.issued.source,
+		sales_channel: (r) => r.issued.sales_channel ?? '',
 		status: (r) => status(r).label,
 		issue_date: { key: (r) => r.issued.issue_date, text: (r) => shown(r, 'issue_date') },
 		due_date: { key: (r) => r.issued.due_date ?? '', text: (r) => shown(r, 'due_date') },
@@ -346,7 +336,7 @@
 			/>
 		{/if}
 		{#if preview}<InvoicePreview invoice={preview} onclose={() => (preview = undefined)} />{/if}
-		{#if exporting}<InvoiceExport onclose={() => (exporting = false)} />{/if}
+		{#if exporting}<InvoiceExport {collected} onclose={() => (exporting = false)} />{/if}
 		{#if removing}
 			<Dialog.Root
 				open
@@ -435,7 +425,11 @@
 										{#if view.hidden.has('customer')}
 											{row.issued.reference}
 										{:else}
-											{row.issued.customer}<span class="sr-only"> · {row.issued.reference}</span>
+											{row.issued.customer}<span
+												class="block text-xs font-normal text-muted-foreground"
+											>
+												{row.issued.reference}
+											</span>
 										{/if}
 									</RowLink>
 									{#if !view.hidden.has('issue_date')}
@@ -450,7 +444,7 @@
 										{#if !view.hidden.has('gross')}
 											<div class="font-medium tabular-nums">{shown(row, 'gross')}</div>
 										{/if}
-										{#if !view.hidden.has('status')}
+										{#if !view.hidden.has('status') && (!showCollection || status(row).variant !== 'success')}
 											<div class="mt-1">{@render paymentStatus(row)}</div>
 										{/if}
 									</Table.Cell>

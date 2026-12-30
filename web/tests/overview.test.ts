@@ -1,4 +1,4 @@
-import { created, importStatement, type Client } from './seed.js';
+import { attachFiling, created, importStatement, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 async function seed(api: Client) {
@@ -86,6 +86,7 @@ async function seed(api: Client) {
 		await api.POST('/api/declarations', { body: { period: '2025-04-01' } })
 	);
 	const vat = declarations.find((row) => row.authority === 'tva')!;
+	await attachFiling(api, vat.id);
 	created(
 		await api.POST('/api/declarations/{id}/filing', {
 			params: { path: { id: vat.id } },
@@ -93,6 +94,7 @@ async function seed(api: Client) {
 		})
 	);
 	const id = declarations.find((row) => row.authority === 'urssaf')!.id;
+	await attachFiling(api, id);
 	created(
 		await api.POST('/api/declarations/{id}/filing', {
 			params: { path: { id } },
@@ -121,6 +123,8 @@ for (const viewport of [
 		async ({ page, api }, info) => {
 			await page.setViewportSize(viewport);
 			const id = await seed(api);
+			const month = new Date().toISOString().slice(0, 7);
+			created(await api.POST('/api/declarations', { body: { period: month + '-01' } }));
 			async function capture(name: string) {
 				if (info.project.use.screenshot === 'on')
 					await page.screenshot({
@@ -140,6 +144,11 @@ for (const viewport of [
 			}
 			const year = page.getByRole('combobox', { name: 'Année' });
 			await expect(year).toContainText(String(new Date().getFullYear()));
+			await expect(net).toContainText('En attente de la déclaration');
+			await net.click();
+			await expect(page.getByRole('dialog')).not.toContainText('Détail incomplet');
+			await expect(page.getByRole('dialog')).not.toContainText('Mois sans dépôt');
+			await page.keyboard.press('Escape');
 			await expect(page.getByRole('combobox', { name: 'Mois' })).toBeEnabled();
 			await year.click();
 			await page.getByRole('option', { name: 'Toutes les années' }).click();
@@ -231,7 +240,8 @@ for (const viewport of [
 			await expect(missing).toBeFocused();
 			await expect(april).toHaveAttribute('aria-pressed', 'true');
 			await bank.click();
-			await expect(page.getByRole('button', { name: 'À classer', exact: true })).toBeVisible();
+			await expect(page.getByRole('button', { name: /Filtres 1/ })).toBeVisible();
+			await expect(page.getByRole('button', { name: 'À classer', exact: true })).toHaveCount(0);
 			await page.goBack();
 			await page.getByRole('button', { name: 'Urssaf 2 déclarations' }).click();
 			await page.getByRole('menuitem', { name: /Urssaf à régler/ }).click();
@@ -298,6 +308,7 @@ for (const viewport of [
 				const { declarations } = created(await api.POST('/api/declarations', { body: { period } }));
 				if (month === 12) {
 					const vat = declarations.find((row) => row.authority === 'tva')!;
+					await attachFiling(api, vat.id);
 					created(
 						await api.POST('/api/declarations/{id}/filing', {
 							params: { path: { id: vat.id } },

@@ -10,10 +10,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import type { Invoice } from './invoices.js';
 
-	let { lines = $bindable() }: { lines: Invoice['issued']['lines'] } = $props();
+	let {
+		lines = $bindable(),
+		open = $bindable(true)
+	}: { open?: boolean; lines: Invoice['issued']['lines'] } = $props();
 </script>
 
-<Section title={m.receipt_lines()} collapsible>
+<Section title={m.receipt_lines()} collapsible bind:open id="invoice-lines">
 	<Table.Root>
 		<Table.Header>
 			<Table.Row class="bg-muted/50">

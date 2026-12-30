@@ -3,7 +3,7 @@
 	import * as Menu from '#lib/components/ui/dropdown-menu/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import DownloadIcon from '@lucide/svelte/icons/download';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { Button } from '#lib/components/ui/button/index.js';
@@ -12,12 +12,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { today } from './invoices.js';
-	let { onclose }: { onclose: () => void } = $props();
+	let { onclose, collected }: { onclose: () => void; collected: string } = $props();
 	let downloading = $state(false);
 	let error = $state('');
-	let year = $state('');
+	const period = untrack(() => /^(\d{4})(?:-(0[1-9]|1[0-2]))?$/.exec(collected));
+	let year = $state(period?.[1] ?? '');
 	let dates = $state.raw<string[]>();
-	let months = $state<number[]>([]);
+	let months = $state<number[]>(period?.[2] ? [Number(period[2])] : []);
 	const years = $derived(
 		[...new Set([today().slice(0, 4), ...(dates ?? []).map((d) => d.slice(0, 4))])].sort().reverse()
 	);

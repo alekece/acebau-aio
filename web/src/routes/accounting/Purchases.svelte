@@ -2,7 +2,8 @@
 	import EyeIcon from '@lucide/svelte/icons/eye';
 	import PaperclipIcon from '@lucide/svelte/icons/paperclip';
 	import TrashIcon from '@lucide/svelte/icons/trash-2';
-	import TriangleAlertIcon from '@lucide/svelte/icons/triangle-alert';
+	import CheckIcon from '@lucide/svelte/icons/check';
+	import EmptyState from '#lib/components/EmptyState.svelte';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
 	import { SvelteSet } from 'svelte/reactivity';
@@ -199,9 +200,31 @@
 	});
 </script>
 
+{#snippet justified()}
+	<EmptyState icon={CheckIcon} label={m.purchase_all_justified()}>
+		<Button
+			variant="outline"
+			size="sm"
+			onclick={() => {
+				reset();
+				void goto(resolve('/accounting?tab=purchases'), { replace: true });
+			}}
+		>
+			{m.purchase_see_all()}
+		</Button>
+	</EmptyState>
+{/snippet}
+
 <Book
 	list="purchases"
 	{view}
+	complete={selected.missing_evidence === 'true' &&
+	!search &&
+	active === 1 &&
+	all?.length &&
+	!missing.length
+		? justified
+		: undefined}
 	columns={displayed}
 	{fields}
 	{primary}
@@ -245,12 +268,8 @@
 				<EyeIcon />
 			</IconButton>
 		{:else}
-			<IconButton
-				label={m.purchase_missing()}
-				class="hover:bg-warning/10 hover:text-warning"
-				href={href(row) + '#proof'}
-			>
-				<TriangleAlertIcon />
+			<IconButton label={m.purchase_attach()} href={href(row) + '#proof'}>
+				<PaperclipIcon />
 			</IconButton>
 		{/if}
 		<IconButton

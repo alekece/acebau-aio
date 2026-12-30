@@ -55,36 +55,28 @@ for (const viewport of [
 		const label = row.getByRole('button', { name: /Papeterie Azur/ });
 		const name = 'Créer une dépense';
 		await selector.press('Enter');
-		await page.keyboard.press('End');
-		await expect(page.getByRole('option', { name })).toBeVisible();
+		await expect(page.getByRole('option', { name: 'Ignorer la transaction' })).toBeVisible();
+		await expect(page.getByRole('option', { name })).toHaveCount(0);
 		await capture('menu');
-		await page.keyboard.press('Enter');
-		const supplier = page.locator('#purchase-supplier');
-		await expect(supplier).toHaveValue('Papeterie Azur Carte : *0001');
-		await expect(supplier).toBeFocused();
-		await expect(page.getByRole('dialog')).toHaveCount(0);
-		await activeSection('/accounting', 'purchase');
+		await page.keyboard.press('Escape');
+		const supplier = page.getByRole('combobox', { name: 'Fournisseur' });
+		const create = row.getByRole('button', { name });
+		await create.press('Enter');
+		await expect(page.getByRole('dialog', { name: 'Ajouter une dépense' })).toBeVisible();
+		await expect(supplier).toHaveText('Papeterie Azur');
+		await expect(page).toHaveURL('/bank');
 		await page.goBack();
+		await expect(supplier).toHaveCount(0);
 		await activeSection('/bank', 'back');
 		await page.goForward();
-		await expect(page).toHaveURL('/accounting?tab=purchases');
-		await expect(supplier).toHaveValue('Papeterie Azur Carte : *0001');
-		await activeSection('/accounting', 'forward');
+		await expect(supplier).toHaveText('Papeterie Azur');
 		await page.getByRole('button', { name: 'Annuler' }).click();
-		await expect(page).toHaveURL('/bank');
 		await expect(search).toHaveValue('Azur');
-		const create = row.getByRole('button', { name });
 		await create.hover();
 		await create.focus();
 		await capture('transaction');
 		await create.press('Enter');
-		if (viewport.width === 390) {
-			await page.getByRole('button', { name: 'Annuler' }).click();
-			await selector.click();
-			await page.getByRole('option', { name }).click();
-		}
-		await expect(supplier).toHaveValue('Papeterie Azur Carte : *0001');
-		await expect(supplier).toBeFocused();
+		await expect(supplier).toHaveText('Papeterie Azur');
 		await expect(page.locator('#purchase-payment_date')).toHaveValue(debit.booked_on);
 		await expect(page.getByText('Débit à retrouver')).toContainText('80,40');
 		await expect(page.locator('#purchase-net')).toHaveCount(0);
@@ -147,14 +139,12 @@ for (const nextDraft of [true, false]) {
 			await importStatement(api, file);
 			await page.goto('/bank');
 			async function start(amount: RegExp) {
-				await page.getByRole('row').filter({ hasText: amount }).getByRole('combobox').click();
 				await page
-					.getByRole('listbox')
-					.filter({ visible: true })
-					.last()
-					.getByRole('option', { name: 'Créer une dépense' })
+					.getByRole('row')
+					.filter({ hasText: amount })
+					.getByRole('button', { name: 'Créer une dépense' })
 					.click();
-				await expect(page.getByRole('listbox')).toHaveCount(0);
+				await expect(page.getByRole('dialog', { name: 'Ajouter une dépense' })).toBeVisible();
 			}
 			await start(/-80,40/);
 			await page.locator('#purchase-gross').fill('80,40');
@@ -168,7 +158,9 @@ for (const nextDraft of [true, false]) {
 			const supplier = page.locator('#purchase-supplier');
 			if (nextDraft) {
 				await start(/-12,50/);
-				await supplier.fill('Atelier Bleu');
+				await supplier.click();
+				await page.getByPlaceholder('Rechercher…').last().fill('Atelier Bleu');
+				await page.getByRole('option', { name: /Créer « Atelier Bleu »/ }).click();
 			}
 			await route.fulfill({ response });
 			await expect(page.locator('tr').filter({ hasText: /-80,40/ })).toContainText(
@@ -181,7 +173,7 @@ for (const nextDraft of [true, false]) {
 				await expect(supplier).toHaveCount(0);
 				return;
 			}
-			await expect(supplier).toHaveValue('Atelier Bleu');
+			await expect(supplier).toHaveText('Atelier Bleu');
 			await expect(page.getByText('Débit à retrouver')).toContainText('12,50');
 		}
 	);

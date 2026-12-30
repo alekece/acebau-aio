@@ -7,7 +7,8 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { money } from '../accounting/book.js';
 	import { reportedCategories } from './[id]/urssaf.js';
-	import { displayBoxes, warnings } from './[id]/ca3.js';
+	import Warnings from './[id]/Warnings.svelte';
+	import { displayBoxes } from './[id]/ca3.js';
 	import { copyAmount, shown, type Declaration, type ReturnData } from './declarations.js';
 	import ReturnAction from './ReturnAction.svelte';
 
@@ -128,18 +129,18 @@
 					{/each}
 				</div>
 				<div class="flex justify-center px-3"><ReturnAction {row} {onaction} {disabled} /></div>
-				{#if item.ca3?.current.warnings.length || item.detail.current.urssaf?.some((group) => !group.category)}
-					<div class="col-span-full flex flex-wrap gap-2 px-3.5">
-						{#each item.ca3?.current.warnings ?? [] as warning (warning)}<Badge
-								variant="warning"
-								class="h-auto rounded-md text-xs whitespace-normal"
-							>
-								{warnings[warning]()}
-							</Badge>
-						{:else}<Badge variant="warning" class="rounded-md text-xs">
-								{m.urssaf_unassigned()}
-							</Badge>{/each}
-					</div>
+				{#if row.status === 'preparing'}
+					{#if item.ca3?.current.warnings.length}
+						<div class="col-span-full px-3.5"><Warnings ca3={item.ca3} /></div>
+					{:else if item.detail.current.urssaf?.some((group) => !group.category)}
+						<Button
+							variant="link"
+							class="col-span-full h-auto justify-start px-3.5 text-xs underline"
+							href={resolve('/settings?tab=business')}
+						>
+							{m.urssaf_unassigned()}
+						</Button>
+					{/if}
 				{/if}
 			</div>
 		{/each}

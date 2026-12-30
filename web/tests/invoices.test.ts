@@ -94,10 +94,17 @@ for (const viewport of [
 		await expect(heading).toBeInViewport();
 		await expect(page.locator('html')).toHaveJSProperty('scrollWidth', viewport.width);
 		await expect(due).toHaveCount(0);
-		await expect(march.getByText('Encaissée')).toBeInViewport();
+		await expect(page).toHaveTitle('Factures · Comptabilité · Acebau');
+		if (viewport.width === 390) {
+			await expect(march.getByText('F-MARS')).toBeInViewport();
+			await expect(march.getByText('Encaissée')).toHaveCount(0);
+		} else await expect(march.getByText('Encaissée')).toBeInViewport();
 		await expect(march.getByRole('cell', { name: '27/03/2020', exact: true })).toBeInViewport();
 		await expect(overdue.getByText('À relancer')).toBeInViewport();
-		await expect(overdue.getByRole('cell', { name: '—', exact: true })).toBeInViewport();
+		await expect(overdue.getByRole('cell', { name: '—', exact: true })).toHaveCount(
+			viewport.width === 390 ? 1 : 2
+		);
+		await expect(overdue).not.toContainText('Orbit');
 		await capture('01-list');
 
 		const columns = page.getByRole('button', { name: 'Colonnes' });
@@ -154,7 +161,23 @@ for (const viewport of [
 		const submit = dialog.getByRole('button', { name: 'Encaisser', exact: true });
 		await submit.scrollIntoViewIfNeeded();
 		await expect(submit).toBeInViewport();
+		const partial = dialog.getByRole('checkbox', { name: 'Encaissement partiel' });
+		const gross = dialog.getByRole('textbox', { name: 'TTC', exact: true });
+		await expect(dialog.getByRole('button', { name: 'Autres actions' })).toHaveCount(0);
+		await expect(partial).not.toBeChecked();
+		await expect(gross).toBeHidden();
 		await capture('05-payment-action');
+		await partial.press('Space');
+		await expect(partial).toBeChecked();
+		await expect(gross).toBeDisabled();
+		await dialog.getByRole('textbox', { name: 'HT', exact: true }).fill('33,33');
+		await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('6,67');
+		await expect(gross).toHaveValue('40,00');
+		await expect(gross).toBeInViewport();
+		await capture('05-partial');
+		await partial.uncheck();
+		await expect(gross).toBeHidden();
+		await expect(dialog.getByLabel('Date d’encaissement')).toHaveValue('2020-04-15');
 		await submit.click();
 		await expect(page.getByRole('row', { name: /15\/04\/2020.*Virement/ })).toBeVisible();
 
@@ -162,13 +185,19 @@ for (const viewport of [
 		await expect(search).toHaveValue('Atelier');
 		await expect(heading).toHaveAttribute('aria-sort', 'descending');
 		await expect(overdue.getByRole('cell', { name: '15/04/2020', exact: true })).toBeInViewport();
-		await expect(overdue.getByText('Encaissée')).toBeInViewport();
+		await expect(page).toHaveTitle('Factures · Comptabilité · Acebau');
+		if (viewport.width === 390) await expect(overdue.getByText('F-RETARD')).toBeInViewport();
+		else await expect(overdue.getByText('Encaissée')).toBeInViewport();
 		await capture('06-paid-after-back');
 		const book = created(await api.GET('/api/receipts'));
 		expect(book.page.records).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ customer: 'Atelier Nord', collection_date: '2020-03-27' }),
-				expect.objectContaining({ customer: 'Atelier Est', collection_date: '2020-04-15' })
+				expect.objectContaining({
+					customer: 'Atelier Est',
+					collection_date: '2020-04-15',
+					gross: '120'
+				})
 			])
 		);
 		await march.getByRole('link').click();
@@ -254,6 +283,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 			await api.POST('/api/invoices', {
 				body: {
 					reference: 'F-V19-' + (index + 1),
+					sales_channel: 'Shopify',
 					source,
 					customer,
 					activity: index === 2 ? 'Services informatiques' : 'Vente de produits',
@@ -358,7 +388,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 		'19/12/2026',
 		'F-V19-1',
 		'Galerie Orme',
-		'Orbit',
+		'Shopify',
 		'576,00 €',
 		'—',
 		'À encaisser',
@@ -377,7 +407,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	await pending.getByRole('cell', { name: 'Galerie Orme' }).click();
 	await expect(originalButton(page, 'F-V19-1')).toBeVisible();
 	await expect(page.getByText('Reste à encaisser')).toBeVisible();
-	await expect(page.getByText(source, { exact: true })).toBeVisible();
+	await expect(page.getByRole('combobox', { name: 'Canal de vente' })).toHaveText('Shopify');
 	await capture('02-awaiting-payment-desktop');
 	await page.getByRole('link', { name: 'Factures' }).last().click();
 
@@ -390,6 +420,13 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 		const badge = page
 			.getByRole('row', { name: new RegExp(customer) })
 			.getByText(state, { exact: true });
+		if (state === 'Encaissée') {
+			await expect(badge).toHaveCount(0);
+			await expect(page.getByRole('row', { name: new RegExp(customer) })).toContainText(
+				'21/12/2026'
+			);
+			continue;
+		}
 		await badge.scrollIntoViewIfNeeded();
 		await expect(badge).toBeInViewport();
 	}
@@ -400,7 +437,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	const filters = page.getByRole('button', { name: 'Filtres' });
 	await filters.click();
 	await page.getByRole('combobox', { name: 'Canal de vente' }).click();
-	await page.getByRole('option', { name: source }).click();
+	await page.getByRole('option', { name: 'Shopify' }).click();
 	await page.keyboard.press('Escape');
 	const grossHeading = page.getByRole('columnheader', { name: 'TTC' });
 	await grossHeading.getByRole('button').click();
@@ -435,7 +472,7 @@ test('shows issued amounts and payment cues at both widths and preserves the fil
 	await expect(grossHeading).toHaveAttribute('aria-sort', 'ascending');
 	await expect(page.getByTitle('Page suivante')).toBeDisabled();
 	await expect(page.getByTitle('Page précédente')).toBeEnabled();
-	await expect(pending.getByText('Encaissée', { exact: true })).toBeVisible();
+	await expect(pending.getByText('21/12/2026', { exact: true })).toBeVisible();
 	await expect(pending.getByText('576,00 €')).toBeVisible();
 	await expect(filters.getByText('1', { exact: true })).toBeVisible();
 	await capture('06-paid-after-back-narrow');
@@ -451,6 +488,8 @@ test('records an overdue invoice and collects it in two payments despite a lost 
 	page,
 	api
 }) => {
+	// One recorded journey covers both document previews, two payments and a lost response.
+	test.setTimeout(60_000);
 	await page.setContent('<h1>Facture F-120</h1>');
 	const proof = { name: 'facture.pdf', mimeType: 'application/pdf', buffer: await page.pdf() };
 	await page.goto('/accounting');
@@ -624,7 +663,7 @@ test('filters overdue invoices, pages through them and returns to the same selec
 	await page.getByRole('option', { name: '5 par page', exact: true }).click();
 	await page.getByTitle('Page suivante').click();
 	await page.setViewportSize({ width: 390, height: 844 });
-	const reference = page.getByRole('link', { name: 'Atelier 5 · F-5', exact: true });
+	const reference = page.getByRole('link', { name: 'Atelier 5 F-5', exact: true });
 	await reference.press('Enter');
 	await expect(page).toHaveURL(/\/invoices\/\d+$/);
 	await expect(page.getByText('Atelier 5')).toBeVisible();
@@ -799,8 +838,15 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	created(await api.POST('/api/invoices', { body: { ...issued, reference: 'F-3' } }));
 	await page.goto('/invoices');
 	await page.getByRole('link', { name: /F-3/ }).click();
-	await existing();
-	await expect(page.getByText('Aucun encaissement disponible pour cette facture.')).toBeVisible();
+	const eligible = page.waitForResponse((response) =>
+		response.url().endsWith('/receipts/eligible')
+	);
+	const dialog = await openPayment(page);
+	expect(await (await eligible).json()).toEqual([]);
+	await expect(
+		dialog.getByRole('button', { name: 'Associer un encaissement existant' })
+	).toHaveCount(0);
+	await expect(dialog.getByRole('checkbox', { name: 'Encaissement partiel' })).toBeVisible();
 	expect(created(await api.GET('/api/receipts'))).toEqual(book);
 });
 
@@ -928,6 +974,14 @@ test('collects March invoices only once in the chosen months and exports the boo
 	await capture('corrected');
 	await page.getByRole('button', { name: /Modifier l’encaissement/ }).click();
 	const edit = page.getByRole('dialog', { name: 'Modifier l’encaissement' });
+	await expect(edit.getByRole('button', { name: 'Fermer' })).toBeVisible();
+	await expect(edit.getByRole('button', { name: /Annuler/ })).toHaveCount(0);
+	await edit.getByRole('button', { name: 'Autres actions' }).click();
+	await page.getByRole('menuitem', { name: 'Annuler l’encaissement' }).click();
+	await page
+		.getByRole('dialog', { name: 'Annuler l’encaissement' })
+		.getByRole('button', { name: 'Annuler', exact: true })
+		.click();
 	await edit.getByLabel('Date d’encaissement').fill('2020-04-06');
 	await edit.getByRole('button', { name: 'Enregistrer' }).click();
 	await expect(page.getByRole('row', { name: /06\/04\/2020.*Virement/ })).toBeVisible();
@@ -969,4 +1023,51 @@ test('collects March invoices only once in the chosen months and exports the boo
 	expect(created(await api.GET('/api/receipts')).page.records).toMatchObject([
 		{ reference: 'MO-102' }
 	]);
+});
+
+test('exports all customers within the collection period from an old invoice link', async ({
+	page,
+	api
+}) => {
+	for (const [customer, collection_date] of [
+		['Atelier Lune', '2026-11-02'],
+		['Atelier Rubis', '2026-10-25']
+	]) {
+		created(
+			await api.POST('/api/invoices', {
+				body: {
+					reference: customer,
+					source: 'Orbit',
+					customer,
+					activity: 'Design',
+					issue_date: '2026-10-01',
+					net: '100',
+					vat: '20',
+					gross: '120',
+					lines: [],
+					collection: { collection_date, payment_method: 'Virement' }
+				}
+			})
+		);
+	}
+	await page.goto('/invoices?period=2026-10&collected=2026-11');
+	await expect(page.getByRole('tab', { name: 'Factures' })).toHaveAttribute(
+		'aria-selected',
+		'true'
+	);
+	await expect(page.locator('tbody tr')).toHaveCount(1);
+	await expect(page.locator('tbody tr')).toContainText('Atelier Lune');
+	await page.getByRole('button', { name: 'Autres actions' }).click();
+	await page.getByRole('menuitem', { name: 'Exporter le livre des recettes' }).click();
+	const book = page.getByRole('dialog');
+	await expect(book.getByRole('combobox', { name: 'Année' })).toHaveText('2026');
+	await expect(book.getByRole('button', { name: 'Mois' })).toHaveText(/novembre/i);
+	await expect(book.getByRole('status')).toContainText('1 encaissement');
+	const [request] = await Promise.all([
+		page.waitForRequest((r) => r.url().includes('/api/receipts/export')),
+		book.getByRole('button', { name: 'Exporter en Excel' }).click()
+	]);
+	const query = new URL(request.url()).searchParams;
+	expect(query.get('months')).toBe('11');
+	expect(query.get('from')).toBe('2026-01-01');
 });
