@@ -1,3 +1,4 @@
+import { textPdf } from './invoice-pdf.js';
 import type { Page, TestInfo } from '@playwright/test';
 
 import {
@@ -311,6 +312,46 @@ test('keeps filed history visible when preparation fails or needs business setti
 	await page.keyboard.press('Escape');
 	await filed.getByRole('link').click();
 	await expect(page.getByRole('heading', { name: 'Urssaf · avril 2020' })).toBeVisible();
+});
+
+test('reads the attached return, rejects a different period and waits for confirmation', async ({
+	api,
+	page
+}, testInfo) => {
+	await setBusinessDates(api);
+	await api.POST('/api/declarations', { body: { period: '2020-04-01' } });
+	await page.goto('/declarations');
+	await page.getByRole('searchbox').fill('avril 2020');
+	await page.getByRole('link', { name: /avril 2020 · Urssaf/ }).click();
+	const open = page.getByRole('button', { name: 'Enregistrer le dépôt' });
+	await page.getByRole('button', { name: 'Joindre', exact: true }).click();
+	const dialog = page.getByRole('dialog');
+	const attach = async (month: string) =>
+		dialog.locator('input[type=file]').setInputFiles(
+			textPdf(
+				'return.pdf',
+				'Print',
+				`12 Récapitulatif de votre déclaration en ligne
+12 Régime micro-social simplifié - ${month} 2020
+12 Montant totaux 1 200 € 155 € 140 € 3 € 12 €
+12 (BIC prestations) 200 €
+12 (BIC ventes) 1 000 €
+12 (BNC) 0 €
+12 (LMTC) 0 €`
+			)
+		);
+	await attach('mars');
+	await expect(dialog.getByRole('alert')).toContainText('autre période');
+	await expect(dialog.getByLabel('Montant dû')).toHaveCount(0);
+	await attach('avril');
+	await expect(dialog.getByLabel('Montant dû')).toHaveValue('155');
+	await expect(dialog.getByLabel('Ventes de marchandises')).toHaveValue('1000');
+	await expect(dialog.getByLabel('Cotisations sociales').first()).toHaveValue('140');
+	await expect(dialog.getByLabel('Date de dépôt')).toHaveValue('');
+	await capture(page, testInfo, 'prefilled');
+	await dialog.getByRole('button', { name: 'Annuler' }).click();
+	await open.click();
+	await expect(dialog.getByLabel('Montant dû')).toHaveValue('155');
 });
 
 test('reviews collected Urssaf turnover, preserves the filing and replaces each proof independently', async ({

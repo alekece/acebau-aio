@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { onMount } from 'svelte';
+	import type { components } from '#lib/api/schema.js';
 	import { getLocalTimeZone, today } from '@internationalized/date';
 	import Proofs from './Proofs.svelte';
 	import { refreshAll } from '$app/navigation';
@@ -32,12 +34,30 @@
 	const filing = $derived(row.status === 'preparing');
 	let attached = $state(false);
 	const needsProof = $derived(filing && !attached && !row.filing_receipt_ids.length);
-	const relevant = $derived(reportedCategories(lines));
+	let result = $state<components['schemas']['ReceiptPreview']>();
+	const preview = $derived(typeof result === 'object' ? result.recognized : undefined);
+	const relevant = $derived(preview ? categories : reportedCategories(lines));
+	const pending = $derived(filing && !needsProof && !result);
+	async function readProof() {
+		error = '';
+		result = undefined;
+		try {
+			result = await ApiError.unwrap(
+				api.GET('/api/declarations/{id}/filing-preview', { params: { path: { id: row.id } } })
+			);
+		} catch (e) {
+			error = ApiError.message(e);
+		}
+	}
+	onMount(() => {
+		if (filing && !needsProof) void readProof();
+	});
 	const visibleBoxes = $derived(
-		order.filter(
-			(key) =>
-				calculation?.fields.some((box) => box.field === key) ||
-				((key === '26' || key === '27') && calculation?.estimate.balance?.startsWith('-'))
+		order.filter((key) =>
+			preview
+				? preview.figures[key] !== undefined
+				: calculation?.fields.some((box) => box.field === key) ||
+					((key === '26' || key === '27') && calculation?.estimate.balance?.startsWith('-'))
 		)
 	);
 	const extraBoxes = $derived(order.filter((key) => !visibleBoxes.includes(key)));
@@ -60,7 +80,7 @@
 
 	async function save(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
 		event.preventDefault();
-		if (saving || attaching || needsProof) return;
+		if (saving || attaching || needsProof || pending || result === 'mismatch') return;
 		saving = true;
 		error = '';
 		const data = new FormData(event.currentTarget);
@@ -122,7 +142,7 @@
 </script>
 
 {#snippet amount(name: string, label: string, value?: string)}
-	<Field.Field>
+	<Field.Field class="justify-end">
 		<Field.Label for={name} required={value !== undefined}>{label}</Field.Label>
 		<InputGroup.Root>
 			<InputGroup.Input
@@ -140,7 +160,11 @@
 {#snippet breakdown(index: number)}
 	<div class="grid gap-3 sm:grid-cols-3">
 		{#each charges as charge (charge.field)}
-			{@render amount(charge.field + index, charge.label())}
+			{@render amount(
+				charge.field + index,
+				charge.label(),
+				index === 0 ? (preview?.[charge.field] ?? undefined) : undefined
+			)}
 		{/each}
 	</div>
 {/snippet}
@@ -160,14 +184,23 @@
 			{#if filing}
 				<Proofs
 					{row}
-					disabled={saving}
+					disabled={saving || (pending && !error)}
 					embedded
 					bind:busy={attaching}
-					onattach={() => (attached = true)}
+					onattach={() => {
+						attached = true;
+						void readProof();
+					}}
 				/>
-				{#if !needsProof}<p class="text-muted-foreground">{m.declaration_filing_check()}</p>{/if}
+				{#if result === 'mismatch'}<p role="alert" class="text-destructive">
+						{m.declaration_mismatch()}
+					</p>
+				{:else if pending && error}<p role="alert" class="text-destructive">{error}</p>
+				{:else if result}<p class="text-muted-foreground">
+						{preview ? m.declaration_prefilled() : m.declaration_filing_check()}
+					</p>{/if}
 			{/if}
-			{#if !needsProof}
+			{#if !needsProof && !pending && result !== 'mismatch'}
 				<form id={form} onsubmit={save} class="grid gap-4" aria-busy={saving}>
 					<Field.Field>
 						<Field.Label for="date" required>
@@ -181,7 +214,7 @@
 							type="date"
 							id="date"
 							name="date"
-							value={today(getLocalTimeZone()).toString()}
+							value={preview ? (preview.filing_date ?? '') : today(getLocalTimeZone()).toString()}
 							min={filing ? row.period : (row.filing_date ?? undefined)}
 							required
 						/>
@@ -194,7 +227,9 @@
 									{@render amount(
 										field,
 										field + ' · ' + boxes[field](),
-										calculation.fields.find((item) => item.field === field)?.amount
+										preview
+											? preview.figures[field]
+											: calculation.fields.find((item) => item.field === field)?.amount
 									)}
 								{/each}
 							</div>
@@ -206,7 +241,11 @@
 								{@render fields(extraBoxes)}
 							</details>
 						{/if}
-						{@render amount('amount', m.ca3_amount(), calculation.estimate.balance ?? '')}
+						{@render amount(
+							'amount',
+							m.ca3_amount(),
+							preview?.amount ?? calculation.estimate.balance ?? ''
+						)}
 						<p class="text-muted-foreground">{m.ca3_negative()}</p>
 					{:else if filing}
 						<h3 class="font-semibold">{m.urssaf_declared()}</h3>
@@ -215,7 +254,9 @@
 								{@render amount(
 									category.field,
 									category.label(),
-									lines.urssaf?.find((item) => item.category === category.field)?.net ?? '0'
+									preview?.figures[category.field] ??
+										lines.urssaf?.find((item) => item.category === category.field)?.net ??
+										'0'
 								)}
 							{/each}
 						</div>
@@ -227,7 +268,7 @@
 								{/each}
 							</details>
 						{/if}
-						{@render amount('amount', m.declaration_due(), '')}
+						{@render amount('amount', m.declaration_due(), preview?.amount ?? '')}
 						<div>
 							<h3 class="font-semibold">{m.declaration_figures()} · {m.urssaf_company()}</h3>
 							<p class="text-muted-foreground">{m.urssaf_optional()}</p>
@@ -254,7 +295,11 @@
 		<Dialog.Footer>
 			<Button variant="outline" disabled={saving || attaching} onclick={close}>
 				{m.cancel()}
-			</Button>{#if !needsProof}<Button {form} type="submit" disabled={saving || attaching}>
+			</Button>{#if !needsProof && !pending && result !== 'mismatch'}<Button
+					{form}
+					type="submit"
+					disabled={saving || attaching}
+				>
 					{title}
 				</Button>{/if}
 		</Dialog.Footer>

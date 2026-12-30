@@ -4,11 +4,13 @@ use acebau_database::{
     Connection, Database, Record,
     models::{
         Ca3, Ca3Purchases, Ca3Sales, Ca3Selection, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
-        DocumentPurpose, File, Filing, FinancialDocument, PreparedDeclarations, Settlement,
+        DocumentPurpose, File, Filing, FinancialDocument, PreparedDeclarations, ReceiptPreview, Settlement,
     },
 };
+use acebau_financial::filing::FilingPreview;
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
+use tokio::{io::AsyncReadExt, task::spawn_blocking};
 use utoipa::ToSchema;
 
 use crate::{
@@ -196,6 +198,36 @@ pub async fn settle_declaration(
     let record = database.repository::<Declaration>().settle(id, body).await?;
 
     Ok((StatusCode::CREATED, Json(record)))
+}
+
+/// Reads the latest filing receipt without filing the return or recording a payment.
+#[utoipa::path(
+    get, path = "/api/declarations/{id}/filing-preview", tag = "declarations",
+    params(("id" = DeclarationId, Path, description = "The monthly return")),
+    responses(
+        (status = OK, description = "Suggested figures or the reason they are unavailable", body = ReceiptPreview),
+        (status = NOT_FOUND, description = "Unknown return or missing receipt", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "The database or storage cannot be reached", body = ErrorResponse),
+    ),
+)]
+pub async fn preview_filing(
+    State(mut library): State<FileLibrary>,
+    State(mut database): State<Database>,
+    Path(id): Path<DeclarationId>,
+) -> Result<Json<ReceiptPreview>, ErrorResponse> {
+    let row = database.repository::<Declaration>().fetch_by_id(id).await?;
+    let file = row.filing_receipt_ids.first().ok_or_else(ErrorResponse::not_found)?;
+    let (_, content) = library.read(*file).await?;
+    let mut bytes = Vec::new();
+    content
+        .take(16 * 1024 * 1024 + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|_| ErrorResponse::unavailable())?;
+    let preview = spawn_blocking(move || FilingPreview::parse(&bytes))
+        .await
+        .map_err(|_| ErrorResponse::unavailable())?;
+    Ok(Json(row.preview_receipt(preview)))
 }
 
 /// Keeps a new proof and preserves earlier versions, before or after confirmation.
@@ -535,6 +567,10 @@ mod tests {
             .await;
 
         assert_eq!(status, StatusCode::CREATED, "{proof}");
+        assert_eq!(
+            app.get(&format!("{urssaf}/filing-preview")).await,
+            (StatusCode::OK, json!("unsupported"))
+        );
         assert_eq!(
             app.json("POST", &format!("{urssaf}/settlement"), &payment).await.0,
             StatusCode::UNPROCESSABLE_ENTITY

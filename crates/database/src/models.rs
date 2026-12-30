@@ -56,8 +56,8 @@ pub use crate::models::{
     },
     declaration::{
         ActivityTurnover, Authority, CategoryTurnover, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
-        DeclarationStatus, DeclaredFigure, Deduction, Filing, MissingSetting, PreparedDeclarations, Settlement,
-        SupportingLines, UrssafCharges,
+        DeclarationStatus, DeclaredFigure, Deduction, Filing, MissingSetting, PreparedDeclarations, ReceiptPreview,
+        Settlement, SupportingLines, UrssafCharges,
     },
     environment::{Environment, EnvironmentError, EnvironmentId, EnvironmentPatch},
     filament::{Filament, FilamentId, FilamentPatch, NewFilament},

@@ -1,5 +1,5 @@
-/** A fictional text invoice with positioned cells and a WinAnsi font. */
-function invoice(name: string, creator: string, rows: string) {
+/** A fictional text PDF with positioned cells and a WinAnsi font. */
+export function textPdf(name: string, creator: string, rows: string) {
 	const offset = creator === 'Print';
 	let content = offset ? '' : '1 0 0 -1 0 842 cm\n';
 	for (const [i, row] of rows.split('\n').entries()) {
@@ -35,7 +35,7 @@ function invoice(name: string, creator: string, rows: string) {
 		xref + 'trailer\n<< /Size 7 /Root 1 0 R /Info 4 0 R >>\nstartxref\n' + pdf.length + '\n%%EOF\n';
 	return { name, mimeType: 'application/pdf', buffer: Buffer.from(pdf) };
 }
-export const indy = invoice(
+export const indy = textPdf(
 	'indy.pdf',
 	'indy.fr',
 	`140 Atelier Mauve|505 Boutique Étoile
@@ -49,7 +49,7 @@ export const indy = invoice(
 450 TVA|675 7,00 €
 450 Total TTC|675 42,00 €`
 );
-export const shopify = invoice(
+export const shopify = textPdf(
 	'shopify.pdf',
 	'Chrome',
 	`250 Date d'émission
@@ -72,7 +72,7 @@ export const shopify = invoice(
 440 Expédition TVA|540 (20 %)|720 0,60 €
 440 Total|720 27,61 €`
 );
-export const ankorstore = invoice(
+export const ankorstore = textPdf(
 	'ankorstore.pdf',
 	'Print',
 	`400 Commande n°54 du 03/02/2032

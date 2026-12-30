@@ -28,6 +28,13 @@ pub enum Layout {
     Offset,
 }
 
+/// How a return separates its fields in the content stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FormLayout {
+    JoinedGlyphs,
+    SeparateFields,
+}
+
 #[derive(Default)]
 enum Offset {
     #[default]
@@ -173,7 +180,7 @@ impl Pdf {
         self.page_ids.iter().map(move |&id| self.page(id, layout))
     }
 
-    fn page(&self, id: ObjectId, layout: Layout) -> Result<Page, PdfError> {
+    fn fonts(&self, id: ObjectId) -> Result<BTreeMap<Vec<u8>, lopdf::Encoding<'_>>, PdfError> {
         let document = &self.document;
         let fonts = document.get_page_fonts(id)?;
 
@@ -182,13 +189,71 @@ impl Pdf {
             return Err(PdfError);
         }
 
-        let encodings = fonts
+        Ok(fonts
             .into_iter()
             .map(|(name, font)| {
                 font.get_font_encoding_with_limit(document, self.max_decompressed_size)
                     .map(|encoding| (name, encoding))
             })
-            .collect::<Result<BTreeMap<_, _>, _>>()?;
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub(crate) fn page_count(&self) -> usize {
+        self.page_ids.len()
+    }
+
+    /// The form's reading order is the content stream order. Printed forms split
+    /// words into positioned glyphs, while electronic returns use one run per field.
+    pub(crate) fn form_text(&self, layout: FormLayout) -> Result<Vec<String>, PdfError> {
+        let mut lines = Vec::new();
+        for &id in &self.page_ids {
+            let fonts = self.fonts(id)?;
+            let bytes = self
+                .document
+                .get_page_content_with_limit(id, self.max_decompressed_size)?;
+            let mut font = None;
+            let mut text = String::new();
+            let mut remaining = self.max_page_text_size;
+            for op in Content::decode_strict(&bytes)?.operations {
+                let parts = match (op.operator.as_str(), op.operands.as_slice()) {
+                    ("Tf", [name, _]) => {
+                        font = fonts.get(name.as_name()?);
+                        continue;
+                    }
+                    ("Tj" | "'", [value]) => {
+                        value.as_str()?;
+                        from_ref(value)
+                    }
+                    ("TJ", [array]) => array.as_array()?.as_slice(),
+                    ("ET", []) => &[],
+                    ("Tj" | "TJ" | "'" | "\"" | "Tf", _) => return Err(PdfError),
+                    _ => continue,
+                };
+                for part in parts {
+                    if matches!(part, Object::Integer(_) | Object::Real(_)) {
+                        continue;
+                    }
+                    let value = Document::decode_text(font.ok_or(PdfError)?, part.as_str()?)?;
+                    remaining = remaining.checked_sub(value.len()).ok_or(PdfError)?;
+                    text.push_str(&value);
+                }
+                if layout == FormLayout::SeparateFields || op.operator == "ET" {
+                    if !text.trim().is_empty() {
+                        lines.push(text.trim().to_owned());
+                    }
+                    text.clear();
+                }
+            }
+            if !text.is_empty() {
+                return Err(PdfError);
+            }
+        }
+        Ok(lines)
+    }
+
+    fn page(&self, id: ObjectId, layout: Layout) -> Result<Page, PdfError> {
+        let document = &self.document;
+        let encodings = self.fonts(id)?;
 
         let bytes = document.get_page_content_with_limit(id, self.max_decompressed_size)?;
         let mut page = Page::default();
@@ -311,7 +376,7 @@ mod tests {
     use acebau_unit::{DataSize, Decimal};
     use lopdf::{Document, Object::Null, Stream, dictionary};
 
-    use super::{Layout, Pdf, PdfError, PdfOptions};
+    use super::{FormLayout, Layout, Pdf, PdfError, PdfOptions};
 
     const CONTENT: &[u8] = b"BT /F1 9 Tf 1 0 0 1 43 400 Tm ( A ) Tj ET";
 
@@ -372,6 +437,16 @@ mod tests {
             max_page_fonts: 1,
             max_page_text_size: 3,
         }
+    }
+
+    #[test]
+    fn form_text_respects_the_text_limit_for_glyphs_arrays_and_new_lines() {
+        let mut pdf = document(b"BT /F1 9 Tf (A) Tj 5 0 Td [(B) 3] TJ (C) ' ET");
+        assert_eq!(pdf.form_text(FormLayout::JoinedGlyphs).unwrap(), ["ABC"]);
+        assert_eq!(pdf.form_text(FormLayout::SeparateFields).unwrap(), ["A", "B", "C"]);
+        pdf.max_page_text_size = 2;
+        assert_eq!(pdf.form_text(FormLayout::JoinedGlyphs), Err(PdfError));
+        assert_eq!(pdf.form_text(FormLayout::SeparateFields), Err(PdfError));
     }
 
     #[test]

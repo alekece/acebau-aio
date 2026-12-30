@@ -2,6 +2,7 @@
 
 use std::collections::HashSet;
 
+use acebau_financial::filing::FilingPreview;
 use acebau_unit::{Price, WidePrice};
 use sqlx::FromRow;
 use time::Date;
@@ -226,6 +227,30 @@ pub struct Declaration {
     pub payment_proof_ids: Vec<FileId>,
     /// Purchases deliberately left out of this return, independent of register corrections.
     pub excluded_purchases: Vec<PurchaseId>,
+}
+
+/// Only a matching receipt can prefill the return. Other uploads remain available for review.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub enum ReceiptPreview {
+    Recognized(FilingPreview),
+    Mismatch,
+    Unsupported,
+}
+
+impl Declaration {
+    /// Only figures from the same authority and reporting month belong on this return.
+    #[must_use]
+    pub fn preview_receipt(&self, preview: Option<FilingPreview>) -> ReceiptPreview {
+        match preview {
+            None => ReceiptPreview::Unsupported,
+            Some(data) if data.period != self.period || data.is_ca3() != (self.authority == Authority::Tva) => {
+                ReceiptPreview::Mismatch
+            }
+            Some(data) => ReceiptPreview::Recognized(data),
+        }
+    }
 }
 
 impl Identity for Declaration {
