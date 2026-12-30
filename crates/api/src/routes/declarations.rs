@@ -3,14 +3,14 @@
 use acebau_database::{
     Connection, Database, Record,
     models::{
-        Authority, Ca3, Ca3Purchases, Ca3Sales, Ca3Selection, Declaration, DeclarationDetail, DeclarationId,
-        DeclarationMonth, DocumentPurpose, File, Filing, FinancialDocument, PreparedDeclarations, Settlement,
+        Ca3, Ca3Purchases, Ca3Sales, Ca3Selection, Declaration, DeclarationDetail, DeclarationId, DeclarationMonth,
+        DocumentPurpose, File, Filing, FinancialDocument, PreparedDeclarations, ReceiptPreview, Settlement,
     },
 };
 use acebau_financial::filing::FilingPreview;
 use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
-use tokio::io::AsyncReadExt;
+use tokio::{io::AsyncReadExt, task::spawn_blocking};
 use utoipa::ToSchema;
 
 use crate::{
@@ -200,15 +200,6 @@ pub async fn settle_declaration(
     Ok((StatusCode::CREATED, Json(record)))
 }
 
-/// Only a matching receipt can prefill the return. Other uploads remain available for review.
-#[derive(serde::Serialize, ToSchema)]
-#[serde(rename_all = "snake_case")]
-pub enum ReceiptPreview {
-    Recognized(FilingPreview),
-    Mismatch,
-    Unsupported,
-}
-
 /// Reads the latest filing receipt without filing the return or recording a payment.
 #[utoipa::path(
     get, path = "/api/declarations/{id}/filing-preview", tag = "declarations",
@@ -233,16 +224,10 @@ pub async fn preview_filing(
         .read_to_end(&mut bytes)
         .await
         .map_err(|_| ErrorResponse::unavailable())?;
-    let preview = tokio::task::spawn_blocking(move || FilingPreview::parse(&bytes))
+    let preview = spawn_blocking(move || FilingPreview::parse(&bytes))
         .await
         .map_err(|_| ErrorResponse::unavailable())?;
-    Ok(Json(match preview {
-        None => ReceiptPreview::Unsupported,
-        Some(data) if data.period != row.period || data.is_ca3() != (row.authority == Authority::Tva) => {
-            ReceiptPreview::Mismatch
-        }
-        Some(data) => ReceiptPreview::Recognized(data),
-    }))
+    Ok(Json(row.preview_receipt(preview)))
 }
 
 /// Keeps a new proof and preserves earlier versions, before or after confirmation.

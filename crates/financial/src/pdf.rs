@@ -28,6 +28,13 @@ pub enum Layout {
     Offset,
 }
 
+/// How a return separates its fields in the content stream.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FormLayout {
+    JoinedGlyphs,
+    SeparateFields,
+}
+
 #[derive(Default)]
 enum Offset {
     #[default]
@@ -197,7 +204,7 @@ impl Pdf {
 
     /// The form's reading order is the content stream order. Printed forms split
     /// words into positioned glyphs, while electronic returns use one run per field.
-    pub(crate) fn form_text(&self, join_glyphs: bool) -> Result<Vec<String>, PdfError> {
+    pub(crate) fn form_text(&self, layout: FormLayout) -> Result<Vec<String>, PdfError> {
         let mut lines = Vec::new();
         for &id in &self.page_ids {
             let fonts = self.fonts(id)?;
@@ -230,7 +237,7 @@ impl Pdf {
                     remaining = remaining.checked_sub(value.len()).ok_or(PdfError)?;
                     text.push_str(&value);
                 }
-                if !join_glyphs || op.operator == "ET" {
+                if layout == FormLayout::SeparateFields || op.operator == "ET" {
                     if !text.trim().is_empty() {
                         lines.push(text.trim().to_owned());
                     }
@@ -369,7 +376,7 @@ mod tests {
     use acebau_unit::{DataSize, Decimal};
     use lopdf::{Document, Object::Null, Stream, dictionary};
 
-    use super::{Layout, Pdf, PdfError, PdfOptions};
+    use super::{FormLayout, Layout, Pdf, PdfError, PdfOptions};
 
     const CONTENT: &[u8] = b"BT /F1 9 Tf 1 0 0 1 43 400 Tm ( A ) Tj ET";
 
@@ -435,11 +442,11 @@ mod tests {
     #[test]
     fn form_text_respects_the_text_limit_for_glyphs_arrays_and_new_lines() {
         let mut pdf = document(b"BT /F1 9 Tf (A) Tj 5 0 Td [(B) 3] TJ (C) ' ET");
-        assert_eq!(pdf.form_text(true).unwrap(), ["ABC"]);
-        assert_eq!(pdf.form_text(false).unwrap(), ["A", "B", "C"]);
+        assert_eq!(pdf.form_text(FormLayout::JoinedGlyphs).unwrap(), ["ABC"]);
+        assert_eq!(pdf.form_text(FormLayout::SeparateFields).unwrap(), ["A", "B", "C"]);
         pdf.max_page_text_size = 2;
-        assert_eq!(pdf.form_text(true), Err(PdfError));
-        assert_eq!(pdf.form_text(false), Err(PdfError));
+        assert_eq!(pdf.form_text(FormLayout::JoinedGlyphs), Err(PdfError));
+        assert_eq!(pdf.form_text(FormLayout::SeparateFields), Err(PdfError));
     }
 
     #[test]

@@ -3144,21 +3144,17 @@ export interface components {
 		};
 		/** @description A proposed transcription. A print date or a payment date is never a filing date. */
 		FilingPreview: {
-			/** Format: int32 */
-			amount: number;
+			amount: string;
 			figures: {
-				[key: string]: number;
+				[key: string]: string;
 			};
 			/** Format: date */
 			filing_date?: string | null;
 			/** Format: date */
 			period: string;
-			/** Format: int32 */
-			social_contributions?: number | null;
-			/** Format: int32 */
-			training?: number | null;
-			/** Format: int32 */
-			versement_liberatoire?: number | null;
+			social_contributions?: string | null;
+			training?: string | null;
+			versement_liberatoire?: string | null;
 		};
 		/**
 		 * @description The category under which turnover is declared.

@@ -163,7 +163,7 @@
 			{@render amount(
 				charge.field + index,
 				charge.label(),
-				index === 0 ? preview?.[charge.field]?.toString() : undefined
+				index === 0 ? (preview?.[charge.field] ?? undefined) : undefined
 			)}
 		{/each}
 	</div>
@@ -228,7 +228,7 @@
 										field,
 										field + ' · ' + boxes[field](),
 										preview
-											? preview.figures[field]?.toString()
+											? preview.figures[field]
 											: calculation.fields.find((item) => item.field === field)?.amount
 									)}
 								{/each}
@@ -244,7 +244,7 @@
 						{@render amount(
 							'amount',
 							m.ca3_amount(),
-							preview?.amount.toString() ?? calculation.estimate.balance ?? ''
+							preview?.amount ?? calculation.estimate.balance ?? ''
 						)}
 						<p class="text-muted-foreground">{m.ca3_negative()}</p>
 					{:else if filing}
@@ -254,7 +254,7 @@
 								{@render amount(
 									category.field,
 									category.label(),
-									preview?.figures[category.field]?.toString() ??
+									preview?.figures[category.field] ??
 										lines.urssaf?.find((item) => item.category === category.field)?.net ??
 										'0'
 								)}
@@ -268,7 +268,7 @@
 								{/each}
 							</details>
 						{/if}
-						{@render amount('amount', m.declaration_due(), preview?.amount.toString() ?? '')}
+						{@render amount('amount', m.declaration_due(), preview?.amount ?? '')}
 						<div>
 							<h3 class="font-semibold">{m.declaration_figures()} · {m.urssaf_company()}</h3>
 							<p class="text-muted-foreground">{m.urssaf_optional()}</p>

@@ -15541,16 +15541,12 @@
         ],
         "properties": {
           "amount": {
-            "type": "integer",
-            "format": "int32",
-            "minimum": 0
+            "type": "string"
           },
           "figures": {
             "type": "object",
             "additionalProperties": {
-              "type": "integer",
-              "format": "int32",
-              "minimum": 0
+              "type": "string"
             },
             "propertyNames": {
               "type": "string"
@@ -15569,27 +15565,21 @@
           },
           "social_contributions": {
             "type": [
-              "integer",
+              "string",
               "null"
-            ],
-            "format": "int32",
-            "minimum": 0
+            ]
           },
           "training": {
             "type": [
-              "integer",
+              "string",
               "null"
-            ],
-            "format": "int32",
-            "minimum": 0
+            ]
           },
           "versement_liberatoire": {
             "type": [
-              "integer",
+              "string",
               "null"
-            ],
-            "format": "int32",
-            "minimum": 0
+            ]
           }
         }
       },
