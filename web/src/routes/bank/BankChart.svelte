@@ -54,7 +54,7 @@
 
 <div class="flex flex-wrap gap-4 text-xs">
 	{#each ['incoming', 'outgoing', 'balance'] as key (key)}
-		{@const field = key as keyof typeof labels}
+		{const field = $derived(key as keyof typeof labels)}
 		<div class="space-y-1">
 			<span class="flex items-center gap-1.5 text-muted-foreground">
 				{#if field === 'balance'}
@@ -123,7 +123,7 @@
 				preserveAspectRatio="none"
 			>
 				{#each values.bars as point, index (point.period)}
-					{@const previous = values.bars[index - 1]}
+					{const previous = $derived(values.bars[index - 1])}
 					{#if previous && parseDate(previous.period)
 							.add({ months: 1 })
 							.toString() === point.period}

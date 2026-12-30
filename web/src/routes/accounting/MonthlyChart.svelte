@@ -124,7 +124,7 @@
 						></div>{/each}
 				</div>
 				{#each bars as bar, i (bar.period)}
-					{@const active = bar.period.slice(0, 7) === period}
+					{const active = $derived(bar.period.slice(0, 7) === period)}
 					<Button
 						variant="ghost"
 						noRipple
@@ -149,7 +149,7 @@
 										—
 									</span>
 								{:else}
-									{@const height = axis.scale(value)}
+									{const height = $derived(axis.scale(value))}
 									<span
 										class={['w-full', metric !== 'turnover' && 'relative self-end']}
 										style:bottom={(height.lt(0) ? axis.zero.plus(height) : axis.zero).toString() +

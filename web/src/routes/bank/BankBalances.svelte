@@ -66,8 +66,8 @@
 	<h2 class="sr-only">{m.bank_accounts()}</h2>
 	<div class="grid gap-3 sm:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
 		{#each cards as card (card.key)}
-			{@const { item, latest } = card}
-			{@const change = latest?.change}
+			{const { item, latest } = $derived(card)}
+			{const change = $derived(latest?.change)}
 			<Dialog.Root
 				onOpenChange={(open) => {
 					if (open) {

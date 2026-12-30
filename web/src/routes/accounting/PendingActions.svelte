@@ -141,9 +141,9 @@
 	<h2 class="font-semibold">{m.overview_actions()}</h2>
 	<div class="mt-1">
 		{#each declarationAuthorities as authority (authority)}
-			{@const rows = pendingReturns.filter((row) => row.authority === authority)}
+			{const rows = $derived(pendingReturns.filter((row) => row.authority === authority))}
 			{#if rows.length === 1}
-				{@const row = rows[0]}
+				{const row = $derived(rows[0])}
 				{@render task(
 					authority,
 					authorityIcon(authority),
@@ -153,7 +153,7 @@
 					row.id ? undefined : () => void prepare(row)
 				)}
 			{:else if rows.length > 1}
-				{@const trigger = 'overview-' + authority}
+				{const trigger = $derived('overview-' + authority)}
 				<DropdownMenu.Root>
 					<DropdownMenu.Trigger id={trigger}>
 						{#snippet child({ props })}

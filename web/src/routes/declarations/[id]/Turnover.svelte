@@ -103,10 +103,10 @@
 			</Table.Header>
 			<Table.Body>
 				{#each rows as category (category.field)}
-					{@const item = lines.urssaf?.find((line) => line.category === category.field)}
-					{@const amount = item?.net ?? '0'}
-					{@const declared = figures?.find((figure) => figure.field === category.field)}
-					{@const open = () => (selected = category)}
+					{const item = $derived(lines.urssaf?.find((line) => line.category === category.field))}
+					{const amount = $derived(item?.net ?? '0')}
+					{const declared = $derived(figures?.find((figure) => figure.field === category.field))}
+					{const open = $derived(() => (selected = category))}
 					<Table.Row
 						class={item ? 'cursor-pointer' : ''}
 						onclick={(event: MouseEvent) => {
@@ -174,7 +174,7 @@
 						{#if activity.receipt_ids.length > 1}{money(activity.net)}{/if}
 					</div>
 					{#each activity.receipt_ids as id (id)}
-						{@const row = receipts.get(id)}
+						{const row = $derived(receipts.get(id))}
 						{#if row}{@render source(row)}{/if}
 					{/each}
 				</div>
@@ -242,7 +242,7 @@
 							<Table.Body>
 								{#each group.activities as activity (activity.activity)}
 									{#each activity.receipt_ids as id (id)}
-										{@const row = receipts.get(id)}
+										{const row = $derived(receipts.get(id))}
 										{#if row}
 											<Table.Row
 												class="cursor-pointer"

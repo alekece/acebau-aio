@@ -175,7 +175,7 @@
 	</Dialog.Root>
 {:else}
 	{#each Object.keys(labels) as field (field)}
-		{@const key = field as keyof Facts}
+		{const key = $derived(field as keyof Facts)}
 		{#if facts[key]}<div>
 				<dt>{labels[key]()}</dt>
 				<dd>{display(key, facts[key])}</dd>

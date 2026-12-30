@@ -35,7 +35,7 @@
 	<DropdownMenu.Content align="start" class="w-max">
 		<DropdownMenu.RadioGroup value={state}>
 			{#each options as key (key)}
-				{@const option = states[key]}
+				{const option = $derived(states[key])}
 				<DropdownMenu.RadioItem value={key} onSelect={() => onchange(key)}>
 					{option.label()}
 				</DropdownMenu.RadioItem>

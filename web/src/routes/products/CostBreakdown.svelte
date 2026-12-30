@@ -82,8 +82,10 @@
 				{#each parts as part, index (part.label)}
 					<div
 						role="group"
-						class="flex items-center gap-1.5 py-1 text-xs tabular-nums transition-opacity"
-						class:opacity-50={selected && selected !== part}
+						class={[
+							'flex items-center gap-1.5 py-1 text-xs tabular-nums transition-opacity',
+							{ 'opacity-50': selected && selected !== part }
+						]}
 						onpointerenter={() => (active = index)}
 						onpointerleave={() => (active = null)}
 					>

@@ -89,16 +89,17 @@
 			{#await preview()}
 				<p>{m.action_pending()}</p>
 			{:then record}
-				{@const invoice = record?.invoice}
-				{@const issued = filed ? sale?.invoice : undefined}
-				{@const payment = purchase?.payment ?? record?.purchase?.payment}
-				{@const collection = receipt ?? record?.receipt}
-				{@const original =
+				{const invoice = $derived(record?.invoice)}
+				{const issued = $derived(filed ? sale?.invoice : undefined)}
+				{const payment = $derived(purchase?.payment ?? record?.purchase?.payment)}
+				{const collection = $derived(receipt ?? record?.receipt)}
+				{const original = $derived(
 					'evidence_id' in source
 						? source.evidence_id
 						: filed
 							? issued?.original_id
-							: record?.original}
+							: record?.original
+				)}
 				<dl
 					class="grid gap-3 tabular-nums sm:grid-cols-2 [&_dd]:font-medium [&_dt]:text-muted-foreground"
 				>

@@ -348,7 +348,7 @@
 		{/each}
 	{/snippet}
 	{#snippet cell(row: PurchaseRow, key: Column)}
-		{@const payment = row.payment}
+		{const payment = $derived(row.payment)}
 		{#if key === 'supplier'}
 			<RowLink href={href(row)}>
 				<span class="block max-w-48 truncate max-md:max-w-24">{payment.supplier}</span>

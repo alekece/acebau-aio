@@ -284,8 +284,8 @@
 			</Table.Header>
 			<Table.Body>
 				{#each view.rows as product (product.id)}
-					{@const variants = product.variants}
-					{@const open = expanded.has(product.id)}
+					{const variants = $derived(product.variants)}
+					{const open = $derived(expanded.has(product.id))}
 					<Table.Row
 						class="cursor-pointer"
 						data-state={open ? 'selected' : undefined}
@@ -352,9 +352,9 @@
 					</Table.Row>
 					{#if open}
 						{#each variants as variant (variant.id)}
-							{@const page = variantPage(product.id, variant)}
-							{@const figures = product.figures?.variants.find(
-								(item) => item.product_variant_id === variant.id
+							{const page = $derived(variantPage(product.id, variant))}
+							{const figures = $derived(
+								product.figures?.variants.find((item) => item.product_variant_id === variant.id)
 							)}
 							<Table.Row
 								class="cursor-pointer bg-muted/30"

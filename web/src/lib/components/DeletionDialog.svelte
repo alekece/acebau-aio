@@ -222,11 +222,11 @@
 					</Table.Header>
 					<Table.Body>
 						{#each rows as row (row.kind + row.id)}
-							{@const key = keyOf(row)}
-							{@const conflicting = conflicts.has(key)}
-							{@const kept = moves(row)}
-							{@const deleted = row.effect === 'deleted' && !kept && !conflicting}
-							{@const taken = deleted ? row.takes : []}
+							{const key = $derived(keyOf(row))}
+							{const conflicting = $derived(conflicts.has(key))}
+							{const kept = $derived(moves(row))}
+							{const deleted = $derived(row.effect === 'deleted' && !kept && !conflicting)}
+							{const taken = $derived(deleted ? row.takes : [])}
 							<Table.Row>
 								<Table.Cell>
 									{#if taken.length > 0}

@@ -148,7 +148,7 @@
 {/snippet}
 
 {#if settings}
-	{@const business = settings}
+	{const business = $derived(settings)}
 	<div class="grid gap-6 xl:grid-cols-[minmax(18rem,1fr)_minmax(0,2fr)]">
 		<Section title={m.settings_business_dates()} padded>
 			<div class="grid gap-4">
@@ -223,7 +223,7 @@
 				</Table.Header>
 				<Table.Body>
 					{#if draft}
-						{@const row = draft}
+						{const row = $derived(draft)}
 						<Table.Row class={editableRow} data-pending>
 							<Table.Cell class={requiredCell(true)}>
 								<Input
@@ -273,7 +273,7 @@
 						/>
 					{/if}
 					{#each business.activities as row (row.activity)}
-						{@const counts = usage.get(row.activity)}
+						{const counts = $derived(usage.get(row.activity))}
 						<Table.Row class={editableRow}>
 							<Table.Cell class="font-medium wrap-anywhere whitespace-normal">
 								{row.activity}
@@ -315,8 +315,8 @@
 	</div>
 
 	{#if removing}
-		{@const activity = removing}
-		{@const counts = usage.get(activity)}
+		{const activity = $derived(removing)}
+		{const counts = $derived(usage.get(activity))}
 		<AlertDialog.Root
 			open
 			onOpenChange={(open) => {

@@ -103,7 +103,7 @@
 		style:--options={`repeat(${Math.min(options.length, 4)}, minmax(0, 1fr))`}
 	>
 		{#each options as option (option.id)}
-			{@const chosen = option.values.find((value) => value.id === valueOf(option))}
+			{const chosen = $derived(option.values.find((value) => value.id === valueOf(option)))}
 			<Field.Field class={part === 'options' ? 'w-auto max-w-full' : ''}>
 				{#if part !== 'options'}
 					<Field.Label for={`variant-option-${option.id}`} required>{option.name}</Field.Label>{/if}
@@ -131,7 +131,7 @@
 					</Select.Trigger>
 					<Select.Content>
 						{#each option.values as value (value.id)}
-							{@const used = value.id !== chosen?.id && taken(option, value.id)}
+							{const used = $derived(value.id !== chosen?.id && taken(option, value.id))}
 							<Select.Item value={String(value.id)} label={value.name} disabled={used}>
 								{#if value.shade}<SwatchDot color={value.shade} />{/if}{value.name}
 								{#if used}<span class="ml-auto pl-2 text-xs">{m.variant_value_used()}</span>{/if}
@@ -169,7 +169,7 @@
 				{#if suggestion && part === 'price'}
 					<SuggestedPriceFigure {suggestion} onapply={applySuggestedPrice} />
 				{:else if suggestion?.status === 'available'}
-					{@const suggestedPrice = suggestion.price}
+					{const suggestedPrice = $derived(suggestion.price)}
 					<Button
 						type="button"
 						variant="outline"

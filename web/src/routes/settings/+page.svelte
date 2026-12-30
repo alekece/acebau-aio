@@ -906,7 +906,7 @@
 				<Section title={m.settings_units()} padded>
 					<div class="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
 						{#each Object.entries(preferred) as [kind, choice] (kind)}
-							{@const key = kind as keyof typeof preferred}
+							{const key = $derived(kind as keyof typeof preferred)}
 							<Field.Field>
 								<Field.Label for={`unit-${kind}`}>{choice.label()}</Field.Label>
 								<Select.Root
@@ -966,7 +966,7 @@
 {/snippet}
 
 {#snippet vocabularyTerms(vocabulary: Builtin)}
-	{@const coded = vocabulary.shape === 'code'}
+	{const coded = $derived(vocabulary.shape === 'code')}
 	<div class="flex min-w-0 flex-col" data-saved-alone>
 		<Table.Root>
 			<Table.Header>
@@ -983,7 +983,7 @@
 			</Table.Header>
 			<Table.Body>
 				{#if newEntry}
-					{@const entry = newEntry}
+					{const entry = $derived(newEntry)}
 					<Table.Row class={editableRow} data-pending>
 						<Table.Cell class={requiredCell(true)}>
 							<div class="flex flex-col gap-1">
@@ -1021,8 +1021,8 @@
 					/>
 				{/if}
 				{#each vocabularyTable.rows as value (value.id)}
-					{@const id = `value-${value.id}`}
-					{@const error = valueErrors[value.id]}
+					{const id = $derived(`value-${value.id}`)}
+					{const error = $derived(valueErrors[value.id])}
 					<Table.Row class={editableRow}>
 						<Table.Cell>
 							<div class="flex flex-col gap-1">
@@ -1084,7 +1084,7 @@
 			</Table.Header>
 			<Table.Body>
 				{#if newValue}
-					{@const value = newValue}
+					{const value = $derived(newValue)}
 					<Table.Row class={editableRow} data-pending>
 						{#if attribute.shape === 'colour'}
 							<Table.Cell>
@@ -1135,10 +1135,10 @@
 					/>
 				{/if}
 				{#each attributeTable.rows as value (value.id)}
-					{@const id = `attribute-value-${value.id}`}
-					{@const edits = attributeValueEdits[value.id]}
-					{@const error = attributeValueErrors[value.id]}
-					{@const shade = edits?.shade === undefined ? value.shade : edits.shade}
+					{const id = $derived(`attribute-value-${value.id}`)}
+					{const edits = $derived(attributeValueEdits[value.id])}
+					{const error = $derived(attributeValueErrors[value.id])}
+					{const shade = $derived(edits?.shade === undefined ? value.shade : edits.shade)}
 					<Table.Row class={editableRow}>
 						{#if attribute.shape === 'colour'}
 							<Table.Cell>
@@ -1240,7 +1240,7 @@
 			<Dialog.Title>{m.settings_attribute_add()}</Dialog.Title>
 		</Dialog.Header>
 		{#if newAttribute}
-			{@const attribute = newAttribute}
+			{const attribute = $derived(newAttribute)}
 			<Dialog.Body class="grid content-start gap-4 sm:grid-cols-2">
 				<Field.Field>
 					<Field.Label for="attribute-new-name" required>{m.option_name()}</Field.Label>
