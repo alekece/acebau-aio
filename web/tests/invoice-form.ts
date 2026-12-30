@@ -29,8 +29,8 @@ export async function openPayment(page: Page) {
 	return form;
 }
 export async function paymentOption(page: Page, option: 'partial' | 'link') {
-	await page.getByRole('dialog').getByRole('button', { name: 'Autres actions' }).click();
+	const dialog = page.getByRole('dialog');
 	if (option === 'partial')
-		await page.getByRole('menuitemcheckbox', { name: 'Encaissement partiel' }).click();
-	else await page.getByRole('menuitem', { name: 'Associer un encaissement existant' }).click();
+		await dialog.getByRole('checkbox', { name: 'Encaissement partiel' }).check();
+	else await dialog.getByRole('button', { name: 'Associer un encaissement existant' }).click();
 }

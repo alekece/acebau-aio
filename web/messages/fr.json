@@ -397,7 +397,6 @@
 	"invoice_pending": "Vérifiez les encaissements avant de réessayer avec les mêmes informations.",
 	"invoice_confirmed": "Déjà enregistré dans le livre",
 	"invoice_existing": "Associer un encaissement existant",
-	"invoice_no_receipts": "Aucun encaissement disponible pour cette facture.",
 	"invoice_discard_draft": "Abandonner la saisie du nouvel encaissement lors de l’association",
 	"invoice_link": "Associer",
 	"invoice_credit": "Avoir",

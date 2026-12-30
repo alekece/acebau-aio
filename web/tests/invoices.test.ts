@@ -161,7 +161,23 @@ for (const viewport of [
 		const submit = dialog.getByRole('button', { name: 'Encaisser', exact: true });
 		await submit.scrollIntoViewIfNeeded();
 		await expect(submit).toBeInViewport();
+		const partial = dialog.getByRole('checkbox', { name: 'Encaissement partiel' });
+		const gross = dialog.getByRole('textbox', { name: 'TTC', exact: true });
+		await expect(dialog.getByRole('button', { name: 'Autres actions' })).toHaveCount(0);
+		await expect(partial).not.toBeChecked();
+		await expect(gross).toBeHidden();
 		await capture('05-payment-action');
+		await partial.press('Space');
+		await expect(partial).toBeChecked();
+		await expect(gross).toBeDisabled();
+		await dialog.getByRole('textbox', { name: 'HT', exact: true }).fill('33,33');
+		await dialog.getByRole('textbox', { name: 'TVA', exact: true }).fill('6,67');
+		await expect(gross).toHaveValue('40,00');
+		await expect(gross).toBeInViewport();
+		await capture('05-partial');
+		await partial.uncheck();
+		await expect(gross).toBeHidden();
+		await expect(dialog.getByLabel('Date d’encaissement')).toHaveValue('2020-04-15');
 		await submit.click();
 		await expect(page.getByRole('row', { name: /15\/04\/2020.*Virement/ })).toBeVisible();
 
@@ -177,7 +193,11 @@ for (const viewport of [
 		expect(book.page.records).toEqual(
 			expect.arrayContaining([
 				expect.objectContaining({ customer: 'Atelier Nord', collection_date: '2020-03-27' }),
-				expect.objectContaining({ customer: 'Atelier Est', collection_date: '2020-04-15' })
+				expect.objectContaining({
+					customer: 'Atelier Est',
+					collection_date: '2020-04-15',
+					gross: '120'
+				})
 			])
 		);
 		await march.getByRole('link').click();
@@ -818,8 +838,15 @@ test('links two earlier receipts without changing the book or reusing allocated 
 	created(await api.POST('/api/invoices', { body: { ...issued, reference: 'F-3' } }));
 	await page.goto('/invoices');
 	await page.getByRole('link', { name: /F-3/ }).click();
-	await existing();
-	await expect(page.getByText('Aucun encaissement disponible pour cette facture.')).toBeVisible();
+	const eligible = page.waitForResponse((response) =>
+		response.url().endsWith('/receipts/eligible')
+	);
+	const dialog = await openPayment(page);
+	expect(await (await eligible).json()).toEqual([]);
+	await expect(
+		dialog.getByRole('button', { name: 'Associer un encaissement existant' })
+	).toHaveCount(0);
+	await expect(dialog.getByRole('checkbox', { name: 'Encaissement partiel' })).toBeVisible();
 	expect(created(await api.GET('/api/receipts'))).toEqual(book);
 });
 

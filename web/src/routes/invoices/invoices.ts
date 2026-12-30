@@ -71,7 +71,7 @@ export function shown(row: Invoice, key: keyof typeof headings) {
 	}
 }
 
-export function breakdown(issued: Invoice['issued']) {
+export function breakdown(issued: Pick<Invoice['issued'], 'net' | 'vat' | 'lines'>) {
 	function amounts({ net, vat }: Pick<Invoice['issued'], 'net' | 'vat'>) {
 		return { net: net.trim().replace(',', '.'), vat: vat.trim().replace(',', '.') };
 	}
