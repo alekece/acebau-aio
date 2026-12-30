@@ -1354,10 +1354,12 @@
 					</Table.Header>
 					<Table.Body>
 						{#each soldView.rows as entry (entry.id)}
-							{@const href = resolve('/components/[kind]/[index]', {
-								kind: entry.item.kind,
-								index: String(entry.item.id)
-							})}
+							{const href = $derived(
+								resolve('/components/[kind]/[index]', {
+									kind: entry.item.kind,
+									index: String(entry.item.id)
+								})
+							)}
 							<Table.Row
 								class="cursor-pointer"
 								onclick={(event: MouseEvent) => isRowClick(event) && goto(href)}
@@ -1447,7 +1449,7 @@
 {/snippet}
 
 {#snippet profileRow(profile: ProfileForm, row: number | 'new', pending: boolean)}
-	{@const model = profileModels.find((item) => item.id === profile.machine_model_id)}
+	{const model = $derived(profileModels.find((item) => item.id === profile.machine_model_id))}
 	<Table.Row class={editableRow} data-pending={pending || undefined}>
 		<Table.Cell class={requiredCell(pending)}>
 			<Select.Root

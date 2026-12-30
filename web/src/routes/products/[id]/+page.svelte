@@ -937,7 +937,7 @@
 		<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
 	</div>
 {:else if shown && shown.current}
-	{@const current = shown.current}
+	{const current = $derived(shown.current)}
 	<div class="flex flex-col gap-6 p-4 sm:p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex flex-wrap items-center gap-2">
@@ -1007,7 +1007,7 @@
 					</Table.Header>
 					<Table.Body>
 						{#each variantView.rows as variant (variant.id)}
-							{@const figures = figuresOf(variant)}
+							{const figures = $derived(figuresOf(variant))}
 							<Table.Row
 								id={`variant-${variant.id}`}
 								data-state={highlighted.includes(variant.id) ? 'selected' : undefined}
@@ -1244,7 +1244,7 @@
 			<Dialog.Description>{m.option_name_hint()}</Dialog.Description>
 		</Dialog.Header>
 		{#if newOption}
-			{@const option = newOption}
+			{const option = $derived(newOption)}
 			<Dialog.Body>
 				<Field.Group>
 					<div class="grid gap-4 sm:grid-cols-2">
@@ -1329,8 +1329,8 @@
 						<Field.Label for="variant-copy-recipe">{m.variant_copy_recipe()}</Field.Label>
 					</Field.Field>
 				{:else if shown && shown.variants.length > 0}
-					{@const startingVariant = shown.variants.find(
-						(variant) => String(variant.id) === recipeSource
+					{const startingVariant = $derived(
+						shown.variants.find((variant) => String(variant.id) === recipeSource)
 					)}
 					<Field.Field>
 						<Field.Label for="variant-recipe-source">{m.variant_recipe_source()}</Field.Label>
@@ -1402,7 +1402,7 @@
 
 <Dialog.Root bind:open={previewing}>
 	<Dialog.Content class="sm:max-w-3xl">
-		{@const format = modelFormat(shown?.model?.extension)}
+		{const format = $derived(modelFormat(shown?.model?.extension))}
 		<Dialog.Header>
 			<Dialog.Title>{previewTitle}</Dialog.Title>
 			<Dialog.Description>

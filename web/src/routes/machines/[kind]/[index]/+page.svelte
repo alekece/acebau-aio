@@ -447,7 +447,7 @@
 	</div>
 
 	{#if machine && figures}
-		{@const rated = models.items.find((item) => item.id === figures?.machine_model_id)}
+		{const rated = $derived(models.items.find((item) => item.id === figures?.machine_model_id))}
 		<section class="grid gap-3 md:grid-cols-3">
 			<Figure icon={CoinsIcon} label={m.machine_hourly_cost()} value={hourlyCostText(figures)} />
 			<Figure icon={GaugeIcon} label={m.machine_lifetime()}>

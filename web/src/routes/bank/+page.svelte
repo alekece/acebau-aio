@@ -285,7 +285,7 @@
 					</Table.Header>
 					<Table.Body>
 						{#each view.rows as row (row.id)}
-							{@const status = statuses[row.match.status]}
+							{const status = $derived(statuses[row.match.status])}
 							<Dialog.Root
 								open={selected === row.id}
 								onOpenChange={(open) => (selected = open ? row.id : undefined)}
@@ -361,7 +361,7 @@
 													<UndoIcon />
 												</IconButton>
 											{:else if row.suggestion}
-												{@const suggestion = row.suggestion}
+												{const suggestion = $derived(row.suggestion)}
 												<IconButton
 													label={m.bank_confirm()}
 													class="hover:bg-success/10 hover:text-success focus-visible:text-success"

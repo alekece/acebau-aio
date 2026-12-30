@@ -129,15 +129,15 @@
 				</Tooltip.Root>
 			{/if}
 			{#each range.groups as group (group.items[0].id)}
-				{@const items = group.items}
-				{@const ids = items.map((i) => i.id)}
-				{@const text = items.map((i) => i.text).join('\n')}
-				{@const marker = [
+				{const items = $derived(group.items)}
+				{const ids = $derived(items.map((i) => i.id))}
+				{const text = $derived(items.map((i) => i.text).join('\n'))}
+				{const marker = $derived([
 					'relative cursor-pointer rounded-full ring-offset-1 ring-offset-card after:absolute after:-inset-1 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
 					items[0].color,
 					items.length > 1 ? 'size-4 text-[10px] text-background' : 'size-2',
 					ids.some((id) => highlighted.includes(id)) && 'ring-2 ring-primary'
-				]}
+				])}
 				<div
 					role="presentation"
 					class="absolute top-1/2 flex -translate-1/2 items-center justify-center"

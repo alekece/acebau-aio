@@ -35,10 +35,12 @@
 </script>
 
 {#snippet amount(v: Value, bound: string)}
-	{@const negative = typeof v !== 'string' && new Big(v.rate).lt(0)}
+	{const negative = $derived(typeof v !== 'string' && new Big(v.rate).lt(0))}
 	<span
-		class:text-destructive={negative}
-		class:text-warning={!negative && typeof v !== 'string' && v.under_target === true}
+		class={{
+			'text-destructive': negative,
+			'text-warning': !negative && typeof v !== 'string' && v.under_target === true
+		}}
 	>
 		{bound}{typeof v === 'string' ? exactly(euro, v) : exactly(percent, v.rate)}
 	</span>

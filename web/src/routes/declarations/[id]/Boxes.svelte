@@ -40,7 +40,7 @@
 						· {money(group.vat)} {m.settings_vat()}{/if}
 				</div>
 				{#each group.lines as line, i (i)}
-					{@const reference = saleInput(calculation, line.source)?.invoice?.reference}
+					{const reference = $derived(saleInput(calculation, line.source)?.invoice?.reference)}
 					<Source
 						source={line.source}
 						{line}
@@ -103,12 +103,13 @@
 			</Table.Header>
 			<Table.Body>
 				{#each fields as { box, label, key, amount } (key)}
-					{@const open = expanded === key}
-					{@const toggle = () => (expanded = open ? undefined : key)}
-					{@const canInspect =
+					{const open = $derived(expanded === key)}
+					{const toggle = $derived(() => (expanded = open ? undefined : key))}
+					{const canInspect = $derived(
 						(box.source === 'sales' && key !== '08') ||
-						(box.source === 'purchases' && filed) ||
-						box.source === 'credit'}
+							(box.source === 'purchases' && filed) ||
+							box.source === 'credit'
+					)}
 					<Table.Row
 						class={canInspect ? 'cursor-pointer' : ''}
 						onclick={(e: MouseEvent) => {

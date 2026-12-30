@@ -43,7 +43,7 @@
 
 <div class="grid gap-3 sm:grid-cols-2">
 	{#each shown as key (key)}
-		{@const required = key !== 'reference' && key !== 'issue_date' && key !== 'vat_date'}
+		{const required = $derived(key !== 'reference' && key !== 'issue_date' && key !== 'vat_date')}
 		<Field.Field>
 			<Field.Label for={'receipt-' + key} {required}>{fields[key]()}</Field.Label>
 			{#if isAmount(key)}

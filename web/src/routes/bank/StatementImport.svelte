@@ -149,7 +149,7 @@
 			{#if review && error}<p role="alert" class="text-destructive">{error}</p>{/if}
 		</Dialog.Header>
 		{#if review}
-			{@const preview = review.preview}
+			{const preview = $derived(review.preview)}
 			<Dialog.Body class="min-w-0 space-y-4">
 				{#if preview.status === 'parsed'}
 					{#if preview.original != null}
@@ -168,15 +168,19 @@
 						<p role="alert" class="text-destructive">{m.bank_import_blocked()}</p>
 					{/if}
 					{#each preview.sections as { statement, overlaps } (account(statement))}
-						{@const money = new Intl.NumberFormat(getLocale(), {
-							style: 'currency',
-							currency: statement.currency
-						})}
-						{@const signed = new Intl.NumberFormat(getLocale(), {
-							style: 'currency',
-							currency: statement.currency,
-							signDisplay: 'exceptZero'
-						})}
+						{const money = $derived(
+							new Intl.NumberFormat(getLocale(), {
+								style: 'currency',
+								currency: statement.currency
+							})
+						)}
+						{const signed = $derived(
+							new Intl.NumberFormat(getLocale(), {
+								style: 'currency',
+								currency: statement.currency,
+								signDisplay: 'exceptZero'
+							})
+						)}
 						<section class="min-w-0 space-y-3 rounded-lg border p-3">
 							<div>
 								<h3 class="font-semibold wrap-anywhere">{account(statement)}</h3>

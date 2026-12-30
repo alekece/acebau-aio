@@ -367,7 +367,7 @@
 				</Table.Header>
 				<Table.Body>
 					{#each view.rows as row (row.id)}
-						{@const href = returnHref(row)}
+						{const href = $derived(returnHref(row))}
 						<Table.Row
 							class="cursor-pointer"
 							onclick={(event: MouseEvent) => {

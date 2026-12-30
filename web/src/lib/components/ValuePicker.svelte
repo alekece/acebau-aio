@@ -81,7 +81,7 @@
 			<Command.List>
 				<Command.Group>
 					{#each matching as option (option)}
-						{@const picked = chosen.includes(option)}
+						{const picked = $derived(chosen.includes(option))}
 						<Command.Item
 							value={option}
 							class="[&>svg:last-child]:hidden"

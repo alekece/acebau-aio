@@ -192,7 +192,7 @@
 </script>
 
 {#snippet paymentStatus(row: Invoice)}
-	{@const state = status(row)}
+	{const state = $derived(status(row))}
 	<Badge
 		variant={state.variant}
 		class="h-auto rounded-md border-none px-2 py-0.5 text-xs font-normal whitespace-normal"
@@ -202,7 +202,7 @@
 {/snippet}
 
 {#snippet actions(row: Invoice)}
-	{@const reference = row.issued.reference}
+	{const reference = $derived(row.issued.reference)}
 	<div class="flex justify-end gap-0.5">
 		{#if !settled(row)}
 			<IconButton
@@ -412,7 +412,7 @@
 				</Table.Header>
 				<Table.Body>
 					{#each view.rows as row (row.id)}
-						{@const href = resolve('/invoices/[id]', { id: String(row.id) })}
+						{const href = $derived(resolve('/invoices/[id]', { id: String(row.id) }))}
 						<Table.Row
 							class="cursor-pointer focus-within:bg-muted/50"
 							onclick={(event: MouseEvent) => {

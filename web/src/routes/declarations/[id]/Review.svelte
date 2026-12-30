@@ -30,8 +30,8 @@
 			</Table.Header>
 			<Table.Body>
 				{#each rows as row (row)}
-					{@const source = 'source' in row ? row.source : row}
-					{@const sale = 'source' in row ? saleInput(ca3.current, row.source) : undefined}
+					{const source = $derived('source' in row ? row.source : row)}
+					{const sale = $derived('source' in row ? saleInput(ca3.current, row.source) : undefined)}
 					{#await readSource(source)}
 						<Table.Row><Table.Cell colspan={5}>{m.action_pending()}</Table.Cell></Table.Row>
 					{:then record}

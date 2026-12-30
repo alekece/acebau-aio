@@ -117,7 +117,7 @@
 					</Button>
 				{/if}
 				{#if row.suggestion}
-					{@const suggestion = row.suggestion}
+					{const suggestion = $derived(row.suggestion)}
 					<Button disabled={saving} variant="outline" onclick={() => save(row, suggestion.link)}>
 						{m.bank_confirm()}
 					</Button>

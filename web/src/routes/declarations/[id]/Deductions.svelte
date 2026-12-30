@@ -91,9 +91,9 @@
 				</Table.Header>
 				<Table.Body>
 					{#each purchases as { id, payment } (id)}
-						{@const href = resolve('/accounting/purchases/[id]', { id: String(id) })}
-						{@const omitted = excluded.includes(id)}
-						{@const sourceId = 'deduction-' + id}
+						{const href = $derived(resolve('/accounting/purchases/[id]', { id: String(id) }))}
+						{const omitted = $derived(excluded.includes(id))}
+						{const sourceId = $derived('deduction-' + id)}
 						<Table.Row
 							class="cursor-pointer"
 							onclick={(event: MouseEvent) => {

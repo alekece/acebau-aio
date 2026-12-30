@@ -68,8 +68,8 @@
 {#if returns.length || inactiveVat}
 	<section aria-label={m.declaration_active()} class="min-w-0 divide-y rounded-lg border">
 		{#each returns as item (item.detail.declaration.id)}
-			{@const row = item.detail.declaration}
-			{@const amounts = values(item)}
+			{const row = $derived(item.detail.declaration)}
+			{const amounts = $derived(values(item))}
 			<div
 				class="grid min-w-0 grid-cols-[1fr_auto] items-center gap-y-2 py-3 md:grid-cols-[9.375rem_minmax(0,1fr)_3.75rem]"
 			>
@@ -115,7 +115,7 @@
 							<div class="flex min-h-7 flex-wrap items-center gap-1 font-semibold tabular-nums">
 								<span class="wrap-anywhere">{entry.value}</span>
 								{#if 'amount' in entry && typeof entry.amount === 'string'}
-									{@const amount = entry.amount}
+									{const amount = $derived(entry.amount)}
 									<IconButton
 										label={m.declaration_copy({ category: entry.label })}
 										class="size-7"

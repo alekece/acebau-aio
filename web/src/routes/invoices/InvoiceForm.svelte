@@ -145,7 +145,7 @@
 					<p role="alert" class="font-medium text-destructive">{m.invoice_discrepancy()}</p>
 				{/if}
 				{#each parsed.invoice.lines as line, i (i)}
-					{@const product = parsed.product_suggestions[i]}
+					{const product = $derived(parsed.product_suggestions[i])}
 					<p>
 						{line.description}
 						{line.sku ?? ''} · {line.quantity} × {line.unit_price} € · {fields.vat()}

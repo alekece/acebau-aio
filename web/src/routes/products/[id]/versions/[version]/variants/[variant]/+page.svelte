@@ -752,7 +752,7 @@
 		<p class="text-sm text-destructive">{ApiError.message(loadError)}</p>
 	</div>
 {:else if shown}
-	{@const variant = shown.variant}
+	{const variant = $derived(shown.variant)}
 	<div class="flex flex-col gap-6 p-4 sm:p-6">
 		<div class="flex flex-col gap-1">
 			<div class="flex flex-wrap items-center gap-3">
@@ -904,12 +904,14 @@
 {/if}
 
 {#snippet recipeRow(line: RecipeLineForm, id: string, pending: boolean)}
-	{@const element = elementOf(line)}
-	{@const cost = pending ? preview : costOf((line as SavedLine).id)}
-	{@const missing = cost && 'missing' in cost && cost.missing}
-	{@const versions = versionsOf(line)}
-	{@const replacing = !pending && !!replacingLines[(line as SavedLine).id]}
-	{@const error = pending ? (newLineError ?? previewError) : lineErrors[(line as SavedLine).id]}
+	{const element = $derived(elementOf(line))}
+	{const cost = $derived(pending ? preview : costOf((line as SavedLine).id))}
+	{const missing = $derived(cost && 'missing' in cost && cost.missing)}
+	{const versions = $derived(versionsOf(line))}
+	{const replacing = $derived(!pending && !!replacingLines[(line as SavedLine).id])}
+	{const error = $derived(
+		pending ? (newLineError ?? previewError) : lineErrors[(line as SavedLine).id]
+	)}
 	<Table.Row class={editableRow} data-pending={pending || undefined} aria-busy={replacing}>
 		<Table.Cell class={requiredCell(pending)}>
 			<!-- A printed piece is used in one of its versions, so a new product version can move to a new one. -->

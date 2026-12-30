@@ -122,7 +122,7 @@
 							{entry?.activity ?? m.urssaf_company()}
 						</h3>
 						{#each charges as charge (charge.field)}
-							{@const amount = entry?.[charge.field]}
+							{const amount = $derived(entry?.[charge.field])}
 							<dl>
 								<dt class="text-muted-foreground">{charge.label()}</dt>
 								<dd class="tabular-nums">

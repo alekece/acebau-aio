@@ -42,7 +42,7 @@
 <div class={split ? 'grid gap-3 sm:grid-cols-3' : ''}>
 	{#if split}
 		{#each ['net', 'vat'] as key (key)}
-			{@const field = key as 'net' | 'vat'}
+			{const field = $derived(key as 'net' | 'vat')}
 			<Field.Field>
 				<Field.Label for={'purchase-' + field} required>{fields[field]()}</Field.Label>
 				<InputGroup.Root>

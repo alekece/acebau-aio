@@ -88,7 +88,7 @@
 <Popover.Root bind:open>
 	<Popover.Trigger>
 		{#snippet child({ props })}
-			{@const color = value && shade?.(value)}
+			{const color = $derived(value && shade?.(value))}
 			<Button
 				{...props}
 				{id}
@@ -127,7 +127,7 @@
 				{#each groups as [heading, options] (heading)}
 					<Command.Group heading={heading || undefined}>
 						{#each options as option (option)}
-							{@const color = shade?.(option)}
+							{const color = $derived(shade?.(option))}
 							<Command.Item
 								value={option}
 								data-checked={option === value}

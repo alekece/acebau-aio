@@ -44,7 +44,7 @@
 	} = $props();
 </script>
 
-<div class="min-w-0 rounded-lg border" class:scroll-table={scroll}>
+<div class={['min-w-0 rounded-lg border', { 'scroll-table': scroll }]}>
 	{#if view.matching.length}
 		<Table.Root>
 			<Table.Header class="sticky top-0 z-10 bg-background">
