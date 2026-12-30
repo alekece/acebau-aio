@@ -23,3 +23,4 @@ thiserror.workspace = true
 time = { workspace = true, features = ["macros", "parsing"] }
 serde = { workspace = true, features = ["derive"], optional = true }
 utoipa = { workspace = true, optional = true }
+winnow = "1.0.5"

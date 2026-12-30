@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use acebau_unit::Decimal;
 pub use ca3::Ca3Format;
 use time::{Date, Month};
-pub use urssaf::UrssafFormat;
+pub use urssaf::{UrssafError, UrssafFormat};
 
 use crate::pdf::{Pdf, PdfOptions};
 
