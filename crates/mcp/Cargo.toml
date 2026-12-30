@@ -27,5 +27,5 @@ url.workspace = true
 
 [dev-dependencies]
 rmcp = { version = "3.16.0", features = ["client", "transport-streamable-http-client-reqwest"] }
-jsonschema = "0.66.1"
+jsonschema = "0.67.0"
 tokio = { workspace = true, features = ["io-util", "process", "time"] }
