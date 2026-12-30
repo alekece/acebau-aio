@@ -274,6 +274,7 @@ impl Default for Routes {
                         .routes(routes!(bank::confirm_statement))
                         .routes(routes!(files::upload_file))
                         .routes(routes!(declarations::upload_proof))
+                        .routes(routes!(declarations::preview_filing))
                         .routes(routes!(invoices::preview_invoice))
                         .routes(routes!(invoices::confirm_invoice))
                         .routes(routes!(invoices::upload_original))

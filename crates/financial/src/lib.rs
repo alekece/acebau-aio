@@ -3,6 +3,7 @@
 /// Issued invoices and the amounts printed on them.
 pub mod invoice;
 
+pub mod filing;
 pub mod payout;
 pub mod pdf;
 

@@ -1327,6 +1327,58 @@
         }
       }
     },
+    "/api/declarations/{id}/filing-preview": {
+      "get": {
+        "tags": [
+          "declarations"
+        ],
+        "summary": "Reads the latest filing receipt without filing the return or recording a payment.",
+        "operationId": "preview_filing",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The monthly return",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/DeclarationId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Suggested figures or the reason they are unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReceiptPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown return or missing receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The database or storage cannot be reached",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/declarations/{id}/proofs/{proof}": {
       "post": {
         "tags": [
@@ -15479,6 +15531,68 @@
           }
         }
       },
+      "FilingPreview": {
+        "type": "object",
+        "description": "A proposed transcription. A print date or a payment date is never a filing date.",
+        "required": [
+          "period",
+          "amount",
+          "figures"
+        ],
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "figures": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "filing_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "period": {
+            "type": "string",
+            "format": "date"
+          },
+          "social_contributions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "training": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "versement_liberatoire": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
       "FiscalCategory": {
         "type": "string",
         "description": "The category under which turnover is declared.",
@@ -20107,6 +20221,34 @@
         "type": "integer",
         "format": "int64",
         "description": "The identifier of a collection, unchanged by corrections."
+      },
+      "ReceiptPreview": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "recognized"
+            ],
+            "properties": {
+              "recognized": {
+                "$ref": "#/components/schemas/FilingPreview"
+              }
+            }
+          },
+          {
+            "type": "string",
+            "enum": [
+              "mismatch"
+            ]
+          },
+          {
+            "type": "string",
+            "enum": [
+              "unsupported"
+            ]
+          }
+        ],
+        "description": "Only a matching receipt can prefill the return. Other uploads remain available for review."
       },
       "ReceiptRecord": {
         "allOf": [

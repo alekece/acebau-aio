@@ -321,6 +321,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/declarations/{id}/filing-preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the latest filing receipt without filing the return or recording a payment. */
+		get: operations['preview_filing'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/declarations/{id}/proofs/{proof}': {
 		parameters: {
 			query?: never;
@@ -3125,6 +3142,24 @@ export interface components {
 			/** @description Omit when unknown. Supply at most one entry per activity and one company total, each with a reported amount. */
 			urssaf_charges?: components['schemas']['UrssafCharges'][] | null;
 		};
+		/** @description A proposed transcription. A print date or a payment date is never a filing date. */
+		FilingPreview: {
+			/** Format: int32 */
+			amount: number;
+			figures: {
+				[key: string]: number;
+			};
+			/** Format: date */
+			filing_date?: string | null;
+			/** Format: date */
+			period: string;
+			/** Format: int32 */
+			social_contributions?: number | null;
+			/** Format: int32 */
+			training?: number | null;
+			/** Format: int32 */
+			versement_liberatoire?: number | null;
+		};
 		/**
 		 * @description The category under which turnover is declared.
 		 * @enum {string}
@@ -4544,6 +4579,13 @@ export interface components {
 		 * @description The identifier of a collection, unchanged by corrections.
 		 */
 		ReceiptId: number;
+		/** @description Only a matching receipt can prefill the return. Other uploads remain available for review. */
+		ReceiptPreview:
+			| {
+					recognized: components['schemas']['FilingPreview'];
+			  }
+			| 'mismatch'
+			| 'unsupported';
 		ReceiptRecord: {
 			activity: components['schemas']['NonBlank'];
 			/** Format: date */
@@ -6150,6 +6192,47 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_filing: {
+		parameters: {
+			query?: never;
+			header?: never;
+			path: {
+				/** @description The monthly return */
+				id: components['schemas']['DeclarationId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Suggested figures or the reason they are unavailable */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ReceiptPreview'];
+				};
+			};
+			/** @description Unknown return or missing receipt */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description The database or storage cannot be reached */
 			503: {
 				headers: {
 					[name: string]: unknown;
