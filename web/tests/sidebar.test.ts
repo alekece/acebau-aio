@@ -17,12 +17,15 @@ for (const [locale, settings, status] of [
 		const sidebar = page.locator('[data-sidebar="sidebar"]');
 		await expect(sidebar.locator('[data-sidebar="group-label"]')).toHaveText([
 			locale === 'fr' ? 'Atelier' : 'Workshop',
+			locale === 'fr' ? 'Opérations' : 'Operations',
 			'Finance'
 		]);
 		const groups = sidebar.locator('[data-sidebar="group"]');
 		await expect(groups.first().getByRole('link')).toHaveText(
 			locale === 'fr' ? ['Parc', 'Composants', 'Produits'] : ['Fleet', 'Components', 'Products']
 		);
+		await expect(groups.nth(1).getByRole('link')).toHaveText(['Stock']);
+		await expect(groups.nth(1).getByRole('link')).toHaveAttribute('href', '/stock');
 		await expect(groups.last().getByRole('link')).toHaveText(
 			locale === 'fr'
 				? ['Comptabilité', 'Déclarations', 'Banque']

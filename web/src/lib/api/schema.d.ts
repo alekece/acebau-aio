@@ -2222,6 +2222,75 @@ export interface paths {
 		patch: operations['update_business_settings'];
 		trace?: never;
 	};
+	'/api/stock/movements': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists movements from newest to oldest, including records of deleted references. */
+		get: operations['list_stock_movements'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/stock/{kind}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the workshop's stock, grouped by filament range or product where applicable. */
+		get: operations['list_stock'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/stock/{kind}/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Reads the balance, bin and movements for one workshop reference. */
+		get: operations['get_stock'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		/** Assigns or clears a storage bin without changing the physical count. */
+		patch: operations['update_stock_bin'];
+		trace?: never;
+	};
+	'/api/stock/{kind}/{id}/counts': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Sets the physical balance, including zero. A piece can be counted in a filament before its first recipe. */
+		post: operations['count_stock'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/suppliers': {
 		parameters: {
 			query?: never;
@@ -2796,6 +2865,11 @@ export interface components {
 			/** @description The whole cost, the sum of the four parts. */
 			total: components['schemas']['Price'];
 		};
+		/**
+		 * @description A count may use kilograms for a reference kept in grams.
+		 * @enum {string}
+		 */
+		CountUnit: 'gram' | 'kilogram' | 'metre' | 'piece';
 		/** @description The fields of a new filament, with an optional source for its supplier offers. */
 		CreateFilamentRequest: components['schemas']['NewFilament'] & {
 			copy_offers_from?: components['schemas']['FilamentId'] | null;
@@ -5042,6 +5116,97 @@ export interface components {
 			confirmation?: string | null;
 			original?: components['schemas']['FileId'] | null;
 			sections: components['schemas']['AccountPreview'][];
+		};
+		/** @description Changes the bin without recording a movement. Omission keeps it, null clears it. */
+		StockBinPatch: {
+			bin?: components['schemas']['NonBlank'] | null;
+		};
+		/** @description The physical variation and balance in the reference's unit at the time. */
+		StockChange: {
+			balance: components['schemas']['NonNegative_Scalar'];
+			change: components['schemas']['WideScalar'] | null;
+		};
+		/** @description The physical quantity present, including zero. */
+		StockCount: {
+			note?: components['schemas']['NonBlank'] | null;
+			quantity: components['schemas']['NonNegative_Scalar'];
+			unit: components['schemas']['CountUnit'];
+		};
+		/** @description A reference's current balance and dated movements, newest first. */
+		StockDetail: {
+			environment_id: components['schemas']['EnvironmentId'];
+			history: components['schemas']['StockMovementRecord'][];
+			item: components['schemas']['StockItem'];
+		};
+		/** @description Physical and available totals include only counted references. They are unknown when none have been counted. */
+		StockFigures: {
+			available: components['schemas']['WideScalar'] | null;
+			defects: number | null;
+			physical: components['schemas']['WideScalar'] | null;
+			/** @description At least one counted supply has reached its purchase threshold. */
+			reorder: boolean;
+			reserved: components['schemas']['WideScalar'] | null;
+		};
+		/** @description A filament range, a product, or an individual material or printed piece. */
+		StockGroup: components['schemas']['StockFigures'] & {
+			items: components['schemas']['StockItem'][];
+			key: string;
+			name: components['schemas']['NonBlank'];
+			total: number;
+			uncounted: number;
+		};
+		/** @description One reference in a workshop, whether counted or not. */
+		StockItem: components['schemas']['StockReference'] &
+			components['schemas']['StockFigures'] & {
+				bin: components['schemas']['NonBlank'] | null;
+				/** @description The distinguishing name within its range or product. */
+				label: components['schemas']['NonBlank'];
+				/** @description The full catalogue name. */
+				name: components['schemas']['NonBlank'];
+				photo_file_id: components['schemas']['FileId'] | null;
+				shade: components['schemas']['Shade'] | null;
+				sku: components['schemas']['Sku'] | null;
+				unit: components['schemas']['MaterialUnit'];
+			};
+		/**
+		 * @description What identifies one quantity of stock.
+		 * @enum {string}
+		 */
+		StockKind: 'filament' | 'material' | 'printed_piece' | 'product_variant';
+		/** @description One workshop list. Both counts refer to individual references. */
+		StockList: {
+			environment_id: components['schemas']['EnvironmentId'];
+			groups: components['schemas']['StockGroup'][];
+			total: number;
+			uncounted: number;
+		};
+		/** Format: int64 */
+		StockMovementId: number;
+		StockMovementRecord: (components['schemas']['StockChange'] & {
+			environment_id: components['schemas']['EnvironmentId'];
+			environment_name: components['schemas']['NonBlank'];
+			name: components['schemas']['NonBlank'];
+			note: components['schemas']['NonBlank'] | null;
+			/** Format: date-time */
+			occurred_at: string;
+			operation: components['schemas']['StockOperation'];
+			reference: components['schemas']['StockReference'];
+			sku: components['schemas']['Sku'] | null;
+			unit: components['schemas']['MaterialUnit'];
+		}) & {
+			id: components['schemas']['StockMovementId'];
+		};
+		/** @enum {string} */
+		StockOperation: 'count';
+		/** @description A catalogue identifier, paired with a filament only for a printed piece version. */
+		StockReference: {
+			filament_id: components['schemas']['FilamentId'] | null;
+			/**
+			 * Format: int64
+			 * @description The filament, material, printed piece version or finished variant identifier.
+			 */
+			id: number;
+			kind: components['schemas']['StockKind'];
 		};
 		/** @description The lowest positive public price excluding VAT meeting both margin targets, or why none is available. */
 		SuggestedPrice:
@@ -9286,7 +9451,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Another material has this name (`name_taken`), or the unit changes while the material has offers or recipe lines (`unit_in_use`) */
+			/** @description Another material has this name (`name_taken`), or the unit changes while the material has offers, recipe lines or stock on hand (`unit_in_use`) */
 			409: {
 				headers: {
 					[name: string]: unknown;
@@ -14057,6 +14222,303 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_stock_movements: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The workshop's movements */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockMovementRecord'][];
+				};
+			};
+			/** @description Unknown workshop */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid query */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_stock: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path: {
+				/** @description Which references to list */
+				kind: components['schemas']['StockKind'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The references and totals, excluding uncounted quantities */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockList'];
+				};
+			};
+			/** @description Unknown workshop or stock kind */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid query */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_stock: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+				/** @description Required for a printed piece version and forbidden otherwise. */
+				filament_id?: components['schemas']['FilamentId'];
+			};
+			header?: never;
+			path: {
+				kind: components['schemas']['StockKind'];
+				/** @description The filament, material, printed piece version or finished variant identifier. */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The reference and history */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDetail'];
+				};
+			};
+			/** @description Unknown workshop or reference */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid reference */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_stock_bin: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+				/** @description Required for a printed piece version and forbidden otherwise. */
+				filament_id?: components['schemas']['FilamentId'];
+			};
+			header?: never;
+			path: {
+				kind: components['schemas']['StockKind'];
+				/** @description The filament, material, printed piece version or finished variant identifier. */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StockBinPatch'];
+			};
+		};
+		responses: {
+			/** @description The reference as saved */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDetail'];
+				};
+			};
+			/** @description Unknown workshop or reference */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice, invalid reference or malformed bin */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	count_stock: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+				/** @description Required for a printed piece version and forbidden otherwise. */
+				filament_id?: components['schemas']['FilamentId'];
+			};
+			header?: never;
+			path: {
+				kind: components['schemas']['StockKind'];
+				/** @description The filament, material, printed piece version or finished variant identifier. */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StockCount'];
+			};
+		};
+		responses: {
+			/** @description The new balance and movement history */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDetail'];
+				};
+			};
+			/** @description Unknown workshop or reference */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice, invalid reference, quantity or unit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
 			503: {
 				headers: {
 					[name: string]: unknown;

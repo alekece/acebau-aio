@@ -1,0 +1,282 @@
+<script lang="ts">
+	import PackageIcon from '@lucide/svelte/icons/package';
+	import Big from 'big.js';
+	import { untrack } from 'svelte';
+	import { SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
+	import { goto, snapshot } from '$app/navigation';
+	import { resolve } from '$app/paths';
+	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import ListControls from '#lib/components/ListControls.svelte';
+	import RowLink from '#lib/components/RowLink.svelte';
+	import SearchInput from '#lib/components/SearchInput.svelte';
+	import SortableHead from '#lib/components/SortableHead.svelte';
+	import SwatchDot from '#lib/components/SwatchDot.svelte';
+	import TablePagination from '#lib/components/TablePagination.svelte';
+	import Thumbnail from '#lib/components/Thumbnail.svelte';
+	import * as Table from '#lib/components/ui/table/index.js';
+	import { m } from '#lib/paraglide/messages.js';
+	import { isRowClick } from '#lib/row-click.js';
+	import { TableView } from '#lib/table-view.svelte.js';
+	import { photoOf } from '../products/products.js';
+	import {
+		availability,
+		quantity,
+		type StockGroup,
+		type StockItem,
+		type StockList,
+		type Tab
+	} from './stock.svelte.js';
+
+	type Row = StockItem | StockGroup;
+	let { tab, list, group }: { tab: Tab; list: StockList; group?: StockGroup } = $props();
+
+	const names = {
+		filaments: m.piece_reference,
+		materials: m.material_kind_component,
+		pieces: m.item_kind_printed_piece,
+		products: m.item_kind_product
+	};
+	const grouped = $derived(!group && (tab === 'filaments' || tab === 'products'));
+	const rows = $derived(
+		group?.items ?? list.groups.map((entry) => (entry.total === 1 ? entry.items[0] : entry))
+	);
+	const totals = $derived(group ?? list);
+	const filters = $derived({
+		...(grouped ? { name: tab === 'products' ? m.item_kind_product() : m.stock_range() } : {}),
+		status: m.stock_status()
+	});
+	const columns = $derived({
+		bin: m.stock_bin(),
+		physical: m.stock_physical(),
+		reserved: m.stock_reserved(),
+		...(tab === 'products' ? { defects: m.stock_defects() } : {}),
+		available: m.stock_available()
+	});
+	const hidden: Record<Tab, string[]> = {
+		filaments: ['bin'],
+		materials: ['bin'],
+		pieces: ['bin', 'physical', 'reserved'],
+		products: ['bin', 'reserved']
+	};
+	const expanded = new SvelteSet<string>();
+	let searchInput = $state<{ clear: () => void }>();
+
+	function amount(row: Row, column: 'physical' | 'reserved' | 'available') {
+		const unit = 'items' in row ? row.items[0].unit : row.unit;
+		const partial = 'items' in row && row.uncounted > 0 && column !== 'reserved';
+		return quantity(row[column], unit, partial);
+	}
+
+	const balance = (column: 'physical' | 'reserved' | 'available') => ({
+		key: (row: Row) => new Big(row[column] ?? -1),
+		text: (row: Row) => amount(row, column)
+	});
+	const view = new TableView<Row>(() => rows, {
+		name: {
+			key: (row) => row.name,
+			text: (row) =>
+				'items' in row
+					? [row.name, ...row.items.flatMap((item) => [item.name, item.sku ?? '', item.bin ?? ''])]
+					: [row.name, row.sku ?? '']
+		},
+		bin: (row) => ('bin' in row ? (row.bin ?? '') : ''),
+		physical: balance('physical'),
+		reserved: balance('reserved'),
+		available: balance('available'),
+		defects: (row) => row.defects ?? -1,
+		status: (row) =>
+			('items' in row ? row.uncounted > 0 : row.physical === null)
+				? m.stock_uncounted()
+				: m.stock_counted()
+	});
+	untrack(() => view.rememberHiddenColumns('stock.' + tab, Object.keys(columns), hidden[tab]));
+	snapshot({
+		id: untrack(() => `stock.${list.environment_id}.${tab}.${group?.key ?? ''}`),
+		capture: () => ({
+			search: view.search,
+			filters: $state.snapshot(view.filters),
+			sort: $state.snapshot(view.sort),
+			page: view.page,
+			perPage: view.perPage,
+			expanded: [...expanded]
+		}),
+		restore: (state) => {
+			view.search = state.search;
+			view.filters = state.filters;
+			view.sort = state.sort;
+			view.perPage = state.perPage;
+			view.page = state.page;
+			expanded.clear();
+			for (const key of state.expanded) expanded.add(key);
+		}
+	});
+
+	function clear() {
+		view.resetFilters();
+		searchInput?.clear();
+	}
+
+	function href(row: Row) {
+		const query = new SvelteURLSearchParams({ environment: String(list.environment_id) });
+		if ('items' in row) query.set('group', row.key);
+		else if (row.filament_id != null) query.set('filament', String(row.filament_id));
+		const id = 'items' in row ? 'group' : String(row.id);
+		return resolve(`/stock/[tab]/[id]?${query.toString()}`, { tab, id });
+	}
+
+	function references(count: number) {
+		if (tab === 'products')
+			return count === 1 ? m.list_variants_one({ count }) : m.list_variants_other({ count });
+		return count === 1 ? m.stock_colours_one({ count }) : m.stock_colours_other({ count });
+	}
+
+	const detail = $derived(
+		view.matching.length === rows.length
+			? [
+					grouped && references(totals.total),
+					totals.uncounted > 0 && m.stock_missing({ count: totals.uncounted })
+				]
+					.filter(Boolean)
+					.join(' · ')
+			: undefined
+	);
+</script>
+
+{#snippet balances(row: Row)}
+	{#if !view.hidden.has('bin')}
+		<Table.Cell>{'bin' in row ? row.bin : ''}</Table.Cell>
+	{/if}
+	{#if !view.hidden.has('physical')}
+		<Table.Cell class="text-right tabular-nums">{amount(row, 'physical')}</Table.Cell>
+	{/if}
+	{#if !view.hidden.has('reserved')}
+		<Table.Cell class="text-right tabular-nums">{amount(row, 'reserved')}</Table.Cell>
+	{/if}
+	{#if tab === 'products' && !view.hidden.has('defects')}
+		<Table.Cell class="text-right tabular-nums">{row.defects || '—'}</Table.Cell>
+	{/if}
+	{#if !view.hidden.has('available')}
+		<Table.Cell class="text-right tabular-nums {availability(row, tab)}">
+			{amount(row, 'available')}
+			{#if row.reorder}<span class="sr-only">{m.stock_reorder()}</span>{/if}
+		</Table.Cell>
+	{/if}
+{/snippet}
+
+{#snippet itemRow(item: StockItem, nested = false)}
+	{const link = $derived(href(item))}
+	<Table.Row
+		class="cursor-pointer {nested ? 'bg-muted/30' : ''}"
+		onclick={(event: MouseEvent) => isRowClick(event) && goto(link)}
+	>
+		{#if grouped}<Table.Cell />{/if}
+		<Table.Cell>
+			<span class="flex min-w-36 items-center gap-2 wrap-anywhere whitespace-normal">
+				{#if item.kind === 'filament' && item.shade}
+					<SwatchDot color={item.shade} />
+				{:else if tab === 'pieces' || tab === 'products'}
+					<Thumbnail src={photoOf(item)} alt="" class="size-7" />
+				{/if}
+				<RowLink href={link}>
+					{#if nested || group}
+						{#if item.sku}
+							<span class="mr-2 font-mono text-xs">{item.sku}</span>
+							<span class="font-normal text-muted-foreground">{item.label}</span>
+						{:else}
+							{item.label}
+						{/if}
+					{:else}
+						{item.name}
+						{#if item.sku}<span class="block text-xs font-normal text-muted-foreground">
+								{item.sku}
+							</span>{/if}
+					{/if}
+				</RowLink>
+			</span>
+		</Table.Cell>
+		{@render balances(item)}
+	</Table.Row>
+{/snippet}
+
+<div class="flex flex-wrap items-center gap-2">
+	<SearchInput bind:value={view.search} bind:this={searchInput} />
+	<ListControls {view} {columns} {filters} />
+</div>
+
+<div class="rounded-lg border">
+	<Table.Root class="[&_td]:px-2.5 [&_th]:px-2.5">
+		<Table.Header>
+			<Table.Row>
+				{#if grouped}<Table.Head class="w-12" />{/if}
+				<SortableHead {view} column="name" label={names[tab]()} />
+				<SortableHead {view} column="bin" label={m.stock_bin()} />
+				<SortableHead {view} column="physical" label={m.stock_physical()} end />
+				<SortableHead
+					{view}
+					column="reserved"
+					label={m.stock_reserved()}
+					hint={m.stock_reserved_hint()}
+					end
+				/>
+				{#if tab === 'products'}
+					<SortableHead {view} column="defects" label={m.stock_defects()} end />
+				{/if}
+				<SortableHead {view} column="available" label={m.stock_available()} end />
+			</Table.Row>
+		</Table.Header>
+		<Table.Body>
+			{#each view.rows as row ('items' in row ? row.key : href(row))}
+				{#if 'items' in row}
+					{const open = $derived(expanded.has(row.key))}
+					{const link = $derived(href(row))}
+					<Table.Row
+						class="cursor-pointer"
+						data-state={open ? 'selected' : undefined}
+						onclick={(event: MouseEvent) => isRowClick(event) && goto(link)}
+					>
+						<Table.Cell>
+							<ExpandButton
+								label={tab === 'products'
+									? m.product_show_variants({ name: row.name })
+									: m.stock_show_colours({ name: row.name })}
+								bind:open={
+									() => expanded.has(row.key),
+									(value) => (value ? expanded.add(row.key) : expanded.delete(row.key))
+								}
+							/>
+						</Table.Cell>
+						<Table.Cell class="min-w-40 wrap-anywhere whitespace-normal">
+							<RowLink href={link}>{row.name}</RowLink>
+							<span class="block text-xs text-muted-foreground">
+								{references(row.total)}
+								{#if row.uncounted}
+									· {m.stock_missing({ count: row.uncounted })}{/if}
+							</span>
+						</Table.Cell>
+						{@render balances(row)}
+					</Table.Row>
+					{#if open}
+						{#each row.items as item (href(item))}
+							{@render itemRow(item, true)}
+						{/each}
+					{/if}
+				{:else}
+					{@render itemRow(row)}
+				{/if}
+			{:else}
+				<EmptyRow
+					columns={(grouped ? 2 : 1) + Object.keys(columns).length - view.hidden.size}
+					filtered={Boolean(Object.keys(view.filters).length)}
+					icon={PackageIcon}
+					label={m.stock_none()}
+					onclear={rows.length ? clear : undefined}
+				/>
+			{/each}
+		</Table.Body>
+	</Table.Root>
+	<TablePagination {view} list="stock" {detail} />
+</div>
+{#if view.matching.some((row) => 'items' in row && row.uncounted && row.physical !== null)}
+	<p class="text-xs text-muted-foreground">{m.stock_partial_hint()}</p>
+{/if}

@@ -31,7 +31,7 @@ pub enum Error {
     /// A write would duplicate a value that must stay unique, of the kind it carries.
     #[error("{0}")]
     UniqueViolation(UniqueViolationKind),
-    /// A write would change the unit of a material while offers or recipe lines count quantities in it.
+    /// A write would change a material's unit while quantities are held in it.
     #[error("quantities are counted in the material's unit")]
     UnitInUse,
     /// The database rolled back conflicting work. Retrying may succeed.

@@ -5261,7 +5261,7 @@
             }
           },
           "409": {
-            "description": "Another material has this name (`name_taken`), or the unit changes while the material has offers or recipe lines (`unit_in_use`)",
+            "description": "Another material has this name (`name_taken`), or the unit changes while the material has offers, recipe lines or stock on hand (`unit_in_use`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12118,6 +12118,447 @@
         }
       }
     },
+    "/api/stock/movements": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Lists movements from newest to oldest, including records of deleted references.",
+        "operationId": "list_stock_movements",
+        "parameters": [
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The workshop's movements",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StockMovementRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stock/{kind}": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Lists the workshop's stock, grouped by filament range or product where applicable.",
+        "operationId": "list_stock",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "Which references to list",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockKind"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The references and totals, excluding uncounted quantities",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockList"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or stock kind",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stock/{kind}/{id}": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Reads the balance, bin and movements for one workshop reference.",
+        "operationId": "get_stock",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament, material, printed piece version or finished variant identifier.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          },
+          {
+            "name": "filament_id",
+            "in": "query",
+            "description": "Required for a printed piece version and forbidden otherwise.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The reference and history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Assigns or clears a storage bin without changing the physical count.",
+        "operationId": "update_stock_bin",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament, material, printed piece version or finished variant identifier.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          },
+          {
+            "name": "filament_id",
+            "in": "query",
+            "description": "Required for a printed piece version and forbidden otherwise.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockBinPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The reference as saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice, invalid reference or malformed bin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stock/{kind}/{id}/counts": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Sets the physical balance, including zero. A piece can be counted in a filament before its first recipe.",
+        "operationId": "count_stock",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament, material, printed piece version or finished variant identifier.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          },
+          {
+            "name": "filament_id",
+            "in": "query",
+            "description": "Required for a printed piece version and forbidden otherwise.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockCount"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new balance and movement history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice, invalid reference, quantity or unit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/suppliers": {
       "get": {
         "tags": [
@@ -14359,6 +14800,16 @@
             "description": "The whole cost, the sum of the four parts."
           }
         }
+      },
+      "CountUnit": {
+        "type": "string",
+        "description": "A count may use kilograms for a reference kept in grams.",
+        "enum": [
+          "gram",
+          "kilogram",
+          "metre",
+          "piece"
+        ]
       },
       "CreateFilamentRequest": {
         "allOf": [
@@ -21566,6 +22017,426 @@
             "items": {
               "$ref": "#/components/schemas/AccountPreview"
             }
+          }
+        }
+      },
+      "StockBinPatch": {
+        "type": "object",
+        "description": "Changes the bin without recording a movement. Omission keeps it, null clears it.",
+        "properties": {
+          "bin": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "StockChange": {
+        "type": "object",
+        "description": "The physical variation and balance in the reference's unit at the time.",
+        "required": [
+          "change",
+          "balance"
+        ],
+        "properties": {
+          "balance": {
+            "$ref": "#/components/schemas/NonNegative_Scalar"
+          },
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Unknown before the first count."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "StockCount": {
+        "type": "object",
+        "description": "The physical quantity present, including zero.",
+        "required": [
+          "quantity",
+          "unit"
+        ],
+        "properties": {
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/NonNegative_Scalar"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/CountUnit"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StockDetail": {
+        "type": "object",
+        "description": "A reference's current balance and dated movements, newest first.",
+        "required": [
+          "environment_id",
+          "item",
+          "history"
+        ],
+        "properties": {
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockMovementRecord"
+            }
+          },
+          "item": {
+            "$ref": "#/components/schemas/StockItem"
+          }
+        }
+      },
+      "StockFigures": {
+        "type": "object",
+        "description": "Physical and available totals include only counted references. They are unknown when none have been counted.",
+        "required": [
+          "physical",
+          "reserved",
+          "available",
+          "defects",
+          "reorder"
+        ],
+        "properties": {
+          "available": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defects": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 0
+          },
+          "physical": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reorder": {
+            "type": "boolean",
+            "description": "At least one counted supply has reached its purchase threshold."
+          },
+          "reserved": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "StockGroup": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StockFigures"
+          },
+          {
+            "type": "object",
+            "required": [
+              "key",
+              "name",
+              "total",
+              "uncounted",
+              "items"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/StockItem"
+                }
+              },
+              "key": {
+                "type": "string"
+              },
+              "name": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "total": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "uncounted": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        ],
+        "description": "A filament range, a product, or an individual material or printed piece."
+      },
+      "StockItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StockReference"
+          },
+          {
+            "$ref": "#/components/schemas/StockFigures"
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "label",
+              "sku",
+              "shade",
+              "photo_file_id",
+              "unit",
+              "bin"
+            ],
+            "properties": {
+              "bin": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "label": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The distinguishing name within its range or product."
+              },
+              "name": {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "The full catalogue name."
+              },
+              "photo_file_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/FileId"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "shade": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Shade"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "sku": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Sku"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "unit": {
+                "$ref": "#/components/schemas/MaterialUnit"
+              }
+            }
+          }
+        ],
+        "description": "One reference in a workshop, whether counted or not."
+      },
+      "StockKind": {
+        "type": "string",
+        "description": "What identifies one quantity of stock.",
+        "enum": [
+          "filament",
+          "material",
+          "printed_piece",
+          "product_variant"
+        ]
+      },
+      "StockList": {
+        "type": "object",
+        "description": "One workshop list. Both counts refer to individual references.",
+        "required": [
+          "environment_id",
+          "total",
+          "uncounted",
+          "groups"
+        ],
+        "properties": {
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockGroup"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "uncounted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "StockMovementId": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "StockMovementRecord": {
+        "allOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/StockChange"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "occurred_at",
+                  "environment_id",
+                  "environment_name",
+                  "reference",
+                  "operation",
+                  "name",
+                  "sku",
+                  "unit",
+                  "note"
+                ],
+                "properties": {
+                  "environment_id": {
+                    "$ref": "#/components/schemas/EnvironmentId"
+                  },
+                  "environment_name": {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  "name": {
+                    "$ref": "#/components/schemas/NonBlank"
+                  },
+                  "note": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/NonBlank"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "occurred_at": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "operation": {
+                    "$ref": "#/components/schemas/StockOperation"
+                  },
+                  "reference": {
+                    "$ref": "#/components/schemas/StockReference"
+                  },
+                  "sku": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/Sku"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "unit": {
+                    "$ref": "#/components/schemas/MaterialUnit"
+                  }
+                }
+              }
+            ],
+            "description": "A dated movement keeps its own description through catalogue changes and deletion."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/StockMovementId"
+              }
+            }
+          }
+        ]
+      },
+      "StockOperation": {
+        "type": "string",
+        "enum": [
+          "count"
+        ]
+      },
+      "StockReference": {
+        "type": "object",
+        "description": "A catalogue identifier, paired with a filament only for a printed piece version.",
+        "required": [
+          "kind",
+          "id",
+          "filament_id"
+        ],
+        "properties": {
+          "filament_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FilamentId"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The filament, material, printed piece version or finished variant identifier."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/StockKind"
           }
         }
       },

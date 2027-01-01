@@ -6,6 +6,7 @@ const screens = {
 		tabbed: [
 			['/machines', 'Parc', ['Machines', 'Modèles', 'Environnements']],
 			['/components', 'Composants', ['Pièces imprimées', 'Matériaux', 'Filaments', 'Fournisseurs']],
+			['/stock', 'Stock', ['Filaments', 'Composants', 'Pièces imprimées', 'Produits finis']],
 			['/settings', 'Paramètres', ['Référentiels', 'Produits', 'Machines', 'Affichage']]
 		],
 		lists: [
@@ -17,6 +18,7 @@ const screens = {
 		tabbed: [
 			['/machines', 'Fleet', ['Machines', 'Models', 'Environments']],
 			['/components', 'Components', ['Printed pieces', 'Materials', 'Filaments', 'Suppliers']],
+			['/stock', 'Stock', ['Filaments', 'Components', 'Printed pieces', 'Finished products']],
 			['/settings', 'Settings', ['Referentials', 'Products', 'Machines', 'Display']]
 		],
 		lists: [
