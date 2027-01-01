@@ -97,7 +97,7 @@ jobs:
           printf '%s\n' "rust=$rust" "web=$web" "image=$image" | tee -a "$GITHUB_OUTPUT"
 
       # Resolve the cache once so concurrent runs cannot give the shards different plans.
-      - uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: steps.scope.outputs.web == 'true'
         with:
           path: web-timings.json
