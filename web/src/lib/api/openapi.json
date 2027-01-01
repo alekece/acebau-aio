@@ -12150,6 +12150,50 @@
             "schema": {
               "$ref": "#/components/schemas/ProductVariantId"
             }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most defects to return, capped at 20. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many defects to skip. Defaults to zero.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Order over the whole selection. By default the first reported defect comes first.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "description",
+                "severity",
+                "discount"
+              ]
+            }
+          },
+          {
+            "name": "descending",
+            "in": "query",
+            "description": "Reverse the selected sort order.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
@@ -12158,10 +12202,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StockDefectRecord"
-                  }
+                  "$ref": "#/components/schemas/StockDefectRecordPage"
                 }
               }
             }
@@ -15765,6 +15806,11 @@
           }
         }
       },
+      "DefectDescription": {
+        "type": "string",
+        "description": "A nonblank defect description of at most 1,024 characters, excluding surrounding whitespace.",
+        "maxLength": 1024
+      },
       "DefectSeverity": {
         "type": "string",
         "enum": [
@@ -18762,7 +18808,7 @@
         ],
         "properties": {
           "description": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/DefectDescription"
           },
           "severity": {
             "$ref": "#/components/schemas/DefectSeverity"
@@ -22896,7 +22942,7 @@
         "description": "Changes to an existing defect. Omitted fields keep their values.",
         "properties": {
           "description": {
-            "$ref": "#/components/schemas/NonBlank"
+            "$ref": "#/components/schemas/DefectDescription"
           },
           "severity": {
             "$ref": "#/components/schemas/DefectSeverity"
@@ -22921,7 +22967,7 @@
             ],
             "properties": {
               "description": {
-                "$ref": "#/components/schemas/NonBlank"
+                "$ref": "#/components/schemas/DefectDescription"
               },
               "discount": {
                 "$ref": "#/components/schemas/WholePercentage"
@@ -22967,6 +23013,31 @@
           }
         ]
       },
+      "StockDefectRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockDefectRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
+      },
       "StockDetail": {
         "type": "object",
         "description": "A reference's current balance and up to 20 of its latest movements, newest first.",
@@ -22978,11 +23049,8 @@
         ],
         "properties": {
           "defects": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StockDefectRecord"
-            },
-            "description": "The affected units still present, empty for other kinds of stock."
+            "$ref": "#/components/schemas/StockDefectRecordPage",
+            "description": "The first 20 affected units still present, empty for other kinds of stock."
           },
           "environment_id": {
             "$ref": "#/components/schemas/EnvironmentId"

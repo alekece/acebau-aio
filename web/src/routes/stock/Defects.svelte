@@ -1,7 +1,7 @@
 <script lang="ts">
 	import ShoppingBagIcon from '@lucide/svelte/icons/shopping-bag';
 	import Big from 'big.js';
-	import { tick } from 'svelte';
+	import { getAbortSignal, tick } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { resolve } from '$app/paths';
@@ -25,9 +25,16 @@
 	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { TableView } from '#lib/table-view.svelte.js';
-	import { severities, severityOrder, type Defect, type Severity } from './defects.js';
+	import {
+		readDefects,
+		severities,
+		severityOrder,
+		type Defect,
+		type DefectQuery,
+		type Severity
+	} from './defects.js';
 	import { nameOf } from './movements.js';
-	import { stockResource, type StockItem } from './stock.svelte.js';
+	import { stockResource, stockRows, type StockItem } from './stock.svelte.js';
 
 	type Detail = components['schemas']['StockDetail'];
 	let {
@@ -35,15 +42,17 @@
 		variants,
 		defects,
 		listing = false,
+		productId,
 		autosave,
 		onchange
 	}: {
 		environmentId: number;
 		variants: StockItem[];
-		defects: Defect[];
+		defects: Detail['defects'];
+		productId?: number;
 		listing?: boolean;
 		autosave: Autosave;
-		onchange: (detail: Detail) => void;
+		onchange: (detail: Detail) => void | Promise<void>;
 	} = $props();
 
 	const query = $derived({ environment_id: environmentId });
@@ -53,16 +62,33 @@
 	const names = $derived(
 		Object.fromEntries(variants.map((item) => [String(item.id), nameOf(item)]))
 	);
-	const view = new TableView<Defect>(
-		() => defects,
-		{
-			name: (row) => row.name,
-			description: (row) => row.description,
-			severity: (row) => severityOrder.indexOf(row.severity),
-			discount: (row) => row.discount
-		},
-		'table'
-	);
+	const view = new TableView({ total: () => defects.total }, {}, 'table');
+	let rows = $state.raw<Defect[]>([]);
+	let readError = $state<string>();
+
+	// Keep the inputs mounted during a refresh so the next field keeps focus.
+	$effect(() => {
+		const signal = getAbortSignal();
+		const selection: DefectQuery = {
+			...query,
+			product_id: productId,
+			variant_id: listing ? undefined : variants[0].id,
+			sort: view.sort?.column as DefectQuery['sort'],
+			descending: view.sort?.descending
+		};
+		void stockRows(defects.records, view, (offset, limit) =>
+			readDefects({ ...selection, offset, limit }, signal)
+		).then(
+			(records) => {
+				if (signal.aborted) return;
+				rows = records;
+				readError = undefined;
+			},
+			(error) => {
+				if (!signal.aborted) readError = ApiError.message(error);
+			}
+		);
+	});
 
 	let draft = $state<{ variant: string; description: string; severity: Severity }>();
 	let adding = $state(false);
@@ -77,7 +103,7 @@
 	) {
 		return autosave.save(async () => {
 			try {
-				onchange(await request());
+				await onchange(await request());
 				success?.();
 			} catch (error) {
 				failed?.(error);
@@ -249,14 +275,19 @@
 						severity: 'minor'
 					})}
 			/>
-		{:else if !defects.length}
+		{:else if !defects.total}
 			<Table.Row>
 				<Table.Cell colspan={listing ? 5 : 4} class="whitespace-normal text-muted-foreground">
 					{m.stock_no_defect_candidate()}
 				</Table.Cell>
 			</Table.Row>
 		{/if}
-		{#each view.rows as row (row.id)}
+		{#if readError}
+			<Table.Row>
+				<Table.Cell colspan={listing ? 5 : 4} role="alert">{readError}</Table.Cell>
+			</Table.Row>
+		{/if}
+		{#each readError ? [] : rows as row (row.id)}
 			<Table.Row
 				class="{editableRow} max-sm:grid max-sm:grid-cols-[minmax(0,1fr)_auto] max-sm:items-center"
 			>
@@ -309,7 +340,7 @@
 
 {#if confirmation}
 	{const action = $derived(confirmation)}
-	{const current = $derived(defects.find((row) => row.id === action.row.id) ?? action.row)}
+	{const current = $derived(rows.find((row) => row.id === action.row.id) ?? action.row)}
 	<AlertDialog.Root
 		open
 		onOpenChange={(open) => {

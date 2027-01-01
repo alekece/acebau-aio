@@ -30,12 +30,11 @@
 
 	let fromProducts = $state(false);
 	afterNavigate(({ from, type }) => {
-		if (type !== 'popstate' && type !== 'enter')
-			fromProducts =
-				!!defects &&
-				from?.route.id === '/stock' &&
-				from.url.searchParams.get('tab') === 'products' &&
-				!from.url.searchParams.has('defects');
+		if (type === 'popstate' || type === 'enter') return;
+		// Expanding a product's defects to the whole workshop replaces the same history entry.
+		if (defects && from?.route.id === '/stock' && from.url.searchParams.has('defects')) return;
+		fromProducts =
+			!!defects && from?.route.id === '/stock' && from.url.searchParams.get('tab') === 'products';
 	});
 
 	function openTab(value: string) {

@@ -14,8 +14,8 @@ use time::OffsetDateTime;
 use self::movement::Movement;
 pub use self::{
     defect::{
-        DefectAction, DefectEdit, DefectSeverity, NewStockDefect, StockDefect, StockDefectFilter, StockDefectId,
-        StockDefectPatch, StockDefectRecord,
+        DefectAction, DefectDescription, DefectEdit, DefectOrder, DefectPage, DefectSeverity, NewStockDefect,
+        StockDefect, StockDefectFilter, StockDefectId, StockDefectPage, StockDefectPatch, StockDefectRecord,
     },
     movement::{BatchOperation, MovementMode, StockBatch, StockEffect, StockError, StockLine, StockPreview},
 };
@@ -29,7 +29,9 @@ use crate::{
 pub type StockMovementRecord = Record<StockMovement>;
 pub type StockMovementPage = Page<StockMovementRecord>;
 
-const HISTORY_LIMIT: usize = 20;
+pub type HistoryPage = StockPage<MovementOrder>;
+
+const STOCK_PAGE_LIMIT: usize = 20;
 
 /// What identifies one quantity of stock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
@@ -253,13 +255,32 @@ pub enum MovementOrder {
     Balance,
 }
 
-/// A page of movements, most recently recorded first unless an order is specified.
-#[derive(Default, Clone, Copy)]
-pub struct HistoryPage {
+/// A page of at most 20 stock records, sorted over the full selection.
+#[derive(Clone, Copy)]
+pub struct StockPage<Order> {
     pub offset: usize,
     pub limit: Option<NonZeroUsize>,
-    pub sort: Option<MovementOrder>,
+    pub sort: Option<Order>,
     pub descending: bool,
+}
+
+impl<Order> Default for StockPage<Order> {
+    fn default() -> Self {
+        Self {
+            offset: 0,
+            limit: None,
+            sort: None,
+            descending: false,
+        }
+    }
+}
+
+impl<Order> StockPage<Order> {
+    fn size(&self) -> usize {
+        self.limit
+            .map_or(STOCK_PAGE_LIMIT, NonZeroUsize::get)
+            .min(STOCK_PAGE_LIMIT)
+    }
 }
 
 impl HistoryPage {
@@ -275,10 +296,6 @@ impl HistoryPage {
         let direction = if self.descending { "DESC" } else { "ASC" };
 
         format!("{column} {direction}, id DESC")
-    }
-
-    fn size(&self) -> usize {
-        self.limit.map_or(HISTORY_LIMIT, NonZeroUsize::get).min(HISTORY_LIMIT)
     }
 }
 
@@ -605,8 +622,8 @@ pub struct StockDetail {
     pub environment_id: EnvironmentId,
     pub item: StockItem,
     pub history: StockMovementPage,
-    /// The affected units still present, empty for other kinds of stock.
-    pub defects: Vec<StockDefectRecord>,
+    /// The first 20 affected units still present, empty for other kinds of stock.
+    pub defects: StockDefectPage,
 }
 
 pub enum StockEdit {
@@ -646,12 +663,17 @@ impl StockDetail {
             .history(&mut transaction, Some(item.reference), HistoryPage::default())
             .await?;
 
-        let defects = if item.reference.kind == StockKind::ProductVariant {
+        let defects = if item.figures.defects.is_some_and(|total| total > 0) {
             workshop
-                .defects(&mut transaction, None, Some(ProductVariantId(item.reference.id)))
+                .defects(
+                    &mut transaction,
+                    None,
+                    Some(ProductVariantId(item.reference.id)),
+                    DefectPage::default(),
+                )
                 .await?
         } else {
-            Vec::new()
+            Page::new(Vec::new(), 0, 0)
         };
 
         transaction.commit().await?;

@@ -3023,6 +3023,8 @@ export interface components {
 			id: components['schemas']['PurchaseId'];
 			payment: components['schemas']['PaidPurchase'];
 		};
+		/** @description A nonblank defect description of at most 1,024 characters, excluding surrounding whitespace. */
+		DefectDescription: string;
 		/** @enum {string} */
 		DefectSeverity: 'minor' | 'moderate' | 'major';
 		/** @description An item a deletion touches. */
@@ -3914,7 +3916,7 @@ export interface components {
 		};
 		/** @description A defect on one unit otherwise available at full price. */
 		NewStockDefect: {
-			description: components['schemas']['NonBlank'];
+			description: components['schemas']['DefectDescription'];
 			severity: components['schemas']['DefectSeverity'];
 			variant_id: components['schemas']['ProductVariantId'];
 		};
@@ -5243,11 +5245,11 @@ export interface components {
 		StockDefectId: number;
 		/** @description Changes to an existing defect. Omitted fields keep their values. */
 		StockDefectPatch: {
-			description?: components['schemas']['NonBlank'];
+			description?: components['schemas']['DefectDescription'];
 			severity?: components['schemas']['DefectSeverity'];
 		};
 		StockDefectRecord: {
-			description: components['schemas']['NonBlank'];
+			description: components['schemas']['DefectDescription'];
 			discount: components['schemas']['WholePercentage'];
 			discounted_price: components['schemas']['WidePrice'] | null;
 			environment_id: components['schemas']['EnvironmentId'];
@@ -5258,10 +5260,17 @@ export interface components {
 		} & {
 			id: components['schemas']['StockDefectId'];
 		};
+		StockDefectRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['StockDefectRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		/** @description A reference's current balance and up to 20 of its latest movements, newest first. */
 		StockDetail: {
-			/** @description The affected units still present, empty for other kinds of stock. */
-			defects: components['schemas']['StockDefectRecord'][];
+			/** @description The first 20 affected units still present, empty for other kinds of stock. */
+			defects: components['schemas']['StockDefectRecordPage'];
 			environment_id: components['schemas']['EnvironmentId'];
 			history: components['schemas']['StockMovementRecordPage'];
 			item: components['schemas']['StockItem'];
@@ -14417,6 +14426,14 @@ export interface operations {
 				environment_id?: components['schemas']['EnvironmentId'];
 				product_id?: components['schemas']['ProductId'];
 				variant_id?: components['schemas']['ProductVariantId'];
+				/** @description The most defects to return, capped at 20. Defaults to 20. */
+				limit?: number;
+				/** @description How many defects to skip. Defaults to zero. */
+				offset?: number;
+				/** @description Order over the whole selection. By default the first reported defect comes first. */
+				sort?: 'name' | 'description' | 'severity' | 'discount';
+				/** @description Reverse the selected sort order. */
+				descending?: boolean;
 			};
 			header?: never;
 			path?: never;
@@ -14430,7 +14447,7 @@ export interface operations {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['StockDefectRecord'][];
+					'application/json': components['schemas']['StockDefectRecordPage'];
 				};
 			};
 			/** @description Unknown workshop */

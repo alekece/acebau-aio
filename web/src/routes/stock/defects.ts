@@ -1,6 +1,6 @@
 import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
-import type { components } from '#lib/api/schema.js';
+import type { components, operations } from '#lib/api/schema.js';
 import { m } from '#lib/paraglide/messages.js';
 import { listStock } from './stock.svelte.js';
 
@@ -15,6 +15,12 @@ export const severities = {
 
 export const severityOrder = Object.keys(severities) as Severity[];
 
+export type DefectQuery = NonNullable<operations['list_stock_defects']['parameters']['query']>;
+
+export function readDefects(query: DefectQuery, signal?: AbortSignal) {
+	return ApiError.unwrap(api.GET('/api/stock/defects', { params: { query }, signal }));
+}
+
 export async function listDefects(environment_id: number, filter: string) {
 	const { groups } = await listStock('products', environment_id);
 	const group = groups.find((entry) => entry.key === filter);
@@ -24,6 +30,6 @@ export async function listDefects(environment_id: number, filter: string) {
 		environment_id,
 		product_id: group ? Number(group.key.slice('product:'.length)) : undefined
 	};
-	const defects = await ApiError.unwrap(api.GET('/api/stock/defects', { params: { query } }));
-	return { environment_id, group, variants, defects };
+	const defects = await readDefects(query);
+	return { query, group, variants, defects };
 }

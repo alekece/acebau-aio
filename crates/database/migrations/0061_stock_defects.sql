@@ -14,7 +14,8 @@ ALTER TABLE stock_movements
     ADD COLUMN defect_id bigint,
     ADD COLUMN severity defect_severity,
     ADD CHECK ((defect_id IS NULL) = (severity IS NULL)),
-    ADD CHECK (defect_id IS NULL OR ((reference).kind = 'product_variant' AND quantity = 1 AND note IS NOT NULL));
+    ADD CHECK (defect_id IS NULL OR ((reference).kind = 'product_variant' AND quantity = 1
+        AND note IS NOT NULL AND char_length(note) <= 1024));
 
 CREATE INDEX stock_defect_history ON stock_movements (environment_id, reference, defect_id, id DESC)
     WHERE defect_id IS NOT NULL;

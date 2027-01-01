@@ -1,12 +1,14 @@
 //! Defects on finished units in one workshop.
 
+use std::num::NonZeroUsize;
+
 use acebau_database::{
     Connection, Database, IsolationLevel,
     models::{
         EnvironmentId, ProductId, ProductVariantId,
         stock::{
-            DefectAction, DefectEdit, NewStockDefect, StockDefectId, StockDefectPatch, StockDefectRecord, StockDetail,
-            Workshop,
+            DefectAction, DefectEdit, DefectOrder, DefectPage, NewStockDefect, StockDefectId, StockDefectPage,
+            StockDefectPatch, StockDetail, Workshop,
         },
     },
 };
@@ -24,13 +26,23 @@ pub struct DefectsQuery {
     environment_id: Option<EnvironmentId>,
     product_id: Option<ProductId>,
     variant_id: Option<ProductVariantId>,
+    /// The most defects to return, capped at 20. Defaults to 20.
+    #[param(value_type = Option<usize>, minimum = 1)]
+    limit: Option<NonZeroUsize>,
+    /// How many defects to skip. Defaults to zero.
+    offset: Option<usize>,
+    /// Order over the whole selection. By default the first reported defect comes first.
+    #[param(inline, nullable = false)]
+    sort: Option<DefectOrder>,
+    /// Reverse the selected sort order.
+    descending: Option<bool>,
 }
 
 /// Lists the affected units still present, optionally for a single product or variant.
 #[utoipa::path(
     get, path = "/api/stock/defects", tag = "stock", params(DefectsQuery),
     responses(
-        (status = OK, description = "The defects with current discounts and prices", body = [StockDefectRecord]),
+        (status = OK, description = "The defects with current discounts and prices", body = StockDefectPage),
         (status = NOT_FOUND, description = "Unknown workshop", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "Missing workshop choice or invalid query", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
@@ -39,12 +51,19 @@ pub struct DefectsQuery {
 pub async fn list_stock_defects(
     State(mut database): State<Database>,
     Query(query): Query<DefectsQuery>,
-) -> Result<Json<Vec<StockDefectRecord>>, ErrorResponse> {
+) -> Result<Json<StockDefectPage>, ErrorResponse> {
+    let page = DefectPage {
+        offset: query.offset.unwrap_or_default(),
+        limit: query.limit,
+        sort: query.sort,
+        descending: query.descending.unwrap_or_default(),
+    };
+
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
     let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
 
     let defects = workshop
-        .defects(&mut transaction, query.product_id, query.variant_id)
+        .defects(&mut transaction, query.product_id, query.variant_id, page)
         .await?;
 
     transaction.commit().await?;
@@ -160,6 +179,71 @@ mod tests {
     const MOVEMENTS: &str = "/api/stock/movements";
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn defect_descriptions_and_pages_are_bounded_on_every_read_and_write(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, [_, _, created]) = app.create_variant("Cloud").await;
+        let detail = format!("/api/stock/product_variant/{}", created["id"]);
+        let report =
+            |description: &str| json!({"variant_id":created["id"], "description":description, "severity":"minor"});
+        let too_long = "x".repeat(1025);
+
+        app.create(&format!("{detail}/counts"), &json!({"quantity":"21","unit":"piece"}))
+            .await;
+        assert_eq!(
+            app.json("POST", DEFECTS, &report(&too_long)).await.1["code"],
+            "invalid_input"
+        );
+
+        let saved = app.create(DEFECTS, &report(&"é".repeat(1024))).await;
+        let id = &saved["history"]["records"][0]["defect_id"];
+        let defect = format!("{DEFECTS}/{id}");
+
+        assert_eq!(
+            app.json("PATCH", &defect, &json!({"description":too_long})).await.1["code"],
+            "invalid_input"
+        );
+        assert_eq!(app.get(&detail).await.1, saved);
+
+        for index in 1..=20 {
+            let saved = app.create(DEFECTS, &report(&format!("Mark {index:02}"))).await;
+
+            assert!(saved["defects"]["records"].as_array().unwrap().len() <= 20);
+        }
+
+        let first = app.get(&format!("{DEFECTS}?limit=999")).await.1;
+
+        assert_eq!(first["total"], 21);
+        assert_eq!(first["next"], 20);
+        assert_eq!(first["records"].as_array().unwrap().len(), 20);
+        assert_eq!(app.get(&detail).await.1["defects"], first);
+
+        let last = app.get(&format!("{DEFECTS}?offset=20")).await.1;
+
+        assert_eq!(last["records"].as_array().unwrap().len(), 1);
+        assert_eq!(last["records"][0]["description"], "Mark 20");
+        assert!(last.get("next").is_none());
+
+        let patch = json!({"description":"Mark 00", "severity":"major"});
+        let edited = app.json("PATCH", &defect, &patch).await.1;
+
+        assert_eq!(edited["defects"]["next"], 20);
+
+        for (sort, expected) in [
+            ("description", "Mark 20"),
+            ("severity", "Mark 00"),
+            ("discount", "Mark 00"),
+        ] {
+            let sorted = app
+                .get(&format!("{DEFECTS}?limit=1&sort={sort}&descending=true"))
+                .await
+                .1;
+
+            assert_eq!(sorted["records"][0]["description"], expected);
+            assert_eq!(sorted["next"], 1);
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn defective_units_follow_the_current_discount_and_price_until_released_or_sold(pool: PgPool) {
         let app = TestApp::new(pool.clone());
         let (variant, [product, _, created]) = app.create_variant("Cloud").await;
@@ -176,7 +260,7 @@ mod tests {
         app.create(DEFECTS, &report("Chip")).await;
 
         let saved = app.create(DEFECTS, &report("Scratch")).await;
-        let defects = &saved["defects"];
+        let defects = &saved["defects"]["records"];
         let first = &defects[0]["id"];
         let second = &defects[1]["id"];
 
@@ -192,12 +276,21 @@ mod tests {
         assert_eq!(group["defects"], 2);
         assert_eq!(group["available"], "1");
         assert_eq!(
-            app.get(&format!("{DEFECTS}?product_id={}", product["id"])).await.1,
+            app.get(&format!("{DEFECTS}?product_id={}", product["id"])).await.1["records"],
             *defects
         );
-        assert_eq!(app.get(&format!("{DEFECTS}?variant_id={id}")).await.1, *defects);
-        assert_eq!(app.get(&format!("{DEFECTS}?product_id=0")).await.1, json!([]));
-        assert_eq!(app.get(&format!("{DEFECTS}?variant_id=0")).await.1, json!([]));
+        assert_eq!(
+            app.get(&format!("{DEFECTS}?variant_id={id}")).await.1["records"],
+            *defects
+        );
+        assert_eq!(
+            app.get(&format!("{DEFECTS}?product_id=0")).await.1,
+            json!({"records":[],"total":0})
+        );
+        assert_eq!(
+            app.get(&format!("{DEFECTS}?variant_id=0")).await.1,
+            json!({"records":[],"total":0})
+        );
 
         app.json("PATCH", "/api/settings", &json!({"moderate_defect_discount":25}))
             .await;
@@ -207,9 +300,9 @@ mod tests {
 
             let fresh = app.get(DEFECTS).await.1;
 
-            assert_eq!(fresh[0]["discounted_price"], expected);
-            assert_eq!(fresh[1]["discounted_price"], expected);
-            assert_eq!(fresh[1]["discount"], 25);
+            assert_eq!(fresh["records"][0]["discounted_price"], expected);
+            assert_eq!(fresh["records"][1]["discounted_price"], expected);
+            assert_eq!(fresh["records"][1]["discount"], 25);
             assert_eq!(app.get(&detail).await.1["defects"], fresh);
         }
 
@@ -229,7 +322,7 @@ mod tests {
         assert_eq!(removed.0, StatusCode::OK, "{}", removed.1);
         assert_eq!(removed.1["item"]["physical"], "4");
         assert_eq!(removed.1["item"]["available"], "2");
-        assert_eq!(removed.1["defects"][0]["id"], *second);
+        assert_eq!(removed.1["defects"]["records"][0]["id"], *second);
 
         let sale = format!("{DEFECTS}/{second}/sale");
         let (status, sold) = app.json("POST", &sale, &Value::Null).await;
@@ -239,7 +332,7 @@ mod tests {
         assert_eq!(sold["item"]["reserved"], "1");
         assert_eq!(sold["item"]["available"], "2");
         assert_eq!(sold["item"]["defects"], 0);
-        assert_eq!(sold["defects"], json!([]));
+        assert_eq!(sold["defects"], json!({"records":[],"total":0}));
         assert_eq!(app.json("POST", &sale, &Value::Null).await.0, StatusCode::NOT_FOUND);
         assert_eq!(app.get(&detail).await.1, sold);
 
@@ -286,7 +379,7 @@ mod tests {
             }
 
             let settings = app.get("/api/settings").await.1;
-            let defects = app.get(DEFECTS).await.1;
+            let defects = &app.get(DEFECTS).await.1["records"];
 
             assert_eq!(defects.as_array().unwrap().len(), 3);
 
@@ -325,10 +418,10 @@ mod tests {
         }
 
         let saved = app.create(DEFECTS, &report).await;
-        let defect = format!("{DEFECTS}/{}", saved["defects"][0]["id"]);
+        let defect = format!("{DEFECTS}/{}", saved["defects"]["records"][0]["id"]);
 
-        assert_eq!(saved["defects"][0]["discounted_price"], Value::Null);
-        assert_eq!(saved["defects"][0]["discount"], 10);
+        assert_eq!(saved["defects"]["records"][0]["discounted_price"], Value::Null);
+        assert_eq!(saved["defects"]["records"][0]["discount"], 10);
 
         let reset = json!({"operation":"reset","lines":[{
             "reference":{"kind":"product_variant","id":id},"unit":"piece","quantity":"0",
@@ -356,7 +449,7 @@ mod tests {
             ("0.0000000000000000000000000001", "0.00000000000000000000000000009"),
         ] {
             app.json("PATCH", &variant, &json!({"price":price})).await;
-            assert_eq!(app.get(DEFECTS).await.1[0]["discounted_price"], expected);
+            assert_eq!(app.get(DEFECTS).await.1["records"][0]["discounted_price"], expected);
         }
 
         app.json("PATCH", &defect, &json!({"description":"Split edge"})).await;
@@ -364,8 +457,8 @@ mod tests {
         let changed = app.json("PATCH", &defect, &json!({"severity":"major"})).await.1;
         let history = &changed["history"]["records"];
 
-        assert_eq!(changed["defects"][0]["discount"], 30);
-        assert_eq!(changed["defects"][0]["description"], "Split edge");
+        assert_eq!(changed["defects"]["records"][0]["discount"], 30);
+        assert_eq!(changed["defects"]["records"][0]["description"], "Split edge");
         assert_eq!(changed["item"]["available"], "0");
         assert_eq!(history[0]["operation"], "defect_updated");
         assert_eq!(history[0]["severity"], "major");
@@ -373,7 +466,7 @@ mod tests {
         assert_eq!(history[1]["severity"], "minor");
         assert_eq!(history[2]["note"], "Mark");
         assert_eq!(app.delete(&variant).await.0, StatusCode::NO_CONTENT);
-        assert_eq!(app.get(DEFECTS).await.1, json!([]));
+        assert_eq!(app.get(DEFECTS).await.1, json!({"records":[],"total":0}));
         assert_eq!(app.get(MOVEMENTS).await.1, changed["history"]);
     }
 
@@ -404,10 +497,13 @@ mod tests {
         let destination = &target["id"];
         let here = format!("?environment_id={source}");
         let there = format!("?environment_id={destination}");
-        let defect = format!("{DEFECTS}/{}", saved["defects"][0]["id"]);
+        let defect = format!("{DEFECTS}/{}", saved["defects"]["records"][0]["id"]);
 
         assert_eq!(app.get(DEFECTS).await.1["code"], "invalid_input");
-        assert_eq!(app.get(&format!("{DEFECTS}{there}")).await.1, json!([]));
+        assert_eq!(
+            app.get(&format!("{DEFECTS}{there}")).await.1,
+            json!({"records":[],"total":0})
+        );
         assert_eq!(app.delete(&format!("{defect}{there}")).await.0, StatusCode::NOT_FOUND);
         assert_eq!(
             app.json("POST", &format!("{DEFECTS}{here}"), &report).await.1["code"],

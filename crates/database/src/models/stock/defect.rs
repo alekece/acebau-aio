@@ -1,18 +1,40 @@
 //! Defective finished units protected from ordinary withdrawals and reservations.
 
 use acebau_unit::WidePrice;
+use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::FromRow;
+use sqlx::{AssertSqlSafe, FromRow};
 
-use super::{Movement, MovementMode, StockDetail, StockKind, StockOperation, StockReference, Workshop};
+use super::{Movement, MovementMode, StockDetail, StockKind, StockOperation, StockPage, StockReference, Workshop};
 use crate::{
-    Connection, Error, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Connection, Error, Executor, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat, Transaction,
     models::{EnvironmentId, ProductId, ProductVariantId},
     types::{NonBlank, WholePercentage},
 };
 
 pub type StockDefectRecord = Record<StockDefect>;
+pub type StockDefectPage = Page<StockDefectRecord>;
+pub type DefectPage = StockPage<DefectOrder>;
+
+/// A nonblank defect description of at most 1,024 characters, excluding surrounding whitespace.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Display, Deref, sqlx::Type)]
+#[sqlx(transparent, no_pg_array)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "NonBlank"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = String, max_length = 1024))]
+pub struct DefectDescription(NonBlank);
+
+impl TryFrom<NonBlank> for DefectDescription {
+    type Error = &'static str;
+
+    fn try_from(value: NonBlank) -> Result<Self, Self::Error> {
+        if value.as_str().chars().count() > 1024 {
+            return Err("a defect description can hold at most 1,024 characters");
+        }
+
+        Ok(Self(value))
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
 #[sqlx(transparent)]
@@ -39,7 +61,7 @@ pub struct StockDefect {
     pub variant_id: ProductVariantId,
     pub product_id: ProductId,
     pub name: NonBlank,
-    pub description: NonBlank,
+    pub description: DefectDescription,
     pub severity: DefectSeverity,
     pub discount: WholePercentage,
     /// The discounted public price excluding VAT, absent only on an unpriced variant.
@@ -52,48 +74,105 @@ impl Identity for StockDefect {
     const TABLE: &'static str = "stock_defects";
 }
 
+#[derive(Debug, Clone, Copy)]
+#[cfg_attr(feature = "serde", derive(Deserialize), serde(rename_all = "lowercase"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "lowercase"))]
+pub enum DefectOrder {
+    Name,
+    Description,
+    Severity,
+    Discount,
+}
+
+impl DefectPage {
+    fn order(&self) -> String {
+        let column = match self.sort {
+            None => return StockDefect::ORDER_BY.into(),
+            Some(DefectOrder::Name) => "name",
+            Some(DefectOrder::Description) => "description",
+            Some(DefectOrder::Severity) => "severity",
+            Some(DefectOrder::Discount) => "discount",
+        };
+
+        let direction = if self.descending { "DESC" } else { "ASC" };
+
+        format!("{column} {direction}, id")
+    }
+}
+
 #[derive(Default)]
 pub struct StockDefectFilter {
     pub environment_id: Option<EnvironmentId>,
     pub product_id: Option<ProductId>,
     pub variant_id: Option<ProductVariantId>,
+    pub page: Option<DefectPage>,
+}
+
+impl StockDefectFilter {
+    const MATCH: &'static str = "WHERE ($1::bigint IS NULL OR environment_id = $1)
+                                   AND ($2::bigint IS NULL OR product_id = $2)
+                                   AND ($3::bigint IS NULL OR variant_id = $3)";
+
+    async fn count(&self, transaction: &mut Transaction<'_>) -> Result<usize, Error> {
+        let count = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT count(*) FROM {} {}",
+            StockDefect::TABLE,
+            Self::MATCH
+        )))
+        .bind(self.environment_id)
+        .bind(self.product_id)
+        .bind(self.variant_id)
+        .fetch_one(transaction.executor())
+        .await?;
+
+        usize::from_sql(count)
+    }
 }
 
 impl<C: Connection> ReadOnlyRepository<StockDefect> for C {
     type Filter = StockDefectFilter;
 
     async fn find(&mut self, filter: StockDefectFilter) -> Result<Vec<StockDefectRecord>, Error> {
-        Ok(sqlx::query_as(
-            "SELECT * FROM stock_defects
-             WHERE ($1::bigint IS NULL OR environment_id = $1)
-               AND ($2::bigint IS NULL OR product_id = $2)
-               AND ($3::bigint IS NULL OR variant_id = $3)
-             ORDER BY id",
-        )
-        .bind(filter.environment_id)
-        .bind(filter.product_id)
-        .bind(filter.variant_id)
-        .fetch_all(self.executor())
-        .await?)
+        let page = filter.page.unwrap_or_default();
+
+        let query = format!(
+            "SELECT * FROM {} {} ORDER BY {} LIMIT $4 OFFSET $5",
+            StockDefect::TABLE,
+            StockDefectFilter::MATCH,
+            page.order()
+        );
+
+        Ok(sqlx::query_as(AssertSqlSafe(query))
+            .bind(filter.environment_id)
+            .bind(filter.product_id)
+            .bind(filter.variant_id)
+            .bind(filter.page.map(|page| page.size().to_sql()))
+            .bind(page.offset.to_sql())
+            .fetch_all(self.executor())
+            .await?)
     }
 }
 
 impl Workshop {
-    /// Defects remaining in the workshop that match both optional catalogue filters.
+    /// Up to 20 affected units still present and the total matching both optional catalogue filters.
     pub async fn defects(
         &self,
-        database: &mut impl Connection,
+        transaction: &mut Transaction<'_>,
         product_id: Option<ProductId>,
         variant_id: Option<ProductVariantId>,
-    ) -> Result<Vec<StockDefectRecord>, Error> {
-        database
-            .repository::<StockDefect>()
-            .find(StockDefectFilter {
-                environment_id: Some(self.0.id),
-                product_id,
-                variant_id,
-            })
-            .await
+        page: DefectPage,
+    ) -> Result<StockDefectPage, Error> {
+        let filter = StockDefectFilter {
+            environment_id: Some(self.0.id),
+            product_id,
+            variant_id,
+            page: Some(page),
+        };
+
+        let total = filter.count(transaction).await?;
+        let records = transaction.repository::<StockDefect>().find(filter).await?;
+
+        Ok(Page::new(records, page.offset, total))
     }
 }
 
@@ -103,7 +182,7 @@ impl Workshop {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct NewStockDefect {
     pub variant_id: ProductVariantId,
-    pub description: NonBlank,
+    pub description: DefectDescription,
     pub severity: DefectSeverity,
 }
 
@@ -117,7 +196,7 @@ pub struct StockDefectPatch {
         serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")
     )]
     #[cfg_attr(feature = "utoipa", schema(nullable = false))]
-    pub description: Option<NonBlank>,
+    pub description: Option<DefectDescription>,
     #[cfg_attr(
         feature = "serde",
         serde(default, deserialize_with = "serde_with::rust::unwrap_or_skip::deserialize")

@@ -142,10 +142,20 @@ for (const viewport of [
 			await page.getByRole('link', { name: 'Tous les défauts' }).click();
 			await expect(page.getByRole('heading', { name: 'Produits avec défaut' })).toBeVisible();
 			await capture(page, info, 'defects');
+			await page.getByRole('button', { name: 'Fermer', exact: true }).click();
+			await expect(page.getByRole('searchbox')).toHaveValue('Alba');
+			await expect(row.getByRole('button', { name: 'Mettre à zéro' })).toBeVisible();
+			await group.getByRole('link', { name: /Afficher les défauts de/ }).press('Enter');
+			await page.getByRole('link', { name: 'Tous les défauts' }).click();
 			const alert = page.getByRole('alertdialog');
-			const remove = page.getByRole('button', { name: 'Retirer', exact: true }).first();
-			await remove.click();
-			await alert.getByRole('button', { name: 'Annuler' }).click();
+			const remove = page
+				.getByRole('region', { name: 'Produits avec défaut' })
+				.getByRole('button', { name: 'Retirer', exact: true })
+				.first();
+			await remove.press('Enter');
+			await expect(alert).toContainText('prix normal');
+			await alert.getByRole('button', { name: 'Annuler' }).press('Enter');
+			await expect(remove).toBeFocused();
 			await expect(page.getByRole('cell', { name: /60,00\s*€\s*HT/ })).toHaveCount(2);
 			await remove.click();
 			await expect(alert).toContainText('prix normal');
@@ -155,10 +165,12 @@ for (const viewport of [
 			expect((await detail()).item).toMatchObject({ physical: '4', defects: 1, available: '2' });
 
 			await page.getByRole('link', { name: /Lampe Alba · Café/ }).click();
-			await table.getByRole('button', { name: 'Marquer comme vendu' }).click();
+			const sell = table.getByRole('button', { name: 'Marquer comme vendu' });
+			await sell.press('Enter');
 			await expect(alert).toContainText('sortira du stock');
 			await capture(page, info, 'defect-sale');
-			await alert.getByRole('button', { name: 'Annuler' }).click();
+			await alert.getByRole('button', { name: 'Annuler' }).press('Enter');
+			await expect(sell).toBeFocused();
 			await expect(page.getByRole('spinbutton', { name: 'En stock' })).toHaveValue('4');
 			await table.getByRole('button', { name: 'Marquer comme vendu' }).click();
 			await alert.getByRole('button', { name: 'Marquer comme vendu' }).click();
@@ -213,7 +225,7 @@ test('edits one unit inline, keeps workshop scope and distinguishes no price fro
 	await expect(page.getByRole('textbox', { name: 'Défaut' })).toHaveCount(0);
 	await choose(page, 'Environnement', 'Atelier principal');
 	await expect(input).toHaveValue('Marque sur le bord');
-	expect((await detail()).defects).toMatchObject([
+	expect((await detail()).defects.records).toMatchObject([
 		{ description: 'Marque sur le bord', severity: 'major', discounted_price: '0' }
 	]);
 	await page.getByRole('button', { name: 'Fermer', exact: true }).click();
@@ -222,4 +234,59 @@ test('edits one unit inline, keeps workshop scope and distinguishes no price fro
 		'true'
 	);
 	await expect(page.getByRole('link', { name: /Afficher les défauts de/ })).toContainText('2');
+});
+
+test('sorts all defective units, edits beyond the first response and refreshes the last page', async ({
+	api,
+	page
+}, info) => {
+	test.setTimeout(60_000);
+	const { cafe, query, count, detail } = await stock(api);
+	created(await api.PATCH('/api/settings', { body: { table_rows_per_page: 25 } }));
+	await count(cafe.id, '22');
+	for (let i = 1; i <= 21; i++) {
+		created(
+			await api.POST('/api/stock/defects', {
+				params: { query },
+				body: {
+					variant_id: cafe.id,
+					description: 'Trace ' + String(i).padStart(2, '0'),
+					severity: 'minor'
+				}
+			})
+		);
+	}
+	const { defects } = await detail();
+	expect(defects.records).toHaveLength(20);
+	expect(defects.total).toBe(21);
+	await page.goto('/stock/products/' + cafe.id);
+	const section = page.getByRole('region', { name: 'Défauts' });
+	const inputs = section.getByRole('textbox');
+	await expect(inputs).toHaveCount(21);
+	await expect(inputs.last()).toHaveValue('Trace 21');
+	await section.getByRole('combobox', { name: 'Lignes par page' }).click();
+	await page.getByRole('option', { name: '20 par page' }).click();
+	await expect(inputs).toHaveCount(20);
+	await section.getByTitle('Page suivante').click();
+	await expect(inputs).toHaveCount(1);
+	await expect(inputs).toHaveValue('Trace 21');
+	await inputs.fill('Bord marqué');
+	await inputs.press('Tab');
+	await expect(page.getByRole('region', { name: 'Historique des mouvements' })).toContainText(
+		'Bord marqué'
+	);
+	await section.getByTitle('Page précédente').click();
+	await section.getByRole('button', { name: 'Défaut', exact: true }).click();
+	await expect(inputs.first()).toHaveValue('Bord marqué');
+	await page.goto('/stock?tab=products&defects=all');
+	const list = page.getByRole('region', { name: 'Produits avec défaut' });
+	await expect(list.getByRole('textbox')).toHaveCount(20);
+	await list.getByTitle('Page suivante').click();
+	await expect(list.getByRole('textbox')).toHaveCount(1);
+	await expect(list.getByRole('textbox')).toHaveValue('Bord marqué');
+	await capture(page, info, 'defect-next-page');
+	await list.getByRole('button', { name: 'Retirer', exact: true }).click();
+	await page.getByRole('alertdialog').getByRole('button', { name: 'Supprimer' }).click();
+	await expect(list.getByRole('textbox')).toHaveCount(20);
+	expect((await detail()).defects.total).toBe(20);
 });
