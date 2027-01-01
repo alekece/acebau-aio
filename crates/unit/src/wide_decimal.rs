@@ -1,8 +1,13 @@
-use std::{fmt, marker::PhantomData, ops::Sub, str::FromStr};
+use std::{
+    fmt,
+    marker::PhantomData,
+    ops::{Add, Sub},
+    str::FromStr,
+};
 
 use bigdecimal::BigDecimal;
 
-use crate::{ParseError, Price};
+use crate::{Decimal, ParseError, Price, Scalar};
 
 /// A finite decimal in the storage unit of `Q` that can exceed the range or precision of [`crate::Decimal`].
 /// Parsing and displaying a value preserves all decimal places, including trailing zeros.
@@ -19,13 +24,29 @@ impl<Q> WideDecimal<Q> {
             quantity: PhantomData,
         }
     }
+
+    fn from_decimal(value: Decimal) -> Self {
+        Self::new(BigDecimal::new(value.mantissa().into(), value.scale().into()))
+    }
 }
 
 impl From<Price> for WideDecimal<Price> {
     fn from(price: Price) -> Self {
-        let euros = price.value();
+        Self::from_decimal(price.value())
+    }
+}
 
-        Self::new(BigDecimal::new(euros.mantissa().into(), euros.scale().into()))
+impl From<Scalar> for WideDecimal<Scalar> {
+    fn from(quantity: Scalar) -> Self {
+        Self::from_decimal(quantity.value())
+    }
+}
+
+impl<Q> Add for &WideDecimal<Q> {
+    type Output = WideDecimal<Q>;
+
+    fn add(self, other: Self) -> Self::Output {
+        WideDecimal::new(&self.value + &other.value)
     }
 }
 
@@ -143,8 +164,14 @@ mod utoipa {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[cfg(feature = "serde")]
-    use crate::Scalar;
+
+    #[test]
+    fn sums_keep_small_fractions_beside_large_quantities() {
+        let whole = WideDecimal::from(Scalar::from_number(Decimal::MAX));
+        let fraction = WideDecimal::from("0.001".parse::<Scalar>().unwrap());
+
+        assert_eq!((&whole + &fraction).to_string(), "79228162514264337593543950335.001");
+    }
 
     #[test]
     fn amounts_keep_all_places_when_subtracted() {

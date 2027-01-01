@@ -30,6 +30,7 @@ export class TableView<Row> {
 	filters = $state<Record<string, string>>({});
 
 	readonly #rows: () => readonly Row[];
+	readonly #total?: () => number;
 	readonly #columns: Record<string, Column<Row>>;
 	readonly #placement: 'list' | 'table' | 'whole';
 	readonly #group: (row: Row) => number;
@@ -38,14 +39,16 @@ export class TableView<Row> {
 	 * `columns` gives each sortable column's key and text; the search looks in the texts of all of them. A `list` is
 	 * a screen's own list and a `table` one inside a page, each showing as many rows at once as its display setting
 	 * says; a `whole` table shows every row at once. A column sort keeps lower-ranked groups first.
+	 * A table that loads its own pages supplies the total instead of the full list of rows.
 	 */
 	constructor(
-		rows: () => readonly Row[],
+		rows: (() => readonly Row[]) | { total: () => number },
 		columns: Record<string, Column<Row>>,
 		placement: 'list' | 'table' | 'whole' = 'list',
 		group: (row: Row) => number = () => 0
 	) {
-		this.#rows = rows;
+		this.#rows = typeof rows === 'function' ? rows : () => [];
+		if (typeof rows !== 'function') this.#total = rows.total;
 		this.#columns = columns;
 		this.#placement = placement;
 		this.#group = group;
@@ -112,9 +115,13 @@ export class TableView<Row> {
 		this.page = Math.floor(first / this.perPage) + 1;
 	}
 
+	get total() {
+		return this.#total?.() ?? this.matching.length;
+	}
+
 	/** The page shown, the last one when fewer rows remain than it starts at. */
 	get page() {
-		return Math.min(this.#page, Math.max(1, Math.ceil(this.matching.length / this.perPage)));
+		return Math.min(this.#page, Math.max(1, Math.ceil(this.total / this.perPage)));
 	}
 
 	set page(page: number) {

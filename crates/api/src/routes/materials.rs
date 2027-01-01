@@ -200,7 +200,7 @@ pub async fn get_material(
         (status = OK, description = "The material as saved", body = MaterialResponse),
         (status = NOT_FOUND, description = "No material has this identifier", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "The body is malformed, a value breaks a rule, such as an unknown unit or kind, or the category is no material category (`unknown_reference`)", body = ErrorResponse),
-        (status = CONFLICT, description = "Another material has this name (`name_taken`), or the unit changes while the material has offers or recipe lines (`unit_in_use`)", body = ErrorResponse),
+        (status = CONFLICT, description = "Another material has this name (`name_taken`), or the unit changes while the material has offers, recipe lines or stock on hand (`unit_in_use`)", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "The database cannot be reached", body = ErrorResponse),
     ),
 )]

@@ -4,6 +4,7 @@
 	import ClipboardListIcon from '@lucide/svelte/icons/clipboard-list';
 	import FolderOpenIcon from '@lucide/svelte/icons/folder-open';
 	import LampIcon from '@lucide/svelte/icons/lamp';
+	import PackageIcon from '@lucide/svelte/icons/package';
 	import PrinterIcon from '@lucide/svelte/icons/printer';
 	import WalletIcon from '@lucide/svelte/icons/wallet';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -18,6 +19,7 @@
 		{ href: resolve('/components'), label: m.nav_components, icon: BoxesIcon },
 		{ href: resolve('/products'), label: m.nav_products, icon: LampIcon }
 	];
+	const operations = [{ href: resolve('/stock'), label: m.stock, icon: PackageIcon }];
 	const finance = [
 		{ href: resolve('/accounting'), label: m.accounting, icon: BookOpenIcon },
 		{ href: resolve('/declarations'), label: m.declarations, icon: ClipboardListIcon },
@@ -64,6 +66,10 @@
 		<Sidebar.Group>
 			<Sidebar.GroupLabel>{m.nav_workshop()}</Sidebar.GroupLabel>
 			{@render menu(workshop)}
+		</Sidebar.Group>
+		<Sidebar.Group>
+			<Sidebar.GroupLabel>{m.nav_operations()}</Sidebar.GroupLabel>
+			{@render menu(operations)}
 		</Sidebar.Group>
 		<Sidebar.Group>
 			<Sidebar.GroupLabel>{m.nav_finance()}</Sidebar.GroupLabel>

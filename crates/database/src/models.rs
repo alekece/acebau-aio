@@ -36,6 +36,7 @@ mod referential;
 mod referential_entry;
 mod sale;
 mod settings;
+pub mod stock;
 mod supplier;
 
 #[cfg(feature = "utoipa")]

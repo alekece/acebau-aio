@@ -22,6 +22,7 @@ pub mod receipts;
 pub mod referentials;
 pub mod sales;
 pub mod settings;
+pub mod stock;
 pub mod suppliers;
 
 use std::time::Duration;
@@ -256,6 +257,10 @@ impl Default for Routes {
                     settings::get_business_settings,
                     settings::update_business_settings
                 ))
+                .routes(routes!(stock::list_stock))
+                .routes(routes!(stock::list_stock_movements))
+                .routes(routes!(stock::get_stock, stock::update_stock_bin))
+                .routes(routes!(stock::count_stock))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(
                     suppliers::get_supplier,

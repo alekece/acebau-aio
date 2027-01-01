@@ -221,11 +221,22 @@ impl<C: Connection> Repository<Material> for C {
 
     /// Stores the material's fields. Fails with [`Error::UniqueViolation`] when another material has its name,
     /// [`Error::ForeignKeyViolation`] when its category is no material category, and [`Error::UnitInUse`] when it
-    /// changes the unit of a material that has offers or recipe lines.
+    /// changes the unit of a material with offers, recipe lines or stock on hand.
     async fn update(&mut self, id: MaterialId, row: Validated<Material>) -> Result<Record<Material>, Error> {
-        let query = "UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6 WHERE id = $1 RETURNING *";
+        let query = "WITH changed AS (
+                         UPDATE materials SET name = $2, category_id = $3, unit = $4, kind = $5, note = $6
+                         WHERE id = $1 AND (unit = $4 OR NOT EXISTS (
+                             SELECT FROM stock_balances b JOIN environments e ON e.id = b.environment_id
+                             WHERE b.reference = ROW('material', $1, NULL)::stock_reference AND b.physical > 0
+                         )) RETURNING *
+                     ), empty_bins AS (
+                         UPDATE stock_balances b SET unit = changed.unit FROM changed, environments e
+                         WHERE b.reference = ROW('material', changed.id, NULL)::stock_reference
+                           AND b.environment_id = e.id AND b.unit <> changed.unit
+                     )
+                     SELECT * FROM changed";
 
-        sqlx::query_as(query)
+        let updated = sqlx::query_as(query)
             .bind(id)
             .bind(&row.name)
             .bind(row.category_id)
@@ -233,8 +244,15 @@ impl<C: Connection> Repository<Material> for C {
             .bind(row.kind)
             .bind(&row.note)
             .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
+            .await?;
+
+        if let Some(record) = updated {
+            return Ok(record);
+        }
+
+        self.repository::<Material>().ensure_exists(id).await?;
+
+        Err(Error::UnitInUse)
     }
 
     async fn delete(&mut self, id: MaterialId) -> Result<(), Error> {
