@@ -50,6 +50,25 @@ impl TryFrom<Scalar> for Percentage {
     }
 }
 
+/// A whole percentage from 0 to 100 inclusive.
+#[derive(Debug, Display, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, sqlx::Type)]
+#[sqlx(transparent, no_pg_array)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(try_from = "i16"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(value_type = i16, minimum = 0, maximum = 100))]
+pub struct WholePercentage(i16);
+
+impl TryFrom<i16> for WholePercentage {
+    type Error = &'static str;
+
+    fn try_from(value: i16) -> Result<Self, Self::Error> {
+        if !(0..=100).contains(&value) {
+            return Err("a whole percentage must be between 0 and 100");
+        }
+
+        Ok(Self(value))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use rust_decimal::dec;

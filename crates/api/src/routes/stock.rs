@@ -1,5 +1,7 @@
 //! Counts and balances for a single workshop.
 
+pub mod defects;
+
 use std::num::NonZeroUsize;
 
 use acebau_database::{

@@ -258,6 +258,15 @@ impl Default for Routes {
                     settings::update_business_settings
                 ))
                 .routes(routes!(stock::list_stock))
+                .routes(routes!(
+                    stock::defects::list_stock_defects,
+                    stock::defects::report_stock_defect
+                ))
+                .routes(routes!(
+                    stock::defects::update_stock_defect,
+                    stock::defects::remove_stock_defect
+                ))
+                .routes(routes!(stock::defects::sell_defective_unit))
                 .routes(routes!(stock::list_stock_movements, stock::record_stock_movements))
                 .routes(routes!(stock::preview_stock_movements))
                 .routes(routes!(stock::get_stock, stock::update_stock_bin))

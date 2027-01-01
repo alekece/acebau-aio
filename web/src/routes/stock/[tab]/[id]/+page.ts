@@ -27,6 +27,7 @@ export const load: PageLoad = async ({ params, url, parent }) => {
 		const id = Number(params.id);
 		if (!Number.isSafeInteger(id) || id < 1) throw new ApiError('not_found');
 		await settled(stockResource);
+		if (tab === 'products') await settled('/api/settings');
 		const path = { kind: kinds[tab], id };
 		const filament_id = query.has('filament') ? Number(query.get('filament')) : undefined;
 		const reference = { path, query: { environment_id: environment.id, filament_id } };

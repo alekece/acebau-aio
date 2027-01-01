@@ -1,4 +1,5 @@
 <script lang="ts">
+	import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
 	import PencilIcon from '@lucide/svelte/icons/pencil';
 	import PlusIcon from '@lucide/svelte/icons/plus';
 	import RotateCcwIcon from '@lucide/svelte/icons/rotate-ccw';
@@ -9,6 +10,7 @@
 	import { tick, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import { afterNavigate } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { ApiError } from '#lib/api/errors.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
@@ -30,6 +32,7 @@
 	import * as Dialog from '#lib/components/ui/dialog/index.js';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
+	import * as InputGroup from '#lib/components/ui/input-group/index.js';
 	import * as Select from '#lib/components/ui/select/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import * as Tabs from '#lib/components/ui/tabs/index.js';
@@ -42,6 +45,7 @@
 	import { locales } from '#lib/paraglide/runtime.js';
 	import { UrlTab } from '#lib/url-tab.svelte.js';
 
+	import { severities, severityOrder, type Severity } from '../stock/defects.js';
 	import BusinessSettings from './BusinessSettings.svelte';
 	import {
 		DEFAULT_SHADE,
@@ -126,8 +130,15 @@
 		referentials: m.settings_tab_referentials,
 		products: m.settings_tab_products,
 		machines: m.settings_tab_machines,
+		stock: m.stock,
 		display: m.settings_tab_display,
 		business: m.settings_tab_business
+	});
+
+	let fromVariant = $state(false);
+	afterNavigate(({ from, type }) => {
+		if (type !== 'popstate' && type !== 'enter')
+			fromVariant = from?.route.id === '/stock/[tab]/[id]' && from.params?.tab === 'products';
 	});
 
 	// A new entry stays apart until confirmed, so nothing half-filled is ever saved.
@@ -193,7 +204,7 @@
 	let deleting = $state(false);
 	let patternField = $state<HTMLInputElement | null>(null);
 
-	/** The settings of the products and machines, once read. */
+	/** The shared settings, once read. */
 	let settings = $state<Settings>();
 	/** A catalogue variant to show what the pattern makes, none while the catalogue has no variant. */
 	let sampleVariant = $state<SampleVariant>();
@@ -232,11 +243,23 @@
 		return () => (current = false);
 	});
 
-	/** Saves a change to the settings of the products and machines, unless a field was left empty. */
+	/** Saves a change unless a field was left empty. */
 	function saveSettings(patch: SettingsPatch) {
 		if (Object.values(patch).some((value) => value === undefined)) return;
 
 		void autosave.save(() => changeSettings(patch), '/api/settings');
+	}
+
+	function saveDiscount(severity: Severity, input: HTMLInputElement) {
+		if (!settings) return;
+		const key = `${severity}_defect_discount` as const;
+		if (!input.validity.valid) {
+			input.value = String(settings[key]);
+			toast.error(m.stock_discount_invalid());
+			return;
+		}
+		settings[key] = input.valueAsNumber;
+		saveSettings({ [key]: settings[key] });
 	}
 
 	/** The page sizes as typed, saved when their field is left. */
@@ -544,6 +567,7 @@
 			<Tabs.Trigger value="referentials">{m.settings_tab_referentials()}</Tabs.Trigger>
 			<Tabs.Trigger value="products">{m.settings_tab_products()}</Tabs.Trigger>
 			<Tabs.Trigger value="machines">{m.settings_tab_machines()}</Tabs.Trigger>
+			<Tabs.Trigger value="stock">{m.stock()}</Tabs.Trigger>
 			<Tabs.Trigger value="display">{m.settings_tab_display()}</Tabs.Trigger>
 			<Tabs.Trigger value="business">{m.settings_tab_business()}</Tabs.Trigger>
 		</Tabs.List>
@@ -813,6 +837,55 @@
 								/>
 							</Field.Field>
 						</div>
+					</Section>
+				{/if}
+			</Tabs.Content>
+
+			<Tabs.Content value="stock" class="flex flex-col gap-4">
+				{#if fromVariant}
+					<Button variant="ghost" class="self-start" onclick={() => history.back()}>
+						<ArrowLeftIcon />{m.stock_defect_return()}
+					</Button>
+				{/if}
+				{#if settings}
+					<Section title={m.stock_discounts()}>
+						<Table.Root>
+							<Table.Header>
+								<Table.Row>
+									<Table.Head>{m.stock_severity()}</Table.Head>
+									<Table.Head class="w-44">{m.stock_discount()}</Table.Head>
+								</Table.Row>
+							</Table.Header>
+							<Table.Body>
+								{#each severityOrder as severity (severity)}
+									<Table.Row class={editableRow}>
+										<Table.Cell>{severities[severity]()}</Table.Cell>
+										<Table.Cell>
+											<InputGroup.Root>
+												<InputGroup.Input
+													aria-label={severities[severity]()}
+													type="number"
+													required
+													min={0}
+													max={100}
+													step={1}
+													inputmode="numeric"
+													value={settings[`${severity}_defect_discount`]}
+													onchange={(event: Event & { currentTarget: HTMLInputElement }) =>
+														saveDiscount(severity, event.currentTarget)}
+												/>
+												<InputGroup.Addon
+													align="inline-end"
+													class="self-stretch border-l px-2 py-0"
+												>
+													<InputGroup.Text>{m.unit_percent()}</InputGroup.Text>
+												</InputGroup.Addon>
+											</InputGroup.Root>
+										</Table.Cell>
+									</Table.Row>
+								{/each}
+							</Table.Body>
+						</Table.Root>
 					</Section>
 				{/if}
 			</Tabs.Content>

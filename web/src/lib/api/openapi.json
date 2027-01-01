@@ -12118,6 +12118,418 @@
         }
       }
     },
+    "/api/stock/defects": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Lists the affected units still present, optionally for a single product or variant.",
+        "operationId": "list_stock_defects",
+        "parameters": [
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          },
+          {
+            "name": "product_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProductId"
+            }
+          },
+          {
+            "name": "variant_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ProductVariantId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The defects with current discounts and prices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/StockDefectRecord"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Sets one available unit aside with a description and severity.",
+        "operationId": "report_stock_defect",
+        "parameters": [
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewStockDefect"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The variant with its new defect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or variant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Uncounted stock, no available unit or concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid defect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stock/defects/{id}": {
+      "delete": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Removes a confirmed defect, returning one unit to normal availability.",
+        "operationId": "remove_stock_defect",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The active defect",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockDefectId"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The variant with its updated balance and history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or active defect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Changes a defect’s description or severity without moving stock.",
+        "operationId": "update_stock_defect",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The active defect",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockDefectId"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockDefectPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The variant with its updated balance and history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or active defect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stock/defects/{id}/sale": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Records the confirmed sale of a defective unit, taking it out of stock without an order or financial entry.",
+        "operationId": "sell_defective_unit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The active defect",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockDefectId"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The variant with its updated balance and history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or active defect",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/stock/movements": {
       "get": {
         "tags": [
@@ -13873,6 +14285,19 @@
           }
         }
       },
+      "BatchOperation": {
+        "type": "string",
+        "description": "Operations that can apply to a batch. A defect always identifies a single affected unit.",
+        "enum": [
+          "count",
+          "receipt",
+          "withdraw",
+          "reserve",
+          "release",
+          "transfer",
+          "reset"
+        ]
+      },
       "BindingTarget": {
         "type": "string",
         "description": "The margin target requiring the higher public price before rounding.",
@@ -15339,6 +15764,14 @@
             "$ref": "#/components/schemas/PaidPurchase"
           }
         }
+      },
+      "DefectSeverity": {
+        "type": "string",
+        "enum": [
+          "minor",
+          "moderate",
+          "major"
+        ]
       },
       "DeletionImpact": {
         "type": "object",
@@ -18318,6 +18751,27 @@
             ]
           }
         }
+      },
+      "NewStockDefect": {
+        "type": "object",
+        "description": "A defect on one unit otherwise available at full price.",
+        "required": [
+          "variant_id",
+          "description",
+          "severity"
+        ],
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/DefectSeverity"
+          },
+          "variant_id": {
+            "$ref": "#/components/schemas/ProductVariantId"
+          }
+        },
+        "additionalProperties": false
       },
       "NonBlank": {
         "type": "string",
@@ -21800,6 +22254,9 @@
           "direct_target_margin",
           "reseller_target_margin",
           "lifetime_warning",
+          "minor_defect_discount",
+          "moderate_defect_discount",
+          "major_defect_discount",
           "list_rows_per_page",
           "table_rows_per_page",
           "length_unit",
@@ -21832,9 +22289,21 @@
             "$ref": "#/components/schemas/NonNegative_Scalar",
             "description": "The share a filament's cost is increased by for the filament lost while printing, at least 0: 0.05 for 5 %\nmore by default."
           },
+          "major_defect_discount": {
+            "$ref": "#/components/schemas/WholePercentage",
+            "description": "Discount on a unit with a major defect, initially 30 %."
+          },
           "mass_unit": {
             "$ref": "#/components/schemas/PreferredMassUnit",
             "description": "The unit a mass field opens in; grams by default."
+          },
+          "minor_defect_discount": {
+            "$ref": "#/components/schemas/WholePercentage",
+            "description": "Discount on a unit with a minor defect, initially 10 %."
+          },
+          "moderate_defect_discount": {
+            "$ref": "#/components/schemas/WholePercentage",
+            "description": "Discount on a unit with a moderate defect, initially 20 %."
           },
           "overhead_rate": {
             "$ref": "#/components/schemas/NonNegative_Scalar",
@@ -21887,8 +22356,17 @@
           "loss_rate": {
             "$ref": "#/components/schemas/NonNegative_Scalar"
           },
+          "major_defect_discount": {
+            "$ref": "#/components/schemas/WholePercentage"
+          },
           "mass_unit": {
             "$ref": "#/components/schemas/PreferredMassUnit"
+          },
+          "minor_defect_discount": {
+            "$ref": "#/components/schemas/WholePercentage"
+          },
+          "moderate_defect_discount": {
+            "$ref": "#/components/schemas/WholePercentage"
           },
           "overhead_rate": {
             "$ref": "#/components/schemas/NonNegative_Scalar"
@@ -22332,7 +22810,7 @@
             ]
           },
           "operation": {
-            "$ref": "#/components/schemas/StockOperation"
+            "$ref": "#/components/schemas/BatchOperation"
           },
           "uncounted_only": {
             "type": "boolean",
@@ -22409,15 +22887,103 @@
         },
         "additionalProperties": false
       },
+      "StockDefectId": {
+        "type": "integer",
+        "format": "int64"
+      },
+      "StockDefectPatch": {
+        "type": "object",
+        "description": "Changes to an existing defect. Omitted fields keep their values.",
+        "properties": {
+          "description": {
+            "$ref": "#/components/schemas/NonBlank"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/DefectSeverity"
+          }
+        },
+        "additionalProperties": false
+      },
+      "StockDefectRecord": {
+        "allOf": [
+          {
+            "type": "object",
+            "description": "One affected unit still in stock, with the current discount for its severity.",
+            "required": [
+              "environment_id",
+              "variant_id",
+              "product_id",
+              "name",
+              "description",
+              "severity",
+              "discount",
+              "discounted_price"
+            ],
+            "properties": {
+              "description": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "discount": {
+                "$ref": "#/components/schemas/WholePercentage"
+              },
+              "discounted_price": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/WidePrice",
+                    "description": "The discounted public price excluding VAT, absent only on an unpriced variant."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "environment_id": {
+                "$ref": "#/components/schemas/EnvironmentId"
+              },
+              "name": {
+                "$ref": "#/components/schemas/NonBlank"
+              },
+              "product_id": {
+                "$ref": "#/components/schemas/ProductId"
+              },
+              "severity": {
+                "$ref": "#/components/schemas/DefectSeverity"
+              },
+              "variant_id": {
+                "$ref": "#/components/schemas/ProductVariantId"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "id"
+            ],
+            "properties": {
+              "id": {
+                "$ref": "#/components/schemas/StockDefectId"
+              }
+            }
+          }
+        ]
+      },
       "StockDetail": {
         "type": "object",
         "description": "A reference's current balance and up to 20 of its latest movements, newest first.",
         "required": [
           "environment_id",
           "item",
-          "history"
+          "history",
+          "defects"
         ],
         "properties": {
+          "defects": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockDefectRecord"
+            },
+            "description": "The affected units still present, empty for other kinds of stock."
+          },
           "environment_id": {
             "$ref": "#/components/schemas/EnvironmentId"
           },
@@ -22761,6 +23327,8 @@
                   "environment_name",
                   "reference",
                   "operation",
+                  "defect_id",
+                  "severity",
                   "quantity",
                   "lot_cost",
                   "other_environment_name",
@@ -22770,6 +23338,17 @@
                   "note"
                 ],
                 "properties": {
+                  "defect_id": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/StockDefectId",
+                        "description": "The affected unit for defect reports, edits, removals and sales. Its description is in the note."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
                   "environment_id": {
                     "$ref": "#/components/schemas/EnvironmentId"
                   },
@@ -22824,6 +23403,16 @@
                   },
                   "reference": {
                     "$ref": "#/components/schemas/StockReference"
+                  },
+                  "severity": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/DefectSeverity"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "sku": {
                     "oneOf": [
@@ -22890,7 +23479,11 @@
           "reserve",
           "release",
           "transfer",
-          "reset"
+          "reset",
+          "defect_reported",
+          "defect_updated",
+          "defect_removed",
+          "sale"
         ]
       },
       "StockPreview": {
@@ -23426,6 +24019,13 @@
         "type": "string",
         "format": "uri",
         "description": "The address of a web page, such as `https://example.com/item`: an absolute URL whose scheme is `http` or `https`,\nwith a host. Building or deserializing one trims its surrounding whitespace; one read from the database keeps the\nstored text exactly."
+      },
+      "WholePercentage": {
+        "type": "integer",
+        "format": "int32",
+        "description": "A whole percentage from 0 to 100 inclusive.",
+        "maximum": 100,
+        "minimum": 0
       },
       "WidePrice": {
         "type": "string",

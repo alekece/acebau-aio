@@ -98,6 +98,9 @@ mod tests {
                 "direct_target_margin": "0.7",
                 "reseller_target_margin": "0.45",
                 "lifetime_warning": "0.8",
+                "minor_defect_discount": 10,
+                "moderate_defect_discount": 20,
+                "major_defect_discount": 30,
                 "list_rows_per_page": 15,
                 "table_rows_per_page": 10,
                 "length_unit": "cm",
@@ -155,6 +158,9 @@ mod tests {
             "direct_target_margin": "1",
             "reseller_target_margin": "0",
             "lifetime_warning": "1",
+            "minor_defect_discount": 0,
+            "moderate_defect_discount": 25,
+            "major_defect_discount": 100,
         });
 
         let (status, settings) = app.json("PATCH", "/api/settings", &ends).await;
@@ -182,6 +188,10 @@ mod tests {
             json!({ "reseller_target_margin": "-0.01" }),
             json!({ "lifetime_warning": "0" }),
             json!({ "lifetime_warning": "1.01" }),
+            json!({ "minor_defect_discount": -1 }),
+            json!({ "moderate_defect_discount": 25.5 }),
+            json!({ "major_defect_discount": 101 }),
+            json!({ "major_defect_discount": null }),
             json!({ "list_rows_per_page": 0 }),
             json!({ "shown_cost": "cheapest" }),
             json!({ "length_unit": "km" }),

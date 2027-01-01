@@ -19,7 +19,7 @@ pub use crate::types::{
     email::{Email, EmailError},
     file_name::{FileName, FileNameError},
     non_negative::{NonNegative, NonNegativeError},
-    percentage::{Percentage, PercentageError},
+    percentage::{Percentage, PercentageError, WholePercentage},
     phone_number::{PhoneNumber, PhoneNumberError},
     positive::{Positive, PositiveError},
     rating::{Rating, RatingError},
