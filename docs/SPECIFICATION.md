@@ -12,8 +12,7 @@ agreed its design; until then, this document only records the product's directio
   Production costs exclude VAT: the brand recovers VAT on what it buys to produce.
 - **Prices change.** Suppliers' prices move with promotions. Each priced item keeps its current price, used by
   every calculation, and a dated history of every price it has had, starting with its first. A value derived from
-  prices, such as a material's best offer, is calculated when needed and has no history of its own; the stock will
-  record what each purchase actually cost.
+  prices, such as a material's best offer, is calculated when needed and has no history of its own.
 - **Exact numbers.** Quantities and money are stored exactly with their unit. A division that does not end, such as
   10 € for 3, is carried to ten decimal places; apart from that, values are rounded only for display.
 - **The server decides.** Calculations and rules run in the API, so the web app and AI assistants always agree.
@@ -27,7 +26,7 @@ The first release is made of these screens, planned in this order, each one buil
 3. **Products.** Products, their versions, options, variants and recipes, and the calculated cost, prices and margins.
 4. **Settings.** What every screen shares: the vocabularies and attributes with their codes, the SKU pattern, the cost
    shown and the target margins, the theme, language, page sizes and preferred units.
-5. **Stock.** What is in stock of each material and filament, and its movements.
+5. **[Stock](#stock-screen).** What each workshop holds, what is available, what changed and what to buy.
 6. **Finance.** The receipts and expenses books, issued invoices, bank reconciliation and monthly returns.
 
 Atelier and Finance share one [file library](#file-library-screen).
@@ -120,7 +119,7 @@ Each screen's design refines these rules.
   the pieces of a variant may print on different machines. A piece that no machine there can print has no cost.
 - Each printed piece of a recipe is printed in the filament chosen for it on that line.
 - A material or a filament is priced at its best offer: the lowest unit price, or the lowest price per kilogram,
-  among the places selling it. The stock will later record what each purchase actually cost.
+  among the places selling it.
 - The **manufacturing cost** of a variant is its whole cost: its printed pieces (filament and machine time
   included), its materials, its packaging and its labour. It has two values: at **best price**, each piece on the
   profile and machine that print it for least, and at **best quality**, each piece on its best rated profile, then
@@ -241,7 +240,9 @@ as the interface describes.
   used or typed anew. Kinds form a vocabulary,
   seeded with the common ones (PLA, PLA Matte, PLA Silk, PETG, ABS, ASA, TPU, …), that grows by typing a new term.
 - Columns: brand, kind, colour, best price per kilogram and number of offers.
-- An offer gives the supplier, the price per kilogram excluding VAT and the link; spools weigh one kilogram.
+- An offer gives the supplier, the price per kilogram excluding VAT, the number of 1 kg spools per lot and the link.
+  A lot can hold one or more spools. Changing the lot size preserves price history and the price per kilogram
+  used for costs and margins.
 
 ### Suppliers
 
@@ -457,6 +458,11 @@ library file. Detaching a file or deleting the item that uses it leaves the file
 
 - The share of a model's lifetime from which a machine shows as ageing. Maintenance settings will join it.
 
+### Stock
+
+- Each [defect severity](#finished-products-with-defects) has a discount from 0 to 100 % in whole percentages.
+  « Léger », « Moyen » and « Important » start at 10 %, 20 % and 30 % respectively.
+
 ### Display
 
 - The theme, light, dark or the system's, and the language, French or English, apply at once, without reloading.
@@ -475,6 +481,98 @@ library file. Detaching a file or deleting the item that uses it leaves the file
 - The browser keeps the theme, language and opening period. The API applies shared settings to the web app
   and the MCP server alike.
 - Changing the SKU pattern or a code never changes an existing SKU.
+
+## Stock screen
+
+**Stock** opens on an overview of one environment. If there is only one, Stock uses it automatically. Otherwise
+the owner chooses one before viewing balances or recording a movement. Stock and the Atelier catalogue share
+that choice without saving a default. Stock movements create no production run, order or Finance entry.
+
+### References and balances
+
+The [four lists](screens/README.md#stock-v8) track these **references** separately.
+
+| List | What counts separately | Unit |
+| --- | --- | --- |
+| Filaments | Each colour, grouped by brand and range | Grams |
+| Composants | Each material, including packaging | The material's unit, by the piece, metre or gram |
+| Pièces imprimées | Each pairing of a piece version and a filament used in a recipe or counted in stock | Whole pieces |
+| Produits finis | Each finished variant, grouped by product | Whole units |
+
+- Each reference has its own physical count and optional storage location in each environment. Its page lets the
+  owner edit both and shows the reserved and available quantities, defects where applicable, trend and history.
+  The server supplies exact balances, totals and movement previews to the web app and MCP.
+- **En stock** includes everything physically present. **Disponible** deducts reservations and, for finished
+  variants, units with defects. Those two quantities are protected and cannot overlap.
+- Until the first count, the balance is unknown (—). A counted zero is known. A group with some counts missing
+  shows how many are missing and marks its partial physical and available totals with ≥.
+- In Atelier, **Disponible** shows availability for the same references and their groups. Any missing count
+  leaves the group total unknown. The only stock action there is counting, offered for missing counts alone.
+- The lists support search, filters, sorting, pagination and column choices. Returning to a list restores its
+  tab, search, filters, order, page and expanded groups. Each list keeps its own column choices.
+
+### Movements
+
+A movement can cover several references, each listed once. The owner checks the quantities before and after each
+change. All lines and their history are saved together. If any line fails, nothing changes. Quantities must
+be positive except for counts. No balance can become negative.
+
+- A **count** sets the physical balance, including zero. It cannot fall below the sum of protected quantities.
+  The shortcut to reset a positive balance to zero asks for confirmation. It refuses if the balance has changed
+  since the prompt or any stock is protected, and explains why.
+- A **receipt** adds the quantity received. It can name a supplier or reference and record the actual cost of
+  the lot on each line. These costs stay with the receipt, independent of offers, manufacturing costs and margins.
+- A **withdrawal** takes available stock out of the workshop. A **reservation** sets available stock aside
+  and a **release** frees up to the amount reserved. Both leave the physical balance unchanged.
+- A **transfer** moves available stock between two different environments. It records both sides together.
+  A receipt or transfer into uncounted stock requires an opening count there, recorded before the addition.
+- The overview lists movements across references and each reference keeps its own history. Each entry gives the
+  date, operation, optional note, physical change and new balance. It keeps the original name, SKU when present,
+  unit and quantities through catalogue edits and deletion.
+
+### Finished products with defects
+
+- A defect sets aside one available unit of a finished variant. Each affected unit has one entry with a required
+  description and severity, both editable. The owner can inspect defects by variant, product or environment.
+- The discounted price follows the variant's current public HT price and the current discount for that severity.
+  An unpriced variant has no discounted price. A price of zero remains zero.
+- Removing the defect returns the unit to normal availability. Marking it sold takes it out of physical stock.
+  Each action asks for confirmation. The history records the defect, edits and outcome.
+
+### Overview and activity
+
+- Four shortcuts open the filaments and materials to replenish, the references still to count and the finished
+  units with defects. **Filaments sans sortie** lists colours in stock without a withdrawal in the chosen period,
+  heaviest first. Opening a colour keeps that period.
+- A reference's trend shows physical stock at the end of each day, leaving days before its first count unknown.
+  The trend and the list of unused filaments each cover 7, 30, 90 or 365 days, initially 30.
+- The trend summarises receipts and withdrawals over the period and gives the last withdrawal, or last sale for
+  a finished variant. Sales count as withdrawals. Counts, transfers and changes in reservations do not measure
+  consumption. For filaments and materials, days of cover equal availability divided by the period's average
+  daily withdrawals. Without withdrawals, cover is unknown.
+
+### Replenishment
+
+- **À racheter** and the stock lists flag a counted filament colour when at most 1 kg remains available
+  after reservations in the selected environment. This is the mass of one spool, even when sold in larger lots.
+  Materials, including packaging, trigger an alert only at zero available. Uncounted references, printed pieces
+  and finished variants never trigger purchase alerts.
+- For a flagged supply, the server suggests how much to buy. It subtracts availability from the last 30 days'
+  withdrawals and rounds a positive shortfall up to whole lots of the best offer. The breakdown gives the
+  shortfall, lot size, suggested purchase and expected availability after receipt. A covered need requires no
+  purchase. Without withdrawals there is no estimate. Without an offer, a shortfall has no suggested lot quantity.
+
+### Acceptance
+
+- Count 500 g of one colour, receive 1 kg and reserve 300 g. The workshop holds 1,500 g with 1,200 g available.
+  A count of 200 g fails. Release the reservation and confirm a reset. Both Stock and Atelier show zero.
+  The same colour in a second workshop still shows — until counted.
+- With 1,100 g of a filament available, reserving 100 g triggers the alert. Releasing it clears the alert.
+  One available shipping box raises no alert. Reserving that last box does.
+- With 3,690 g withdrawn in 30 days and 460 g available, the shortfall is 3,230 g. One lot of five 1 kg spools
+  brings availability to 5,460 g on receipt.
+- Of four finished units, mark one defective. Three remain available. A 20 % discount gives 96 € on a price of
+  120 € HT, then 80 € when the price changes to 100 € HT. Selling that unit leaves three in stock and available.
 
 ## Finance screens
 
@@ -619,10 +717,10 @@ Kept for after the first release:
 - Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
   machine with its maintenance history and planning.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
+- Stock alert thresholds set by the owner or based on consumption.
 - Production, orders, resellers and carriers.
 - Technical documents of materials and filaments (technical and safety data sheets, declarations of conformity),
   per brand for a material, gathered later into a product's technical file for EU compliance.
-- An item's activity, such as when a filament was bought again, how fast it is used and how much is in stock.
 - Motion on interactions.
 
 ## Non-goals
