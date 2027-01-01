@@ -1005,6 +1005,7 @@ mod tests {
 
         let book = app.get("/api/receipts").await.1;
         let records = book["page"]["records"].as_array().unwrap();
+
         let labels: Vec<_> = records
             .iter()
             .map(|entry| {
@@ -1039,7 +1040,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn revisions_keep_the_source_and_reference_and_never_precede_a_credit(pool: PgPool) {
+    async fn revisions_reject_source_changes_duplicate_references_and_invoice_dates_after_a_credit(pool: PgPool) {
         let app = TestApp::new(pool);
         let first = app.create("/api/invoices", &invoice()).await;
         let mut other = invoice();
@@ -1124,6 +1125,7 @@ mod tests {
         let second = app.create("/api/invoices", &other).await;
         let balance =
             json!({"balance":{"key":"K1","collection_date":"2020-04-08","payment_method":"Transfer","gross":"120"}});
+
         let (status, paid) = app
             .json("POST", &format!("/api/invoices/{}/payments", first["id"]), &balance)
             .await;
