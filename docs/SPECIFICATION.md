@@ -550,21 +550,27 @@ be positive except for counts. No balance can become negative.
   a finished variant. Sales count as withdrawals. Counts, transfers and changes in reservations do not measure
   consumption. For filaments and materials, days of cover equal availability divided by the period's average
   daily withdrawals. Without withdrawals, cover is unknown.
-- **À racheter** and the stock lists flag filaments and materials with zero available or less than 10 % of the
-  physical balance just after the latest receipt. Before any receipt, the first count sets the comparison quantity.
-  Uncounted references never trigger an alert.
-- The server subtracts availability from the last 30 days' withdrawals and rounds a positive shortfall up to
-  whole lots of the best offer. The breakdown gives the shortfall, lot size, suggested purchase and expected
-  availability after receipt. A covered need requires no purchase. Without withdrawals there is no estimate.
-  Without an offer, a shortfall has no suggested lot quantity.
+
+### Replenishment
+
+- **À racheter** and the stock lists flag a counted filament colour when at most 1 kg remains available
+  after reservations in the selected environment. This is the mass of one spool, even when sold in larger lots.
+  Materials, including packaging, trigger an alert only at zero available. Uncounted references, printed pieces
+  and finished variants never trigger purchase alerts.
+- For a flagged supply, the server suggests how much to buy. It subtracts availability from the last 30 days'
+  withdrawals and rounds a positive shortfall up to whole lots of the best offer. The breakdown gives the
+  shortfall, lot size, suggested purchase and expected availability after receipt. A covered need requires no
+  purchase. Without withdrawals there is no estimate. Without an offer, a shortfall has no suggested lot quantity.
 
 ### Acceptance
 
 - Count 500 g of one colour, receive 1 kg and reserve 300 g. The workshop holds 1,500 g with 1,200 g available.
   A count of 200 g fails. Release the reservation and confirm a reset. Both Stock and Atelier show zero.
   The same colour in a second workshop still shows — until counted.
-- With 3,600 g withdrawn in 30 days and 400 g available, the shortfall is 3,200 g. One lot of five 1 kg spools
-  brings availability to 5,400 g on receipt.
+- With 1,100 g of a filament available, reserving 100 g triggers the alert. Releasing it clears the alert.
+  One available shipping box raises no alert. Reserving that last box does.
+- With 3,690 g withdrawn in 30 days and 460 g available, the shortfall is 3,230 g. One lot of five 1 kg spools
+  brings availability to 5,460 g on receipt.
 - Of four finished units, mark one defective. Three remain available. A 20 % discount gives 96 € on a price of
   120 € HT, then 80 € when the price changes to 100 € HT. Selling that unit leaves three in stock and available.
 
@@ -711,6 +717,7 @@ Kept for after the first release:
 - Machine maintenance tracking (including carbon filters), printed hours counted by production, and a page per
   machine with its maintenance history and planning.
 - Supervised time windows deciding when a print may start or run overnight; they belong to production planning.
+- Stock alert thresholds set by the owner or based on consumption.
 - Production, orders, resellers and carriers.
 - Technical documents of materials and filaments (technical and safety data sheets, declarations of conformity),
   per brand for a material, gathered later into a product's technical file for EU compliance.

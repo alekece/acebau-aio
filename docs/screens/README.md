@@ -27,6 +27,12 @@ which references trigger an alert.
 | [Défauts](https://github.com/alekece/acebau-aio/issues/753) | [All defects](stock-v8/defects.png) → [Finished variant](stock-v8/product.png) → [Stock settings](stock-v8/settings.png) | Open « Produits avec défaut » or a product's defect count for just that product. Open Lampe Alba · Origine · Blé. Edit the description or severity inline. Use the gear to change a discount and return to the variant. Check the separate sale and removal confirmations. |
 | [Atelier](https://github.com/alekece/acebau-aio/issues/754) | [Produits](stock-v8/catalogue-products.png) · [Composants → Matériaux](stock-v8/catalogue-components.png) | Keep the catalogue actions and navigation. « Disponible » starts visible and can be hidden. A dash offers « Compter » for just the missing references. Save or cancel in place without a stock side panel. |
 
+### Decision since V8
+
+The [one-spool alert](https://github.com/alekece/acebau-aio/issues/756#issuecomment-8285120411) supersedes
+the sample alert counts, colours and rows in these captures. Check the same [replenishment rules](../SPECIFICATION.md#replenishment)
+in the overview and lists. The 30-day breakdown explains the suggested purchase only.
+
 ## Finance
 
 The desktop screens below take precedence over V19 for [invoices and collections](https://github.com/alekece/acebau-aio/issues/731),
