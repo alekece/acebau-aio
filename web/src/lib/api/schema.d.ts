@@ -2229,7 +2229,7 @@ export interface paths {
 			path?: never;
 			cookie?: never;
 		};
-		/** Lists movements from newest to oldest, including records of deleted references. */
+		/** Lists a page of workshop movements, including records of deleted references. */
 		get: operations['list_stock_movements'];
 		put?: never;
 		post?: never;
@@ -5132,10 +5132,10 @@ export interface components {
 			quantity: components['schemas']['NonNegative_Scalar'];
 			unit: components['schemas']['CountUnit'];
 		};
-		/** @description A reference's current balance and dated movements, newest first. */
+		/** @description A reference's current balance and up to 20 of its latest movements, newest first. */
 		StockDetail: {
 			environment_id: components['schemas']['EnvironmentId'];
-			history: components['schemas']['StockMovementRecord'][];
+			history: components['schemas']['StockMovementRecordPage'];
 			item: components['schemas']['StockItem'];
 		};
 		/** @description Physical and available totals include only counted references. They are unknown when none have been counted. */
@@ -5195,6 +5195,13 @@ export interface components {
 			unit: components['schemas']['MaterialUnit'];
 		}) & {
 			id: components['schemas']['StockMovementId'];
+		};
+		StockMovementRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['StockMovementRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		/** @enum {string} */
 		StockOperation: 'count';
@@ -14237,6 +14244,20 @@ export interface operations {
 			query?: {
 				/** @description Required unless the workshop is the only one. */
 				environment_id?: components['schemas']['EnvironmentId'];
+				/** @description Restrict to one reference, together with id. */
+				kind?: components['schemas']['StockKind'];
+				/** @description The identifier of the reference of this kind. */
+				id?: number;
+				/** @description Required for a printed piece version and forbidden otherwise. */
+				filament_id?: components['schemas']['FilamentId'];
+				/** @description The most movements to return, capped at 20. Defaults to 20. */
+				limit?: number;
+				/** @description How many movements to skip. Defaults to zero. */
+				offset?: number;
+				/** @description Order over the whole selection. By default the latest recorded movement comes first. */
+				sort?: 'date' | 'movement' | 'change' | 'balance';
+				/** @description Reverse the selected sort order. */
+				descending?: boolean;
 			};
 			header?: never;
 			path?: never;
@@ -14244,13 +14265,13 @@ export interface operations {
 		};
 		requestBody?: never;
 		responses: {
-			/** @description The workshop's movements */
+			/** @description Up to 20 movements and the offset of the next page */
 			200: {
 				headers: {
 					[name: string]: unknown;
 				};
 				content: {
-					'application/json': components['schemas']['StockMovementRecord'][];
+					'application/json': components['schemas']['StockMovementRecordPage'];
 				};
 			};
 			/** @description Unknown workshop */

@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 
-import { created, type Client } from './seed.js';
+import { created, proof, upload, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
 async function workshop(api: Client, name: string) {
@@ -76,11 +76,12 @@ async function recipe(api: Client, environment_id: number) {
 			body: { referential_id: material.id, value_ids: values }
 		})
 	);
+	const photo_file_id = await upload(api, 'Alba.png', proof);
 	for (const value_id of values) {
 		const variant = created(
 			await api.POST('/api/products/{product_id}/versions/{product_version_id}/variants', {
 				params: { path },
-				body: { values: [{ option_id: option.id, value_id }] }
+				body: { values: [{ option_id: option.id, value_id }], photo_file_id }
 			})
 		);
 		created(
@@ -135,6 +136,11 @@ for (const viewport of [
 			const search = page.getByRole('searchbox');
 			await search.fill('PLA Meta');
 			await page.getByRole('button', { name: 'Filtres' }).click();
+			await page.getByRole('combobox', { name: 'Gamme', exact: true }).click();
+			await expect(
+				page.getByRole('option', { name: 'Arc 1 · PLA Meta', exact: true })
+			).toBeVisible();
+			await page.keyboard.press('Escape');
 			await choose(page, 'Comptage', 'À compter');
 			await page.keyboard.press('Escape');
 			await page.getByRole('button', { name: 'Référence' }).click();
@@ -158,7 +164,7 @@ for (const viewport of [
 				.poll(() => balance(main.id))
 				.toMatchObject({
 					item: { physical: '600', available: '600', bin: 'Bac C2', reorder: true },
-					history: [{ operation: 'count', change: null, balance: '600' }]
+					history: { total: 1, records: [{ operation: 'count', change: null, balance: '600' }] }
 				});
 			await expect(page.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT/);
 			await expect(page.getByRole('row').filter({ hasText: 'Comptage' })).toContainText(/600\s*g/);
@@ -257,8 +263,13 @@ for (const viewport of [
 			const expand = page.getByRole('button', { name: 'Afficher les variantes de Lampe Alba' });
 			await expand.click();
 			await page.getByRole('link', { name: /Café/ }).press('Enter');
+			await expect(page.getByRole('heading', { level: 1 }).locator('img')).toHaveJSProperty(
+				'naturalWidth',
+				1
+			);
 			await count(page, '4');
 			await expect(page.getByRole('cell', { name: 'Comptage' })).toBeVisible();
+			await capture(page, info, 'product');
 			await page.goBack();
 			await expect(expand).toHaveAttribute('aria-expanded', 'true');
 			await expect(
@@ -269,6 +280,36 @@ for (const viewport of [
 			await expect(page.getByRole('spinbutton', { name: 'En stock' })).toHaveValue('0');
 			await page.goto('/stock/materials/' + box.id + '?environment=987');
 			await expect(page.getByRole('alert')).toHaveText("Cet élément n'existe plus.");
+		});
+
+		test('pages and orders a reference history beyond the first twenty movements', async ({
+			api,
+			page
+		}, info) => {
+			await workshop(api, 'Atelier principal');
+			const { id } = await filament(api, 'Solène', 'Noir', '#343336');
+			for (let quantity = 1; quantity <= 22; quantity++) {
+				created(
+					await api.POST('/api/stock/{kind}/{id}/counts', {
+						params: { path: { kind: 'filament', id } },
+						body: { unit: 'gram', quantity: String(quantity), note: 'Lot ' + quantity }
+					})
+				);
+			}
+			await page.goto('/stock/filaments/' + id);
+			const movements = page.getByRole('row').filter({ hasText: 'Comptage' });
+			await expect(movements.first()).toContainText('Lot 22');
+			await choose(page, 'Lignes par page', '20 par page');
+			await expect(movements).toHaveCount(20);
+			await page.getByTitle('Page suivante').click();
+			await expect(movements).toHaveCount(2);
+			await expect(movements.last()).toContainText(/Lot 1\D/);
+			await capture(page, info, 'older-movements');
+			await page.getByRole('button', { name: 'Après', exact: true }).click();
+			await expect(movements.first()).toContainText('Lot 21');
+			await page.getByTitle('Page précédente').click();
+			await expect(movements.first()).toContainText(/Lot 1\D/);
+			await expect(movements.last()).toContainText('Lot 20');
 		});
 	});
 }

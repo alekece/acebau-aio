@@ -35,7 +35,7 @@
 	let { view, list, detail }: { view: TableView<Row>; list: keyof typeof names; detail?: string } =
 		$props();
 
-	const count = $derived(view.matching.length);
+	const count = $derived(view.total);
 	const first = $derived((view.page - 1) * view.perPage + 1);
 	const last = $derived(Math.min(view.page * view.perPage, count));
 	const firstPage = $derived(

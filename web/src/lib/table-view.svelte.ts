@@ -7,6 +7,9 @@ import { display } from '#lib/display.svelte.js';
 /** A column's sort key: text, a count, or a decimal, compared exactly. */
 type Key = string | number | Big;
 
+/** A server-paged table supplies the count and maximum page size alongside its rows. */
+type ServerPages = { total: () => number; maxSize: () => number | undefined };
+
 /**
  * A column: its sort key alone, searched as text, or its key with the texts the search looks in, such as the value
  * as the table shows it.
@@ -30,6 +33,7 @@ export class TableView<Row> {
 	filters = $state<Record<string, string>>({});
 
 	readonly #rows: () => readonly Row[];
+	readonly #pages?: ServerPages;
 	readonly #columns: Record<string, Column<Row>>;
 	readonly #placement: 'list' | 'table' | 'whole';
 	readonly #group: (row: Row) => number;
@@ -40,12 +44,13 @@ export class TableView<Row> {
 	 * says; a `whole` table shows every row at once. A column sort keeps lower-ranked groups first.
 	 */
 	constructor(
-		rows: () => readonly Row[],
+		rows: (() => readonly Row[]) | ServerPages,
 		columns: Record<string, Column<Row>>,
 		placement: 'list' | 'table' | 'whole' = 'list',
 		group: (row: Row) => number = () => 0
 	) {
-		this.#rows = rows;
+		this.#rows = typeof rows === 'function' ? rows : () => [];
+		if (typeof rows !== 'function') this.#pages = rows;
 		this.#columns = columns;
 		this.#placement = placement;
 		this.#group = group;
@@ -94,7 +99,9 @@ export class TableView<Row> {
 	get configuredSize() {
 		if (this.#placement === 'whole') return Infinity;
 
-		return this.#placement === 'list' ? display.list_rows_per_page : display.table_rows_per_page;
+		const size =
+			this.#placement === 'list' ? display.list_rows_per_page : display.table_rows_per_page;
+		return Math.min(size, this.#pages?.maxSize() ?? size);
 	}
 
 	get sizes() {
@@ -112,9 +119,13 @@ export class TableView<Row> {
 		this.page = Math.floor(first / this.perPage) + 1;
 	}
 
+	get total() {
+		return this.#pages?.total() ?? this.matching.length;
+	}
+
 	/** The page shown, the last one when fewer rows remain than it starts at. */
 	get page() {
-		return Math.min(this.#page, Math.max(1, Math.ceil(this.matching.length / this.perPage)));
+		return Math.min(this.#page, Math.max(1, Math.ceil(this.total / this.perPage)));
 	}
 
 	set page(page: number) {

@@ -28,7 +28,7 @@
 		type Tab
 	} from './stock.svelte.js';
 
-	type Row = StockItem | StockGroup;
+	type Row = (StockItem & { groupName?: string }) | StockGroup;
 	let { tab, list, group }: { tab: Tab; list: StockList; group?: StockGroup } = $props();
 
 	const names = {
@@ -39,7 +39,10 @@
 	};
 	const grouped = $derived(!group && (tab === 'filaments' || tab === 'products'));
 	const rows = $derived(
-		group?.items ?? list.groups.map((entry) => (entry.total === 1 ? entry.items[0] : entry))
+		group?.items ??
+			list.groups.map((entry) =>
+				entry.total === 1 ? { ...entry.items[0], groupName: entry.name } : entry
+			)
 	);
 	const totals = $derived(group ?? list);
 	const filters = $derived({
@@ -75,6 +78,7 @@
 	const view = new TableView<Row>(() => rows, {
 		name: {
 			key: (row) => row.name,
+			filter: (row) => ('items' in row ? row.name : (row.groupName ?? row.name)),
 			text: (row) =>
 				'items' in row
 					? [row.name, ...row.items.flatMap((item) => [item.name, item.sku ?? '', item.bin ?? ''])]

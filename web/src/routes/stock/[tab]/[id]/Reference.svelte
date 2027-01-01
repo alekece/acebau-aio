@@ -8,6 +8,7 @@
 
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
+	import type { operations } from '#lib/api/schema.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import Figure from '#lib/components/Figure.svelte';
@@ -17,6 +18,7 @@
 	import SortableHead from '#lib/components/SortableHead.svelte';
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
 	import TablePagination from '#lib/components/TablePagination.svelte';
+	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
@@ -25,6 +27,7 @@
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { quantityUnits } from '../../../components/materials.js';
+	import { photoOf } from '../../../products/products.js';
 	import { availability, quantity, stockResource, type Tab } from '../../stock.svelte.js';
 	import type { PageData } from './$types';
 
@@ -88,20 +91,36 @@
 
 	const date = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 	const view = new TableView(
-		() => detail.history,
-		{
-			date: (row) => Date.parse(row.occurred_at),
-			movement: (row) => row.note ?? '',
-			change: (row) => (row.change === null ? '' : new Big(row.change)),
-			balance: (row) => new Big(row.balance)
-		},
+		{ total: () => detail.history.total, maxSize: () => detail.history.next },
+		{},
 		'table'
 	);
+	type MovementQuery = NonNullable<operations['list_stock_movements']['parameters']['query']>;
+	const movements = $derived.by(() => {
+		const { records, next } = detail.history;
+		const limit = view.perPage;
+		const offset = (view.page - 1) * limit;
+		if (!view.sort && (next === undefined || offset + limit <= records.length))
+			return records.slice(offset, offset + limit);
+
+		const query: MovementQuery = {
+			...params.query,
+			...params.path,
+			offset,
+			limit,
+			sort: view.sort?.column as MovementQuery['sort'],
+			descending: view.sort?.descending
+		};
+		return ApiError.unwrap(api.GET('/api/stock/movements', { params: { query } })).then(
+			(page) => page.records
+		);
+	});
 </script>
 
 <div class="flex min-w-0 flex-col gap-5 p-4 md:p-6">
 	<h1 class="flex items-center gap-2 text-xl font-semibold tracking-tight wrap-anywhere">
 		{#if item.shade}<SwatchDot color={item.shade} class="size-4" />{/if}
+		{#if item.photo_file_id}<Thumbnail src={photoOf(item)} alt="" class="size-9" />{/if}
 		{item.name}
 	</h1>
 	<div class="grid grid-cols-2 gap-3">
@@ -150,32 +169,44 @@
 				</Table.Row>
 			</Table.Header>
 			<Table.Body>
-				{#each view.rows as row (row.id)}
-					{const sign = $derived(row.change === null ? 0 : new Big(row.change).cmp(0))}
+				{#await movements}
 					<Table.Row>
-						<Table.Cell>
-							<time datetime={row.occurred_at}>{date.format(new Date(row.occurred_at))}</time>
-						</Table.Cell>
-						<Table.Cell class="wrap-anywhere whitespace-normal">
-							{m.stock_count()}
-							{#if row.note}<span class="block text-xs text-muted-foreground">{row.note}</span>{/if}
-						</Table.Cell>
-						<Table.Cell
-							class="text-right tabular-nums {sign < 0
-								? 'text-destructive'
-								: sign > 0
-									? 'text-success'
-									: ''}"
-						>
-							{sign > 0 ? '+' : ''}{quantity(row.change, row.unit)}
-						</Table.Cell>
-						<Table.Cell class="text-right tabular-nums">
-							{quantity(row.balance, row.unit)}
-						</Table.Cell>
+						<Table.Cell colspan={4} role="status">{m.stock_loading()}</Table.Cell>
 					</Table.Row>
-				{:else}
-					<EmptyRow columns={4} icon={HistoryIcon} label={m.stock_no_history()} />
-				{/each}
+				{:then rows}
+					{#each rows as row (row.id)}
+						{const sign = $derived(row.change === null ? 0 : new Big(row.change).cmp(0))}
+						<Table.Row>
+							<Table.Cell>
+								<time datetime={row.occurred_at}>{date.format(new Date(row.occurred_at))}</time>
+							</Table.Cell>
+							<Table.Cell class="wrap-anywhere whitespace-normal">
+								{m.stock_count()}
+								{#if row.note}<span class="block text-xs text-muted-foreground">
+										{row.note}
+									</span>{/if}
+							</Table.Cell>
+							<Table.Cell
+								class="text-right tabular-nums {sign < 0
+									? 'text-destructive'
+									: sign > 0
+										? 'text-success'
+										: ''}"
+							>
+								{sign > 0 ? '+' : ''}{quantity(row.change, row.unit)}
+							</Table.Cell>
+							<Table.Cell class="text-right tabular-nums">
+								{quantity(row.balance, row.unit)}
+							</Table.Cell>
+						</Table.Row>
+					{:else}
+						<EmptyRow columns={4} icon={HistoryIcon} label={m.stock_no_history()} />
+					{/each}
+				{:catch error}
+					<Table.Row>
+						<Table.Cell colspan={4} role="alert">{ApiError.message(error)}</Table.Cell>
+					</Table.Row>
+				{/await}
 			</Table.Body>
 		</Table.Root>
 		<TablePagination {view} list="movements" />

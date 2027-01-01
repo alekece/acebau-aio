@@ -1,11 +1,14 @@
 //! Counts and balances for a single workshop.
 
+use std::num::NonZeroUsize;
+
 use acebau_database::{
     Connection, Database, IsolationLevel,
     models::{
         EnvironmentId, FilamentId,
         stock::{
-            StockCount, StockDetail, StockEdit, StockKind, StockList, StockMovementRecord, StockReference, Workshop,
+            HistoryPage, MovementOrder, StockCount, StockDetail, StockEdit, StockKind, StockList, StockMovementPage,
+            StockReference, Workshop,
         },
     },
     types::NonBlank,
@@ -21,6 +24,30 @@ use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
 pub struct WorkshopQuery {
     /// Required unless the workshop is the only one.
     environment_id: Option<EnvironmentId>,
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct MovementsQuery {
+    /// Required unless the workshop is the only one.
+    environment_id: Option<EnvironmentId>,
+    /// Restrict to one reference, together with id.
+    kind: Option<StockKind>,
+    /// The identifier of the reference of this kind.
+    id: Option<i64>,
+    /// Required for a printed piece version and forbidden otherwise.
+    filament_id: Option<FilamentId>,
+    /// The most movements to return, capped at 20. Defaults to 20.
+    #[param(value_type = Option<usize>, minimum = 1)]
+    limit: Option<NonZeroUsize>,
+    /// How many movements to skip. Defaults to zero.
+    offset: Option<usize>,
+    /// Order over the whole selection. By default the latest recorded movement comes first.
+    #[param(inline, nullable = false)]
+    sort: Option<MovementOrder>,
+    /// Reverse the selected sort order.
+    descending: Option<bool>,
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -75,12 +102,12 @@ pub async fn list_stock(
     Ok(Json(list))
 }
 
-/// Lists movements from newest to oldest, including records of deleted references.
+/// Lists a page of workshop movements, including records of deleted references.
 #[utoipa::path(
     get, path = "/api/stock/movements", tag = "stock",
-    params(WorkshopQuery),
+    params(MovementsQuery),
     responses(
-        (status = OK, description = "The workshop's movements", body = Vec<StockMovementRecord>),
+        (status = OK, description = "Up to 20 movements and the offset of the next page", body = StockMovementPage),
         (status = NOT_FOUND, description = "Unknown workshop", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "Missing workshop choice or invalid query", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
@@ -88,11 +115,20 @@ pub async fn list_stock(
 )]
 pub async fn list_stock_movements(
     State(mut database): State<Database>,
-    Query(query): Query<WorkshopQuery>,
-) -> Result<Json<Vec<StockMovementRecord>>, ErrorResponse> {
+    Query(query): Query<MovementsQuery>,
+) -> Result<Json<StockMovementPage>, ErrorResponse> {
+    let reference = StockReference::filter(query.kind, query.id, query.filament_id)?;
+
+    let page = HistoryPage {
+        offset: query.offset.unwrap_or_default(),
+        limit: query.limit,
+        sort: query.sort,
+        descending: query.descending.unwrap_or_default(),
+    };
+
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
     let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
-    let history = workshop.history(&mut transaction, None).await?;
+    let history = workshop.history(&mut transaction, reference, page).await?;
 
     transaction.commit().await?;
 
@@ -216,7 +252,7 @@ mod tests {
 
         assert_eq!(first.0, StatusCode::OK, "{}", first.1);
         assert_eq!(first.1["environment_id"], main);
-        assert_eq!(first.1["history"], json!([]));
+        assert_eq!(first.1["history"], json!({"records":[],"total":0}));
 
         for field in ["physical", "reserved", "available", "bin"] {
             assert_eq!(first.1["item"][field], Value::Null);
@@ -246,7 +282,7 @@ mod tests {
         assert_eq!(bin.0, StatusCode::OK, "{}", bin.1);
         assert_eq!(bin.1["item"]["bin"], "B-07");
         assert_eq!(bin.1["item"]["physical"], Value::Null);
-        assert_eq!(bin.1["history"], json!([]));
+        assert_eq!(bin.1["history"], json!({"records":[],"total":0}));
 
         for (quantity, unit, expected, change, reorder) in [
             ("1.25", "kilogram", "1250", Value::Null, false),
@@ -263,8 +299,8 @@ mod tests {
             assert_eq!(fresh["item"]["reserved"], "0");
             assert_eq!(fresh["item"]["bin"], "B-07");
             assert_eq!(fresh["item"]["reorder"], reorder);
-            assert_eq!(fresh["history"][0]["change"], change);
-            assert_eq!(fresh["history"][0]["balance"], expected);
+            assert_eq!(fresh["history"]["records"][0]["change"], change);
+            assert_eq!(fresh["history"]["records"][0]["balance"], expected);
         }
 
         assert_eq!(app.get(&there).await.1["item"], first.1["item"]);
@@ -277,7 +313,7 @@ mod tests {
         );
 
         let after = app.get(&here).await.1;
-        let history = after["history"].as_array().unwrap();
+        let history = after["history"]["records"].as_array().unwrap();
 
         assert_eq!(after["item"]["name"], "Lunel · PLA · Cloud");
         assert_eq!(after["item"]["physical"], "0");
@@ -301,8 +337,72 @@ mod tests {
         );
         assert_eq!(
             app.get(&format!("/api/stock/movements?environment_id={annex}")).await.1,
-            json!([])
+            json!({"records":[],"total":0})
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn movement_pages_bound_reads_and_edits_and_sort_the_whole_selection(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let id = filament(&app, "Mist").await;
+        let second = filament(&app, "Fog").await;
+        let reference = format!("/api/stock/filament/{id}");
+        let counts = format!("{reference}/counts");
+        let history = format!("/api/stock/movements?kind=filament&id={id}");
+
+        workshop(&app, "Hill").await;
+
+        for quantity in 1..=22 {
+            let count = json!({"unit":"gram", "quantity":quantity.to_string(), "note":format!("Lot {quantity:02}")});
+            let saved = app.create(&counts, &count).await;
+
+            assert_eq!(saved["history"]["total"], quantity);
+            assert_eq!(saved["history"]["records"].as_array().unwrap().len(), quantity.min(20));
+        }
+
+        app.create(
+            &format!("/api/stock/filament/{second}/counts"),
+            &json!({"unit":"gram","quantity":"500"}),
+        )
+        .await;
+
+        let first = app.get(&reference).await.1;
+        let bin = app.json("PATCH", &reference, &json!({"bin":"Crate 7"})).await.1;
+        let workshop = app.get("/api/stock/movements?limit=99999").await.1;
+
+        assert_eq!(first["history"], bin["history"]);
+        assert_eq!(first["history"]["records"].as_array().unwrap().len(), 20);
+        assert_eq!(first["history"]["next"], 20);
+        assert_eq!(first["history"]["total"], 22);
+        assert_eq!(workshop["records"].as_array().unwrap().len(), 20);
+        assert_eq!(workshop["next"], 20);
+        assert_eq!(workshop["total"], 23);
+
+        let last = app.get(&format!("{history}&offset=20")).await.1;
+
+        assert_eq!(last["records"].as_array().unwrap().len(), 2);
+        assert_eq!(last["records"][1]["note"], "Lot 01");
+        assert!(last.get("next").is_none());
+
+        for sort in ["date", "balance", "movement"] {
+            let url = format!("{history}&sort={sort}&offset=1&limit=2");
+            let ordered = app.get(&url).await.1;
+            let descending = app.get(&format!("{url}&descending=true")).await.1;
+
+            assert_eq!(ordered["records"][0]["balance"], "2");
+            assert_eq!(descending["records"][0]["balance"], "21");
+            assert_eq!(ordered["next"], 3);
+        }
+
+        let changes = app.get(&format!("{history}&sort=change&limit=1")).await.1;
+
+        assert_eq!(changes["records"][0]["change"], "1");
+
+        for invalid in ["limit=0", "sort=unknown", "kind=filament", "id=1", "filament_id=1"] {
+            let response = app.get(&format!("/api/stock/movements?{invalid}")).await;
+
+            assert_eq!(response.1["code"], "invalid_input");
+        }
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -360,7 +460,10 @@ mod tests {
 
         let tiny = app.create(&count(&first), &grams("0.001")).await;
 
-        assert_eq!(tiny["history"][0]["change"], "-79228162514264337593543950334.999");
+        assert_eq!(
+            tiny["history"]["records"][0]["change"],
+            "-79228162514264337593543950334.999"
+        );
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -418,8 +521,8 @@ mod tests {
 
             assert_eq!(item["item"]["available"], balance);
             assert_eq!(item["item"]["reorder"], false);
-            assert_eq!(item["history"].as_array().unwrap().len(), 1);
-            assert_eq!(item["history"][0]["reference"]["filament_id"], *colour);
+            assert_eq!(item["history"]["records"].as_array().unwrap().len(), 1);
+            assert_eq!(item["history"]["records"][0]["reference"]["filament_id"], *colour);
         }
     }
 
@@ -444,10 +547,10 @@ mod tests {
 
         let history = app.get("/api/stock/movements").await.1;
 
-        assert_eq!(history[0]["name"], "Lamp Orbit Cloud");
-        assert_eq!(history[0]["sku"], created["sku"]);
-        assert_eq!(history[0]["balance"], "4");
-        assert_eq!(history[0]["unit"], "piece");
+        assert_eq!(history["records"][0]["name"], "Lamp Orbit Cloud");
+        assert_eq!(history["records"][0]["sku"], created["sku"]);
+        assert_eq!(history["records"][0]["balance"], "4");
+        assert_eq!(history["records"][0]["unit"], "piece");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -500,8 +603,8 @@ mod tests {
             assert_eq!(stock["item"]["unit"], unit);
             assert_eq!(stock["item"]["physical"], "0");
             assert_eq!(stock["item"]["bin"], "Crate 7");
-            assert_eq!(stock["history"][1]["unit"], "metre");
-            assert_eq!(stock["history"][1]["balance"], "1.25001");
+            assert_eq!(stock["history"]["records"][1]["unit"], "metre");
+            assert_eq!(stock["history"]["records"][1]["balance"], "1.25001");
         }
 
         let cleared = app.json("PATCH", &reference, &json!({"bin":null})).await;
@@ -509,7 +612,7 @@ mod tests {
         assert_eq!(cleared.0, StatusCode::OK);
         assert_eq!(cleared.1, app.get(&reference).await.1);
         assert_eq!(cleared.1["item"]["bin"], Value::Null);
-        assert_eq!(cleared.1["history"].as_array().unwrap().len(), 2);
+        assert_eq!(cleared.1["history"]["records"].as_array().unwrap().len(), 2);
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -556,7 +659,7 @@ mod tests {
             assert_eq!(response.1["code"], "not_found");
         }
 
-        assert_eq!(app.get("/api/stock/movements").await.1, json!([]));
+        assert_eq!(app.get("/api/stock/movements").await.1, json!({"records":[],"total":0}));
         assert_eq!(app.get("/api/stock/filament").await.1["uncounted"], 1);
     }
 }

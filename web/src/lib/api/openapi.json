@@ -12123,7 +12123,7 @@
         "tags": [
           "stock"
         ],
-        "summary": "Lists movements from newest to oldest, including records of deleted references.",
+        "summary": "Lists a page of workshop movements, including records of deleted references.",
         "operationId": "list_stock_movements",
         "parameters": [
           {
@@ -12134,18 +12134,87 @@
             "schema": {
               "$ref": "#/components/schemas/EnvironmentId"
             }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Restrict to one reference, together with id.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/StockKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "query",
+            "description": "The identifier of the reference of this kind.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "filament_id",
+            "in": "query",
+            "description": "Required for a printed piece version and forbidden otherwise.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "The most movements to return, capped at 20. Defaults to 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "description": "How many movements to skip. Defaults to zero.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Order over the whole selection. By default the latest recorded movement comes first.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "date",
+                "movement",
+                "change",
+                "balance"
+              ]
+            }
+          },
+          {
+            "name": "descending",
+            "in": "query",
+            "description": "Reverse the selected sort order.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The workshop's movements",
+            "description": "Up to 20 movements and the offset of the next page",
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/StockMovementRecord"
-                  }
+                  "$ref": "#/components/schemas/StockMovementRecordPage"
                 }
               }
             }
@@ -22090,7 +22159,7 @@
       },
       "StockDetail": {
         "type": "object",
-        "description": "A reference's current balance and dated movements, newest first.",
+        "description": "A reference's current balance and up to 20 of its latest movements, newest first.",
         "required": [
           "environment_id",
           "item",
@@ -22101,10 +22170,7 @@
             "$ref": "#/components/schemas/EnvironmentId"
           },
           "history": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/StockMovementRecord"
-            }
+            "$ref": "#/components/schemas/StockMovementRecordPage"
           },
           "item": {
             "$ref": "#/components/schemas/StockItem"
@@ -22404,6 +22470,31 @@
             }
           }
         ]
+      },
+      "StockMovementRecordPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockMovementRecord"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "StockOperation": {
         "type": "string",
