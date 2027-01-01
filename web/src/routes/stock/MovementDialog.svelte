@@ -42,6 +42,7 @@
 		items,
 		environments = [],
 		transfer = false,
+		missingOnly = false,
 		onclose,
 		onsaved
 	}: {
@@ -49,6 +50,7 @@
 		items: StockItem[];
 		environments?: Environment[];
 		transfer?: boolean;
+		missingOnly?: boolean;
 		onclose: () => void;
 		onsaved: () => void;
 	} = $props();
@@ -103,6 +105,7 @@
 	let loadError = $state<string>();
 
 	$effect(() => {
+		if (missingOnly) return;
 		const signal = getAbortSignal();
 		const arrival = destination;
 		const departure = source;
@@ -140,11 +143,11 @@
 	}
 
 	const batch = $derived.by((): Batch | undefined => {
-		if (!stock || !lines.length || (transfer && !destination)) return;
+		if ((!missingOnly && !stock) || !lines.length || (transfer && !destination)) return;
 		const entries: Batch['lines'] = [];
 		for (const row of lines) {
 			if (!row.item || row.amount == null) return;
-			const item = stock.from[key(row.item)]?.item;
+			const item = missingOnly ? row.item : stock?.from[key(row.item)]?.item;
 			if (!item || (needsOpening(item) && row.opening == null)) return;
 			entries.push({
 				reference: reference(item),
@@ -156,6 +159,7 @@
 		}
 		return {
 			operation,
+			uncounted_only: missingOnly,
 			lines: entries,
 			note: note.trim() || undefined,
 			destination_id: destination
@@ -289,6 +293,7 @@
 						<Select.Root
 							type="single"
 							value={operation}
+							disabled={missingOnly}
 							onValueChange={(value) => {
 								operation = value as Movement;
 								note = '';
@@ -339,7 +344,7 @@
 					<Table.Body
 						class="max-sm:block max-sm:[&_td:only-child]:block max-sm:[&>tr:has(td:only-child)]:block"
 					>
-						{#if !lines.some((row) => !row.item)}
+						{#if !missingOnly && !lines.some((row) => !row.item)}
 							<AddRow
 								columns={showCosts ? 6 : 5}
 								label={m.stock_add_reference()}
@@ -469,13 +474,15 @@
 									<Table.Cell colspan={showCosts ? 4 : 3} class="max-sm:hidden" />
 								{/if}
 								<Table.Cell class="max-sm:col-start-2 max-sm:row-start-1">
-									<IconButton
-										label={m.delete()}
-										tone="destructive"
-										onclick={() => (lines = lines.filter((entry) => entry !== row))}
-									>
-										<TrashIcon />
-									</IconButton>
+									{#if !missingOnly || lines.length > 1}
+										<IconButton
+											label={m.delete()}
+											tone="destructive"
+											onclick={() => (lines = lines.filter((entry) => entry !== row))}
+										>
+											<TrashIcon />
+										</IconButton>
+									{/if}
 								</Table.Cell>
 							</Table.Row>
 						{/each}

@@ -22324,7 +22324,7 @@
             "oneOf": [
               {
                 "$ref": "#/components/schemas/NonBlank",
-                "description": "For example, the supplier or their reference for a receipt."
+                "description": "For example, the supplier or their reference for a receipt. The note may occupy up to 2 MiB\nacross all movements, including both sides of each transfer."
               },
               {
                 "type": "null"
@@ -22333,6 +22333,10 @@
           },
           "operation": {
             "$ref": "#/components/schemas/StockOperation"
+          },
+          "uncounted_only": {
+            "type": "boolean",
+            "description": "For counts only, require every reference to be uncounted. Defaults to false."
           }
         },
         "additionalProperties": false

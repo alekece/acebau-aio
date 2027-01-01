@@ -25,7 +25,7 @@
 		capture: () => ({ tab: tab.current, environment: workshop.id }),
 		restore: (state) => {
 			tab.current = state.tab;
-			workshop.id = state.environment;
+			workshop.id ??= state.environment;
 		}
 	});
 </script>

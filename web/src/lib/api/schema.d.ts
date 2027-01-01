@@ -5146,6 +5146,8 @@ export interface components {
 			lines: components['schemas']['StockLine'][];
 			note?: components['schemas']['NonBlank'] | null;
 			operation: components['schemas']['StockOperation'];
+			/** @description For counts only, require every reference to be uncounted. Defaults to false. */
+			uncounted_only?: boolean;
 		};
 		/** @description Changes the bin without recording a movement. Omission keeps it, null clears it. */
 		StockBinPatch: {

@@ -1936,6 +1936,9 @@ test('a new version starts from the variants of the previous one, which keep the
 		'NUV-LAM-M-CA'
 	]);
 	await expect(variantRow(page, 'NUV-LAM-M-CA')).toContainText('M · Café');
+	await expect(
+		variantRow(page, 'NUV-LAM-M-CA').getByRole('button', { name: /^Compter / })
+	).toBeVisible();
 
 	const currentVersionId = (await productOf(api, 1)).current_version_id!;
 

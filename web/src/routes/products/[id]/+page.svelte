@@ -417,7 +417,10 @@
 			Object.assign(saved, fields);
 		}
 		shown = read;
-		if (switched) showOptions(read.options);
+		if (switched) {
+			showOptions(read.options);
+			void stock.reload();
+		}
 	}
 
 	/** Shows the options of the current version in their rows. */

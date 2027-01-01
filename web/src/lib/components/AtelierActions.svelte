@@ -49,6 +49,7 @@
 	<MovementDialog
 		environmentId={stock.environment.id}
 		items={missing}
+		missingOnly
 		onclose={cancel}
 		onsaved={saved}
 	/>

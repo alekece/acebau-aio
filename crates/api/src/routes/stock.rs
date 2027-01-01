@@ -890,8 +890,10 @@ mod tests {
             assert_eq!(group["reorder"], false);
         }
 
-        app.create(url, &json!({"operation":"count","lines":[colour("1100"),boxes]}))
-            .await;
+        let opening = json!({"operation":"count","uncounted_only":true,"lines":[colour("1100"),boxes]});
+
+        app.create(url, &opening).await;
+        assert_eq!(app.json("POST", url, &opening).await.1["code"], "stock_changed");
 
         let initial = app.get(&reference).await.1;
         let mut line = colour("0");
@@ -985,5 +987,33 @@ mod tests {
         assert_eq!(saved["history"]["records"][0]["change"], "0.001");
         assert_eq!(saved["history"]["records"][0]["balance"], format!("{max}.001"));
         assert_eq!(saved["history"]["records"][1]["balance"], max);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_transfer_limits_the_total_note_on_both_sides_before_writing(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let source = workshop(&app, "Hill").await;
+        let destination = workshop(&app, "Valley").await;
+        let first = filament(&app, "Mist").await;
+        let second = filament(&app, "Haze").await;
+        let line = |id: &Value| json!({"reference":{"kind":"filament","id":id},"unit":"gram","quantity":"1"});
+        let lines = [line(&first), line(&second)];
+        let url = format!("/api/stock/movements?environment_id={source}");
+        let arrival = format!("/api/stock/movements?environment_id={destination}");
+
+        for workshop in [&url, &arrival] {
+            app.create(workshop, &json!({"operation":"count","lines":lines})).await;
+        }
+
+        let transfer = json!({
+            "operation":"transfer","destination_id":destination,"lines":lines,
+            "note":"é".repeat(256 * 1024 + 1)
+        });
+
+        let response = app.json("POST", &url, &transfer).await;
+
+        assert_eq!(response.1["code"], "invalid_input");
+        assert_eq!(app.get(&url).await.1["total"], 2);
+        assert_eq!(app.get(&arrival).await.1["total"], 2);
     }
 }

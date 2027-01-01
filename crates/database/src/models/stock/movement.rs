@@ -13,6 +13,8 @@ use crate::{
     types::{NonBlank, NonNegative},
 };
 
+const MAX_BATCH_NOTE_BYTES: usize = 2 * 1024 * 1024;
+
 /// A movement that cannot be made against the current balances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StockError {
@@ -50,9 +52,13 @@ pub struct StockLine {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct StockBatch {
     pub operation: StockOperation,
+    /// For counts only, require every reference to be uncounted. Defaults to false.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub uncounted_only: bool,
     /// The receiving workshop, required only for a transfer.
     pub destination_id: Option<EnvironmentId>,
-    /// For example, the supplier or their reference for a receipt.
+    /// For example, the supplier or their reference for a receipt. The note may occupy up to 2 MiB
+    /// across all movements, including both sides of each transfer.
     pub note: Option<NonBlank>,
     pub lines: Vec<StockLine>,
 }
@@ -100,6 +106,26 @@ impl StockBatch {
             ));
         }
 
+        if self.uncounted_only && self.operation != StockOperation::Count {
+            return Err(Error::InvalidValue(
+                "only counts can require uncounted references".into(),
+            ));
+        }
+
+        let sides = if self.operation == StockOperation::Transfer {
+            2
+        } else {
+            1
+        };
+
+        if let Some(note) = &self.note
+            && note.as_str().len() > MAX_BATCH_NOTE_BYTES / self.lines.len() / sides
+        {
+            return Err(Error::InvalidValue(
+                "the combined notes of this batch exceed 2 MiB".into(),
+            ));
+        }
+
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
         let source = Workshop::resolve(&mut transaction, environment_id).await?;
 
@@ -122,6 +148,11 @@ impl StockBatch {
             }
 
             let mut item = source.item(&mut transaction, line.reference).await?;
+
+            if self.uncounted_only && item.figures.physical.is_some() {
+                return Err(StockError::Changed.into());
+            }
+
             let before = item.figures.clone();
             let quantity = line.unit.convert(line.quantity, item.unit)?;
 

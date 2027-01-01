@@ -32,6 +32,9 @@ async function countMissing(
 	await count.press('Enter');
 	await expect(input).toBeFocused();
 	await expect(dialog.getByRole('spinbutton')).toHaveCount(1);
+	await expect(dialog.getByRole('combobox', { name: 'Motif' })).toBeDisabled();
+	await expect(dialog.getByRole('combobox', { name: 'Référence', exact: true })).toHaveCount(0);
+	await expect(dialog.getByRole('button', { name: 'Ajouter une référence' })).toHaveCount(0);
 	await input.fill('3');
 	await expect(dialog.getByRole('button', { name: 'Valider' })).toBeEnabled();
 	await capture(page, info, state + '-count');
@@ -227,3 +230,18 @@ for (const viewport of [
 		});
 	});
 }
+
+test('Back keeps the workshop chosen in Atelier when returning to Stock', async ({ page, api }) => {
+	await workshop(api, 'Atelier principal');
+	await workshop(api, 'Annexe');
+	await page.goto('/stock');
+	await choose(page, 'Environnement', 'Atelier principal');
+	await page.getByRole('searchbox').fill('Solène');
+	await page.getByRole('link', { name: 'Produits', exact: true }).click();
+	await choose(page, 'Environnement du stock', 'Annexe');
+	await page.goBack();
+	await expect(page.getByRole('searchbox')).toHaveValue('');
+	await expect(page.getByRole('combobox', { name: 'Environnement', exact: true })).toHaveText(
+		'Annexe'
+	);
+});
