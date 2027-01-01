@@ -1,5 +1,5 @@
 {
-  "merged_until": "2026-12-23T14:14:57Z",
+  "merged_until": "2026-12-30T15:18:10Z",
   "nits": [
     {
       "id": "414-6423373887-0",
@@ -129,13 +129,15 @@
     },
     {
       "id": "435-6424022353-2",
-      "state": "proposed",
-      "ref": "fix: say when a file imported from the picker does not fit the field"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/pull/629",
+      "settled": "2027-01-01"
     },
     {
       "id": "431-6423882981-0",
-      "state": "proposed",
-      "ref": "fix: open no filament dialog once another tab shows"
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/pull/631",
+      "settled": "2027-01-01"
     },
     {
       "id": "430-6423882314-0",
@@ -169,8 +171,25 @@
     },
     {
       "id": "623-6478911438-0",
+      "state": "fixed",
+      "ref": "https://github.com/alekece/acebau-aio/issues/632",
+      "settled": "2027-01-01"
+    },
+    {
+      "id": "717-6529798338-0",
+      "state": "fixed",
+      "ref": "da62db3",
+      "settled": "2027-01-01"
+    },
+    {
+      "id": "674-6484971796-0",
       "state": "proposed",
-      "ref": "The invoice screen offers receipts that the invoice would reject"
+      "ref": "Keep bank data available when reference lookups fail"
+    },
+    {
+      "id": "672-6484674572-0",
+      "state": "proposed",
+      "ref": "Keep invoice discrepancy warnings visible while reviewing long imports"
     }
   ]
 }
