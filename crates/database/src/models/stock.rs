@@ -1,13 +1,17 @@
 //! Physical stock of catalogue references in one workshop and the movements that established it.
 
+mod movement;
+
 use std::num::NonZeroUsize;
 
-use acebau_unit::{Mass, Scalar, WideScalar};
+use acebau_unit::{Mass, Price, Scalar, WideScalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{AssertSqlSafe, FromRow, Row, postgres::PgRow};
 use time::OffsetDateTime;
 
+use self::movement::Movement;
+pub use self::movement::{MovementMode, StockBatch, StockEffect, StockError, StockLine, StockPreview};
 use crate::{
     Connection, Error, Executor, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat, Transaction,
     View,
@@ -45,6 +49,23 @@ pub struct StockReference {
     filament_id: Option<FilamentId>,
 }
 
+#[cfg(feature = "serde")]
+impl<'de> Deserialize<'de> for StockReference {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Reference {
+            kind: StockKind,
+            id: i64,
+            filament_id: Option<FilamentId>,
+        }
+
+        let reference = Reference::deserialize(deserializer)?;
+
+        Self::new(reference.kind, reference.id, reference.filament_id).map_err(serde::de::Error::custom)
+    }
+}
+
 impl StockReference {
     /// An omitted filter selects all references. A partial identity fails with [Error::InvalidValue].
     pub fn filter(
@@ -70,10 +91,18 @@ impl StockReference {
         Ok(Self { kind, id, filament_id })
     }
 
-    fn reorder(self, available: Scalar) -> bool {
+    async fn lock_unit(self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
+        if self.kind == StockKind::Material {
+            transaction.repository::<Material>().lock(MaterialId(self.id)).await?;
+        }
+
+        Ok(())
+    }
+
+    fn reorder(self, available: &WideScalar) -> bool {
         match self.kind {
-            StockKind::Filament => Mass::from_grams(available.value()) <= Mass::from_kilograms(1),
-            StockKind::Material => available == Scalar::default(),
+            StockKind::Filament => available <= &WideScalar::from(Scalar::from_number(1000)),
+            StockKind::Material => available == &WideScalar::default(),
             StockKind::PrintedPiece | StockKind::ProductVariant => false,
         }
     }
@@ -90,6 +119,26 @@ pub enum CountUnit {
     Piece,
 }
 
+impl CountUnit {
+    fn convert(self, quantity: NonNegative<Scalar>, unit: MaterialUnit) -> Result<NonNegative<Scalar>, Error> {
+        match (self, unit) {
+            (CountUnit::Gram, MaterialUnit::Gram)
+            | (CountUnit::Metre, MaterialUnit::Metre)
+            | (CountUnit::Piece, MaterialUnit::Piece) => Ok(quantity),
+            (CountUnit::Kilogram, MaterialUnit::Gram) => {
+                let mass = Mass::from_kilograms(quantity.value())
+                    .canonicalize()
+                    .map_err(|error| Error::InvalidValue(Box::new(error)))?;
+
+                Ok(NonNegative::new(Scalar::from_number(mass.value()))?)
+            }
+            _ => Err(Error::InvalidValue(
+                "the quantity must match the reference's unit".into(),
+            )),
+        }
+    }
+}
+
 /// The physical quantity present, including zero.
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))]
@@ -100,35 +149,24 @@ pub struct StockCount {
     pub note: Option<NonBlank>,
 }
 
-impl StockCount {
-    fn in_unit(&self, unit: MaterialUnit) -> Result<NonNegative<Scalar>, Error> {
-        match (self.unit, unit) {
-            (CountUnit::Gram, MaterialUnit::Gram) | (CountUnit::Metre, MaterialUnit::Metre) => Ok(self.quantity),
-            (CountUnit::Piece, MaterialUnit::Piece) if self.quantity.value().is_integer() => Ok(self.quantity),
-            (CountUnit::Kilogram, MaterialUnit::Gram) => {
-                let mass = Mass::from_kilograms(self.quantity.value())
-                    .canonicalize()
-                    .map_err(|error| Error::InvalidValue(Box::new(error)))?;
-
-                Ok(NonNegative::new(Scalar::from_number(mass.value()))?)
-            }
-            _ => Err(Error::InvalidValue("the count must match the reference's unit".into())),
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
 #[sqlx(transparent)]
-#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct StockMovementId(pub i64);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, sqlx::Type)]
 #[sqlx(type_name = "stock_operation", rename_all = "snake_case")]
-#[cfg_attr(feature = "serde", derive(Serialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize), serde(rename_all = "snake_case"))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
 pub enum StockOperation {
     Count,
+    Receipt,
+    Withdraw,
+    Reserve,
+    Release,
+    Transfer,
+    Reset,
 }
 
 /// The physical variation and balance in the reference's unit at the time.
@@ -139,14 +177,14 @@ pub struct StockChange {
     /// Unknown before the first count.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub change: Option<WideScalar>,
-    pub balance: NonNegative<Scalar>,
+    pub balance: WideScalar,
 }
 
 impl FromRow<'_, PgRow> for StockChange {
     fn from_row(row: &PgRow) -> Result<Self, sqlx::Error> {
-        let previous: Option<Scalar> = row.try_get("previous")?;
-        let balance: NonNegative<Scalar> = row.try_get("balance")?;
-        let change = previous.map(|before| &WideScalar::from(*balance) - &WideScalar::from(before));
+        let previous: Option<WideScalar> = row.try_get("prior")?;
+        let balance: WideScalar = row.try_get("physical")?;
+        let change = previous.map(|before| &balance - &before);
 
         Ok(Self { change, balance })
     }
@@ -163,6 +201,15 @@ pub struct StockMovement {
     pub environment_name: NonBlank,
     pub reference: StockReference,
     pub operation: StockOperation,
+    /// The quantity counted or moved in the reference's unit.
+    #[sqlx(rename = "amount")]
+    pub quantity: NonNegative<Scalar>,
+    /// The actual cost of the lot received, in euros.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub lot_cost: Option<NonNegative<Price>>,
+    /// For a transfer, the destination on departure and the source on arrival.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub other_environment_name: Option<NonBlank>,
     pub name: NonBlank,
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub sku: Option<Sku>,
@@ -176,7 +223,7 @@ pub struct StockMovement {
 
 impl Identity for StockMovement {
     type Id = StockMovementId;
-    const TABLE: &'static str = "stock_movements";
+    const TABLE: &'static str = "stock_movement_history";
     const ORDER_BY: &'static str = "id DESC";
 }
 
@@ -227,15 +274,19 @@ pub struct StockMovementFilter {
 }
 
 impl StockMovementFilter {
-    const MATCH: &'static str = "FROM stock_movements WHERE ($1::bigint IS NULL OR environment_id = $1)
-                                     AND ($2::stock_reference IS NOT DISTINCT FROM NULL OR reference = $2)";
+    const MATCH: &'static str = "WHERE ($1::bigint IS NULL OR environment_id = $1)
+                                   AND ($2::stock_reference IS NOT DISTINCT FROM NULL OR reference = $2)";
 
     async fn count(&self, transaction: &mut Transaction<'_>) -> Result<usize, Error> {
-        let count = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) {}", Self::MATCH)))
-            .bind(self.environment_id)
-            .bind(self.reference)
-            .fetch_one(transaction.executor())
-            .await?;
+        let count = sqlx::query_scalar(AssertSqlSafe(format!(
+            "SELECT count(*) FROM {} {}",
+            StockMovement::TABLE,
+            Self::MATCH
+        )))
+        .bind(self.environment_id)
+        .bind(self.reference)
+        .fetch_one(transaction.executor())
+        .await?;
 
         usize::from_sql(count)
     }
@@ -248,7 +299,8 @@ impl<C: Connection> ReadOnlyRepository<StockMovement> for C {
         let page = filter.page.unwrap_or_default();
 
         let query = format!(
-            "SELECT * {} ORDER BY {} LIMIT $3 OFFSET $4",
+            "SELECT * FROM {} {} ORDER BY {} LIMIT $3 OFFSET $4",
+            StockMovement::TABLE,
             StockMovementFilter::MATCH,
             page.order()
         );
@@ -264,7 +316,7 @@ impl<C: Connection> ReadOnlyRepository<StockMovement> for C {
 }
 
 /// Physical and available totals include only counted references. They are unknown when none have been counted.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct StockFigures {
@@ -281,17 +333,15 @@ pub struct StockFigures {
 }
 
 impl StockFigures {
-    fn for_item(reference: StockReference, physical: Option<NonNegative<Scalar>>) -> Self {
-        let Some(quantity) = physical else {
-            return Self::default();
-        };
+    fn for_item(reference: StockReference, physical: WideScalar, reserved: WideScalar) -> Self {
+        let available = &physical - &reserved;
 
         Self {
-            physical: Some(WideScalar::from(*quantity)),
-            reserved: Some(WideScalar::default()),
-            available: Some(WideScalar::from(*quantity)),
+            physical: Some(physical),
+            reserved: Some(reserved),
             defects: (reference.kind == StockKind::ProductVariant).then_some(0),
-            reorder: reference.reorder(*quantity),
+            reorder: reference.reorder(&available),
+            available: Some(available),
         }
     }
 
@@ -334,6 +384,9 @@ pub struct StockItem {
     pub unit: MaterialUnit,
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub bin: Option<NonBlank>,
+    /// The last movement in this workshop, for confirming a reset.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub last_movement_id: Option<StockMovementId>,
     #[cfg_attr(feature = "serde", serde(flatten))]
     pub figures: StockFigures,
 }
@@ -351,7 +404,11 @@ impl FromRow<'_, PgRow> for StockItem {
             photo_file_id: row.try_get("photo_file_id")?,
             unit: row.try_get("unit")?,
             bin: row.try_get("bin")?,
-            figures: StockFigures::for_item(reference, row.try_get("physical")?),
+            last_movement_id: row.try_get("last_movement_id")?,
+            figures: match row.try_get("physical")? {
+                Some(physical) => StockFigures::for_item(reference, physical, row.try_get("reserved")?),
+                None => StockFigures::default(),
+            },
         })
     }
 }
@@ -369,6 +426,7 @@ struct StockFilter {
     environment_id: Option<EnvironmentId>,
     kind: Option<StockKind>,
     reference: Option<StockReference>,
+    group_by_piece: bool,
 }
 
 impl<C: Connection> View<StockRow> for C {
@@ -379,6 +437,7 @@ impl<C: Connection> View<StockRow> for C {
             .bind(filter.environment_id)
             .bind(filter.kind)
             .bind(filter.reference)
+            .bind(filter.group_by_piece)
             .fetch_all(self.executor())
             .await?)
     }
@@ -431,14 +490,33 @@ impl Workshop {
         }
     }
 
+    async fn item(&self, transaction: &mut Transaction<'_>, reference: StockReference) -> Result<StockItem, Error> {
+        let rows = transaction
+            .view::<StockRow>()
+            .find(StockFilter {
+                environment_id: Some(self.0.id),
+                reference: Some(reference),
+                ..StockFilter::default()
+            })
+            .await?;
+
+        Ok(rows.into_iter().next().ok_or(Error::NotFound)?.item)
+    }
+
     /// The references of this kind and their grouped balances.
-    pub async fn list(&self, database: &mut impl Connection, kind: StockKind) -> Result<StockList, Error> {
+    pub async fn list(
+        &self,
+        database: &mut impl Connection,
+        kind: StockKind,
+        group_by_piece: bool,
+    ) -> Result<StockList, Error> {
         let rows = database
             .view::<StockRow>()
             .find(StockFilter {
                 environment_id: Some(self.0.id),
                 kind: Some(kind),
                 reference: None,
+                group_by_piece,
             })
             .await?;
 
@@ -514,7 +592,8 @@ pub enum StockEdit {
 impl StockDetail {
     /// Reads the reference, after applying any edit in the same transaction. Fails with [Error::NotFound]
     /// for an unknown reference or environment and [Error::InvalidValue] for a missing workshop choice,
-    /// a fractional piece or a count in an incompatible unit.
+    /// a fractional piece or a count in an incompatible unit. A count below the protected stock
+    /// fails with [StockError::Protected].
     pub async fn apply(
         database: &mut impl Connection,
         environment_id: Option<EnvironmentId>,
@@ -525,26 +604,14 @@ impl StockDetail {
         let workshop = Workshop::resolve(&mut transaction, environment_id).await?;
         let environment_id = workshop.0.id;
 
-        if edit.is_some() && reference.kind == StockKind::Material {
-            transaction
-                .repository::<Material>()
-                .lock(MaterialId(reference.id))
-                .await?;
+        if edit.is_some() {
+            reference.lock_unit(&mut transaction).await?;
         }
 
-        let rows = transaction
-            .view::<StockRow>()
-            .find(StockFilter {
-                environment_id: Some(environment_id),
-                kind: None,
-                reference: Some(reference),
-            })
-            .await?;
-
-        let mut item = rows.into_iter().next().ok_or(Error::NotFound)?.item;
+        let mut item = workshop.item(&mut transaction, reference).await?;
 
         if let Some(edit) = edit {
-            item.apply(&mut transaction, &workshop.0, edit).await?;
+            item.apply(&mut transaction, &workshop, edit).await?;
         }
 
         let history = workshop
@@ -565,7 +632,7 @@ impl StockItem {
     async fn apply(
         &mut self,
         transaction: &mut Transaction<'_>,
-        environment: &Record<Environment>,
+        workshop: &Workshop,
         edit: StockEdit,
     ) -> Result<(), Error> {
         match edit {
@@ -574,7 +641,7 @@ impl StockItem {
                     "INSERT INTO stock_balances (environment_id, reference, unit, bin) VALUES ($1, $2, $3, $4)
                      ON CONFLICT (environment_id, reference) DO UPDATE SET bin = excluded.bin",
                 )
-                .bind(environment.id)
+                .bind(workshop.0.id)
                 .bind(self.reference)
                 .bind(self.unit)
                 .bind(&bin)
@@ -584,30 +651,10 @@ impl StockItem {
                 self.bin = bin;
             }
             StockEdit::Count(count) => {
-                let balance = count.in_unit(self.unit)?;
+                let quantity = count.unit.convert(count.quantity, self.unit)?;
+                let movement = Movement::count(workshop, quantity, count.note.as_ref());
 
-                sqlx::query(
-                    "WITH counted AS (
-                         INSERT INTO stock_balances (environment_id, reference, unit, physical) VALUES ($1, $2, $3, $4)
-                         ON CONFLICT (environment_id, reference) DO UPDATE SET physical = excluded.physical
-                         RETURNING old.physical AS previous
-                     )
-                     INSERT INTO stock_movements
-                         (environment_id, reference, unit, balance, previous, environment_name, name, sku, operation, note)
-                     SELECT $1, $2, $3, $4, previous, $5, $6, $7, 'count', $8 FROM counted",
-                )
-                .bind(environment.id)
-                .bind(self.reference)
-                .bind(self.unit)
-                .bind(balance)
-                .bind(&environment.name)
-                .bind(&self.name)
-                .bind(&self.sku)
-                .bind(&count.note)
-                .execute(transaction.executor())
-                .await?;
-
-                self.figures = StockFigures::for_item(self.reference, Some(balance));
+                self.move_stock(transaction, MovementMode::Record, movement).await?;
             }
         }
 

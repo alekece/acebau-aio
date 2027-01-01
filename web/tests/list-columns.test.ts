@@ -3,7 +3,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { created, upload, type Client } from './seed.js';
 import { expect, test } from './services.js';
 
-const figures = ['Prix HT', 'Marge directe', 'Marge revendeur'];
+const figures = ['Disponible', 'Prix HT', 'Marge directe', 'Marge revendeur'];
 const productColumns = ['Version', 'Collection', 'Catégorie', 'Variantes', ...figures];
 const fileName = 'notice.pdf';
 
@@ -125,15 +125,16 @@ for (const viewport of [
 			await expand.press('Enter');
 			await expect(variantLink).toBeVisible();
 			await expect(variantRow.getByRole('cell').nth(1)).toContainText('M');
-			await expect(variantRow.getByRole('cell').nth(2)).toHaveText('120,00 €');
-			await expect(variantRow.getByRole('cell').nth(3)).toHaveText(/%/);
+			await expect(variantRow.getByRole('cell').nth(2)).toHaveText('—');
+			await expect(variantRow.getByRole('cell').nth(3)).toHaveText('120,00 €');
 			await expect(variantRow.getByRole('cell').nth(4)).toHaveText(/%/);
+			await expect(variantRow.getByRole('cell').nth(5)).toHaveText(/%/);
 			const originalFigures = (await variantRow.getByRole('cell').allTextContents())
-				.slice(2, 5)
+				.slice(2, 6)
 				.map((text) => text.trim());
 			await capture(page, info, 'products-default-expanded');
 			if (narrow) {
-				await variantRow.getByRole('cell').nth(4).scrollIntoViewIfNeeded();
+				await variantRow.getByRole('cell').nth(5).scrollIntoViewIfNeeded();
 				await capture(page, info, 'products-default-figures');
 			}
 			await openPicker();
@@ -173,7 +174,14 @@ for (const viewport of [
 				await expect(expand).toHaveAttribute('aria-expanded', 'true');
 			}
 			await assertProductColumns();
-			for (const name of ['Version', 'Variantes', 'Marge directe', 'Prix HT', 'Marge revendeur']) {
+			for (const name of [
+				'Version',
+				'Variantes',
+				'Disponible',
+				'Marge directe',
+				'Prix HT',
+				'Marge revendeur'
+			]) {
 				await openPicker();
 				await toggle(name, true);
 				await closePicker();

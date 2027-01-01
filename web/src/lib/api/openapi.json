@@ -12250,6 +12250,168 @@
             }
           }
         }
+      },
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Records all lines together, including opening counts and both sides of transfers, or leaves stock unchanged.",
+        "operationId": "record_stock_movements",
+        "parameters": [
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The balances before and after each recorded change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current balances prevent the movement or concurrent update",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stock/movements/preview": {
+      "post": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Checks all lines and returns the projected balances without changing stock or history.",
+        "operationId": "preview_stock_movements",
+        "parameters": [
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockBatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The balances before and after each proposed change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockPreview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Current balances prevent the movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/stock/{kind}": {
@@ -12276,6 +12438,15 @@
             "required": false,
             "schema": {
               "$ref": "#/components/schemas/EnvironmentId"
+            }
+          },
+          {
+            "name": "group_by_piece",
+            "in": "query",
+            "description": "Group printed piece versions and filaments by their catalogue piece. Defaults to false.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -12596,7 +12767,7 @@
             }
           },
           "409": {
-            "description": "Concurrent update",
+            "description": "Count below the protected stock or concurrent update",
             "content": {
               "application/json": {
                 "schema": {
@@ -15437,6 +15608,41 @@
             "description": "The record's unit cannot change while quantities elsewhere are counted in it.",
             "enum": [
               "unit_in_use"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The workshop needs an opening count for this reference.",
+            "enum": [
+              "stock_uncounted"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The quantity exceeds the available stock.",
+            "enum": [
+              "stock_unavailable"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The release exceeds the reservation.",
+            "enum": [
+              "stock_not_reserved"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "The count would leave fewer units than are protected.",
+            "enum": [
+              "stock_protected"
+            ]
+          },
+          {
+            "type": "string",
+            "description": "Stock changed since the opening count or reset was proposed.",
+            "enum": [
+              "stock_changed"
             ]
           },
           {
@@ -22089,6 +22295,48 @@
           }
         }
       },
+      "StockBatch": {
+        "type": "object",
+        "description": "One or more distinct references in the same workshop.",
+        "required": [
+          "operation",
+          "lines"
+        ],
+        "properties": {
+          "destination_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EnvironmentId",
+                "description": "The receiving workshop, required only for a transfer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockLine"
+            }
+          },
+          "note": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonBlank",
+                "description": "For example, the supplier or their reference for a receipt."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operation": {
+            "$ref": "#/components/schemas/StockOperation"
+          }
+        },
+        "additionalProperties": false
+      },
       "StockBinPatch": {
         "type": "object",
         "description": "Changes the bin without recording a movement. Omission keeps it, null clears it.",
@@ -22115,7 +22363,7 @@
         ],
         "properties": {
           "balance": {
-            "$ref": "#/components/schemas/NonNegative_Scalar"
+            "$ref": "#/components/schemas/WideScalar"
           },
           "change": {
             "oneOf": [
@@ -22174,6 +22422,44 @@
           },
           "item": {
             "$ref": "#/components/schemas/StockItem"
+          }
+        }
+      },
+      "StockEffect": {
+        "type": "object",
+        "description": "Both sides of a transfer, otherwise only the chosen workshop. All quantities use the reference's base unit.",
+        "required": [
+          "before",
+          "after",
+          "destination_before",
+          "destination_after"
+        ],
+        "properties": {
+          "after": {
+            "$ref": "#/components/schemas/StockFigures"
+          },
+          "before": {
+            "$ref": "#/components/schemas/StockFigures"
+          },
+          "destination_after": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockFigures"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "destination_before": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockFigures"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -22288,7 +22574,8 @@
               "shade",
               "photo_file_id",
               "unit",
-              "bin"
+              "bin",
+              "last_movement_id"
             ],
             "properties": {
               "bin": {
@@ -22304,6 +22591,17 @@
               "label": {
                 "$ref": "#/components/schemas/NonBlank",
                 "description": "The distinguishing name within its range or product."
+              },
+              "last_movement_id": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/StockMovementId",
+                    "description": "The last movement in this workshop, for confirming a reset."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               },
               "name": {
                 "$ref": "#/components/schemas/NonBlank",
@@ -22357,6 +22655,60 @@
           "product_variant"
         ]
       },
+      "StockLine": {
+        "type": "object",
+        "description": "One movement per reference. The quantity is positive except for a count or a reset.",
+        "required": [
+          "reference",
+          "quantity",
+          "unit"
+        ],
+        "properties": {
+          "expected_movement_id": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StockMovementId",
+                "description": "Required only for a reset. Confirm zero against the last movement shown with the balance."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lot_cost": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Price",
+                "description": "The actual cost of this entire lot in euros, for a receipt only."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "opening_count": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NonNegative_Scalar",
+                "description": "The physical count in the receiving workshop's base unit, required only before its first receipt or transfer in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "quantity": {
+            "$ref": "#/components/schemas/NonNegative_Scalar"
+          },
+          "reference": {
+            "$ref": "#/components/schemas/StockReference"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/CountUnit"
+          }
+        },
+        "additionalProperties": false
+      },
       "StockList": {
         "type": "object",
         "description": "One workshop list. Both counts refer to individual references.",
@@ -22405,6 +22757,9 @@
                   "environment_name",
                   "reference",
                   "operation",
+                  "quantity",
+                  "lot_cost",
+                  "other_environment_name",
                   "name",
                   "sku",
                   "unit",
@@ -22416,6 +22771,17 @@
                   },
                   "environment_name": {
                     "$ref": "#/components/schemas/NonBlank"
+                  },
+                  "lot_cost": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/NonNegative_Price",
+                        "description": "The actual cost of the lot received, in euros."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
                   },
                   "name": {
                     "$ref": "#/components/schemas/NonBlank"
@@ -22436,6 +22802,21 @@
                   },
                   "operation": {
                     "$ref": "#/components/schemas/StockOperation"
+                  },
+                  "other_environment_name": {
+                    "oneOf": [
+                      {
+                        "$ref": "#/components/schemas/NonBlank",
+                        "description": "For a transfer, the destination on departure and the source on arrival."
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "quantity": {
+                    "$ref": "#/components/schemas/NonNegative_Scalar",
+                    "description": "The quantity counted or moved in the reference's unit."
                   },
                   "reference": {
                     "$ref": "#/components/schemas/StockReference"
@@ -22499,8 +22880,29 @@
       "StockOperation": {
         "type": "string",
         "enum": [
-          "count"
+          "count",
+          "receipt",
+          "withdraw",
+          "reserve",
+          "release",
+          "transfer",
+          "reset"
         ]
+      },
+      "StockPreview": {
+        "type": "object",
+        "description": "The effect of every line in request order.",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockEffect"
+            }
+          }
+        }
       },
       "StockReference": {
         "type": "object",

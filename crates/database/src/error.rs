@@ -6,7 +6,7 @@ use crate::{
     IsolationLevel, ReplacementError,
     models::{
         EnvironmentError, OfferError, ProductVariantError, ProductVersionError, ProductVersionOptionError,
-        RecipeLineError, ReferentialEntryError, ReferentialError,
+        RecipeLineError, ReferentialEntryError, ReferentialError, stock::StockError,
     },
     types::{CodeError, FileNameError, NonBlankError, NonNegativeError, PercentageError, PositiveError, RatingError},
 };
@@ -40,6 +40,9 @@ pub enum Error {
     /// A value refused by its type, or an entity refused by one of its rules.
     #[error(transparent)]
     InvalidValue(Box<dyn std::error::Error + Send + Sync>),
+    /// A movement would break a stock rule.
+    #[error(transparent)]
+    Stock(#[from] StockError),
     /// A change to a recipe line breaks one of its rules.
     #[error(transparent)]
     RecipeLine(RecipeLineError),

@@ -1,12 +1,18 @@
 <script lang="ts">
+	import ArrowRightLeftIcon from '@lucide/svelte/icons/arrow-right-left';
+	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
+	import ClipboardListIcon from '@lucide/svelte/icons/clipboard-list';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import Big from 'big.js';
-	import { untrack } from 'svelte';
+	import { tick, untrack } from 'svelte';
+	import { toast } from 'svelte-sonner';
 	import { SvelteSet, SvelteURLSearchParams } from 'svelte/reactivity';
 	import { goto, snapshot } from '$app/navigation';
 	import { resolve } from '$app/paths';
+	import { ApiError } from '#lib/api/errors.js';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import ExpandButton from '#lib/components/ExpandButton.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import ListControls from '#lib/components/ListControls.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
@@ -18,9 +24,13 @@
 	import { m } from '#lib/paraglide/messages.js';
 	import { isRowClick } from '#lib/row-click.js';
 	import { TableView } from '#lib/table-view.svelte.js';
+	import type { Environment } from '../machines/machines.js';
 	import { photoOf } from '../products/products.js';
+	import MovementDialog from './MovementDialog.svelte';
+	import ResetDialog from './ResetDialog.svelte';
 	import {
 		availability,
+		listStock,
 		quantity,
 		type StockGroup,
 		type StockItem,
@@ -29,7 +39,40 @@
 	} from './stock.svelte.js';
 
 	type Row = (StockItem & { groupName?: string }) | StockGroup;
-	let { tab, list, group }: { tab: Tab; list: StockList; group?: StockGroup } = $props();
+	let {
+		tab,
+		list,
+		group,
+		environments
+	}: { tab: Tab; list: StockList; group?: StockGroup; environments: Environment[] } = $props();
+
+	let current = $derived(list);
+	const selectedGroup = $derived(group && current.groups.find((entry) => entry.key === group.key));
+	let dialog = $state.raw<{
+		item: StockItem;
+		action: 'enter' | 'transfer' | 'reset';
+		trigger: HTMLElement;
+	}>();
+
+	function start(event: MouseEvent, item: StockItem, action: NonNullable<typeof dialog>['action']) {
+		if (event.currentTarget instanceof HTMLElement)
+			dialog = { item, action, trigger: event.currentTarget };
+	}
+
+	async function close(refresh = false) {
+		const trigger = dialog?.trigger;
+		const row = trigger?.closest('tr');
+		dialog = undefined;
+		if (refresh) {
+			try {
+				current = await listStock(tab, list.environment_id);
+			} catch (error) {
+				toast.error(ApiError.message(error));
+			}
+		}
+		await tick();
+		(trigger?.isConnected ? trigger : row?.querySelector('a'))?.focus();
+	}
 
 	const names = {
 		filaments: m.piece_reference,
@@ -39,12 +82,12 @@
 	};
 	const grouped = $derived(!group && (tab === 'filaments' || tab === 'products'));
 	const rows = $derived(
-		group?.items ??
-			list.groups.map((entry) =>
+		selectedGroup?.items ??
+			current.groups.map((entry) =>
 				entry.total === 1 ? { ...entry.items[0], groupName: entry.name } : entry
 			)
 	);
-	const totals = $derived(group ?? list);
+	const totals = $derived(selectedGroup ?? current);
 	const filters = $derived({
 		...(grouped ? { name: tab === 'products' ? m.item_kind_product() : m.stock_range() } : {}),
 		status: m.stock_status()
@@ -200,6 +243,33 @@
 			</span>
 		</Table.Cell>
 		{@render balances(item)}
+		<Table.Cell class="row-actions">
+			<div class="flex justify-end gap-1">
+				<IconButton
+					label={item.physical === null ? m.stock_take_count() : m.stock_enter()}
+					onclick={(event: MouseEvent) => start(event, item, 'enter')}
+				>
+					<ClipboardListIcon />
+				</IconButton>
+				{#if environments.length > 1}
+					<IconButton
+						label={m.stock_transfer_title()}
+						onclick={(event: MouseEvent) => start(event, item, 'transfer')}
+					>
+						<ArrowRightLeftIcon />
+					</IconButton>
+				{/if}
+				{#if item.physical !== null && new Big(item.physical).gt(0)}
+					<IconButton
+						label={m.stock_reset()}
+						tone="destructive"
+						onclick={(event: MouseEvent) => start(event, item, 'reset')}
+					>
+						<CircleMinusIcon />
+					</IconButton>
+				{/if}
+			</div>
+		</Table.Cell>
 	</Table.Row>
 {/snippet}
 
@@ -227,6 +297,9 @@
 					<SortableHead {view} column="defects" label={m.stock_defects()} end />
 				{/if}
 				<SortableHead {view} column="available" label={m.stock_available()} end />
+				<Table.Head class="row-actions w-px text-right">
+					<span class="max-lg:sr-only">{m.row_actions()}</span>
+				</Table.Head>
 			</Table.Row>
 		</Table.Header>
 		<Table.Body>
@@ -259,6 +332,7 @@
 							</span>
 						</Table.Cell>
 						{@render balances(row)}
+						<Table.Cell />
 					</Table.Row>
 					{#if open}
 						{#each row.items as item (href(item))}
@@ -270,7 +344,7 @@
 				{/if}
 			{:else}
 				<EmptyRow
-					columns={(grouped ? 2 : 1) + Object.keys(columns).length - view.hidden.size}
+					columns={(grouped ? 3 : 2) + Object.keys(columns).length - view.hidden.size}
 					filtered={Boolean(Object.keys(view.filters).length)}
 					icon={PackageIcon}
 					label={m.stock_none()}
@@ -283,4 +357,17 @@
 </div>
 {#if view.matching.some((row) => 'items' in row && row.uncounted && row.physical !== null)}
 	<p class="text-xs text-muted-foreground">{m.stock_partial_hint()}</p>
+{/if}
+
+{#if dialog?.action === 'reset'}
+	<ResetDialog item={dialog.item} environmentId={list.environment_id} onclose={close} />
+{:else if dialog}
+	<MovementDialog
+		items={[dialog.item]}
+		environmentId={list.environment_id}
+		{environments}
+		transfer={dialog.action === 'transfer'}
+		onclose={() => close()}
+		onsaved={() => close(true)}
+	/>
 {/if}

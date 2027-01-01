@@ -2232,7 +2232,25 @@ export interface paths {
 		/** Lists a page of workshop movements, including records of deleted references. */
 		get: operations['list_stock_movements'];
 		put?: never;
-		post?: never;
+		/** Records all lines together, including opening counts and both sides of transfers, or leaves stock unchanged. */
+		post: operations['record_stock_movements'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/stock/movements/preview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Checks all lines and returns the projected balances without changing stock or history. */
+		post: operations['preview_stock_movements'];
 		delete?: never;
 		options?: never;
 		head?: never;
@@ -3035,6 +3053,11 @@ export interface components {
 			| 'name_taken'
 			| 'code_taken'
 			| 'unit_in_use'
+			| 'stock_uncounted'
+			| 'stock_unavailable'
+			| 'stock_not_reserved'
+			| 'stock_protected'
+			| 'stock_changed'
 			| 'profile_taken'
 			| 'variant_taken'
 			| 'sku_taken'
@@ -5117,13 +5140,20 @@ export interface components {
 			original?: components['schemas']['FileId'] | null;
 			sections: components['schemas']['AccountPreview'][];
 		};
+		/** @description One or more distinct references in the same workshop. */
+		StockBatch: {
+			destination_id?: components['schemas']['EnvironmentId'] | null;
+			lines: components['schemas']['StockLine'][];
+			note?: components['schemas']['NonBlank'] | null;
+			operation: components['schemas']['StockOperation'];
+		};
 		/** @description Changes the bin without recording a movement. Omission keeps it, null clears it. */
 		StockBinPatch: {
 			bin?: components['schemas']['NonBlank'] | null;
 		};
 		/** @description The physical variation and balance in the reference's unit at the time. */
 		StockChange: {
-			balance: components['schemas']['NonNegative_Scalar'];
+			balance: components['schemas']['WideScalar'];
 			change: components['schemas']['WideScalar'] | null;
 		};
 		/** @description The physical quantity present, including zero. */
@@ -5137,6 +5167,13 @@ export interface components {
 			environment_id: components['schemas']['EnvironmentId'];
 			history: components['schemas']['StockMovementRecordPage'];
 			item: components['schemas']['StockItem'];
+		};
+		/** @description Both sides of a transfer, otherwise only the chosen workshop. All quantities use the reference's base unit. */
+		StockEffect: {
+			after: components['schemas']['StockFigures'];
+			before: components['schemas']['StockFigures'];
+			destination_after: components['schemas']['StockFigures'] | null;
+			destination_before: components['schemas']['StockFigures'] | null;
 		};
 		/** @description Physical and available totals include only counted references. They are unknown when none have been counted. */
 		StockFigures: {
@@ -5161,6 +5198,7 @@ export interface components {
 				bin: components['schemas']['NonBlank'] | null;
 				/** @description The distinguishing name within its range or product. */
 				label: components['schemas']['NonBlank'];
+				last_movement_id: components['schemas']['StockMovementId'] | null;
 				/** @description The full catalogue name. */
 				name: components['schemas']['NonBlank'];
 				photo_file_id: components['schemas']['FileId'] | null;
@@ -5173,6 +5211,15 @@ export interface components {
 		 * @enum {string}
 		 */
 		StockKind: 'filament' | 'material' | 'printed_piece' | 'product_variant';
+		/** @description One movement per reference. The quantity is positive except for a count or a reset. */
+		StockLine: {
+			expected_movement_id?: components['schemas']['StockMovementId'] | null;
+			lot_cost?: components['schemas']['NonNegative_Price'] | null;
+			opening_count?: components['schemas']['NonNegative_Scalar'] | null;
+			quantity: components['schemas']['NonNegative_Scalar'];
+			reference: components['schemas']['StockReference'];
+			unit: components['schemas']['CountUnit'];
+		};
 		/** @description One workshop list. Both counts refer to individual references. */
 		StockList: {
 			environment_id: components['schemas']['EnvironmentId'];
@@ -5185,11 +5232,15 @@ export interface components {
 		StockMovementRecord: (components['schemas']['StockChange'] & {
 			environment_id: components['schemas']['EnvironmentId'];
 			environment_name: components['schemas']['NonBlank'];
+			lot_cost: components['schemas']['NonNegative_Price'] | null;
 			name: components['schemas']['NonBlank'];
 			note: components['schemas']['NonBlank'] | null;
 			/** Format: date-time */
 			occurred_at: string;
 			operation: components['schemas']['StockOperation'];
+			other_environment_name: components['schemas']['NonBlank'] | null;
+			/** @description The quantity counted or moved in the reference's unit. */
+			quantity: components['schemas']['NonNegative_Scalar'];
 			reference: components['schemas']['StockReference'];
 			sku: components['schemas']['Sku'] | null;
 			unit: components['schemas']['MaterialUnit'];
@@ -5204,7 +5255,11 @@ export interface components {
 			total: number;
 		};
 		/** @enum {string} */
-		StockOperation: 'count';
+		StockOperation: 'count' | 'receipt' | 'withdraw' | 'reserve' | 'release' | 'transfer' | 'reset';
+		/** @description The effect of every line in request order. */
+		StockPreview: {
+			lines: components['schemas']['StockEffect'][];
+		};
 		/** @description A catalogue identifier, paired with a filament only for a printed piece version. */
 		StockReference: {
 			filament_id: components['schemas']['FilamentId'] | null;
@@ -14303,11 +14358,139 @@ export interface operations {
 			};
 		};
 	};
+	record_stock_movements: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StockBatch'];
+			};
+		};
+		responses: {
+			/** @description The balances before and after each recorded change */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockPreview'];
+				};
+			};
+			/** @description Unknown workshop or reference */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Current balances prevent the movement or concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid movement */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	preview_stock_movements: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StockBatch'];
+			};
+		};
+		responses: {
+			/** @description The balances before and after each proposed change */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockPreview'];
+				};
+			};
+			/** @description Unknown workshop or reference */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Current balances prevent the movement */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid movement */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
 	list_stock: {
 		parameters: {
 			query?: {
 				/** @description Required unless the workshop is the only one. */
 				environment_id?: components['schemas']['EnvironmentId'];
+				/** @description Group printed piece versions and filaments by their catalogue piece. Defaults to false. */
+				group_by_piece?: boolean;
 			};
 			header?: never;
 			path: {
@@ -14521,7 +14704,7 @@ export interface operations {
 					'application/json': components['schemas']['ErrorResponse'];
 				};
 			};
-			/** @description Concurrent update */
+			/** @description Count below the protected stock or concurrent update */
 			409: {
 				headers: {
 					[name: string]: unknown;

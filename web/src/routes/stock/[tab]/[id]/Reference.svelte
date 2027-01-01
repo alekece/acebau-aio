@@ -23,11 +23,13 @@
 	import { Input } from '#lib/components/ui/input/index.js';
 	import * as Table from '#lib/components/ui/table/index.js';
 	import { display } from '#lib/display.svelte.js';
+	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
 	import { getLocale } from '#lib/paraglide/runtime.js';
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { quantityUnits } from '../../../components/materials.js';
 	import { photoOf } from '../../../products/products.js';
+	import { operations as movementLabels } from '../../movements.js';
 	import { availability, quantity, stockResource, type Tab } from '../../stock.svelte.js';
 	import type { PageData } from './$types';
 
@@ -182,7 +184,16 @@
 								<time datetime={row.occurred_at}>{date.format(new Date(row.occurred_at))}</time>
 							</Table.Cell>
 							<Table.Cell class="wrap-anywhere whitespace-normal">
-								{m.stock_count()}
+								{movementLabels[row.operation]()}
+								{#if row.operation === 'reserve' || row.operation === 'release'}
+									· {quantity(row.quantity, row.unit)}
+								{/if}
+								{#if row.other_environment_name}
+									{sign > 0 ? '←' : '→'} {row.other_environment_name}
+								{/if}
+								{#if row.lot_cost !== null}
+									· {m.stock_lot_cost()} {exactly(euros(), row.lot_cost)}
+								{/if}
 								{#if row.note}<span class="block text-xs text-muted-foreground">
 										{row.note}
 									</span>{/if}

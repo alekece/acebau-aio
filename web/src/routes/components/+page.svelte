@@ -6,6 +6,7 @@
 	import StoreIcon from '@lucide/svelte/icons/store';
 	import Big from 'big.js';
 	import { untrack } from 'svelte';
+	import { SvelteSet } from 'svelte/reactivity';
 	import { toast } from 'svelte-sonner';
 
 	import { goto } from '$app/navigation';
@@ -14,9 +15,13 @@
 	import { ApiError } from '#lib/api/errors.js';
 	import { ApiList } from '#lib/api-list.svelte.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
+	import { AtelierStock, availableColumn, availableText } from '#lib/atelier-stock.svelte.js';
+	import AtelierActions from '#lib/components/AtelierActions.svelte';
+	import StockEnvironment from '#lib/components/StockEnvironment.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
+	import ExpandButton from '#lib/components/ExpandButton.svelte';
 	import RowLink from '#lib/components/RowLink.svelte';
 	import RowMenu from '#lib/components/RowMenu.svelte';
 	import TabbedHeader from '#lib/components/TabbedHeader.svelte';
@@ -39,6 +44,7 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 
 	import { type Model } from '../machines/machines.js';
+	import { listEnvironments } from '../products/products.js';
 	import { type Entry } from '../settings/referentials.js';
 	import { type Kind } from './example.svelte.js';
 	import FilamentFields from './FilamentFields.svelte';
@@ -151,6 +157,12 @@
 	let profile = $state<ProfileForm>(newProfileForm());
 	let profileModels = $state<Model[]>([]);
 
+	const environments = new ApiList(listEnvironments);
+	const stock = new AtelierStock(
+		() => (tab.current === 'suppliers' ? undefined : tab.current),
+		() => environments.items
+	);
+	const pieceBalance = (piece: PrintedPiece) => stock.groups.get('piece:' + piece.id);
 	const pieces = new ApiList(listPieces);
 	const materials = new ApiList(listMaterials);
 	const materialCategories = new ApiList(listMaterialCategories);
@@ -170,7 +182,8 @@
 				version: m.piece_version(),
 				profiles: m.piece_profiles(),
 				time: m.piece_best_time(),
-				filament: m.piece_filament()
+				filament: m.piece_filament(),
+				available: m.stock_available()
 			},
 			filters: { version: m.piece_version(), profiles: m.piece_profiles() }
 		},
@@ -178,7 +191,8 @@
 			columns: {
 				category: m.material_category(),
 				price: m.material_best_price(),
-				offers: m.offers()
+				offers: m.offers(),
+				available: m.stock_available()
 			},
 			filters: { category: m.material_category(), offers: m.offers() }
 		},
@@ -187,7 +201,8 @@
 				kind: m.filament_type(),
 				colour: m.filament_color(),
 				price: m.filament_best_price(),
-				offers: m.offers()
+				offers: m.offers(),
+				available: m.stock_available()
 			},
 			filters: { brand: m.filament_brand(), kind: m.filament_type(), colour: m.filament_color() }
 		},
@@ -205,6 +220,7 @@
 	const views = {
 		pieces: new TableView(() => pieces.items, {
 			reference: (piece) => piece.reference,
+			available: availableColumn(pieceBalance),
 			version: {
 				key: (piece) => piece.current_version.number,
 				text: (piece) => 'v' + piece.current_version.number
@@ -226,6 +242,7 @@
 		}),
 		materials: new TableView(() => materials.items, {
 			name: (material) => material.name,
+			available: availableColumn<Material>((material) => stock.items.get(material.id)),
 			category: categoryText,
 			price: {
 				// A material without offers has no price and sorts after every priced one.
@@ -236,6 +253,7 @@
 		}),
 		filaments: new TableView(() => filaments.items, {
 			brand: (filament) => filament.brand,
+			available: availableColumn<Filament>((filament) => stock.ranges.get(filament.id)),
 			kind: kindText,
 			colour: (filament) => filament.colour,
 			price: {
@@ -347,6 +365,7 @@
 	$effect(() => {
 		void savesEnded();
 		untrack(() => {
+			void reload(environments);
 			void reload(pieces);
 			void reload(materials);
 			void reload(materialCategories);
@@ -569,6 +588,7 @@
 					api.DELETE('/api/filaments/{filament_id}', { params: { path, query } })
 				);
 				filaments.deleted(filament.id);
+				void stock.reload();
 				await reload(filaments);
 			}
 		};
@@ -591,6 +611,21 @@
 			}
 		};
 	}
+
+	const expanded = new SvelteSet<string>();
+	// Keep the catalogue's filters and pagination by colour. A sort on a colour-specific field
+	// compares colours directly, even across ranges.
+	const ranges = $derived.by(() => {
+		const view = views.filaments;
+		const individual = ['colour', 'offers', 'price'].includes(view.sort?.column ?? '');
+		return Map.groupBy(view.rows, (filament) =>
+			individual ? filament.id : (stock.ranges.get(filament.id)?.key ?? filament.id)
+		);
+	});
+	const rangeColumns = $derived(
+		5 -
+			['kind', 'colour', 'price', 'offers'].filter((key) => views.filaments.hidden.has(key)).length
+	);
 
 	let searchInput = $state<{ clear: () => void }>();
 
@@ -617,6 +652,9 @@
 		<div class="mt-2 flex flex-wrap items-center gap-2">
 			<SearchInput bind:value={views[tab.current].search} bind:this={searchInput} />
 			<ListControls view={views[tab.current]} {...controls[tab.current]} />
+			{#if tab.current !== 'suppliers'}
+				<StockEnvironment environments={environments.items} label={m.atelier_stock_environment()} />
+			{/if}
 			<Button class="ml-auto" onclick={() => startCreating(tab.current)}>
 				<PlusIcon />{addLabels[tab.current]()}
 			</Button>
@@ -655,6 +693,12 @@
 								class="w-32"
 								end
 							/>
+							<SortableHead
+								view={views.pieces}
+								column="available"
+								label={m.stock_available()}
+								end
+							/>
 							<Table.Head class="row-actions text-right lg:w-24">
 								<span class="max-lg:sr-only">{m.row_actions()}</span>
 							</Table.Head>
@@ -691,7 +735,12 @@
 										{bestMassText(piece)}
 									</Table.Cell>
 								{/if}
-								<Table.Cell class="row-actions">
+								{#if !views.pieces.hidden.has('available')}
+									<Table.Cell class="text-right tabular-nums">
+										{availableText(pieceBalance(piece))}
+									</Table.Cell>
+								{/if}
+								<AtelierActions {stock} row={pieceBalance(piece)}>
 									<RowMenu
 										warning={piece.profile_count
 											? undefined
@@ -702,11 +751,11 @@
 										onduplicate={() => startDuplicatingPiece(piece)}
 										ondelete={() => confirmDeletion(pieceDeletion(piece))}
 									/>
-								</Table.Cell>
+								</AtelierActions>
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={6 - views.pieces.hidden.size}
+								columns={7 - views.pieces.hidden.size}
 								icon={BoxIcon}
 								label={m.piece_none()}
 								filtered={Boolean(Object.keys(views.pieces.filters).length)}
@@ -745,6 +794,12 @@
 								class="w-28"
 								end
 							/>
+							<SortableHead
+								view={views.materials}
+								column="available"
+								label={m.stock_available()}
+								end
+							/>
 							<Table.Head class="row-actions text-right lg:w-24">
 								<span class="max-lg:sr-only">{m.row_actions()}</span>
 							</Table.Head>
@@ -775,7 +830,12 @@
 										{material.offer_count}
 									</Table.Cell>
 								{/if}
-								<Table.Cell class="row-actions">
+								{#if !views.materials.hidden.has('available')}
+									<Table.Cell class="text-right tabular-nums">
+										{availableText(stock.items.get(material.id))}
+									</Table.Cell>
+								{/if}
+								<AtelierActions {stock} row={stock.items.get(material.id)}>
 									<RowMenu
 										warning={!material.category_id
 											? {
@@ -786,11 +846,11 @@
 										onduplicate={() => startDuplicatingMaterial(material)}
 										ondelete={() => confirmDeletion(materialDeletion(material))}
 									/>
-								</Table.Cell>
+								</AtelierActions>
 							</Table.Row>
 						{:else}
 							<EmptyRow
-								columns={5 - views.materials.hidden.size}
+								columns={6 - views.materials.hidden.size}
 								icon={PackageIcon}
 								label={m.material_none()}
 								filtered={Boolean(Object.keys(views.materials.filters).length)}
@@ -825,53 +885,94 @@
 								class="w-28"
 								end
 							/>
+							<SortableHead
+								view={views.filaments}
+								column="available"
+								label={m.stock_available()}
+								end
+							/>
 							<Table.Head class="row-actions text-right lg:w-24">
 								<span class="max-lg:sr-only">{m.row_actions()}</span>
 							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
-						{#each views.filaments.rows as filament (filament.id)}
-							<Table.Row
-								class="cursor-pointer"
-								onclick={(event: MouseEvent) =>
-									isRowClick(event) && openRecord('filaments', filament)}
-							>
-								<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
-									<RowLink href={recordPage('filaments', filament)}>{filament.brand}</RowLink>
-								</Table.Cell>
-								{#if !views.filaments.hidden.has('kind')}
-									<Table.Cell>
-										{kindText(filament)}
-									</Table.Cell>
-								{/if}
-								{#if !views.filaments.hidden.has('colour')}
-									<Table.Cell>
-										<span class="flex items-center gap-2">
-											<SwatchDot color={filament.shade} />{filament.colour}
+						{#each ranges as [key, colours] (key)}
+							{const range = $derived(
+								typeof key === 'string' && colours.length > 1 ? stock.groups.get(key) : undefined
+							)}
+							{#if range}
+								<Table.Row data-state={expanded.has(range.key) ? 'selected' : undefined}>
+									<Table.Cell colspan={rangeColumns}>
+										<span class="flex items-center gap-2 font-medium">
+											<ExpandButton
+												label={m.stock_show_colours({ name: range.name })}
+												bind:open={
+													() => expanded.has(range.key),
+													(value) => (value ? expanded.add(range.key) : expanded.delete(range.key))
+												}
+											/>
+											{range.name}
+											<span class="text-xs font-normal text-muted-foreground">
+												{m.stock_colours_other({ count: range.total })}
+											</span>
 										</span>
 									</Table.Cell>
-								{/if}
-								{#if !views.filaments.hidden.has('price')}
-									<Table.Cell class="text-right tabular-nums">
-										{kilogramPriceText(filament.best_price)}
-									</Table.Cell>
-								{/if}
-								{#if !views.filaments.hidden.has('offers')}
-									<Table.Cell class="text-right tabular-nums">
-										{filament.offer_count}
-									</Table.Cell>
-								{/if}
-								<Table.Cell class="row-actions">
-									<RowMenu
-										onduplicate={() => startDuplicatingFilament(filament)}
-										ondelete={() => confirmDeletion(filamentDeletion(filament))}
-									/>
-								</Table.Cell>
-							</Table.Row>
+									{#if !views.filaments.hidden.has('available')}
+										<Table.Cell class="text-right tabular-nums">{availableText(range)}</Table.Cell>
+									{/if}
+									<AtelierActions {stock} row={range} />
+								</Table.Row>
+							{/if}
+							{#if !range || expanded.has(range.key)}
+								{#each colours as filament (filament.id)}
+									<Table.Row
+										class="cursor-pointer {range ? 'bg-muted/30' : ''}"
+										onclick={(event: MouseEvent) =>
+											isRowClick(event) && openRecord('filaments', filament)}
+									>
+										<Table.Cell class="max-w-72 min-w-40 wrap-anywhere whitespace-normal">
+											<RowLink href={recordPage('filaments', filament)}>{filament.brand}</RowLink>
+										</Table.Cell>
+										{#if !views.filaments.hidden.has('kind')}
+											<Table.Cell>
+												{kindText(filament)}
+											</Table.Cell>
+										{/if}
+										{#if !views.filaments.hidden.has('colour')}
+											<Table.Cell>
+												<span class="flex items-center gap-2">
+													<SwatchDot color={filament.shade} />{filament.colour}
+												</span>
+											</Table.Cell>
+										{/if}
+										{#if !views.filaments.hidden.has('price')}
+											<Table.Cell class="text-right tabular-nums">
+												{kilogramPriceText(filament.best_price)}
+											</Table.Cell>
+										{/if}
+										{#if !views.filaments.hidden.has('offers')}
+											<Table.Cell class="text-right tabular-nums">
+												{filament.offer_count}
+											</Table.Cell>
+										{/if}
+										{#if !views.filaments.hidden.has('available')}
+											<Table.Cell class="text-right tabular-nums">
+												{availableText(stock.items.get(filament.id))}
+											</Table.Cell>
+										{/if}
+										<AtelierActions {stock} row={stock.items.get(filament.id)}>
+											<RowMenu
+												onduplicate={() => startDuplicatingFilament(filament)}
+												ondelete={() => confirmDeletion(filamentDeletion(filament))}
+											/>
+										</AtelierActions>
+									</Table.Row>
+								{/each}
+							{/if}
 						{:else}
 							<EmptyRow
-								columns={6 - views.filaments.hidden.size}
+								columns={7 - views.filaments.hidden.size}
 								icon={SpoolIcon}
 								label={m.filament_none()}
 								filtered={Boolean(Object.keys(views.filaments.filters).length)}

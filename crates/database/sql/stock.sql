@@ -1,4 +1,5 @@
 -- $1 is the workshop. $2 selects a list, $3 one catalogue reference, including a new piece and filament pairing.
+-- $4 groups all versions and filaments of each printed piece.
 WITH colours AS (
     SELECT f.id, f.kind_id, f.brand, f.colour, f.shade, concat_ws(' · ', f.brand, k.name) AS range
     FROM filaments f
@@ -22,7 +23,8 @@ WITH colours AS (
     SELECT ROW('material', id, NULL)::stock_reference, 'material:' || id, name, name, name, unit, NULL, NULL, NULL
     FROM materials
     UNION ALL
-    SELECT ROW('printed_piece', v.id, f.id)::stock_reference, concat('piece:', v.id, ':', f.id),
+    SELECT ROW('printed_piece', v.id, f.id)::stock_reference,
+        CASE WHEN $4 THEN concat('piece:', p.id) ELSE concat('piece:', v.id, ':', f.id) END,
         p.reference, concat_ws(' · ', p.reference, 'V' || v.number, f.range, f.colour),
         p.reference, 'piece', NULL, f.shade, NULL
     FROM pairings
@@ -46,7 +48,9 @@ WITH colours AS (
                  WHERE options.variant_id = v.id)), '') AS variant
     ) names
 )
-SELECT c.*, b.physical, b.bin
+SELECT c.*, b.physical::text, b.reserved::text, b.bin,
+    (SELECT id FROM stock_movements WHERE environment_id = $1 AND reference = c.reference
+     ORDER BY id DESC LIMIT 1) AS last_movement_id
 FROM catalogue c
 LEFT JOIN stock_balances b ON b.environment_id = $1 AND b.reference = c.reference
 WHERE ($2::stock_kind IS NULL OR (c.reference).kind = $2)

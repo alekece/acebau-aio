@@ -32,11 +32,14 @@ export const workshop = $state<{ id?: number }>({});
 
 export const stockResource = '/api/stock';
 
-export async function listStock(tab: Tab, environment_id: number) {
+export async function listStock(tab: Tab, environment_id: number, group_by_piece = false) {
 	await settled(stockResource);
 	return ApiError.unwrap(
 		api.GET('/api/stock/{kind}', {
-			params: { path: { kind: kinds[tab] }, query: { environment_id } }
+			params: {
+				path: { kind: kinds[tab] },
+				query: { environment_id, group_by_piece: group_by_piece || undefined }
+			}
 		})
 	);
 }
