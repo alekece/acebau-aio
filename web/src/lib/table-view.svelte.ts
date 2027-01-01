@@ -7,9 +7,6 @@ import { display } from '#lib/display.svelte.js';
 /** A column's sort key: text, a count, or a decimal, compared exactly. */
 type Key = string | number | Big;
 
-/** A server-paged table supplies the count and maximum page size alongside its rows. */
-type ServerPages = { total: () => number; maxSize: () => number | undefined };
-
 /**
  * A column: its sort key alone, searched as text, or its key with the texts the search looks in, such as the value
  * as the table shows it.
@@ -33,7 +30,7 @@ export class TableView<Row> {
 	filters = $state<Record<string, string>>({});
 
 	readonly #rows: () => readonly Row[];
-	readonly #pages?: ServerPages;
+	readonly #total?: () => number;
 	readonly #columns: Record<string, Column<Row>>;
 	readonly #placement: 'list' | 'table' | 'whole';
 	readonly #group: (row: Row) => number;
@@ -42,15 +39,16 @@ export class TableView<Row> {
 	 * `columns` gives each sortable column's key and text; the search looks in the texts of all of them. A `list` is
 	 * a screen's own list and a `table` one inside a page, each showing as many rows at once as its display setting
 	 * says; a `whole` table shows every row at once. A column sort keeps lower-ranked groups first.
+	 * A table that loads its own pages supplies the total instead of the full list of rows.
 	 */
 	constructor(
-		rows: (() => readonly Row[]) | ServerPages,
+		rows: (() => readonly Row[]) | { total: () => number },
 		columns: Record<string, Column<Row>>,
 		placement: 'list' | 'table' | 'whole' = 'list',
 		group: (row: Row) => number = () => 0
 	) {
 		this.#rows = typeof rows === 'function' ? rows : () => [];
-		if (typeof rows !== 'function') this.#pages = rows;
+		if (typeof rows !== 'function') this.#total = rows.total;
 		this.#columns = columns;
 		this.#placement = placement;
 		this.#group = group;
@@ -99,9 +97,7 @@ export class TableView<Row> {
 	get configuredSize() {
 		if (this.#placement === 'whole') return Infinity;
 
-		const size =
-			this.#placement === 'list' ? display.list_rows_per_page : display.table_rows_per_page;
-		return Math.min(size, this.#pages?.maxSize() ?? size);
+		return this.#placement === 'list' ? display.list_rows_per_page : display.table_rows_per_page;
 	}
 
 	get sizes() {
@@ -120,7 +116,7 @@ export class TableView<Row> {
 	}
 
 	get total() {
-		return this.#pages?.total() ?? this.matching.length;
+		return this.#total?.() ?? this.matching.length;
 	}
 
 	/** The page shown, the last one when fewer rows remain than it starts at. */

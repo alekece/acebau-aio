@@ -3,7 +3,7 @@
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import Big from 'big.js';
-	import { untrack } from 'svelte';
+	import { getAbortSignal, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { api } from '#lib/api/client.js';
@@ -90,30 +90,31 @@
 	}
 
 	const date = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
-	const view = new TableView(
-		{ total: () => detail.history.total, maxSize: () => detail.history.next },
-		{},
-		'table'
-	);
+	const view = new TableView({ total: () => detail.history.total }, {}, 'table');
 	type MovementQuery = NonNullable<operations['list_stock_movements']['parameters']['query']>;
-	const movements = $derived.by(() => {
-		const { records, next } = detail.history;
-		const limit = view.perPage;
-		const offset = (view.page - 1) * limit;
-		if (!view.sort && (next === undefined || offset + limit <= records.length))
-			return records.slice(offset, offset + limit);
-
-		const query: MovementQuery = {
+	const movements = $derived.by(async () => {
+		const { records, total } = detail.history;
+		const start = (view.page - 1) * view.perPage;
+		const end = Math.min(start + view.perPage, total);
+		const rows = view.sort ? [] : records.slice(start, end);
+		const signal = getAbortSignal();
+		const selection: MovementQuery = {
 			...params.query,
 			...params.path,
-			offset,
-			limit,
 			sort: view.sort?.column as MovementQuery['sort'],
 			descending: view.sort?.descending
 		};
-		return ApiError.unwrap(api.GET('/api/stock/movements', { params: { query } })).then(
-			(page) => page.records
-		);
+		let offset = start + rows.length;
+		while (offset < end) {
+			const query = { ...selection, offset, limit: end - offset };
+			const page = await ApiError.unwrap(
+				api.GET('/api/stock/movements', { params: { query }, signal })
+			);
+			rows.push(...page.records);
+			if (page.next === undefined) break;
+			offset = page.next;
+		}
+		return rows;
 	});
 </script>
 

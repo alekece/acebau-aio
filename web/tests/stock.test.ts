@@ -287,8 +287,9 @@ for (const viewport of [
 			page
 		}, info) => {
 			await workshop(api, 'Atelier principal');
+			created(await api.PATCH('/api/settings', { body: { table_rows_per_page: 25 } }));
 			const { id } = await filament(api, 'Solène', 'Noir', '#343336');
-			for (let quantity = 1; quantity <= 22; quantity++) {
+			for (let quantity = 1; quantity <= 27; quantity++) {
 				created(
 					await api.POST('/api/stock/{kind}/{id}/counts', {
 						params: { path: { kind: 'filament', id } },
@@ -298,11 +299,14 @@ for (const viewport of [
 			}
 			await page.goto('/stock/filaments/' + id);
 			const movements = page.getByRole('row').filter({ hasText: 'Comptage' });
-			await expect(movements.first()).toContainText('Lot 22');
+			await expect(movements).toHaveCount(25);
+			await expect(movements.first()).toContainText('Lot 27');
+			await expect(movements.last()).toContainText(/Lot 3\D/);
+			await capture(page, info, 'configured-movements');
 			await choose(page, 'Lignes par page', '20 par page');
 			await expect(movements).toHaveCount(20);
 			await page.getByTitle('Page suivante').click();
-			await expect(movements).toHaveCount(2);
+			await expect(movements).toHaveCount(7);
 			await expect(movements.last()).toContainText(/Lot 1\D/);
 			await capture(page, info, 'older-movements');
 			await page.getByRole('button', { name: 'Après', exact: true }).click();
@@ -310,6 +314,12 @@ for (const viewport of [
 			await page.getByTitle('Page précédente').click();
 			await expect(movements.first()).toContainText(/Lot 1\D/);
 			await expect(movements.last()).toContainText('Lot 20');
+			await choose(page, 'Lignes par page', '25 par page');
+			await expect(movements).toHaveCount(25);
+			await expect(movements.last()).toContainText('Lot 25');
+			await page.getByTitle('Page suivante').click();
+			await expect(movements).toHaveCount(2);
+			await expect(movements.last()).toContainText('Lot 27');
 		});
 	});
 }
