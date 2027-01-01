@@ -977,6 +977,180 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn revising_an_invoice_relabels_its_collections_without_changing_their_amounts(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let mut issued = invoice();
+
+        issued["sales_channel"] = json!("Direct");
+
+        let created = app.create("/api/invoices", &issued).await;
+        let path = format!("/api/invoices/{}", created["id"]);
+        let payments = format!("{path}/payments");
+        let deposit = json!({"new":{"key":"P1","receipt":receipt("2020-04-04","50","10","60")}});
+        let balance =
+            json!({"balance":{"key":"P2","collection_date":"2020-04-08","payment_method":"Transfer","gross":"60"}});
+
+        assert_eq!(app.json("POST", &payments, &deposit).await.1["outstanding"], "60");
+        assert_eq!(app.json("POST", &payments, &balance).await.1["outstanding"], "0");
+
+        let mut changed = app.get(&path).await.1["issued"].clone();
+
+        changed["activity"] = json!("Studio");
+        changed["sales_channel"] = Value::Null;
+
+        let (status, revised) = app.json("PUT", &path, &changed).await;
+
+        assert_eq!(status, StatusCode::OK, "{revised}");
+        assert_eq!(revised["outstanding"], "0");
+
+        let book = app.get("/api/receipts").await.1;
+        let records = book["page"]["records"].as_array().unwrap();
+
+        let labels: Vec<_> = records
+            .iter()
+            .map(|entry| {
+                json!([
+                    entry["collection_date"],
+                    entry["nature"],
+                    entry["activity"],
+                    entry["origin"],
+                    entry["gross"]
+                ])
+            })
+            .collect();
+
+        assert_eq!(
+            labels,
+            [
+                json!(["2020-04-08", "Studio", "Studio", "Orbit", "60"]),
+                json!(["2020-04-04", "Sale", "Studio", "Orbit", "60"]),
+            ]
+        );
+        assert_eq!(book["totals"]["gross"], "120");
+
+        changed["due_date"] = json!("2020-04-30");
+
+        assert_eq!(app.json("PUT", &path, &changed).await.0, StatusCode::OK);
+
+        for entry in records {
+            let history = app.get(&format!("/api/receipts/{}/history", entry["id"])).await.1;
+
+            assert_eq!(history.as_array().unwrap().len(), 2, "{history}");
+        }
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn revisions_reject_source_changes_duplicate_references_and_invoice_dates_after_a_credit(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let first = app.create("/api/invoices", &invoice()).await;
+        let mut other = invoice();
+
+        other["reference"] = json!("F2");
+
+        let second = app.create("/api/invoices", &other).await;
+        let path = format!("/api/invoices/{}", second["id"]);
+        let note = json!({"reference":"C1","issue_date":"2020-04-06","net":"10","vat":"2","gross":"12"});
+
+        assert_eq!(
+            app.json("POST", &format!("{path}/credits"), &note).await.0,
+            StatusCode::OK
+        );
+
+        let credited = app.get(&path).await.1;
+        let mut moved = other.clone();
+
+        moved["source"] = json!("Harbor");
+
+        let mut duplicate = other.clone();
+
+        duplicate["reference"] = first["issued"]["reference"].clone();
+
+        let mut late = other.clone();
+
+        late["issue_date"] = json!("2020-04-07");
+        late["due_date"] = json!("2020-04-30");
+
+        for revision in [moved, duplicate, late] {
+            let (status, body) = app.json("PUT", &path, &revision).await;
+
+            assert_eq!(
+                (status, body),
+                (StatusCode::UNPROCESSABLE_ENTITY, json!({"code":"invalid_input"})),
+                "{revision}"
+            );
+        }
+
+        assert_eq!(app.get(&path).await.1, credited);
+        assert_eq!(
+            app.json("PUT", "/api/invoices/0", &other).await,
+            (StatusCode::NOT_FOUND, json!({"code":"not_found"}))
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn credit_notes_must_add_up_and_follow_the_invoice(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let created = app.create("/api/invoices", &invoice()).await;
+        let credits = format!("/api/invoices/{}/credits", created["id"]);
+
+        for note in [
+            json!({"reference":"C1","issue_date":"2020-04-06","net":"10","vat":"2","gross":"11"}),
+            json!({"reference":"C1","issue_date":"2020-03-02","net":"10","vat":"2","gross":"12"}),
+        ] {
+            assert_eq!(
+                app.json("POST", &credits, &note).await,
+                (StatusCode::UNPROCESSABLE_ENTITY, json!({"code":"invalid_input"})),
+                "{note}"
+            );
+        }
+
+        let note = json!({"reference":"C1","issue_date":"2020-03-03","net":"10","vat":"2","gross":"12"});
+
+        assert_eq!(app.get(&format!("/api/invoices/{}", created["id"])).await.1, created);
+        assert_eq!(app.json("POST", &credits, &note).await.1["outstanding"], "108");
+        assert_eq!(
+            app.json("POST", "/api/invoices/0/credits", &note).await,
+            (StatusCode::NOT_FOUND, json!({"code":"not_found"}))
+        );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_balance_payment_key_settles_only_its_own_payment(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let first = app.create("/api/invoices", &invoice()).await;
+        let mut other = invoice();
+
+        other["reference"] = json!("F2");
+
+        let second = app.create("/api/invoices", &other).await;
+        let balance =
+            json!({"balance":{"key":"K1","collection_date":"2020-04-08","payment_method":"Transfer","gross":"120"}});
+
+        let (status, paid) = app
+            .json("POST", &format!("/api/invoices/{}/payments", first["id"]), &balance)
+            .await;
+
+        assert_eq!(status, StatusCode::OK, "{paid}");
+
+        let mut changed = balance.clone();
+
+        changed["balance"]["payment_method"] = json!("Card");
+
+        for (invoice, payment) in [(&first, &changed), (&second, &balance)] {
+            assert_eq!(
+                app.json("POST", &format!("/api/invoices/{}/payments", invoice["id"]), payment)
+                    .await,
+                (StatusCode::UNPROCESSABLE_ENTITY, json!({"code":"invalid_input"})),
+                "{payment}"
+            );
+        }
+
+        assert_eq!(app.get(&format!("/api/invoices/{}", first["id"])).await.1, paid);
+        assert_eq!(app.get(&format!("/api/invoices/{}", second["id"])).await.1, second);
+        assert_eq!(app.get("/api/receipts").await.1["totals"]["gross"], "120");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn ankorstore_invoice_preview_reads_shipping_after_the_subtotal_and_terms_on_page_two(pool: PgPool) {
         let app = TestApp::with_file_limit(pool, "12 KiB");
 
