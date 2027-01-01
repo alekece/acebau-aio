@@ -55,7 +55,12 @@
 {#if data.group && data.list}
 	<div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
 		<h1 class="text-xl font-semibold tracking-tight">{data.group.name}</h1>
-		<StockTable tab={data.tab} list={data.list} group={data.group} />
+		<StockTable
+			tab={data.tab}
+			list={data.list}
+			group={data.group}
+			environments={data.environments}
+		/>
 	</div>
 {:else if data.detail}
 	{#key data.detail}

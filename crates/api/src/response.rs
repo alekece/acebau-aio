@@ -4,7 +4,10 @@
 //! translates. Debug builds add `"context"`, details that help a developer and never echo input or internal
 //! details.
 
-use acebau_database::{Error as DatabaseError, Item, ReplacementError, UniqueViolationKind, models::RecipeLineError};
+use acebau_database::{
+    Error as DatabaseError, Item, ReplacementError, UniqueViolationKind,
+    models::{RecipeLineError, stock::StockError},
+};
 use acebau_storage::Error as StorageError;
 use axum::{
     Extension,
@@ -45,6 +48,16 @@ pub enum ErrorCode {
     CodeTaken,
     /// The record's unit cannot change while quantities elsewhere are counted in it.
     UnitInUse,
+    /// The workshop needs an opening count for this reference.
+    StockUncounted,
+    /// The quantity exceeds the available stock.
+    StockUnavailable,
+    /// The release exceeds the reservation.
+    StockNotReserved,
+    /// The count would leave fewer units than are protected.
+    StockProtected,
+    /// Stock changed since the opening count or reset was proposed.
+    StockChanged,
     /// The piece version already has a print profile for this machine model and nozzle diameter.
     ProfileTaken,
     /// Another variant of the product version already takes these option values.
@@ -256,6 +269,17 @@ impl From<DatabaseError> for ErrorResponse {
                 };
             }
             DatabaseError::UnitInUse => return Self::unit_in_use(),
+            DatabaseError::Stock(error) => {
+                let code = match error {
+                    StockError::Uncounted => ErrorCode::StockUncounted,
+                    StockError::Unavailable => ErrorCode::StockUnavailable,
+                    StockError::NotReserved => ErrorCode::StockNotReserved,
+                    StockError::Protected => ErrorCode::StockProtected,
+                    StockError::Changed => ErrorCode::StockChanged,
+                };
+
+                return Self::new(StatusCode::CONFLICT, code);
+            }
             DatabaseError::RecipeLine(error) => {
                 return match error {
                     RecipeLineError::OtherElement => Self::recipe_line_kind_mismatch(),

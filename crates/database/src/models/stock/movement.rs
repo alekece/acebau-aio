@@ -1,0 +1,377 @@
+//! Changes to stock that share one operation and are accepted or refused together.
+
+use std::collections::HashSet;
+
+use acebau_unit::{Price, Scalar, WideScalar};
+#[cfg(feature = "serde")]
+use serde::{Deserialize, Serialize};
+
+use super::{CountUnit, StockFigures, StockItem, StockMovementId, StockOperation, StockReference, Workshop};
+use crate::{
+    Connection, Error, Executor, IsolationLevel, Transaction,
+    models::{EnvironmentId, MaterialUnit},
+    types::{NonBlank, NonNegative},
+};
+
+const MAX_BATCH_NOTE_BYTES: usize = 2 * 1024 * 1024;
+
+/// A movement that cannot be made against the current balances.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum StockError {
+    #[error("count the reference in the workshop first")]
+    Uncounted,
+    #[error("the quantity exceeds available stock")]
+    Unavailable,
+    #[error("the quantity exceeds the reservation")]
+    NotReserved,
+    #[error("the count is below the protected quantity")]
+    Protected,
+    #[error("the balance has changed")]
+    Changed,
+}
+
+/// One movement per reference. The quantity is positive except for a count or a reset.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct StockLine {
+    pub reference: StockReference,
+    pub quantity: NonNegative<Scalar>,
+    pub unit: CountUnit,
+    /// The physical count in the receiving workshop's base unit, required only before its first receipt or transfer in.
+    pub opening_count: Option<NonNegative<Scalar>>,
+    /// The actual cost of this entire lot in euros, for a receipt only.
+    pub lot_cost: Option<NonNegative<Price>>,
+    /// Required only for a reset. Confirm zero against the last movement shown with the balance.
+    pub expected_movement_id: Option<StockMovementId>,
+}
+
+/// One or more distinct references in the same workshop.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct StockBatch {
+    pub operation: StockOperation,
+    /// For counts only, require every reference to be uncounted. Defaults to false.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub uncounted_only: bool,
+    /// The receiving workshop, required only for a transfer.
+    pub destination_id: Option<EnvironmentId>,
+    /// For example, the supplier or their reference for a receipt. The note may occupy up to 2 MiB
+    /// across all movements, including both sides of each transfer.
+    pub note: Option<NonBlank>,
+    pub lines: Vec<StockLine>,
+}
+
+/// Both sides of a transfer, otherwise only the chosen workshop. All quantities use the reference's base unit.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct StockEffect {
+    pub before: StockFigures,
+    pub after: StockFigures,
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub destination_before: Option<StockFigures>,
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub destination_after: Option<StockFigures>,
+}
+
+/// The effect of every line in request order.
+#[derive(Debug)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
+pub struct StockPreview {
+    pub lines: Vec<StockEffect>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum MovementMode {
+    Preview,
+    Record,
+}
+
+impl StockBatch {
+    /// Previews or records all lines together, including any opening counts.
+    /// Fails with [Error::NotFound] for unknown references or workshops, [Error::InvalidValue] for an
+    /// invalid combination, quantity, unit or duplicate, and [Error::Stock] for a balance that disallows the change.
+    pub async fn apply(
+        &self,
+        database: &mut impl Connection,
+        environment_id: Option<EnvironmentId>,
+        mode: MovementMode,
+    ) -> Result<StockPreview, Error> {
+        if self.lines.is_empty() || (self.operation == StockOperation::Transfer) != self.destination_id.is_some() {
+            return Err(Error::InvalidValue(
+                "a movement needs lines and only a transfer needs a destination".into(),
+            ));
+        }
+
+        if self.uncounted_only && self.operation != StockOperation::Count {
+            return Err(Error::InvalidValue(
+                "only counts can require uncounted references".into(),
+            ));
+        }
+
+        let sides = if self.operation == StockOperation::Transfer {
+            2
+        } else {
+            1
+        };
+
+        if let Some(note) = &self.note
+            && note.as_str().len() > MAX_BATCH_NOTE_BYTES / self.lines.len() / sides
+        {
+            return Err(Error::InvalidValue(
+                "the combined notes of this batch exceed 2 MiB".into(),
+            ));
+        }
+
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+        let source = Workshop::resolve(&mut transaction, environment_id).await?;
+
+        let destination = match self.destination_id {
+            Some(id) if id == source.0.id => return Err(Error::InvalidValue("choose a different destination".into())),
+            Some(id) => Some(Workshop::resolve(&mut transaction, Some(id)).await?),
+            None => None,
+        };
+
+        let mut references = HashSet::new();
+        let mut lines = Vec::with_capacity(self.lines.len());
+
+        for line in &self.lines {
+            if !references.insert(line.reference) {
+                return Err(Error::InvalidValue("a reference may appear only once".into()));
+            }
+
+            if mode == MovementMode::Record {
+                line.reference.lock_unit(&mut transaction).await?;
+            }
+
+            let mut item = source.item(&mut transaction, line.reference).await?;
+
+            if self.uncounted_only && item.figures.physical.is_some() {
+                return Err(StockError::Changed.into());
+            }
+
+            let before = item.figures.clone();
+            let quantity = line.unit.convert(line.quantity, item.unit)?;
+
+            line.validate(self.operation, &item)?;
+
+            if self.operation == StockOperation::Receipt {
+                item.open(&mut transaction, mode, &source, line.opening_count).await?;
+            }
+
+            let movement = Movement {
+                workshop: &source,
+                operation: self.operation,
+                quantity,
+                note: self.note.as_ref(),
+                lot_cost: line.lot_cost,
+                other: destination.as_ref().map(Transfer::To),
+            };
+
+            item.move_stock(&mut transaction, mode, movement).await?;
+
+            let mut effect = StockEffect {
+                before,
+                after: item.figures,
+                destination_before: None,
+                destination_after: None,
+            };
+
+            if let Some(destination) = &destination {
+                let mut receiving = destination.item(&mut transaction, line.reference).await?;
+
+                effect.destination_before = Some(receiving.figures.clone());
+                receiving
+                    .open(&mut transaction, mode, destination, line.opening_count)
+                    .await?;
+
+                let arrival = Movement {
+                    workshop: destination,
+                    other: Some(Transfer::From(&source)),
+                    ..movement
+                };
+
+                receiving.move_stock(&mut transaction, mode, arrival).await?;
+                effect.destination_after = Some(receiving.figures);
+            }
+
+            lines.push(effect);
+        }
+
+        transaction.commit().await?;
+
+        Ok(StockPreview { lines })
+    }
+}
+
+impl StockLine {
+    fn validate(&self, operation: StockOperation, item: &StockItem) -> Result<(), Error> {
+        if self.lot_cost.is_some() && operation != StockOperation::Receipt
+            || self.opening_count.is_some() && !matches!(operation, StockOperation::Receipt | StockOperation::Transfer)
+            || self.expected_movement_id.is_some() != (operation == StockOperation::Reset)
+        {
+            return Err(Error::InvalidValue("the line does not match the operation".into()));
+        }
+
+        if operation == StockOperation::Reset {
+            if self.quantity != NonNegative::default() {
+                return Err(Error::InvalidValue("a reset sets the balance to zero".into()));
+            }
+
+            if self.expected_movement_id != item.last_movement_id
+                || item.figures.physical == Some(WideScalar::default())
+            {
+                return Err(StockError::Changed.into());
+            }
+        } else if operation != StockOperation::Count && self.quantity == NonNegative::default() {
+            return Err(Error::InvalidValue("the quantity must be positive".into()));
+        }
+
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Transfer<'a> {
+    To(&'a Workshop),
+    From(&'a Workshop),
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Movement<'a> {
+    workshop: &'a Workshop,
+    operation: StockOperation,
+    quantity: NonNegative<Scalar>,
+    note: Option<&'a NonBlank>,
+    lot_cost: Option<NonNegative<Price>>,
+    other: Option<Transfer<'a>>,
+}
+
+impl<'a> Movement<'a> {
+    pub(super) fn count(workshop: &'a Workshop, quantity: NonNegative<Scalar>, note: Option<&'a NonBlank>) -> Self {
+        Self {
+            workshop,
+            operation: StockOperation::Count,
+            quantity,
+            note,
+            lot_cost: None,
+            other: None,
+        }
+    }
+
+    fn after(&self, item: &StockItem) -> Result<StockFigures, Error> {
+        if item.unit == MaterialUnit::Piece && !self.quantity.value().is_integer() {
+            return Err(Error::InvalidValue("only whole pieces can be moved".into()));
+        }
+
+        let amount = WideScalar::from(*self.quantity);
+        let mut reserved = item.figures.reserved.clone().unwrap_or_default();
+        let current = item.figures.physical.as_ref().ok_or(StockError::Uncounted);
+
+        let physical = match self.operation {
+            StockOperation::Count | StockOperation::Reset => amount,
+            StockOperation::Receipt => current? + &amount,
+            StockOperation::Transfer if matches!(self.other, Some(Transfer::From(_))) => current? + &amount,
+            StockOperation::Withdraw | StockOperation::Transfer => current? - &amount,
+            StockOperation::Reserve => {
+                reserved = &reserved + &amount;
+
+                current?.clone()
+            }
+            StockOperation::Release => {
+                let physical = current?;
+
+                if reserved < amount {
+                    return Err(StockError::NotReserved.into());
+                }
+
+                reserved = &reserved - &amount;
+
+                physical.clone()
+            }
+        };
+
+        if physical < reserved {
+            let error = match self.operation {
+                StockOperation::Count | StockOperation::Reset => StockError::Protected,
+                _ => StockError::Unavailable,
+            };
+
+            return Err(error.into());
+        }
+
+        Ok(StockFigures::for_item(item.reference, physical, reserved))
+    }
+}
+
+impl StockItem {
+    async fn open(
+        &mut self,
+        transaction: &mut Transaction<'_>,
+        mode: MovementMode,
+        workshop: &Workshop,
+        count: Option<NonNegative<Scalar>>,
+    ) -> Result<(), Error> {
+        if let Some(count) = count {
+            if self.figures.physical.is_some() {
+                return Err(StockError::Changed.into());
+            }
+
+            self.move_stock(transaction, mode, Movement::count(workshop, count, None))
+                .await?;
+        }
+
+        Ok(())
+    }
+
+    pub(super) async fn move_stock(
+        &mut self,
+        transaction: &mut Transaction<'_>,
+        mode: MovementMode,
+        movement: Movement<'_>,
+    ) -> Result<(), Error> {
+        self.figures = movement.after(self)?;
+
+        if mode == MovementMode::Record {
+            let other = movement.other.map(|transfer| match transfer {
+                Transfer::To(other) | Transfer::From(other) => &other.0.name,
+            });
+
+            let id = sqlx::query_scalar(
+                "WITH changed AS (
+                     INSERT INTO stock_balances (environment_id, reference, unit, physical, reserved)
+                     VALUES ($1, $2, $3, $4::text::numeric, $5::text::numeric)
+                     ON CONFLICT (environment_id, reference) DO UPDATE
+                         SET physical = excluded.physical, reserved = excluded.reserved
+                     RETURNING old.physical AS previous, physical
+                 )
+                 INSERT INTO stock_movements (environment_id, reference, unit, balance, previous,
+                     environment_name, name, sku, operation, note, quantity, lot_cost, other_environment_name)
+                 SELECT $1, $2, $3, physical, previous, $6, $7, $8, $9, $10, $11, $12, $13 FROM changed
+                 RETURNING id",
+            )
+            .bind(movement.workshop.0.id)
+            .bind(self.reference)
+            .bind(self.unit)
+            .bind(&self.figures.physical)
+            .bind(&self.figures.reserved)
+            .bind(&movement.workshop.0.name)
+            .bind(&self.name)
+            .bind(&self.sku)
+            .bind(movement.operation)
+            .bind(movement.note)
+            .bind(movement.quantity)
+            .bind(movement.lot_cost)
+            .bind(other)
+            .fetch_one(transaction.executor())
+            .await?;
+
+            self.last_movement_id = Some(id);
+        }
+
+        Ok(())
+    }
+}

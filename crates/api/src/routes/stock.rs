@@ -7,8 +7,8 @@ use acebau_database::{
     models::{
         EnvironmentId, FilamentId,
         stock::{
-            HistoryPage, MovementOrder, StockCount, StockDetail, StockEdit, StockKind, StockList, StockMovementPage,
-            StockReference, Workshop,
+            HistoryPage, MovementMode, MovementOrder, StockBatch, StockCount, StockDetail, StockEdit, StockKind,
+            StockList, StockMovementPage, StockPreview, StockReference, Workshop,
         },
     },
     types::NonBlank,
@@ -17,6 +17,16 @@ use axum::{extract::State, http::StatusCode};
 use serde::Deserialize;
 
 use crate::{json::Json, path::Path, query::Query, response::ErrorResponse};
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct StockListQuery {
+    /// Required unless the workshop is the only one.
+    environment_id: Option<EnvironmentId>,
+    /// Group printed piece versions and filaments by their catalogue piece. Defaults to false.
+    group_by_piece: Option<bool>,
+}
 
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -80,7 +90,7 @@ pub struct StockBinPatch {
 /// Lists the workshop's stock, grouped by filament range or product where applicable.
 #[utoipa::path(
     get, path = "/api/stock/{kind}", tag = "stock",
-    params(("kind" = StockKind, Path, description = "Which references to list"), WorkshopQuery),
+    params(("kind" = StockKind, Path, description = "Which references to list"), StockListQuery),
     responses(
         (status = OK, description = "The references and totals, excluding uncounted quantities", body = StockList),
         (status = NOT_FOUND, description = "Unknown workshop or stock kind", body = ErrorResponse),
@@ -91,11 +101,14 @@ pub struct StockBinPatch {
 pub async fn list_stock(
     State(mut database): State<Database>,
     Path(kind): Path<StockKind>,
-    Query(query): Query<WorkshopQuery>,
+    Query(query): Query<StockListQuery>,
 ) -> Result<Json<StockList>, ErrorResponse> {
     let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
     let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
-    let list = workshop.list(&mut transaction, kind).await?;
+
+    let list = workshop
+        .list(&mut transaction, kind, query.group_by_piece.unwrap_or_default())
+        .await?;
 
     transaction.commit().await?;
 
@@ -133,6 +146,54 @@ pub async fn list_stock_movements(
     transaction.commit().await?;
 
     Ok(Json(history))
+}
+
+/// Checks all lines and returns the projected balances without changing stock or history.
+#[utoipa::path(
+    post, path = "/api/stock/movements/preview", tag = "stock",
+    params(WorkshopQuery), request_body = StockBatch,
+    responses(
+        (status = OK, description = "The balances before and after each proposed change", body = StockPreview),
+        (status = NOT_FOUND, description = "Unknown workshop or reference", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Missing workshop choice or invalid movement", body = ErrorResponse),
+        (status = CONFLICT, description = "Current balances prevent the movement", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
+    ),
+)]
+pub async fn preview_stock_movements(
+    State(mut database): State<Database>,
+    Query(query): Query<WorkshopQuery>,
+    Json(batch): Json<StockBatch>,
+) -> Result<Json<StockPreview>, ErrorResponse> {
+    let preview = batch
+        .apply(&mut database, query.environment_id, MovementMode::Preview)
+        .await?;
+
+    Ok(Json(preview))
+}
+
+/// Records all lines together, including opening counts and both sides of transfers, or leaves stock unchanged.
+#[utoipa::path(
+    post, path = "/api/stock/movements", tag = "stock",
+    params(WorkshopQuery), request_body = StockBatch,
+    responses(
+        (status = CREATED, description = "The balances before and after each recorded change", body = StockPreview),
+        (status = NOT_FOUND, description = "Unknown workshop or reference", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Missing workshop choice or invalid movement", body = ErrorResponse),
+        (status = CONFLICT, description = "Current balances prevent the movement or concurrent update", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
+    ),
+)]
+pub async fn record_stock_movements(
+    State(mut database): State<Database>,
+    Query(query): Query<WorkshopQuery>,
+    Json(batch): Json<StockBatch>,
+) -> Result<(StatusCode, Json<StockPreview>), ErrorResponse> {
+    let result = batch
+        .apply(&mut database, query.environment_id, MovementMode::Record)
+        .await?;
+
+    Ok((StatusCode::CREATED, Json(result)))
 }
 
 /// Reads the balance, bin and movements for one workshop reference.
@@ -196,7 +257,7 @@ pub async fn update_stock_bin(
         (status = CREATED, description = "The new balance and movement history", body = StockDetail),
         (status = NOT_FOUND, description = "Unknown workshop or reference", body = ErrorResponse),
         (status = UNPROCESSABLE_ENTITY, description = "Missing workshop choice, invalid reference, quantity or unit", body = ErrorResponse),
-        (status = CONFLICT, description = "Concurrent update", body = ErrorResponse),
+        (status = CONFLICT, description = "Count below the protected stock or concurrent update", body = ErrorResponse),
         (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
     ),
 )]
@@ -515,6 +576,15 @@ mod tests {
 
         assert_eq!(list["total"], 3);
         assert_eq!(list["uncounted"], 0);
+        assert_eq!(list["groups"].as_array().unwrap().len(), 3);
+
+        let catalogue = app.get(&format!("{pieces}?group_by_piece=true")).await.1;
+        let groups = catalogue["groups"].as_array().unwrap();
+
+        assert_eq!(groups.len(), 1);
+        assert_eq!(groups[0]["key"], format!("piece:{}", piece["id"]));
+        assert_eq!(groups[0]["total"], 3);
+        assert_eq!(groups[0]["available"], "9");
 
         for (version, colour, balance) in [(first, &mist, "3"), (first, &fog, "6"), (&second["id"], &mist, "0")] {
             let item = app.get(&format!("{pieces}/{version}?filament_id={colour}")).await.1;
@@ -661,5 +731,289 @@ mod tests {
 
         assert_eq!(app.get("/api/stock/movements").await.1, json!({"records":[],"total":0}));
         assert_eq!(app.get("/api/stock/filament").await.1["uncounted"], 1);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn previews_and_commits_the_same_workshop_movements_atomically(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let hill = workshop(&app, "Hill").await;
+        let valley = workshop(&app, "Valley").await;
+        let id = filament(&app, "Mist").await;
+        let other = filament(&app, "Cloud").await;
+        let target = format!("/api/stock/filament/{id}");
+        let here = format!("{target}?environment_id={hill}");
+        let there = format!("{target}?environment_id={valley}");
+        let url = format!("/api/stock/movements?environment_id={hill}");
+        let preview = format!("/api/stock/movements/preview?environment_id={hill}");
+        let reference = json!({"kind":"filament","id":id,"filament_id":null});
+        let line = |quantity: &str| json!({"reference":reference,"unit":"gram","quantity":quantity});
+
+        for (operation, quantity, unit, physical, available) in [
+            ("count", "500", "gram", "500", "500"),
+            ("receipt", "1", "kilogram", "1500", "1500"),
+            ("reserve", "300", "gram", "1500", "1200"),
+            ("release", "100", "gram", "1500", "1300"),
+            ("withdraw", "100", "gram", "1400", "1200"),
+            ("transfer", "400", "gram", "1000", "800"),
+        ] {
+            let mut batch = json!({"operation":operation,"lines":[line(quantity)]});
+
+            batch["lines"][0]["unit"] = json!(unit);
+
+            if operation == "receipt" {
+                batch["lines"][0]["lot_cost"] = json!("15.75");
+                batch["note"] = json!("Dawn");
+            }
+
+            if operation == "transfer" {
+                batch["destination_id"] = valley.clone();
+                assert_eq!(app.json("POST", &url, &batch).await.1["code"], "stock_uncounted");
+                batch["lines"][0]["opening_count"] = json!("50");
+                batch["note"] = json!("Batch 9");
+            }
+
+            let before = app.get(&here).await.1;
+            let response = app.json("POST", &preview, &batch).await;
+
+            assert_eq!(response.0, StatusCode::OK, "{}", response.1);
+            assert_eq!(response.1["lines"][0]["before"]["physical"], before["item"]["physical"]);
+            assert_eq!(response.1["lines"][0]["after"]["physical"], physical);
+            assert_eq!(response.1["lines"][0]["after"]["available"], available);
+            assert_eq!(app.get(&here).await.1, before);
+
+            if operation == "transfer" {
+                assert_eq!(response.1["lines"][0]["destination_after"]["available"], "450");
+                assert_eq!(app.get(&there).await.1["history"]["total"], 0);
+            }
+
+            assert_eq!(app.create(&url, &batch).await, response.1);
+
+            let saved = app.get(&here).await.1;
+
+            assert_eq!(saved["item"]["physical"], physical);
+            assert_eq!(saved["item"]["available"], available);
+            assert_eq!(saved["item"]["last_movement_id"], saved["history"]["records"][0]["id"]);
+        }
+
+        let source = app.get(&here).await.1;
+        let destination = app.get(&there).await.1;
+        let history = &source["history"]["records"];
+
+        assert_eq!(source["history"]["total"], 6);
+        assert_eq!(history[0]["change"], "-400");
+        assert_eq!(history[0]["other_environment_name"], "Valley");
+        assert_eq!(history[0]["note"], "Batch 9");
+        assert_eq!(history[2]["change"], "0");
+        assert_eq!(history[2]["quantity"], "100");
+        assert_eq!(history[3]["change"], "0");
+        assert_eq!(history[3]["quantity"], "300");
+        assert_eq!(history[4]["lot_cost"], "15.75");
+        assert_eq!(history[4]["note"], "Dawn");
+        assert_eq!(history[4]["quantity"], "1000");
+        assert_eq!(destination["history"]["total"], 2);
+        assert_eq!(destination["history"]["records"][1]["operation"], "count");
+        assert_eq!(destination["history"]["records"][1]["balance"], "50");
+        assert_eq!(destination["history"]["records"][0]["other_environment_name"], "Hill");
+        assert_eq!(destination["history"]["records"][0]["change"], "400");
+        assert_eq!(destination["item"]["physical"], "450");
+
+        let mut reset = line("0");
+
+        reset["expected_movement_id"] = source["item"]["last_movement_id"].clone();
+
+        let invalid = json!({"reference":{"kind":"filament","id":other},"quantity":"2","unit":"gram"});
+
+        for (batch, code) in [
+            (json!({"operation":"reset","lines":[reset]}), "stock_protected"),
+            (
+                json!({"operation":"reserve","lines":[line("801")]}),
+                "stock_unavailable",
+            ),
+            (
+                json!({"operation":"release","lines":[line("201")]}),
+                "stock_not_reserved",
+            ),
+            (
+                json!({"operation":"withdraw","lines":[line("1"), invalid]}),
+                "stock_uncounted",
+            ),
+            (json!({"operation":"count","lines":[line("10")]}), "stock_protected"),
+            (
+                json!({"operation":"count","lines":[line("700"),line("900")]}),
+                "invalid_input",
+            ),
+            (
+                json!({"operation":"transfer","destination_id":hill,"lines":[line("1")]}),
+                "invalid_input",
+            ),
+        ] {
+            for path in [&url, &preview] {
+                assert_eq!(app.json("POST", path, &batch).await.1["code"], code, "{batch}");
+            }
+        }
+
+        let old_count = format!("{target}/counts?environment_id={hill}");
+
+        assert_eq!(
+            app.json("POST", &old_count, &json!({"quantity":"199","unit":"gram"}))
+                .await
+                .1["code"],
+            "stock_protected"
+        );
+        assert_eq!(app.get(&here).await.1, source);
+        assert_eq!(app.get(&there).await.1, destination);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn reservations_drive_purchase_alerts_and_invalidate_a_reset_even_after_release(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let id = filament(&app, "Mist").await;
+
+        let packaging = app
+            .create(
+                "/api/materials",
+                &json!({"name":"Box","unit":"piece","kind":"packaging"}),
+            )
+            .await;
+
+        let reference = format!("/api/stock/filament/{id}");
+        let url = "/api/stock/movements";
+        let colour = |q: &str| json!({"reference":{"kind":"filament","id":id},"unit":"gram","quantity":q});
+        let boxes = json!({"reference":{"kind":"material","id":packaging["id"]},"unit":"piece","quantity":"1"});
+
+        workshop(&app, "Hill").await;
+
+        for kind in ["filament", "material"] {
+            let group = &app.get(&format!("/api/stock/{kind}")).await.1["groups"][0];
+
+            assert_eq!(group["available"], Value::Null);
+            assert_eq!(group["reorder"], false);
+        }
+
+        let opening = json!({"operation":"count","uncounted_only":true,"lines":[colour("1100"),boxes]});
+
+        app.create(url, &opening).await;
+        assert_eq!(app.json("POST", url, &opening).await.1["code"], "stock_changed");
+
+        let initial = app.get(&reference).await.1;
+        let mut line = colour("0");
+
+        line["expected_movement_id"] = initial["item"]["last_movement_id"].clone();
+
+        for (operation, reorder, grams, units) in [("reserve", true, "1000", "0"), ("release", false, "1100", "1")] {
+            app.create(url, &json!({"operation":operation,"lines":[colour("100"),boxes]}))
+                .await;
+
+            for (kind, available) in [("filament", grams), ("material", units)] {
+                let group = &app.get(&format!("/api/stock/{kind}")).await.1["groups"][0];
+
+                assert_eq!(group["available"], available);
+                assert_eq!(group["reorder"], reorder);
+                assert_eq!(group["items"][0]["reorder"], reorder);
+            }
+        }
+
+        let fresh = app.get(&reference).await.1;
+        let mut reset = json!({"operation":"reset","lines":[line]});
+
+        assert_eq!(app.json("POST", url, &reset).await.1["code"], "stock_changed");
+        assert_eq!(app.get(&reference).await.1, fresh);
+
+        reset["lines"][0]["expected_movement_id"] = fresh["item"]["last_movement_id"].clone();
+        app.create(url, &reset).await;
+
+        let saved = app.get(&reference).await.1;
+
+        assert_eq!(saved["item"]["physical"], "0");
+        assert_eq!(saved["item"]["available"], "0");
+        assert_eq!(saved["history"]["total"], 4);
+        assert_eq!(saved["history"]["records"][0]["operation"], "reset");
+        assert_eq!(saved["history"]["records"][0]["change"], "-1100");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn receiving_uncounted_stock_requires_a_valid_opening_and_keeps_every_decimal(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let id = filament(&app, "Mist").await;
+
+        let packaging = app
+            .create(
+                "/api/materials",
+                &json!({"name":"Box","unit":"piece","kind":"packaging"}),
+            )
+            .await;
+
+        let reference = format!("/api/stock/filament/{id}");
+        let url = "/api/stock/movements";
+        let boxes = json!({"kind":"material","id":packaging["id"]});
+        let colour = json!({"kind":"filament","id":id});
+        let max = "79228162514264337593543950335";
+        let line = json!({"reference":colour,"unit":"gram","quantity":"0.001","opening_count":max});
+
+        workshop(&app, "Hill").await;
+
+        for invalid in [
+            json!({"operation":"receipt","lines":[]}),
+            json!({"operation":"receipt","lines":[{"reference":boxes,"quantity":"1","unit":"piece","opening_count":"1.5"}]}),
+            json!({"operation":"receipt","lines":[{"reference":colour,"quantity":"0","unit":"gram","opening_count":"1"}]}),
+            json!({"operation":"receipt","lines":[{"reference":colour,"quantity":"1","unit":"gram","opening_count":"1","lot_cost":"-1"}]}),
+            json!({"operation":"count","lines":[{"reference":colour,"quantity":"1","unit":"gram","lot_cost":"1"}]}),
+            json!({"operation":"count","lines":[{"reference":boxes,"quantity":"1.1","unit":"piece"}]}),
+            json!({"operation":"count","lines":[line]}),
+            json!({"operation":"transfer","lines":[line]}),
+            json!({"operation":"reset","lines":[{"reference":colour,"quantity":"0","unit":"gram"}]}),
+        ] {
+            assert_eq!(
+                app.json("POST", url, &invalid).await.1["code"],
+                "invalid_input",
+                "{invalid}"
+            );
+        }
+
+        let missing = json!({"operation":"receipt","lines":[{"reference":colour,"quantity":"1","unit":"gram"}]});
+
+        assert_eq!(app.json("POST", url, &missing).await.1["code"], "stock_uncounted");
+        assert_eq!(app.get(url).await.1["total"], 0);
+
+        let receipt = json!({"operation":"receipt","lines":[line]});
+
+        app.create(url, &receipt).await;
+        assert_eq!(app.json("POST", url, &receipt).await.1["code"], "stock_changed");
+
+        let saved = app.get(&reference).await.1;
+
+        assert_eq!(saved["item"]["available"], format!("{max}.001"));
+        assert_eq!(saved["history"]["total"], 2);
+        assert_eq!(saved["history"]["records"][0]["change"], "0.001");
+        assert_eq!(saved["history"]["records"][0]["balance"], format!("{max}.001"));
+        assert_eq!(saved["history"]["records"][1]["balance"], max);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_transfer_limits_the_total_note_on_both_sides_before_writing(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let source = workshop(&app, "Hill").await;
+        let destination = workshop(&app, "Valley").await;
+        let first = filament(&app, "Mist").await;
+        let second = filament(&app, "Haze").await;
+        let line = |id: &Value| json!({"reference":{"kind":"filament","id":id},"unit":"gram","quantity":"1"});
+        let lines = [line(&first), line(&second)];
+        let url = format!("/api/stock/movements?environment_id={source}");
+        let arrival = format!("/api/stock/movements?environment_id={destination}");
+
+        for workshop in [&url, &arrival] {
+            app.create(workshop, &json!({"operation":"count","lines":lines})).await;
+        }
+
+        let transfer = json!({
+            "operation":"transfer","destination_id":destination,"lines":lines,
+            "note":"é".repeat(256 * 1024 + 1)
+        });
+
+        let response = app.json("POST", &url, &transfer).await;
+
+        assert_eq!(response.1["code"], "invalid_input");
+        assert_eq!(app.get(&url).await.1["total"], 2);
+        assert_eq!(app.get(&arrival).await.1["total"], 2);
     }
 }

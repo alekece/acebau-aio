@@ -258,7 +258,8 @@ impl Default for Routes {
                     settings::update_business_settings
                 ))
                 .routes(routes!(stock::list_stock))
-                .routes(routes!(stock::list_stock_movements))
+                .routes(routes!(stock::list_stock_movements, stock::record_stock_movements))
+                .routes(routes!(stock::preview_stock_movements))
                 .routes(routes!(stock::get_stock, stock::update_stock_bin))
                 .routes(routes!(stock::count_stock))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))

@@ -26,6 +26,10 @@
 	import VersionSelect from '#lib/components/VersionSelect.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import EmptyState from '#lib/components/EmptyState.svelte';
+	import { AtelierStock, availableColumn, availableText } from '#lib/atelier-stock.svelte.js';
+	import AtelierActions from '#lib/components/AtelierActions.svelte';
+	import StockEnvironment from '#lib/components/StockEnvironment.svelte';
+	import ListControls from '#lib/components/ListControls.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import CreatableCombobox from '#lib/components/CreatableCombobox.svelte';
 	import DeleteDialog from '#lib/components/DeleteDialog.svelte';
@@ -180,10 +184,15 @@
 		shown?.figures?.variants.find((item) => item.product_variant_id === variant.id);
 	const optionsOf = (variant: ProductVariant) => valueNames(variant, attributes).join(' · ');
 
+	const stock = new AtelierStock(
+		() => 'products',
+		() => environments
+	);
 	const variantView = new TableView(
 		() => shown?.variants ?? [],
 		{
 			sku: (variant) => variant.sku,
+			available: availableColumn<ProductVariant>((variant) => stock.items.get(variant.id)),
 			options: (variant) => optionsOf(variant),
 			state: (variant) => variantStates[variant.archived ? 'archived' : 'active'].label(),
 			price: (variant) => priceKey(figuresOf(variant)?.price),
@@ -204,6 +213,8 @@
 		'table',
 		(variant) => Number(variant.archived)
 	);
+
+	variantView.rememberHiddenColumns('variants', ['available']);
 
 	let variantsOpen = $state(true);
 	let highlighted = $state<number[]>([]);
@@ -406,7 +417,10 @@
 			Object.assign(saved, fields);
 		}
 		shown = read;
-		if (switched) showOptions(read.options);
+		if (switched) {
+			showOptions(read.options);
+			void stock.reload();
+		}
 	}
 
 	/** Shows the options of the current version in their rows. */
@@ -970,6 +984,8 @@
 			<Section collapsible bind:open={variantsOpen} title={m.product_variants()}>
 				{#snippet actions()}
 					<SearchInput bind:value={variantView.search} />
+					<ListControls view={variantView} columns={{ available: m.stock_available() }} />
+					<StockEnvironment {environments} label={m.atelier_stock_environment()} />
 					<Button variant="outline" onclick={() => startVariant()}>
 						<PlusIcon />{m.variant_add()}
 					</Button>
@@ -980,6 +996,7 @@
 							<SortableHead view={variantView} column="sku" label={m.variant_sku()} />
 							<SortableHead view={variantView} column="options" label={m.product_options()} />
 							<Table.Head>{m.state()}</Table.Head>
+							<SortableHead view={variantView} column="available" label={m.stock_available()} end />
 							<SortableHead
 								view={variantView}
 								column={showVat ? 'ttc' : 'price'}
@@ -1002,12 +1019,15 @@
 								hint={marginTarget('reseller')}
 								end
 							/>
-							<Table.Head class="w-28"><span class="sr-only">{m.row_actions()}</span></Table.Head>
+							<Table.Head class="row-actions w-28">
+								<span class="sr-only">{m.row_actions()}</span>
+							</Table.Head>
 						</Table.Row>
 					</Table.Header>
 					<Table.Body>
 						{#each variantView.rows as variant (variant.id)}
 							{const figures = $derived(figuresOf(variant))}
+							{const balance = $derived(stock.items.get(variant.id))}
 							<Table.Row
 								id={`variant-${variant.id}`}
 								data-state={highlighted.includes(variant.id) ? 'selected' : undefined}
@@ -1039,6 +1059,9 @@
 										onchange={(state) => setVariantState(variant, state === 'archived')}
 									/>
 								</Table.Cell>
+								{#if !variantView.hidden.has('available')}
+									<Table.Cell class="text-right tabular-nums">{availableText(balance)}</Table.Cell>
+								{/if}
 								<Table.Cell class="text-right tabular-nums">
 									{#if showVat}{publicPriceIncludingVat(figures?.price)}{:else}<FigureValue
 											value={figures?.price}
@@ -1051,15 +1074,19 @@
 									/>
 								</Table.Cell>
 								<MarginCells {figures} />
-								<Table.Cell>
+								<AtelierActions {stock} row={balance}>
 									<RowMenu
 										onduplicate={() => startVariant(variant)}
 										ondelete={() => askVariantDeletion(variant)}
 									/>
-								</Table.Cell>
+								</AtelierActions>
 							</Table.Row>
 						{:else}
-							<EmptyRow columns={8} icon={LayersIcon} label={m.product_no_variant()} />
+							<EmptyRow
+								columns={9 - variantView.hidden.size}
+								icon={LayersIcon}
+								label={m.product_no_variant()}
+							/>
 						{/each}
 					</Table.Body>
 				</Table.Root>

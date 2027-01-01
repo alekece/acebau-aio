@@ -278,9 +278,9 @@ test('lists products with their current version and no price before adding varia
 	await expect(rows(page)).toHaveCount(3);
 	await expect(rows(page).nth(0)).toContainText('Lampe Orbit Mono');
 	await expect(rows(page).nth(0)).toContainText('v2');
-	await expect(rows(page).nth(0).getByRole('cell').nth(6)).toHaveText('—');
+	await expect(rows(page).nth(0).getByRole('cell').nth(7)).toHaveText('—');
 	await expect(rows(page).nth(1)).toContainText('Suspension Vela');
-	await expect(rows(page).nth(1).getByRole('cell').nth(6)).toHaveText('—');
+	await expect(rows(page).nth(1).getByRole('cell').nth(7)).toHaveText('—');
 	await expect(rows(page).nth(2)).toContainText('Table Orbit Sol');
 
 	await page.getByPlaceholder('Rechercher…').fill('vela');
@@ -369,7 +369,7 @@ test('a blank variant price stays unset and zero is a price', async ({ page, api
 	await expect(block('Prix HT')).toContainText('—');
 	await expect(block('Prix HT')).not.toContainText('sans prix');
 	await page.goto('/products');
-	await expect(rows(page).first().getByRole('cell').nth(6)).toHaveText('—');
+	await expect(rows(page).first().getByRole('cell').nth(7)).toHaveText('—');
 });
 
 test('TTC follows the global VAT rate without changing the exact HT price', async ({
@@ -573,7 +573,7 @@ test('creates Lampe Orbit with its model and notice, adds a version keeping them
 	await breadcrumb(page).click();
 	await expect(rows(page).first()).toContainText('Lampe Orbit');
 	await expect(rows(page).first()).toContainText('v1');
-	await expect(rows(page).first().getByRole('cell').nth(6)).toHaveText('—');
+	await expect(rows(page).first().getByRole('cell').nth(7)).toHaveText('—');
 });
 
 test('saves each field when it is left, to the product or its current version', async ({
@@ -1385,7 +1385,7 @@ test('changes a variant state from the table and next to its SKU', async ({ page
 	await page.goto('/products');
 	const product = rows(page).first();
 	await expect(product.getByRole('cell').nth(5)).toHaveText('1');
-	await expect(product.getByRole('cell').nth(6)).toHaveText('157,50 €');
+	await expect(product.getByRole('cell').nth(7)).toHaveText('157,50 €');
 
 	await product.getByRole('link', { name: 'Lampe Nuvo' }).click();
 
@@ -1409,7 +1409,7 @@ test('changes a variant state from the table and next to its SKU', async ({ page
 
 	await page.goto('/products');
 	await expect(product.getByRole('cell').nth(5)).toHaveText('2');
-	await expect(product.getByRole('cell').nth(6)).toHaveText('≥ 120,00 €');
+	await expect(product.getByRole('cell').nth(7)).toHaveText('≥ 120,00 €');
 });
 
 test('shows API figures, explains incomplete costs and warns only for flagged margins', async ({
@@ -1871,7 +1871,9 @@ test('lists, searches, sorts and deletes the variants of the current version', a
 		'NUV-LAM-M-CA'
 	]);
 
-	await variantRow(page, 'NUV-LAM-L-LI').getByRole('cell', { name: 'L · Lin' }).click();
+	await variantRow(page, 'NUV-LAM-L-LI')
+		.getByRole('cell', { name: 'L · Lin', exact: true })
+		.click();
 	await expect(page).toHaveURL(/\/products\/1\/versions\/2\/variants\/3$/);
 });
 
@@ -1934,6 +1936,9 @@ test('a new version starts from the variants of the previous one, which keep the
 		'NUV-LAM-M-CA'
 	]);
 	await expect(variantRow(page, 'NUV-LAM-M-CA')).toContainText('M · Café');
+	await expect(
+		variantRow(page, 'NUV-LAM-M-CA').getByRole('button', { name: /^Compter / })
+	).toBeVisible();
 
 	const currentVersionId = (await productOf(api, 1)).current_version_id!;
 

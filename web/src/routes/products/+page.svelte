@@ -11,6 +11,9 @@
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import { savesEnded } from '#lib/autosave.svelte.js';
+	import { AtelierStock, availableColumn, availableText } from '#lib/atelier-stock.svelte.js';
+	import AtelierActions from '#lib/components/AtelierActions.svelte';
+	import StockEnvironment from '#lib/components/StockEnvironment.svelte';
 	import ActionButton from '#lib/components/ActionButton.svelte';
 	import DeletionDialog from '#lib/components/DeletionDialog.svelte';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
@@ -66,6 +69,11 @@
 	// The environments a first version can be made in; the API takes the only one by itself.
 	let environments = $state<Environment[]>([]);
 
+	const stock = new AtelierStock(
+		() => 'products',
+		() => environments
+	);
+	const balanceOf = (product: ListedProduct) => stock.groups.get('product:' + product.id);
 	const categoryOf = (product: ListedProduct) =>
 		entryName(vocabularies.categories, product.category_id);
 	const collectionOf = (product: ListedProduct) =>
@@ -82,6 +90,7 @@
 		version: m.piece_version(),
 		...filters,
 		variants: m.product_variants(),
+		available: m.stock_available(),
 		price: m.product_price(),
 		direct: m.variant_margin_direct(),
 		reseller: m.variant_margin_reseller()
@@ -92,6 +101,7 @@
 		collection: (product) => collectionOf(product),
 		category: (product) => categoryOf(product),
 		variants: (product) => product.figures?.active_variants ?? 0,
+		available: availableColumn(balanceOf),
 		price: (product) => priceKey(product.figures?.price?.lowest),
 		direct: (product) => priceKey(product.figures?.direct_margin?.lowest?.rate),
 		reseller: (product) => priceKey(product.figures?.reseller_margin?.lowest?.rate)
@@ -247,13 +257,14 @@
 	<div class="flex flex-wrap items-center gap-2">
 		<SearchInput bind:value={view.search} bind:this={searchInput} />
 		<ListControls {view} columns={optional} {filters} />
+		<StockEnvironment {environments} label={m.atelier_stock_environment()} />
 		<Button class="ml-auto" onclick={() => startDialog(blank(), false)}>
 			<PlusIcon />{m.product_add()}
 		</Button>
 	</div>
 
 	<div class="rounded-lg border">
-		<Table.Root class="[&_td]:px-2.5 [&_th]:px-2.5">
+		<Table.Root class="[&_td]:px-2 [&_th]:px-2">
 			<Table.Header>
 				<Table.Row>
 					<Table.Head class="w-12"><span class="sr-only">{m.product_variants()}</span></Table.Head>
@@ -262,6 +273,7 @@
 					<SortableHead {view} column="collection" label={m.product_collection()} />
 					<SortableHead {view} column="category" label={m.product_category()} />
 					<SortableHead {view} column="variants" label={m.product_variants()} end />
+					<SortableHead {view} column="available" label={m.stock_available()} end />
 					<SortableHead {view} column="price" label={m.product_price()} end />
 					<SortableHead
 						{view}
@@ -333,6 +345,11 @@
 								{product.figures?.active_variants ?? 0}
 							</Table.Cell>
 						{/if}
+						{#if !view.hidden.has('available')}
+							<Table.Cell class="text-right tabular-nums">
+								{availableText(balanceOf(product))}
+							</Table.Cell>
+						{/if}
 						{#if !view.hidden.has('price')}
 							<Table.Cell class="text-right tabular-nums">
 								<FigureValue
@@ -343,16 +360,17 @@
 							</Table.Cell>
 						{/if}
 						<MarginCells figures={product.figures} list hidden={view.hidden} />
-						<Table.Cell class="row-actions">
+						<AtelierActions {stock} row={balanceOf(product)}>
 							<RowMenu
 								onduplicate={() => startDuplicating(product)}
 								ondelete={() => confirmDeletion(product)}
 							/>
-						</Table.Cell>
+						</AtelierActions>
 					</Table.Row>
 					{#if open}
 						{#each variants as variant (variant.id)}
 							{const page = $derived(variantPage(product.id, variant))}
+							{const balance = $derived(stock.items.get(variant.id))}
 							{const figures = $derived(
 								product.figures?.variants.find((item) => item.product_variant_id === variant.id)
 							)}
@@ -372,13 +390,16 @@
 										</span>
 									</span>
 								</Table.Cell>
+								{#if !view.hidden.has('available')}
+									<Table.Cell class="text-right tabular-nums">{availableText(balance)}</Table.Cell>
+								{/if}
 								{#if !view.hidden.has('price')}
 									<Table.Cell class="text-right tabular-nums">
 										<FigureValue value={figures?.price} />
 									</Table.Cell>
 								{/if}
 								<MarginCells {figures} list hidden={view.hidden} />
-								<Table.Cell></Table.Cell>
+								<AtelierActions {stock} row={balance} />
 							</Table.Row>
 						{/each}
 					{/if}
