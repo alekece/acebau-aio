@@ -9,6 +9,24 @@ For a new design, keep a versioned link accessible to implementers and reviewers
 data here. Include the steps between states. Keep the approved reference separate from screenshots of the app
 under review. Update the reference only after the maintainer agrees to a change.
 
+## Stock V8
+
+The [approved Stock prototype](https://github.com/alekece/acebau-aio/issues/748) uses fictional data in French
+at 1440 and 390 px wide. Some captures extend below the viewport. The V7 footer and inactive Production link
+belong to the prototype. Use the [Stock rules](../SPECIFICATION.md#stock-screen) for calculations, including
+which references trigger an alert.
+
+| Screen | Reference states | Interaction to check |
+| --- | --- | --- |
+| [Vue d’ensemble](https://github.com/alekece/acebau-aio/issues/756) | [Desktop](stock-v8/overview.png) · [Narrow](stock-v8/overview-small.png) · [Seven days](stock-v8/idle.png) | Open Opérations → Stock. The four shortcuts open their lists without staying selected. The only global « Saisir un mouvement » sits below them. Keep both panels the same size as you page through results. Open a colour in « Filaments sans sortie » for the same period. Return and search the movements below. |
+| À racheter | [Purchase breakdown](stock-v8/purchase.png) → [Receipt](stock-v8/receipt.png) | Open « 5 bobines » for PETG rapide · Transparent. Check the net need and projected availability. Close the breakdown and use the receipt icon. Check the prefilled 5 kg, enable costs per line and enter the lot cost. Only confirmation adds stock. |
+| [Stock lists](https://github.com/alekece/acebau-aio/issues/751) | [Filaments](stock-v8/filaments.png) · [Composants](stock-v8/materials.png) · [Pièces imprimées](stock-v8/pieces.png) · [Produits finis](stock-v8/products.png) | Check the default columns. Filter a range or product. Expand it with the chevron or open its own list by name. Open a reference with Enter. Back restores the filtered list and expanded rows. |
+| [Counting](https://github.com/alekece/acebau-aio/issues/750) | [Références à compter](stock-v8/uncounted.png) · [Count](stock-v8/count.png) | From the overview open the missing counts. Use the clipboard on Patère Dune · Lilas. The same dialog opens from Atelier with the quantity focused. Enter 3 or count zero, confirm and check that the reference leaves this list. |
+| [Movements](https://github.com/alekece/acebau-aio/issues/752) | [Transfer](stock-v8/transfer.png) · [Reset](stock-v8/zero.png) · [Blocked reset](stock-v8/zero-blocked.png) | From a row, change « Motif » to withdraw, reserve or release stock. Add a second reference and check the preview. With two workshops, transfer 8 units of Vis M3 × 10 to the annex. Check both balances. In Filaments, try « Mettre à zéro » for Noir, cancel, then try Lilas with a reservation. |
+| [Reference](https://github.com/alekece/acebau-aio/issues/755) | [Filament](stock-v8/filament.png) · [Narrow](stock-v8/filament-small.png) | Open Solène · PLA Meta · Noir. Edit « En stock » or « Emplacement » and leave the field. Change the period. Keep the summary above a single stock curve, without daily bars. Inspect a day with the pointer or arrow keys and compare the history below. |
+| [Défauts](https://github.com/alekece/acebau-aio/issues/753) | [All defects](stock-v8/defects.png) → [Finished variant](stock-v8/product.png) → [Stock settings](stock-v8/settings.png) | Open « Produits avec défaut » or a product's defect count for just that product. Open Lampe Alba · Origine · Blé. Edit the description or severity inline. Use the gear to change a discount and return to the variant. Check the separate sale and removal confirmations. |
+| [Atelier](https://github.com/alekece/acebau-aio/issues/754) | [Produits](stock-v8/catalogue-products.png) · [Composants → Matériaux](stock-v8/catalogue-components.png) | Keep the catalogue actions and navigation. « Disponible » starts visible and can be hidden. A dash offers « Compter » for just the missing references. Save or cancel in place without a stock side panel. |
+
 ## Finance
 
 The desktop screens below take precedence over V19 for [invoices and collections](https://github.com/alekece/acebau-aio/issues/731),
