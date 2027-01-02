@@ -4,7 +4,7 @@ use acebau_database::{
     Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Filament, FilamentId, FilamentKinds, FilamentPatch, NewFilament, NewFilamentOffer, Offer, OfferFilter, OfferId,
-        OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema,
+        OfferPatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema,
     },
     types::{NonBlank, Shade},
     views::{FilamentBrand, FilamentColour, OfferPrice, OfferPriceFilter},
@@ -42,7 +42,7 @@ pub struct FilamentResponse {
 pub struct FilamentOfferResponse {
     #[serde(flatten)]
     pub offer: OfferResponse,
-    /// Every lot price it has had, from its first, each with the day it took it.
+    /// Every price per kilogram from the first, with its effective date.
     pub price_history: Vec<OfferPrice>,
 }
 
@@ -419,10 +419,7 @@ pub async fn add_filament_offer(
     Path(filament_id): Path<FilamentId>,
     Json(new): Json<NewFilamentOffer>,
 ) -> Result<(StatusCode, Json<FilamentOfferResponse>), ErrorResponse> {
-    let offer = new
-        .into_new_offer()?
-        .offer(OfferItem::Filament(filament_id))
-        .validate(&Default::default())?;
+    let offer = new.offer(filament_id)?.validate(&Default::default())?;
 
     let mut transaction = database.begin().await?;
 
@@ -436,9 +433,8 @@ pub async fn add_filament_offer(
     Ok((StatusCode::CREATED, Json(response)))
 }
 
-/// Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price
-/// joins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and
-/// answers the offer as it is.
+/// Changes the supplied fields and keeps the others. A null link clears it. A filament offer has no brand.
+/// The price and its history refer to one 1 kg spool. Changing the number of spools per pack preserves both.
 #[utoipa::path(
     patch,
     path = "/api/filaments/{filament_id}/offers/{offer_id}",
@@ -817,6 +813,7 @@ mod tests {
 
             assert_eq!(status, StatusCode::CREATED, "{offer}");
             assert_eq!(offer["filament_id"], cafe["id"]);
+            assert_eq!(offer["spools_per_pack"], 1);
             assert_eq!(offer["quantity_per_lot"], "1000", "a filament comes in spools of 1 kg");
             assert_eq!(offer["price_history"].as_array().unwrap().len(), 1);
             assert_eq!(offer["price_history"][0]["lot_price"], lot_price);
@@ -839,6 +836,20 @@ mod tests {
         assert_eq!(extrudo_offers[0]["lot_price"], "14.39");
 
         let allshop_uri = format!("{offers_uri}/{}", offers[1]["id"]);
+        for size in [json!(0), json!(-1), json!(1.5), Value::Null] {
+            let (status, _) = app.json("PATCH", &allshop_uri, &json!({"spools_per_pack": size})).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        }
+
+        let (status, pack) = app.json("PATCH", &allshop_uri, &json!({"spools_per_pack": 5})).await;
+
+        assert_eq!(status, StatusCode::OK, "{pack}");
+        assert_eq!(pack["spools_per_pack"], 5);
+        assert_eq!(pack["lot_price"], "16.99");
+        assert_eq!(pack["quantity_per_lot"], "1000");
+        assert_eq!(pack["price_history"], offers[1]["price_history"]);
+
         let (status, cheaper) = app.json("PATCH", &allshop_uri, &json!({ "lot_price": "13.99" })).await;
 
         assert_eq!(status, StatusCode::OK, "{cheaper}");
@@ -902,7 +913,7 @@ mod tests {
             .json(
                 "PATCH",
                 &format!("{source_offers}/{}", offer["id"]),
-                &json!({ "lot_price": "16.99" }),
+                &json!({ "lot_price": "16.99", "spools_per_pack": 5 }),
             )
             .await;
 
@@ -934,6 +945,7 @@ mod tests {
         assert_eq!(copied[0]["supplier_id"], supplier);
         assert_eq!(copied[0]["link"], offer["link"]);
         assert_eq!(copied[0]["lot_price"], "16.99");
+        assert_eq!(copied[0]["spools_per_pack"], 5);
         assert_ne!(copied[0]["id"], current["id"]);
         assert_eq!(copied[0]["price_history"].as_array().unwrap().len(), 1);
         assert_eq!(copied[0]["price_history"][0]["offer_id"], copied[0]["id"]);

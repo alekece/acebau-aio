@@ -2,6 +2,7 @@
 
 mod defect;
 mod movement;
+mod overview;
 mod trend;
 
 use std::num::NonZeroUsize;
@@ -19,11 +20,13 @@ pub use self::{
         StockDefect, StockDefectFilter, StockDefectId, StockDefectPage, StockDefectPatch, StockDefectRecord,
     },
     movement::{BatchOperation, MovementMode, StockBatch, StockEffect, StockError, StockLine, StockPreview},
+    overview::{IdleFilament, OverviewFilter, PurchaseOrder, StockOverview, StockPurchase},
     trend::{StockDay, StockPeriod, StockTrend},
 };
 use crate::{
-    Connection, Error, Executor, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat, Transaction,
-    View,
+    Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat,
+    Transaction, View,
+    handle::AsRepository,
     models::{Environment, EnvironmentId, FilamentId, FileId, Material, MaterialId, MaterialUnit, ProductVariantId},
     types::{NonBlank, NonNegative, Shade, Sku},
 };
@@ -252,6 +255,7 @@ impl Identity for StockMovement {
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "lowercase"))]
 pub enum MovementOrder {
     Date,
+    Name,
     Movement,
     Change,
     Balance,
@@ -290,6 +294,7 @@ impl HistoryPage {
         let column = match self.sort {
             None => return StockMovement::ORDER_BY.into(),
             Some(MovementOrder::Date) => "occurred_at",
+            Some(MovementOrder::Name) => "name",
             Some(MovementOrder::Movement) => "(operation, coalesce(note, ''))",
             Some(MovementOrder::Change) => "(balance - previous)",
             Some(MovementOrder::Balance) => "balance",
@@ -305,25 +310,59 @@ impl HistoryPage {
 pub struct StockMovementFilter {
     pub environment_id: Option<EnvironmentId>,
     pub reference: Option<StockReference>,
+    pub operation: Option<StockOperation>,
+    pub search: Option<NonBlank>,
     pub page: Option<HistoryPage>,
 }
 
 impl StockMovementFilter {
     const MATCH: &'static str = "WHERE ($1::bigint IS NULL OR environment_id = $1)
-                                   AND ($2::stock_reference IS NOT DISTINCT FROM NULL OR reference = $2)";
+                                   AND ($2::stock_reference IS NOT DISTINCT FROM NULL OR reference = $2)
+                                   AND ($3::stock_operation IS NULL OR operation = $3)
+                                   AND ($4::text IS NULL OR strpos(
+                                       lower(concat_ws(' ', name, sku, note, other_environment_name)), lower($4)) > 0)";
+}
 
-    async fn count(&self, transaction: &mut Transaction<'_>) -> Result<usize, Error> {
+impl<C: Connection> Handle<'_, C, StockMovement, AsRepository> {
+    /// Up to 20 movements and the total matching all filters, including deleted references.
+    /// Fails with [Error::NotFound] for an unknown workshop or [Error::InvalidValue] when a choice is required.
+    pub async fn history(mut self, mut filter: StockMovementFilter) -> Result<StockMovementPage, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let workshop = Workshop::resolve(&mut transaction, filter.environment_id).await?;
+
+        filter.environment_id = Some(workshop.0.id);
+
+        let history = transaction.repository::<StockMovement>().history_page(filter).await?;
+
+        transaction.commit().await?;
+
+        Ok(history)
+    }
+}
+
+impl Handle<'_, Transaction<'_>, StockMovement, AsRepository> {
+    async fn history_page(mut self, mut filter: StockMovementFilter) -> Result<StockMovementPage, Error> {
+        let page = filter.page.unwrap_or_default();
+
+        filter.page = Some(page);
+
         let count = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT count(*) FROM {} {}",
             StockMovement::TABLE,
-            Self::MATCH
+            StockMovementFilter::MATCH
         )))
-        .bind(self.environment_id)
-        .bind(self.reference)
-        .fetch_one(transaction.executor())
+        .bind(filter.environment_id)
+        .bind(filter.reference)
+        .bind(filter.operation)
+        .bind(&filter.search)
+        .fetch_one(self.executor())
         .await?;
 
-        usize::from_sql(count)
+        Ok(Page::new(
+            self.find(filter).await?,
+            page.offset,
+            usize::from_sql(count)?,
+        ))
     }
 }
 
@@ -334,7 +373,7 @@ impl<C: Connection> ReadOnlyRepository<StockMovement> for C {
         let page = filter.page.unwrap_or_default();
 
         let query = format!(
-            "SELECT * FROM {} {} ORDER BY {} LIMIT $3 OFFSET $4",
+            "SELECT * FROM {} {} ORDER BY {} LIMIT $5 OFFSET $6",
             StockMovement::TABLE,
             StockMovementFilter::MATCH,
             page.order()
@@ -343,6 +382,8 @@ impl<C: Connection> ReadOnlyRepository<StockMovement> for C {
         Ok(sqlx::query_as(AssertSqlSafe(query))
             .bind(filter.environment_id)
             .bind(filter.reference)
+            .bind(filter.operation)
+            .bind(filter.search)
             .bind(filter.page.map(|page| page.size().to_sql()))
             .bind(page.offset.to_sql())
             .fetch_all(self.executor())
@@ -401,7 +442,7 @@ impl StockFigures {
 }
 
 /// One reference in a workshop, whether counted or not.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct StockItem {
@@ -595,25 +636,6 @@ impl Workshop {
 
         Ok(list)
     }
-
-    /// Up to 20 movements and the total matching the reference, including deleted references.
-    pub async fn history(
-        &self,
-        transaction: &mut Transaction<'_>,
-        reference: Option<StockReference>,
-        page: HistoryPage,
-    ) -> Result<StockMovementPage, Error> {
-        let filter = StockMovementFilter {
-            environment_id: Some(self.0.id),
-            reference,
-            page: Some(page),
-        };
-
-        let total = filter.count(transaction).await?;
-        let records = transaction.repository::<StockMovement>().find(filter).await?;
-
-        Ok(Page::new(records, page.offset, total))
-    }
 }
 
 /// A reference's current balance and up to 20 of its latest movements, newest first.
@@ -661,8 +683,13 @@ impl StockDetail {
     }
 
     async fn finish(mut transaction: Transaction<'_>, workshop: &Workshop, item: StockItem) -> Result<Self, Error> {
-        let history = workshop
-            .history(&mut transaction, Some(item.reference), HistoryPage::default())
+        let history = transaction
+            .repository::<StockMovement>()
+            .history_page(StockMovementFilter {
+                environment_id: Some(workshop.0.id),
+                reference: Some(item.reference),
+                ..StockMovementFilter::default()
+            })
             .await?;
 
         let defects = if item.figures.defects.is_some_and(|total| total > 0) {

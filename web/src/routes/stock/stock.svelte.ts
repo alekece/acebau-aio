@@ -2,7 +2,7 @@ import Big from 'big.js';
 
 import { api } from '#lib/api/client.js';
 import { ApiError } from '#lib/api/errors.js';
-import type { components } from '#lib/api/schema.js';
+import type { components, operations } from '#lib/api/schema.js';
 import { settled } from '#lib/autosave.svelte.js';
 import { exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
@@ -12,6 +12,10 @@ import type { TableView } from '#lib/table-view.svelte.js';
 export type StockItem = components['schemas']['StockItem'];
 export type StockGroup = components['schemas']['StockGroup'];
 export type StockList = components['schemas']['StockList'];
+
+type TrendQuery = NonNullable<operations['get_stock_trend']['parameters']['query']>;
+export const periods = ['7', '30', '90', '365'] as const satisfies readonly TrendQuery['days'][];
+export type Period = (typeof periods)[number];
 
 export const labels = {
 	filaments: m.components_tab_filaments,

@@ -2746,7 +2746,7 @@
         "tags": [
           "filaments"
         ],
-        "summary": "Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price\njoins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and\nanswers the offer as it is.",
+        "summary": "Changes the supplied fields and keeps the others. A null link clears it. A filament offer has no brand.\nThe price and its history refer to one 1 kg spool. Changing the number of spools per pack preserves both.",
         "operationId": "update_filament_offer",
         "parameters": [
           {
@@ -12617,6 +12617,37 @@
             }
           },
           {
+            "name": "search",
+            "in": "query",
+            "description": "Match part of the recorded item name, SKU, note or transfer workshop, ignoring case.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NonBlank"
+            }
+          },
+          {
+            "name": "operation",
+            "in": "query",
+            "description": "Restrict to one type of movement.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "count",
+                "receipt",
+                "withdraw",
+                "reserve",
+                "release",
+                "transfer",
+                "reset",
+                "defect_reported",
+                "defect_updated",
+                "defect_removed",
+                "sale"
+              ]
+            }
+          },
+          {
             "name": "limit",
             "in": "query",
             "description": "The most movements to return, capped at 20. Defaults to 20.",
@@ -12645,6 +12676,7 @@
               "type": "string",
               "enum": [
                 "date",
+                "name",
                 "movement",
                 "change",
                 "balance"
@@ -12846,6 +12878,136 @@
           },
           "422": {
             "description": "Missing workshop choice or invalid movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/stock/overview": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Shows the workshop's alerts, purchase suggestions and idle colours.",
+        "operationId": "get_stock_overview",
+        "parameters": [
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Calendar days through today in Europe/Paris for idle colours. Defaults to 30.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Calendar days through today in Europe/Paris.",
+              "enum": [
+                "7",
+                "30",
+                "90",
+                "365"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Rows per panel, capped at 20. Defaults to five.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "idle_offset",
+            "in": "query",
+            "description": "How many idle colours to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "purchase_offset",
+            "in": "query",
+            "description": "How many supplies to skip.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "description": "Order over all supplies to replenish. Defaults to least available first.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "name",
+                "available"
+              ]
+            }
+          },
+          {
+            "name": "descending",
+            "in": "query",
+            "description": "Reverse the selected purchase order.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Workshop counters and one page per panel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOverview"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid query",
             "content": {
               "application/json": {
                 "schema": {
@@ -16436,7 +16598,7 @@
                 "items": {
                   "$ref": "#/components/schemas/OfferPrice"
                 },
-                "description": "Every lot price it has had, from its first, each with the day it took it."
+                "description": "Every price per kilogram from the first, with its effective date."
               }
             }
           }
@@ -16905,6 +17067,47 @@
       "Iban": {
         "type": "string",
         "description": "A bank account number in electronic format, without spaces."
+      },
+      "IdleFilament": {
+        "type": "object",
+        "description": "A colour physically present with no withdrawals in the selected period.",
+        "required": [
+          "item",
+          "range"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/StockItem"
+          },
+          "range": {
+            "$ref": "#/components/schemas/NonBlank"
+          }
+        }
+      },
+      "IdleFilamentPage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IdleFilament"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
+          }
+        }
       },
       "Indicators": {
         "type": "object",
@@ -18348,7 +18551,7 @@
       },
       "NewFilamentOffer": {
         "type": "object",
-        "description": "An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg.",
+        "description": "An offer for a filament priced per kilogram and sold in packs of 1 kg spools.",
         "required": [
           "supplier_id",
           "lot_price"
@@ -18368,6 +18571,17 @@
           "lot_price": {
             "$ref": "#/components/schemas/NonNegative_Price",
             "description": "The price of one spool of 1 kg."
+          },
+          "spools_per_pack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_i32",
+                "description": "Whole spools ordered together. Defaults to one."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "supplier_id": {
             "$ref": "#/components/schemas/SupplierId"
@@ -18988,6 +19202,7 @@
         "type": "object",
         "description": "Where to buy a material or a filament and at what price, excluding VAT.",
         "required": [
+          "spools_per_pack",
           "supplier_id",
           "lot_price",
           "quantity_per_lot"
@@ -19016,11 +19231,22 @@
           },
           "lot_price": {
             "$ref": "#/components/schemas/NonNegative_Price",
-            "description": "The price of one lot."
+            "description": "The price of one material lot or one 1 kg spool of filament."
           },
           "quantity_per_lot": {
             "$ref": "#/components/schemas/Positive_Scalar",
-            "description": "How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in\nmetres, or 1000 for a 1 kg spool of filament, counted in grams."
+            "description": "The quantity covered by the price, in the item's unit. Always 1000 for a filament, counted in grams."
+          },
+          "spools_per_pack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_i32",
+                "description": "Whole 1 kg spools ordered together. Null for materials."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "supplier_id": {
             "$ref": "#/components/schemas/SupplierId"
@@ -19060,6 +19286,16 @@
           },
           "quantity_per_lot": {
             "$ref": "#/components/schemas/Positive_Scalar"
+          },
+          "spools_per_pack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "supplier_id": {
             "$ref": "#/components/schemas/SupplierId"
@@ -23683,6 +23919,60 @@
           "sale"
         ]
       },
+      "StockOverview": {
+        "type": "object",
+        "description": "Workshop counters across all references, and a page from each list.",
+        "required": [
+          "environment_id",
+          "filaments",
+          "materials",
+          "uncounted",
+          "defects",
+          "purchases",
+          "idle",
+          "heaviest"
+        ],
+        "properties": {
+          "defects": {
+            "type": "integer",
+            "description": "Finished units set aside for a defect.",
+            "minimum": 0
+          },
+          "environment_id": {
+            "$ref": "#/components/schemas/EnvironmentId"
+          },
+          "filaments": {
+            "type": "integer",
+            "description": "Colours and materials at their respective purchase thresholds.",
+            "minimum": 0
+          },
+          "heaviest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Physical mass of the heaviest idle colour across all pages."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "idle": {
+            "$ref": "#/components/schemas/IdleFilamentPage"
+          },
+          "materials": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "purchases": {
+            "$ref": "#/components/schemas/StockPurchasePage"
+          },
+          "uncounted": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
       "StockPreview": {
         "type": "object",
         "description": "The effect of every line in request order.",
@@ -23695,6 +23985,130 @@
             "items": {
               "$ref": "#/components/schemas/StockEffect"
             }
+          }
+        }
+      },
+      "StockPurchase": {
+        "type": "object",
+        "description": "A supply at its purchase threshold. Quantities use the item's unit.",
+        "required": [
+          "item",
+          "withdrawals",
+          "shortfall",
+          "lot_size",
+          "spools_per_pack",
+          "lots",
+          "spools",
+          "purchase",
+          "after_receipt"
+        ],
+        "properties": {
+          "after_receipt": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "item": {
+            "$ref": "#/components/schemas/StockItem"
+          },
+          "lot_size": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Quantity ordered together from the best offer, unknown without an offer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lots": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Number of whole lots to order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "purchase": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Quantity to receive, zero for a covered need and unknown without consumption or an offer for a shortfall."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shortfall": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Consumption less availability, zero if covered and unknown without consumption."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spools": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Total number of 1 kg spools for a filament order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "spools_per_pack": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Positive_i32"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "withdrawals": {
+            "$ref": "#/components/schemas/WideScalar",
+            "description": "Consumption in the last 30 days."
+          }
+        }
+      },
+      "StockPurchasePage": {
+        "type": "object",
+        "required": [
+          "records",
+          "total"
+        ],
+        "properties": {
+          "next": {
+            "type": "integer",
+            "description": "The offset of the following page; absent on the last page.",
+            "minimum": 0
+          },
+          "records": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockPurchase"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "How many values the whole list holds.",
+            "minimum": 0
           }
         }
       },

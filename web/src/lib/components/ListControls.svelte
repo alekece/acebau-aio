@@ -21,7 +21,7 @@
 	}: {
 		view: Pick<
 			TableView<unknown>,
-			'sort' | 'hidden' | 'matching' | 'filters' | 'choices' | 'filter' | 'resetFilters'
+			'sort' | 'hidden' | 'total' | 'filters' | 'choices' | 'filter' | 'resetFilters'
 		>;
 		/** Optional columns, keyed by their sort key. */
 		columns: Record<string, string>;
@@ -33,7 +33,7 @@
 		onreset?: () => void;
 	} = $props();
 
-	const count = $derived(view.matching.length);
+	const count = $derived(view.total);
 	const applied = $derived(active ?? Object.keys(view.filters).length);
 
 	function show(key: string, visible: boolean) {

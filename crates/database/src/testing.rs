@@ -669,6 +669,7 @@ pub(crate) fn offer(lot_price: Decimal, quantity_per_lot: Decimal) -> Offer {
         link: None,
         lot_price: NonNegative::new(Price::from_euros(lot_price)).unwrap(),
         quantity_per_lot: Positive::new(Scalar::from_number(quantity_per_lot)).unwrap(),
+        spools_per_pack: None,
     }
 }
 
@@ -773,8 +774,8 @@ pub(crate) async fn store_catalogue(database: &mut Database) -> Catalogue {
              INSERT INTO offers (material_id, material_unit, supplier_id, lot_price, quantity_per_lot) \
              SELECT (SELECT min(id) FROM materials), 'metre', min(id), 10, 5 FROM suppliers RETURNING id \
          ), filament_offer AS ( \
-             INSERT INTO offers (filament_id, supplier_id, lot_price, quantity_per_lot) \
-             SELECT 1, min(id), 20, 1000 FROM suppliers RETURNING id \
+             INSERT INTO offers (filament_id, supplier_id, lot_price, quantity_per_lot, spools_per_pack) \
+             SELECT 1, min(id), 20, 1000, 5 FROM suppliers RETURNING id \
          ), material_line AS ( \
              INSERT INTO recipe_lines (product_variant_id, material_id, material_unit, quantity) \
              SELECT $2, min(id), 'metre', 1.5 FROM materials RETURNING id \

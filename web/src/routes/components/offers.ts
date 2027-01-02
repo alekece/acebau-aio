@@ -36,7 +36,7 @@ export function listSupplierOffers(supplierId: number): Promise<SupplierOffer[]>
 	return ApiError.unwrap(api.GET('/api/suppliers/{supplier_id}/offers', params));
 }
 
-/** Adds an offer to the item: a material's gives its brand and quantity per lot, a filament's is a spool of 1 kg. */
+/** Adds an offer to the item: a material's gives its brand and quantity per lot, a filament's gives a price per kg and optional pack size. */
 export function addOffer(item: OfferedItem, body: NewOffer | NewFilamentOffer): Promise<Offer> {
 	return item.kind === 'materials'
 		? ApiError.unwrap(

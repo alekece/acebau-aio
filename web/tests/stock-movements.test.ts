@@ -40,7 +40,7 @@ test('changing workshops discards the previous opening count and preview', async
 			})
 		);
 	}
-	await page.goto('/stock');
+	await page.goto('/stock?tab=filaments');
 	await choose(page, 'Environnement', 'Atelier principal');
 	await page.getByRole('button', { name: 'Transférer le stock' }).click();
 	const { dialog, input, confirm } = draft(page);
@@ -93,7 +93,7 @@ for (const viewport of [
 						params: { path: { kind: 'filament', id: colour.id }, query: { environment_id } }
 					})
 				);
-			await page.goto('/stock');
+			await page.goto('/stock?tab=filaments');
 			await choose(page, 'Environnement', 'Atelier principal');
 			await page.getByRole('searchbox').fill('Solène');
 			await page.getByRole('button', { name: /Afficher les couleurs/ }).click();
@@ -194,7 +194,7 @@ for (const viewport of [
 				query: { environment_id: main.id }
 			} as const;
 			const detail = async () => created(await api.GET('/api/stock/{kind}/{id}', { params }));
-			await page.goto('/stock');
+			await page.goto('/stock?tab=filaments');
 			const row = page.getByRole('row').filter({ hasText: 'Lilas' });
 			const { dialog, confirm, input, open, save } = draft(page);
 			await expect(page.getByRole('button', { name: 'Transférer le stock' })).toHaveCount(0);

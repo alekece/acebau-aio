@@ -32,7 +32,7 @@ for (const viewport of [
 						params: { path: { kind: 'filament', id: black.id }, query: { environment_id } }
 					})
 				);
-			await page.goto('/stock');
+			await page.goto('/stock?tab=filaments');
 			await expect(page.getByRole('combobox', { name: 'Environnement' })).toHaveText(
 				'Choisir un environnement'
 			);

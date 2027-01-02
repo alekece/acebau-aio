@@ -131,7 +131,14 @@
 	/** A print profile of the version shown, from the API. */
 	type SavedProfile = ProfileForm & { id: number };
 	/** An offer's fields as its row edits them, an empty text standing for a field left blank. */
-	type OfferForm = { supplier: string; brand: string; price: string; perLot: string; link: string };
+	type OfferForm = {
+		supplier: string;
+		brand: string;
+		price: string;
+		perLot: string;
+		spools: number;
+		link: string;
+	};
 	/** An offer as its table shows it; one from the API also has its identifier and the unit price it calculates. */
 	type ShownOffer = OfferForm & { id?: number; unitPrice?: string | null };
 	/** An offer of the item shown, from the API. */
@@ -153,8 +160,8 @@
 		'perLot',
 		'link'
 	] as const satisfies ReadonlyArray<keyof OfferForm>;
-	/** The fields of a filament's offer, a spool of 1 kg without brand. */
-	const FILAMENT_OFFER_FIELDS = ['supplier', 'price', 'link'] as const;
+	/** Filament prices stay per kilogram, independently of the order pack. */
+	const FILAMENT_OFFER_FIELDS = ['supplier', 'price', 'spools', 'link'] as const;
 
 	const tabs: Record<Kind, () => string> = {
 		pieces: m.components_tab_pieces,
@@ -266,6 +273,7 @@
 			brand: (offer) => offer.brand,
 			price: (offer) => new Big(offer.price || 0),
 			lot: (offer) => new Big(offer.perLot || 0),
+			spools: (offer) => offer.spools,
 			unit: {
 				// An offer without a unit price sorts after every priced one.
 				key: (offer) => new Big(offer.unitPrice ?? Number.MAX_SAFE_INTEGER),
@@ -759,6 +767,7 @@
 			brand: offer.brand ?? '',
 			price: offer.lot_price,
 			perLot: offer.quantity_per_lot,
+			spools: offer.spools_per_pack ?? 1,
 			link: offer.link ?? '',
 			unitPrice: offer.unit_price
 		};
@@ -778,7 +787,7 @@
 	}
 
 	/** The `fields` of an offer as the API takes them, a blank brand or link cleared. */
-	async function offerBody(offer: OfferForm, fields: readonly (typeof OFFER_FIELDS)[number][]) {
+	async function offerBody(offer: OfferForm, fields: readonly (keyof OfferForm)[]) {
 		const optional = (text: string) => (text.trim() === '' ? null : text);
 		const body: OfferPatch = {};
 
@@ -787,6 +796,7 @@
 			if (field === 'brand') body.brand = optional(offer.brand);
 			if (field === 'price') body.lot_price = offer.price;
 			if (field === 'perLot') body.quantity_per_lot = offer.perLot;
+			if (field === 'spools') body.spools_per_pack = offer.spools;
 			if (field === 'link') body.link = optional(offer.link);
 		}
 
@@ -798,6 +808,8 @@
 		const item = offered;
 
 		if (!item) return;
+		if (item.kind === 'filaments' && !validPack(offer))
+			offer.spools = savedOffers.get(offer.id)?.spools ?? 1;
 
 		const resource = itemResource(item);
 		const current = $state.snapshot(offer);
@@ -807,7 +819,8 @@
 
 			if (!saved) return;
 
-			const fields = OFFER_FIELDS.filter(
+			const editable = item.kind === 'materials' ? OFFER_FIELDS : FILAMENT_OFFER_FIELDS;
+			const fields = editable.filter(
 				(field) =>
 					current[field] !== saved[field] &&
 					(current[field] || field === 'brand' || field === 'link')
@@ -825,7 +838,10 @@
 
 	/** Adds the offer to the item, then shows it in the table where it lands in the chosen order. */
 	async function saveNewOffer(item: OfferedItem, offer: ShownOffer) {
-		const fields = item.kind === 'materials' ? OFFER_FIELDS : FILAMENT_OFFER_FIELDS;
+		const fields =
+			item.kind === 'materials'
+				? OFFER_FIELDS
+				: FILAMENT_OFFER_FIELDS.filter((field) => field !== 'spools' || offer.spools !== 1);
 		const body = (await offerBody($state.snapshot(offer), fields)) as NewOffer;
 		const added = shownOffer(await postOffer(item, body));
 
@@ -1020,11 +1036,14 @@
 
 	// A new row stays apart until it is confirmed, so nothing half-filled is ever saved.
 	function addOffer() {
-		newOffer = { supplier: '', brand: '', price: '', perLot: '', link: '' };
+		newOffer = { supplier: '', brand: '', price: '', perLot: '', spools: 1, link: '' };
 	}
 
+	function validPack(offer: ShownOffer) {
+		return Number.isSafeInteger(offer.spools) && offer.spools > 0;
+	}
 	function offerReady(offer: ShownOffer, withLot: boolean) {
-		return Boolean(offer.supplier && offer.price && (!withLot || offer.perLot));
+		return Boolean(offer.supplier && offer.price && (withLot ? offer.perLot : validPack(offer)));
 	}
 
 	// The new offer shows on the page where it lands in the chosen order.
@@ -1422,6 +1441,13 @@
 							class="min-w-28"
 							end
 						/>
+					{:else}
+						<SortableHead
+							view={offerView}
+							column="spools"
+							label={m.offer_spools()}
+							class="min-w-32"
+						/>
 					{/if}
 					<Table.Head class="w-1/4 min-w-36">{m.offer_link()}</Table.Head>
 					<Table.Head class="w-24">
@@ -1433,13 +1459,13 @@
 				{#if newOffer}
 					{@render offerRow(newOffer, 'offer-new', withLot, true)}
 				{:else}
-					<AddRow columns={withLot ? 7 : 4} label={m.offer_add()} onclick={addOffer} />
+					<AddRow columns={withLot ? 7 : 5} label={m.offer_add()} onclick={addOffer} />
 				{/if}
 				{#each offerView.rows as offer (offer)}
 					{@render offerRow(offer, `offer-${offers?.indexOf(offer)}`, withLot, false)}
 				{:else}
 					{#if !newOffer}
-						<EmptyRow columns={withLot ? 7 : 4} icon={StoreIcon} label={m.offer_none()} />
+						<EmptyRow columns={withLot ? 7 : 5} icon={StoreIcon} label={m.offer_none()} />
 					{/if}
 				{/each}
 			</Table.Body>
@@ -1573,6 +1599,18 @@
 			<!-- The unit price is the API's, rounded for display only. -->
 			<Table.Cell class="text-right tabular-nums">
 				{pending || !material ? '' : unitPriceText(offer.unitPrice ?? null, material.unit)}
+			</Table.Cell>
+		{:else}
+			<Table.Cell class={requiredCell(pending)}>
+				<Input
+					id={`${id}-spools`}
+					aria-label={m.offer_spools()}
+					type="number"
+					min={1}
+					step={1}
+					aria-invalid={!validPack(offer)}
+					bind:value={offer.spools}
+				/>
 			</Table.Cell>
 		{/if}
 		<Table.Cell>

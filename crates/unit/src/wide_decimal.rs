@@ -1,11 +1,13 @@
 use std::{
     fmt,
     marker::PhantomData,
-    ops::{Add, Sub},
+    ops::{Add, Mul, Sub},
     str::FromStr,
 };
 
 use bigdecimal::BigDecimal;
+use num_rational::BigRational;
+use num_traits::Zero;
 
 use crate::{Decimal, ParseError, Price, Scalar};
 
@@ -39,6 +41,40 @@ impl From<Price> for WideDecimal<Price> {
 impl From<Scalar> for WideDecimal<Scalar> {
     fn from(quantity: Scalar) -> Self {
         Self::from_decimal(quantity.value())
+    }
+}
+
+impl WideDecimal<Scalar> {
+    fn rational(&self) -> BigRational {
+        let scale = self.value.fractional_digit_count().max(0);
+        let numerator = self.value.with_scale(scale).into_bigint_and_scale().0;
+        let denominator = BigDecimal::from(1).with_scale(scale).into_bigint_and_scale().0;
+
+        BigRational::new(numerator, denominator)
+    }
+
+    /// The smallest positive whole number that makes the product an integer.
+    pub fn integer_multiplier(&self) -> Self {
+        Self::new(BigDecimal::from(self.rational().denom().clone()))
+    }
+
+    /// The quotient rounded up to a whole number, or none for a zero divisor.
+    pub fn checked_div_ceil(&self, divisor: &Self) -> Option<Self> {
+        if divisor.value.is_zero() {
+            return None;
+        }
+
+        let quotient = (self.rational() / divisor.rational()).ceil().to_integer();
+
+        Some(Self::new(BigDecimal::from(quotient)))
+    }
+}
+
+impl Mul for &WideDecimal<Scalar> {
+    type Output = WideDecimal<Scalar>;
+
+    fn mul(self, other: Self) -> Self::Output {
+        WideDecimal::new(&self.value * &other.value)
     }
 }
 
@@ -164,6 +200,22 @@ mod utoipa {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn division_rounds_up_only_after_comparing_every_decimal_place() {
+        let amount = "1000000000000000000000000000000.0001"
+            .parse::<WideDecimal<Scalar>>()
+            .unwrap();
+        let size = "2.5".parse::<WideDecimal<Scalar>>().unwrap();
+        let count = amount.checked_div_ceil(&size).unwrap();
+
+        assert_eq!(count.to_string(), "400000000000000000000000000001");
+        assert_eq!((&count * &size).to_string(), "1000000000000000000000000000002.5");
+        assert_eq!(size.integer_multiplier().to_string(), "2");
+        assert_eq!(count.integer_multiplier().to_string(), "1");
+        assert_eq!(size.checked_div_ceil(&size).unwrap().to_string(), "1");
+        assert_eq!(size.checked_div_ceil(&WideDecimal::default()), None);
+    }
 
     #[test]
     fn sums_keep_small_fractions_beside_large_quantities() {

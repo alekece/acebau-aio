@@ -2,6 +2,8 @@
 	import ArrowRightLeftIcon from '@lucide/svelte/icons/arrow-right-left';
 	import CircleMinusIcon from '@lucide/svelte/icons/circle-minus';
 	import ClipboardListIcon from '@lucide/svelte/icons/clipboard-list';
+	import XIcon from '@lucide/svelte/icons/x';
+	import { Button } from '#lib/components/ui/button/index.js';
 	import PackageIcon from '@lucide/svelte/icons/package';
 	import Big from 'big.js';
 	import { tick, untrack } from 'svelte';
@@ -43,8 +45,17 @@
 		tab,
 		list,
 		group,
+		reorderOnly = false,
+		onclose,
 		environments
-	}: { tab: Tab; list: StockList; group?: StockGroup; environments: Environment[] } = $props();
+	}: {
+		tab: Tab;
+		list: StockList;
+		group?: StockGroup;
+		reorderOnly?: boolean;
+		onclose?: () => void;
+		environments: Environment[];
+	} = $props();
 
 	let current = $derived(list);
 	const selectedGroup = $derived(group && current.groups.find((entry) => entry.key === group.key));
@@ -80,12 +91,14 @@
 		pieces: m.item_kind_printed_piece,
 		products: m.item_kind_product
 	};
-	const grouped = $derived(!group && (tab === 'filaments' || tab === 'products'));
+	const grouped = $derived(!reorderOnly && !group && (tab === 'filaments' || tab === 'products'));
 	const rows = $derived(
-		selectedGroup?.items ??
-			current.groups.map((entry) =>
-				entry.total === 1 ? { ...entry.items[0], parent: entry } : entry
-			)
+		reorderOnly
+			? current.groups.flatMap((group) => group.items.filter((item) => item.reorder))
+			: (selectedGroup?.items ??
+					current.groups.map((entry) =>
+						entry.total === 1 ? { ...entry.items[0], parent: entry } : entry
+					))
 	);
 	const totals = $derived(selectedGroup ?? current);
 	const filters = $derived({
@@ -139,7 +152,9 @@
 	});
 	untrack(() => view.rememberHiddenColumns('stock.' + tab, Object.keys(columns), hidden[tab]));
 	snapshot({
-		id: untrack(() => `stock.${list.environment_id}.${tab}.${group?.key ?? ''}`),
+		id: untrack(
+			() => `stock.${list.environment_id}.${tab}.${reorderOnly ? 'reorder' : (group?.key ?? '')}`
+		),
 		capture: () => ({
 			search: view.search,
 			filters: $state.snapshot(view.filters),
@@ -179,7 +194,7 @@
 	}
 
 	const detail = $derived(
-		view.matching.length === rows.length
+		!reorderOnly && view.matching.length === rows.length
 			? [
 					grouped && references(totals.total),
 					totals.uncounted > 0 && m.stock_missing({ count: totals.uncounted })
@@ -288,6 +303,14 @@
 	</Table.Row>
 {/snippet}
 
+{#if reorderOnly}
+	<div class="flex items-center justify-between gap-2">
+		<h2 class="text-sm font-semibold">
+			{tab === 'filaments' ? m.stock_reorder_filaments() : m.stock_reorder_materials()}
+		</h2>
+		<Button variant="ghost" onclick={onclose}><XIcon />{m.close()}</Button>
+	</div>
+{/if}
 <div class="flex flex-wrap items-center gap-2">
 	<SearchInput bind:value={view.search} bind:this={searchInput} />
 	<ListControls {view} {columns} {filters} />

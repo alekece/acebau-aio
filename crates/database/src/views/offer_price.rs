@@ -125,6 +125,7 @@ mod tests {
 
         let filament_offer = Offer {
             item: OfferItem::Filament(FilamentId(1)),
+            spools_per_pack: Some(Positive::new(1).unwrap()),
             ..offer(dec!(20), dec!(1000))
         };
 

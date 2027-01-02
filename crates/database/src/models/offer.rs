@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use acebau_unit::{Decimal, Exact, InexactError, Mass, Price, PricePerMass, Scalar};
+use acebau_unit::{Decimal, Exact, InexactError, Mass, Price, PricePerMass, Scalar, WideScalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 use sqlx::{FromRow, Row, postgres::PgRow};
@@ -32,6 +32,9 @@ pub enum OfferError {
     /// The offer is of a filament, whose brand is its own and not the offer's.
     #[error("a filament offer has no brand of its own")]
     FilamentOfferHasBrand,
+    /// Only filament offers specify a number of spools per pack.
+    #[error("a pack size in spools is required for filament offers and forbidden for materials")]
+    InvalidSpoolPack,
     /// A material copy must count its supplier lots in the source material’s unit.
     #[error("the material and its offer source use different units")]
     DifferentMaterialUnit,
@@ -70,6 +73,10 @@ pub enum OfferItem {
 #[patch(attribute(cfg_attr(feature = "serde", derive(Deserialize))))]
 #[patch(attribute(cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))))]
 pub struct Offer {
+    /// Whole 1 kg spools ordered together. Null for materials.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<Positive<i32>>, required = true))]
+    #[patch(attribute(cfg_attr(feature = "utoipa", schema(value_type = Option<Positive<i32>>))))]
+    pub spools_per_pack: Option<Positive<i32>>,
     /// The item offered; it never changes.
     #[patch(skip)]
     #[sqlx(flatten)]
@@ -79,10 +86,9 @@ pub struct Offer {
     pub brand: Option<NonBlank>,
     /// The address of its page on the supplier's website.
     pub link: Option<WebAddress>,
-    /// The price of one lot.
+    /// The price of one material lot or one 1 kg spool of filament.
     pub lot_price: NonNegative<Price>,
-    /// How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
-    /// metres, or 1000 for a 1 kg spool of filament, counted in grams.
+    /// The quantity covered by the price, in the item's unit. Always 1000 for a filament, counted in grams.
     #[cfg_attr(feature = "utoipa", schema(value_type = Positive<Scalar>))]
     #[patch(attribute(cfg_attr(feature = "utoipa", schema(value_type = Option<Positive<Scalar>>))))]
     pub quantity_per_lot: Positive<Scalar>,
@@ -114,7 +120,7 @@ pub struct UnitPrice {
     pub quantity_per_lot: Positive<Scalar>,
 }
 
-/// An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg.
+/// An offer for a filament priced per kilogram and sold in packs of 1 kg spools.
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[cfg_attr(feature = "serde", derive(Deserialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -123,6 +129,9 @@ pub struct NewFilamentOffer {
     /// The address of its page on the supplier's website.
     #[cfg_attr(feature = "serde", serde(default))]
     pub link: Option<WebAddress>,
+    /// Whole spools ordered together. Defaults to one.
+    #[cfg_attr(feature = "utoipa", schema(value_type = Option<Positive<i32>>))]
+    pub spools_per_pack: Option<Positive<i32>>,
     /// The price of one spool of 1 kg.
     pub lot_price: NonNegative<Price>,
 }
@@ -206,6 +215,10 @@ impl Entity for Offer {
             return Err(OfferError::FilamentOfferHasBrand.into());
         }
 
+        if self.item.filament_id().is_some() != self.spools_per_pack.is_some() {
+            return Err(OfferError::InvalidSpoolPack.into());
+        }
+
         Ok(Validated::new(self))
     }
 }
@@ -227,6 +240,16 @@ impl ChildOf<Filament> for Offer {
 }
 
 impl Offer {
+    /// The smallest quantity that can be ordered, in the item's stock unit.
+    pub fn order_size(&self) -> WideScalar {
+        let quantity = WideScalar::from(*self.quantity_per_lot);
+
+        match self.spools_per_pack {
+            Some(size) => &quantity * &WideScalar::from(Scalar::from_number(*size)),
+            None => quantity,
+        }
+    }
+
     pub fn unit_price(&self) -> UnitPrice {
         UnitPrice {
             lot_price: self.lot_price,
@@ -245,6 +268,7 @@ impl NewOffer {
     pub fn offer(self, item: OfferItem) -> Offer {
         Offer {
             item,
+            spools_per_pack: None,
             supplier_id: self.supplier_id,
             brand: self.brand,
             link: self.link,
@@ -255,9 +279,11 @@ impl NewOffer {
 }
 
 impl NewFilamentOffer {
-    /// The same offer as a lot of one 1 kg spool.
-    pub fn into_new_offer(self) -> Result<NewOffer, Error> {
-        Ok(NewOffer {
+    /// The price of a single spool and the pack size to order.
+    pub fn offer(self, filament_id: FilamentId) -> Result<Offer, Error> {
+        Ok(Offer {
+            item: OfferItem::Filament(filament_id),
+            spools_per_pack: Some(self.spools_per_pack.unwrap_or(Positive::new(1)?)),
             supplier_id: self.supplier_id,
             brand: None,
             link: self.link,
@@ -265,6 +291,7 @@ impl NewFilamentOffer {
             quantity_per_lot: Positive::new(Scalar::from_number(Self::spool().value()))?,
         })
     }
+
     fn spool() -> Mass {
         Mass::from_grams(1000)
     }
@@ -386,8 +413,8 @@ impl<C: Connection> Repository<Offer> for C {
 
         let id = sqlx::query_scalar(
             "INSERT INTO offers \
-             (material_id, material_unit, filament_id, supplier_id, brand, link, lot_price, quantity_per_lot) \
-             SELECT parent.material_id, parent.unit, parent.filament_id, $3, $4, $5, $6, $7 FROM ( \
+             (material_id, material_unit, filament_id, supplier_id, brand, link, lot_price, quantity_per_lot, spools_per_pack) \
+             SELECT parent.material_id, parent.unit, parent.filament_id, $3, $4, $5, $6, $7, $8 FROM ( \
                  SELECT id AS material_id, unit, NULL::bigint AS filament_id FROM materials WHERE id = $1 \
                  UNION ALL SELECT NULL, NULL, id FROM filaments WHERE id = $2 \
              ) AS parent RETURNING id",
@@ -399,6 +426,7 @@ impl<C: Connection> Repository<Offer> for C {
         .bind(&offer.link)
         .bind(offer.lot_price)
         .bind(offer.quantity_per_lot)
+        .bind(offer.spools_per_pack)
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::ForeignKeyViolation)?;
@@ -418,7 +446,7 @@ impl<C: Connection> Repository<Offer> for C {
         let mut transaction = self.begin().await?;
 
         let record: Record<Offer> = sqlx::query_as(
-            "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6 \
+            "UPDATE offers SET supplier_id = $2, brand = $3, link = $4, lot_price = $5, quantity_per_lot = $6, spools_per_pack = $9 \
              WHERE id = $1 AND material_id IS NOT DISTINCT FROM $7 AND filament_id IS NOT DISTINCT FROM $8 \
              RETURNING *",
         )
@@ -430,6 +458,7 @@ impl<C: Connection> Repository<Offer> for C {
         .bind(row.quantity_per_lot)
         .bind(row.item.material_id())
         .bind(row.item.filament_id())
+        .bind(row.spools_per_pack)
         .fetch_optional(transaction.executor())
         .await?
         .ok_or(Error::NotFound)?;
@@ -534,6 +563,7 @@ mod tests {
 
         let spool = Offer {
             item: OfferItem::Filament(FilamentId(1)),
+            spools_per_pack: Some(Positive::new(1).unwrap()),
             ..offer(dec!(19.99), dec!(1000))
         };
 
@@ -638,12 +668,13 @@ mod tests {
 
         let spool = Offer {
             item: OfferItem::Filament(FilamentId(1)),
+            spools_per_pack: Some(Positive::new(1).unwrap()),
             ..offer(dec!(19.99), dec!(1000))
         };
 
         let short_spool = sqlx::query(
-            "INSERT INTO offers (filament_id, supplier_id, lot_price, quantity_per_lot) \
-             VALUES (1, 1, 10, 500)",
+            "INSERT INTO offers (filament_id, supplier_id, lot_price, quantity_per_lot, spools_per_pack) \
+             VALUES (1, 1, 10, 500, 1)",
         )
         .execute(database.executor())
         .await;

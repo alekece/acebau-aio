@@ -16,50 +16,75 @@
 	import { labels, listStock, workshop } from './stock.svelte.js';
 	import { listDefects } from './defects.js';
 	import DefectList from './DefectList.svelte';
+	import Overview from './Overview.svelte';
+	import Uncounted from './Uncounted.svelte';
 	import StockTable from './StockTable.svelte';
 
 	let { data }: PageProps = $props();
-	const tab = new UrlTab(labels);
+	const tabs = { overview: m.overview, ...labels };
+	const tab = new UrlTab(tabs);
+	const missing = $derived(tab.current === 'overview' && page.url.searchParams.has('uncounted'));
+	const reorder = $derived(
+		(tab.current === 'filaments' || tab.current === 'materials') &&
+			page.url.searchParams.has('reorder')
+	);
 	const environment = $derived(selectedEnvironment(data.environments));
 	const defects = $derived(tab.current === 'products' && page.url.searchParams.get('defects'));
+	const subpage = $derived(
+		defects
+			? m.stock_defects()
+			: missing
+				? m.stock_uncounted()
+				: reorder
+					? tab.current === 'filaments'
+						? m.stock_reorder_filaments()
+						: m.stock_reorder_materials()
+					: null
+	);
 	const autosave = new Autosave(() => Promise.resolve());
 	const stock = $derived(
 		environment &&
+			tab.current !== 'overview' &&
 			(defects ? listDefects(environment.id, defects) : listStock(tab.current, environment.id))
 	);
 
-	let fromProducts = $state(false);
-	afterNavigate(({ from, type }) => {
+	let parentTab = $state<string>();
+	afterNavigate(({ from, to, type }) => {
 		if (type === 'popstate' || type === 'enter') return;
 		// Expanding a product's defects to the whole workshop replaces the same history entry.
-		if (defects && from?.route.id === '/stock' && from.url.searchParams.has('defects')) return;
-		fromProducts =
-			!!defects && from?.route.id === '/stock' && from.url.searchParams.get('tab') === 'products';
+		if (
+			to?.url.searchParams.has('defects') &&
+			from?.route.id === '/stock' &&
+			from.url.searchParams.has('defects')
+		)
+			return;
+		parentTab =
+			from?.route.id === '/stock' ? (from.url.searchParams.get('tab') ?? 'overview') : undefined;
 	});
 
 	function openTab(value: string) {
-		if (!defects) tab.open(value);
-		else if (fromProducts && value === 'products') history.back();
+		if (!subpage) tab.open(value);
+		else if (value === parentTab) history.back();
 		else void goto(resolve(`/stock?tab=${value}`), { replaceState: true });
 	}
 
 	snapshot({
 		reset: () => {
-			if (!page.shallow) tab.current = new UrlTab(labels).current;
+			if (!page.shallow) tab.current = new UrlTab(tabs).current;
 		},
-		capture: () => ({ tab: tab.current, environment: workshop.id, fromProducts }),
+		capture: () => ({ tab: tab.current, environment: workshop.id, parentTab }),
 		restore: (state) => {
 			tab.current = state.tab;
-			fromProducts = state.fromProducts;
+			parentTab = state.parentTab;
 			workshop.id ??= state.environment;
 		}
 	});
 </script>
 
 <svelte:head>
-	<title>{defects ? m.stock_defects() : tab.label} · {m.stock()} · {m.app_name()}</title>
+	<title>{subpage ?? tab.label} · {m.stock()} · {m.app_name()}</title>
 </svelte:head>
-{#if defects}
+{#if subpage}
 	<PageHeader {autosave}>
 		<Breadcrumb.Root>
 			<Breadcrumb.List>
@@ -67,7 +92,7 @@
 					<Breadcrumb.Link href={resolve('/stock')}>{m.stock()}</Breadcrumb.Link>
 				</Breadcrumb.Item>
 				<Breadcrumb.Separator />
-				<Breadcrumb.Item><Breadcrumb.Page>{m.stock_defects()}</Breadcrumb.Page></Breadcrumb.Item>
+				<Breadcrumb.Item><Breadcrumb.Page>{subpage}</Breadcrumb.Page></Breadcrumb.Item>
 			</Breadcrumb.List>
 		</Breadcrumb.Root>
 	</PageHeader>
@@ -75,15 +100,15 @@
 	<TabbedHeader title={m.stock()} href={resolve('/stock')} {tab} />
 {/if}
 <div class="flex min-w-0 flex-col gap-4 p-4 md:p-6">
-	<Tabs.Root value={defects ? 'defects' : tab.current} onValueChange={openTab}>
+	<Tabs.Root value={subpage ? 'shortcut' : tab.current} onValueChange={openTab}>
 		<Tabs.List
 			class="max-sm:flex-wrap max-sm:gap-x-3 max-sm:gap-y-0 max-sm:group-data-horizontal/tabs:h-auto max-sm:[&>[role=tab]]:h-10"
 		>
-			{#each Object.entries(labels) as [key, label] (key)}
+			{#each Object.entries(tabs) as [key, label] (key)}
 				<Tabs.Trigger value={key}>{label()}</Tabs.Trigger>
 			{/each}
 		</Tabs.List>
-		<Tabs.Content value={defects ? 'defects' : tab.current} class="mt-2 space-y-4">
+		<Tabs.Content value={subpage ? 'shortcut' : tab.current} class="mt-2 space-y-4">
 			{#if data.error}
 				<p role="alert">{ApiError.message(data.error)}</p>
 			{:else if !data.environments.length}
@@ -91,14 +116,28 @@
 			{:else}
 				<StockEnvironment environments={data.environments} />
 			{/if}
-			{#if stock}
+			{#if environment && tab.current === 'overview'}
+				{#key environment.id}
+					{#if missing}
+						<Uncounted environmentId={environment.id} onclose={() => openTab('overview')} />
+					{:else}
+						<Overview environmentId={environment.id} />
+					{/if}
+				{/key}
+			{:else if stock}
 				{#await stock}
 					<p class="text-muted-foreground" role="status">{m.stock_loading()}</p>
 				{:then list}
 					{#if 'defects' in list}
-						<DefectList {list} {autosave} onclose={() => openTab('products')} />
-					{:else}
-						<StockTable tab={tab.current} {list} environments={data.environments} />
+						<DefectList {list} {autosave} onclose={() => openTab(parentTab ?? 'products')} />
+					{:else if tab.current !== 'overview'}
+						<StockTable
+							reorderOnly={reorder}
+							onclose={() => openTab('overview')}
+							tab={tab.current}
+							{list}
+							environments={data.environments}
+						/>
 					{/if}
 				{:catch error}
 					<p role="alert">{ApiError.message(error)}</p>

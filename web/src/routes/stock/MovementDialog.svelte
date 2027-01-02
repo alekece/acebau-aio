@@ -42,7 +42,9 @@
 		items,
 		environments = [],
 		transfer = false,
+		receipt,
 		missingOnly = false,
+		missingChoices,
 		onclose,
 		onsaved
 	}: {
@@ -50,7 +52,10 @@
 		items: StockItem[];
 		environments?: Environment[];
 		transfer?: boolean;
+		/** Suggested receipt in the reference unit. Null starts a receipt with no estimate. */
+		receipt?: string | null;
 		missingOnly?: boolean;
+		missingChoices?: Catalogue;
 		onclose: () => void;
 		onsaved: () => void;
 	} = $props();
@@ -84,8 +89,16 @@
 		return { id: ++sequence, item, cost: '' };
 	}
 
-	let lines = $state<Line[]>(untrack(() => (items.length ? items.map(line) : [line()])));
-	let operation = $state<Movement>(untrack(() => (transfer ? 'transfer' : 'count')));
+	let lines = $state<Line[]>(
+		untrack(() => {
+			const rows = items.length ? items.map(line) : [line()];
+			if (receipt != null) rows[0].amount = receipt;
+			return rows;
+		})
+	);
+	let operation = $state<Movement>(
+		untrack(() => (transfer ? 'transfer' : receipt !== undefined ? 'receipt' : 'count'))
+	);
 	let source = $state(untrack(() => environmentId));
 	const destinations = $derived(environments.filter((entry) => entry.id !== source));
 	let destination = $derived(
@@ -105,7 +118,10 @@
 	let loadError = $state<string>();
 
 	$effect(() => {
-		if (missingOnly) return;
+		if (missingOnly) {
+			stock = missingChoices ? { from: missingChoices } : undefined;
+			return;
+		}
 		const signal = getAbortSignal();
 		const arrival = destination;
 		const departure = source;
@@ -295,6 +311,10 @@
 							value={operation}
 							disabled={missingOnly}
 							onValueChange={(value) => {
+								if (operation === 'receipt' && receipt != null && value !== 'receipt')
+									for (const row of lines)
+										if (row.amount === receipt && row.item && key(row.item) === key(items[0]))
+											row.amount = undefined;
 								operation = value as Movement;
 								note = '';
 							}}
@@ -344,7 +364,7 @@
 					<Table.Body
 						class="max-sm:block max-sm:[&_td:only-child]:block max-sm:[&>tr:has(td:only-child)]:block"
 					>
-						{#if !missingOnly && !lines.some((row) => !row.item)}
+						{#if (!missingOnly || (missingChoices && lines.length < Object.keys(missingChoices).length)) && !lines.some((row) => !row.item)}
 							<AddRow
 								columns={showCosts ? 6 : 5}
 								label={m.stock_add_reference()}
