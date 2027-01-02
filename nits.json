@@ -1,5 +1,5 @@
 {
-  "merged_until": "2026-12-30T15:18:10Z",
+  "merged_until": "2027-01-02T13:59:18Z",
   "nits": [
     {
       "id": "414-6423373887-0",
@@ -184,12 +184,36 @@
     {
       "id": "674-6484971796-0",
       "state": "proposed",
-      "ref": "Keep bank data available when reference lookups fail"
+      "ref": "https://github.com/alekece/acebau-aio/issues/758"
     },
     {
       "id": "672-6484674572-0",
       "state": "proposed",
-      "ref": "Keep invoice discrepancy warnings visible while reviewing long imports"
+      "ref": "https://github.com/alekece/acebau-aio/issues/759"
+    },
+    {
+      "id": "767-6586857889-0",
+      "state": "proposed",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/767#pullrequestreview-6586857889",
+      "path": "web/src/routes/stock/Defects.svelte",
+      "line": 149,
+      "reason": "Creation and inline editing give a generic invalid-value message for a description over 1,024 characters, leaving the owner to guess how much text to remove.",
+      "suggestion": "Tell the owner the description limit when a new or edited description exceeds it.",
+      "commit": "781f2fb9fe7ccee3fddbd77d492f9648d607179d",
+      "cause": "Defect description length handling differs across the UI, REST deserialization and MCP schema validation",
+      "ref": "Align defect description limits and validation feedback"
+    },
+    {
+      "id": "767-6586857889-1",
+      "state": "proposed",
+      "review_url": "https://github.com/alekece/acebau-aio/pull/767#pullrequestreview-6586857889",
+      "path": "crates/database/src/models/stock/defect.rs",
+      "line": 24,
+      "reason": "MCP validates the schema's maxLength against the supplied string. REST trims first, so a valid 1,024-character description with a trailing space passes REST and fails MCP.",
+      "suggestion": "Apply the same definition of the limit in the shared API schema and in deserialization.",
+      "commit": "781f2fb9fe7ccee3fddbd77d492f9648d607179d",
+      "cause": "Defect description length handling differs across the UI, REST deserialization and MCP schema validation",
+      "ref": "Align defect description limits and validation feedback"
     }
   ]
 }
