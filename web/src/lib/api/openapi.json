@@ -23729,7 +23729,7 @@
       },
       "StockTrend": {
         "type": "object",
-        "description": "Daily balances in chronological order and activity in the current unit over the selected period.",
+        "description": "Daily balances in chronological order and totals in the current unit over the selected period.",
         "required": [
           "days",
           "unit",
@@ -23771,7 +23771,7 @@
               "null"
             ],
             "format": "date",
-            "description": "Most recent withdrawal, even before the selected period."
+            "description": "Most recent withdrawal of this reference, even before a unit change or the selected period."
           },
           "receipts": {
             "$ref": "#/components/schemas/WideScalar"

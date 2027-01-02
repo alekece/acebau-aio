@@ -36,7 +36,7 @@ pub struct StockDay {
     pub physical: Option<WideScalar>,
 }
 
-/// Daily balances in chronological order and activity in the current unit over the selected period.
+/// Daily balances in chronological order and totals in the current unit over the selected period.
 #[derive(Debug, FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -49,7 +49,7 @@ pub struct StockTrend {
     /// Availability divided by daily withdrawals for filaments and materials with consumption.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub cover_days: Option<WideScalar>,
-    /// Most recent withdrawal, even before the selected period.
+    /// Most recent withdrawal of this reference, even before a unit change or the selected period.
     #[cfg_attr(feature = "utoipa", schema(required = true))]
     pub last_withdrawal: Option<Date>,
     /// Most recent sale, even before the selected period.

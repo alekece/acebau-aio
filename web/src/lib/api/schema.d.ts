@@ -5413,7 +5413,7 @@ export interface components {
 			id: number;
 			kind: components['schemas']['StockKind'];
 		};
-		/** @description Daily balances in chronological order and activity in the current unit over the selected period. */
+		/** @description Daily balances in chronological order and totals in the current unit over the selected period. */
 		StockTrend: {
 			cover_days: components['schemas']['WideScalar'] | null;
 			days: components['schemas']['StockDay'][];
@@ -5424,7 +5424,7 @@ export interface components {
 			last_sale: string | null;
 			/**
 			 * Format: date
-			 * @description Most recent withdrawal, even before the selected period.
+			 * @description Most recent withdrawal of this reference, even before a unit change or the selected period.
 			 */
 			last_withdrawal: string | null;
 			receipts: components['schemas']['WideScalar'];

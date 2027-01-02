@@ -4,7 +4,8 @@ WITH calendar AS (
     SELECT zone, (current_timestamp AT TIME ZONE zone)::date AS today
     FROM calendar
 ), movements AS (
-    SELECT id, (occurred_at AT TIME ZONE zone)::date AS day, operation, quantity, unit,
+    SELECT id, (occurred_at AT TIME ZONE zone)::date AS day, operation,
+           CASE WHEN unit = $5 THEN quantity END AS quantity,
            operation IN ('withdraw', 'sale') AS withdrawal
     FROM stock_movements CROSS JOIN period
     WHERE environment_id = $1 AND reference = $2
@@ -14,7 +15,7 @@ WITH calendar AS (
            max(day) FILTER (WHERE withdrawal) AS last_withdrawal,
            max(day) FILTER (WHERE operation = 'sale') AS last_sale
     FROM movements CROSS JOIN period
-    WHERE day <= today AND unit = $5
+    WHERE day <= today
 ), changes AS (
     -- Carry the opening balance into the first day, then keep the last movement on each day.
     SELECT greatest(day, today - ($3 - 1)) AS day, max(id) AS last_id

@@ -754,7 +754,7 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
-    async fn stock_trend_keeps_only_compatible_days_and_activity_when_a_material_changes_units(pool: PgPool) {
+    async fn stock_trend_filters_quantities_but_preserves_the_last_withdrawal_when_units_change(pool: PgPool) {
         let app = TestApp::new(pool.clone());
         let material = app
             .create("/api/materials", &json!({"name":"Cord","unit":"metre"}))
@@ -797,7 +797,7 @@ mod tests {
 
         assert_eq!(empty["days"][5]["physical"], Value::Null);
         assert_eq!(empty["days"][6]["physical"], "0");
-        assert_eq!(empty["last_withdrawal"], Value::Null);
+        assert_eq!(empty["last_withdrawal"], empty["days"][2]["date"]);
 
         record("receipt", "5", "piece", 3).await;
 
@@ -808,6 +808,7 @@ mod tests {
         assert_eq!(pieces["receipts"], "5");
         assert_eq!(pieces["withdrawals"], "0");
         assert_eq!(pieces["cover_days"], Value::Null);
+        assert_eq!(pieces["last_withdrawal"], pieces["days"][2]["date"]);
 
         record("withdraw", "5", "piece", 2).await;
         switch("metre").await;
@@ -824,7 +825,7 @@ mod tests {
         assert_eq!(days[6]["physical"], "2");
         assert_eq!(metres["receipts"], "12");
         assert_eq!(metres["withdrawals"], "10");
-        assert_eq!(metres["last_withdrawal"], days[2]["date"]);
+        assert_eq!(metres["last_withdrawal"], days[4]["date"]);
         assert_eq!(metres["cover_days"], "1.4");
     }
 
