@@ -9,7 +9,7 @@ use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ItemKind, PreviewDeletion,
     ReadOnlyRepository, Record, Replace, Repository, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
-    models::{FileId, PrintProfile, PrintedPiece, PrintedPieceId},
+    models::{FileField, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     types::{NonBlank, Positive},
 };
 
@@ -131,7 +131,8 @@ impl<C: Connection> ReadOnlyRepository<PrintedPieceVersion> for C {
 
 impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// Adds to the piece a version numbered one more than the last number it gave, and makes it current. Fails with
-    /// [`Error::NotFound`] when the piece does not exist or the version to copy is none of its own.
+    /// [`Error::NotFound`] when the piece does not exist or the version to copy is none of its own,
+    /// [`Error::ForeignKeyViolation`] for a missing or protected file, and [`Error::InvalidValue`] for a non-3MF file.
     async fn insert(
         &mut self,
         (printed_piece_id, new): &(PrintedPieceId, NewPrintedPieceVersion),
@@ -155,6 +156,10 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
             .as_ref()
             .filter(|_| new.copy_file)
             .and_then(|source| source.file_id);
+
+        if let Some(id) = file_id {
+            FileField::PrintedModel.check(&mut transaction, id).await?;
+        }
 
         let version = PrintedPieceVersion {
             printed_piece_id: *printed_piece_id,
@@ -194,6 +199,17 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         transaction.commit().await?;
 
         Ok(record)
+    }
+
+    async fn context(&mut self, id: Option<PrintedPieceVersionId>, row: &PrintedPieceVersion) -> Result<(), Error> {
+        if let Some(file_id) = row.file_id
+            && let Some(id) = id
+            && self.repository::<PrintedPieceVersion>().fetch_by_id(id).await?.file_id != Some(file_id)
+        {
+            FileField::PrintedModel.check(self, file_id).await?;
+        }
+
+        Ok(())
     }
 
     /// Stores the version's description and file. Fails with [`Error::ForeignKeyViolation`] when the file does not

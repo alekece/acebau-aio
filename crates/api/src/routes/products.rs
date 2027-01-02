@@ -4,11 +4,11 @@
 use acebau_database::{
     Connection, Database, DeletionImpact, Error, IsolationLevel, Page, PageQuery, Record, Transaction,
     models::{
-        Collections, Filament, FileField, FileId, FileTypes, Material, NewProduct, NewProductVariant,
-        NewProductVersion, NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product,
-        ProductCategories, ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError,
-        ProductVariantFilter, ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion,
-        ProductVersionFile, ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
+        Collections, Filament, FileId, FileTypes, Material, NewProduct, NewProductVariant, NewProductVersion,
+        NewProductVersionFile, NewProductVersionOption, NewRecipeLine, PrintedPieceVersion, Product, ProductCategories,
+        ProductId, ProductPatch, ProductVariant, ProductVariantCopy, ProductVariantError, ProductVariantFilter,
+        ProductVariantId, ProductVariantPatch, ProductVariantValue, ProductVersion, ProductVersionFile,
+        ProductVersionFileFilter, ProductVersionFilePatch, ProductVersionFilter, ProductVersionId,
         ProductVersionOption, ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionPatch,
         ProductVersionOptionsExt, ProductVersionPatch, RecipeElement, RecipeLine, RecipeLineFilter, RecipeLineId,
         RecipeLinePatch, ReferentialEntry, ReferentialEntryRef, ReferentialEntryRefSchema, SkuPreview,
@@ -571,13 +571,7 @@ pub async fn update_product_version(
 ) -> Result<Json<ProductVersionRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    file_library
-        .check_selection(
-            &mut transaction,
-            patch.model_file_id.flatten(),
-            FileField::AssembledModel,
-        )
-        .await?;
+    let selected = patch.model_file_id.flatten();
 
     let record = transaction
         .repository::<ProductVersion>()
@@ -585,6 +579,7 @@ pub async fn update_product_version(
         .patch(product_version_id, patch)
         .await?;
 
+    file_library.check_selection(&mut transaction, selected).await?;
     transaction.commit().await?;
 
     Ok(Json(record))
@@ -779,10 +774,6 @@ pub async fn add_product_version_file(
 ) -> Result<(StatusCode, Json<ProductVersionFileRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    file_library
-        .check_selection(&mut transaction, Some(new.file_id), FileField::Attachment)
-        .await?;
-
     transaction
         .repository::<ProductVersion>()
         .child(product_id)
@@ -794,6 +785,9 @@ pub async fn add_product_version_file(
         .insert(&(product_version_id, new))
         .await?;
 
+    file_library
+        .check_selection(&mut transaction, Some(record.file_id))
+        .await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record.into())))
@@ -825,9 +819,7 @@ pub async fn update_product_version_file(
 ) -> Result<Json<ProductVersionFileRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    file_library
-        .check_selection(&mut transaction, patch.file_id, FileField::Attachment)
-        .await?;
+    let selected = patch.file_id;
 
     transaction
         .repository::<ProductVersion>()
@@ -855,6 +847,7 @@ pub async fn update_product_version_file(
         .patch(attachment, patch)
         .await?;
 
+    file_library.check_selection(&mut transaction, selected).await?;
     transaction.commit().await?;
 
     Ok(Json(record.into()))
@@ -1143,10 +1136,6 @@ pub async fn add_product_variant(
 ) -> Result<(StatusCode, Json<ProductVariantRecord>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    file_library
-        .check_selection(&mut transaction, new.photo_file_id, FileField::Photo)
-        .await?;
-
     transaction
         .repository::<ProductVersion>()
         .child(product_id)
@@ -1162,6 +1151,9 @@ pub async fn add_product_variant(
         .insert(&(product_version_id, new))
         .await?;
 
+    file_library
+        .check_selection(&mut transaction, record.photo_file_id)
+        .await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(record)))
@@ -1271,7 +1263,7 @@ pub async fn copy_product_variant(
         .await?;
 
     file_library
-        .check_selection(&mut transaction, record.photo_file_id, FileField::Photo)
+        .check_selection(&mut transaction, record.photo_file_id)
         .await?;
     transaction.commit().await?;
 
@@ -1347,9 +1339,7 @@ pub async fn update_product_variant(
 ) -> Result<Json<ProductVariantRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    file_library
-        .check_selection(&mut transaction, patch.photo_file_id.flatten(), FileField::Photo)
-        .await?;
+    let selected = patch.photo_file_id.flatten();
 
     transaction
         .repository::<ProductVersion>()
@@ -1363,6 +1353,7 @@ pub async fn update_product_variant(
         .patch(product_variant_id, patch)
         .await?;
 
+    file_library.check_selection(&mut transaction, selected).await?;
     transaction.commit().await?;
 
     Ok(Json(record))
@@ -2397,6 +2388,37 @@ mod tests {
         assert_eq!(file["id"], notice);
 
         (product_uri, v1_uri, file)
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_renamed_attachment_is_neither_a_variant_photo_nor_a_printed_model(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let (_, version, notice) = lampe_orbit_with_files(&app).await;
+        let file = &notice["id"];
+        let uri = format!("/api/files/{file}");
+        let piece = app.create("/api/printed-pieces", &json!({"reference":"Stand"})).await;
+        let piece_uri = format!("/api/printed-pieces/{}", piece["id"]);
+        let model = format!("{piece_uri}/versions/{}", piece["current_version"]["id"]);
+
+        for (name, method, path, body) in [
+            (
+                "desk.png",
+                "POST",
+                format!("{version}/variants"),
+                json!({"values":[], "photo_file_id":file}),
+            ),
+            ("desk.3mf", "PATCH", model, json!({"file_id":file})),
+        ] {
+            assert_eq!(app.json("PATCH", &uri, &json!({"name":name})).await.0, StatusCode::OK);
+
+            let (status, error) = app.json(method, &path, &body).await;
+
+            assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{error}");
+            assert_eq!(error["code"], "invalid_input");
+        }
+
+        assert_eq!(app.get(&piece_uri).await.1["current_version"], piece["current_version"]);
+        assert_eq!(app.get(&format!("{version}/variants")).await.1, json!([]));
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

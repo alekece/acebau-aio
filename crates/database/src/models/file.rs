@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 
 use crate::{
     Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, Validated,
-    handle::AsRepository, types::FileName,
+    handle::AsRepository, models::ProductVersionError, types::FileName,
 };
 
 /// The identifier of a file.
@@ -55,6 +55,21 @@ pub enum FileField {
 }
 
 impl FileField {
+    /// Checks a new link. A missing or protected file gives [`Error::ForeignKeyViolation`], an incompatible
+    /// original format gives [`Error::InvalidValue`].
+    pub(super) async fn check(self, connection: &mut impl Connection, id: FileId) -> Result<(), Error> {
+        let file = connection.repository::<File>().for_reference(id).await?;
+
+        if self.accepts(&file) {
+            return Ok(());
+        }
+
+        Err(match self {
+            Self::AssembledModel => ProductVersionError::InvalidModel.into(),
+            _ => Error::InvalidValue("the file's original format does not fit this field".into()),
+        })
+    }
+
     /// Whether a file's original format fits this field.
     pub fn accepts(self, file: &File) -> bool {
         let extension = file.extension.as_deref();
@@ -229,8 +244,209 @@ mod tests {
     use super::*;
     use crate::{
         Database,
-        testing::{assert_repository_contract, file},
+        models::{
+            NewPrintedPieceVersion, NewProductVersion, NewProductVersionFile, PrintedPiece, PrintedPieceVersion,
+            PrintedPieceVersionPatch, Product, ProductId, ProductVariant, ProductVariantId, ProductVariantPatch,
+            ProductVersion, ProductVersionFile, ProductVersionFilePatch, ProductVersionId,
+        },
+        testing::{assert_repository_contract, file, name, piece, store_catalogue},
     };
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn printed_models_need_an_original_3mf_for_each_new_link(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let mut new = piece("Stand");
+
+        for label in ["stand.pdf", "stand.stl"] {
+            let model = database.repository::<File>().insert(&file(label)).await.unwrap();
+
+            new.file_id = Some(model.id);
+
+            assert!(matches!(
+                database.repository::<PrintedPiece>().insert(&new).await,
+                Err(Error::InvalidValue(_))
+            ));
+        }
+
+        let model = database.repository::<File>().insert(&file("stand.3mf")).await.unwrap();
+
+        new.file_id = Some(model.id);
+
+        let stand = database.repository::<PrintedPiece>().insert(&new).await.unwrap();
+        let id = stand.current_version_id;
+
+        sqlx::query("UPDATE files SET protected = true WHERE id = $1")
+            .bind(model.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let copy = NewPrintedPieceVersion {
+            copy_from: Some(id),
+            copy_file: true,
+            copy_description: false,
+            copy_print_profiles: false,
+        };
+
+        assert!(matches!(
+            database
+                .repository::<PrintedPieceVersion>()
+                .insert(&(stand.id, copy))
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+        assert_eq!(
+            database.repository::<PrintedPiece>().fetch_all().await.unwrap(),
+            [stand]
+        );
+
+        let edit = PrintedPieceVersionPatch {
+            description: Some(Some(name("Foot"))),
+            ..Default::default()
+        };
+
+        let edited = database
+            .repository::<PrintedPieceVersion>()
+            .patch(id, edit)
+            .await
+            .unwrap();
+
+        assert_eq!(edited.file_id, Some(model.id));
+
+        let clear = PrintedPieceVersionPatch {
+            file_id: Some(None),
+            ..Default::default()
+        };
+
+        assert_eq!(
+            database
+                .repository::<PrintedPieceVersion>()
+                .patch(id, clear)
+                .await
+                .unwrap()
+                .file_id,
+            None
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_renamed_pdf_can_be_attached_but_never_used_as_a_photo(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let catalogue = store_catalogue(&mut database).await;
+        let version = ProductVersionId(catalogue.product_version);
+        let variant = ProductVariantId(catalogue.product_variant);
+        let pdf = File {
+            name: FileName::new("desk.jpg").unwrap(),
+            file_type: FileType::Image,
+            ..file("notice.pdf")
+        };
+
+        let notice = database.repository::<File>().insert(&pdf).await.unwrap();
+        let photo = database.repository::<File>().insert(&file("desk.jpg")).await.unwrap();
+
+        let set_photo = |id| ProductVariantPatch {
+            photo_file_id: Some(Some(id)),
+            ..Default::default()
+        };
+
+        assert!(matches!(
+            database
+                .repository::<ProductVariant>()
+                .child(version)
+                .patch(variant, set_photo(notice.id))
+                .await,
+            Err(Error::InvalidValue(_))
+        ));
+        assert!(matches!(
+            database
+                .repository::<ProductVariant>()
+                .patch(variant, set_photo(FileId(-1)))
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+        assert_eq!(
+            database
+                .repository::<ProductVariant>()
+                .fetch_by_id(variant)
+                .await
+                .unwrap()
+                .photo_file_id,
+            None
+        );
+
+        database
+            .repository::<ProductVariant>()
+            .patch(variant, set_photo(photo.id))
+            .await
+            .unwrap();
+
+        let attachment = NewProductVersionFile {
+            file_id: notice.id,
+            file_type: None,
+        };
+
+        let link = database
+            .repository::<ProductVersionFile>()
+            .insert(&(version, attachment))
+            .await
+            .unwrap();
+
+        sqlx::query("UPDATE files SET protected = true")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let replacement = ProductVersionFilePatch {
+            file_id: Some(photo.id),
+            ..Default::default()
+        };
+
+        assert!(matches!(
+            database
+                .repository::<ProductVersionFile>()
+                .patch(link.id, replacement)
+                .await,
+            Err(Error::ForeignKeyViolation)
+        ));
+        assert_eq!(
+            database
+                .repository::<ProductVersionFile>()
+                .fetch_by_id(link.id)
+                .await
+                .unwrap(),
+            link
+        );
+
+        let product = database
+            .repository::<Product>()
+            .fetch_by_id(ProductId(catalogue.product))
+            .await
+            .unwrap();
+
+        for copy_files in [false, true] {
+            let copy = NewProductVersion {
+                copy_files,
+                copy_variants: !copy_files,
+                ..Default::default()
+            };
+
+            assert!(matches!(
+                database
+                    .repository::<ProductVersion>()
+                    .insert(&(product.id, copy))
+                    .await,
+                Err(Error::ForeignKeyViolation)
+            ));
+            assert_eq!(
+                database.repository::<Product>().fetch_by_id(product.id).await.unwrap(),
+                product
+            );
+            assert_eq!(
+                database.repository::<ProductVersion>().fetch_all().await.unwrap().len(),
+                1
+            );
+        }
+    }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_malformed_storage_key_cannot_load_as_a_file(pool: PgPool) {

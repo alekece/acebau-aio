@@ -302,26 +302,19 @@ impl FileLibrary {
         Ok(())
     }
 
-    /// Checks that a newly selected file has content compatible with its field.
+    /// Checks that the content of a selected file is available.
     pub async fn check_selection(
         &self,
         transaction: &mut impl Connection,
         id: Option<FileId>,
-        field: FileField,
     ) -> Result<(), ErrorResponse> {
         let Some(id) = id else {
             return Ok(());
         };
 
-        let file = transaction.repository::<File>().for_reference(id).await?;
+        let file = transaction.repository::<File>().fetch_by_id(id).await?;
 
-        self.require_content(&file).await?;
-
-        if !field.accepts(&file) {
-            return Err(ErrorResponse::invalid_input());
-        }
-
-        Ok(())
+        self.require_content(&file).await
     }
 
     /// Checks the content inherited by a new product version before its creation commits.
@@ -622,6 +615,17 @@ mod tests {
             app.json("PATCH", &uri, &json!({"name":"copy.pdf"})).await.1["protected"],
             true
         );
+
+        let (status, error) = app
+            .json(
+                "POST",
+                "/api/printed-pieces",
+                &json!({"reference":"Stand", "file_id":id}),
+            )
+            .await;
+
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(error["code"], "unknown_reference");
         assert_eq!(app.delete(&uri).await.0, StatusCode::CONFLICT);
         assert_eq!(app.get(&uri).await.1["missing_content"], false);
 
