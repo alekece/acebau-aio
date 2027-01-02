@@ -9,7 +9,7 @@ use time::OffsetDateTime;
 
 use crate::{
     Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, Validated,
-    handle::AsRepository, models::ProductVersionError, types::FileName,
+    handle::AsRepository, models::ProductVersionError, repository::Update, types::FileName,
 };
 
 /// The identifier of a file.
@@ -182,16 +182,6 @@ impl<C: Connection> Repository<File> for C {
         Ok(record)
     }
 
-    async fn update(&mut self, id: FileId, row: Validated<File>) -> Result<Record<File>, Error> {
-        sqlx::query_as("UPDATE files SET name = $2, file_type = $3 WHERE id = $1 RETURNING *")
-            .bind(id)
-            .bind(&row.name)
-            .bind(row.file_type)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     async fn delete(&mut self, id: FileId) -> Result<(), Error> {
         let result = sqlx::query("DELETE FROM files WHERE id = $1 AND NOT protected")
             .bind(id)
@@ -203,6 +193,18 @@ impl<C: Connection> Repository<File> for C {
         }
 
         Ok(())
+    }
+}
+
+impl<C: Connection> Update<File> for C {
+    async fn update(&mut self, id: FileId, row: Validated<File>) -> Result<Record<File>, Error> {
+        sqlx::query_as("UPDATE files SET name = $2, file_type = $3 WHERE id = $1 RETURNING *")
+            .bind(id)
+            .bind(&row.name)
+            .bind(row.file_type)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
     }
 }
 

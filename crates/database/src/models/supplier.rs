@@ -9,6 +9,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, PreviewDeletion, ReadOnlyRepository,
     Record, Repository, Validated,
     impact::IMPACT_ITEMS_SQL,
+    repository::Update,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
 
@@ -101,6 +102,21 @@ impl<C: Connection> Repository<Supplier> for C {
         })
     }
 
+    async fn delete(&mut self, id: SupplierId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM suppliers WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<Supplier> for C {
     async fn update(&mut self, id: SupplierId, row: Validated<Supplier>) -> Result<Record<Supplier>, Error> {
         let query =
             "UPDATE suppliers SET name = $2, website = $3, email = $4, phone = $5, note = $6 WHERE id = $1 RETURNING *";
@@ -115,19 +131,6 @@ impl<C: Connection> Repository<Supplier> for C {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
-    }
-
-    async fn delete(&mut self, id: SupplierId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM suppliers WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

@@ -135,6 +135,13 @@ pub trait ReadOnlyRepository<T: Identity> {
     }
 }
 
+/// The write step of a locked patch.
+pub(crate) trait Update<E: Entity> {
+    /// Stores the checked record at `id`, including its related values. The caller must lock `id` and validate the
+    /// row against that record's context in the same transaction.
+    fn update(&mut self, id: E::Id, row: Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
+}
+
 /// The stored records of type `E`, read and written. Replacement requires a separate [`Replace`] implementation.
 ///
 /// ```compile_fail
@@ -143,14 +150,27 @@ pub trait ReadOnlyRepository<T: Identity> {
 ///     Repository::<File>::replace(db, a, b).await.unwrap();
 /// }
 /// ```
-pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
+///
+/// Only a patch can update a record. A validated entity alone lacks the record's lock and context.
+///
+/// ```compile_fail
+/// use acebau_database::{Database, Entity, Repository, models::{ProductVersion, ProductVersionId}};
+/// async fn overwrite(db: &mut Database, id: ProductVersionId, row: ProductVersion) {
+///     Repository::<ProductVersion>::update(db, id, row.validate(&()).unwrap()).await.unwrap();
+/// }
+/// ```
+///
+/// ```compile_fail
+/// use acebau_database::{Entity, Repository, models::{ProductVersion, ProductVersionId}};
+/// async fn overwrite<C: Repository<ProductVersion>>(db: &mut C, id: ProductVersionId, row: ProductVersion) {
+///     db.update(id, row.validate(&()).unwrap()).await.unwrap();
+/// }
+/// ```
+#[expect(private_bounds, reason = "only the database crate can write the patched row")]
+pub trait Repository<E: Entity>: ReadOnlyRepository<E> + Update<E> {
     /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would
     /// duplicate a unique value, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
     fn insert(&mut self, new: &E::New) -> impl Future<Output = Result<Record<E>, Error>> + Send;
-
-    /// Stores the checked record at `id`, including its related values. The caller must lock `id` and validate the
-    /// row against that record's context in the same transaction.
-    fn update(&mut self, id: E::Id, row: Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send;
 
     /// Locks the record until the transaction ends. Fails with [`Error::NotFound`] if it does not exist.
     fn lock(&mut self, id: E::Id) -> impl Future<Output = Result<E, Error>> + Send

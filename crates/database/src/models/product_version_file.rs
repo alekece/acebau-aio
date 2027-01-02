@@ -17,6 +17,7 @@ use crate::{
         FileField, FileId, FileTypes, ProductVersion, ProductVersionId, ReferentialEntry, ReferentialEntryId,
         ReferentialEntryRef,
     },
+    repository::Update,
 };
 
 /// The link between a product version and a library file, with its purpose on that version.
@@ -226,6 +227,22 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
         Ok(())
     }
 
+    /// Removes the file from its version for good.
+    async fn delete(&mut self, id: i64) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM product_version_files WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<ProductVersionFile> for C {
     async fn update(
         &mut self,
         id: i64,
@@ -242,20 +259,6 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
-    }
-
-    /// Removes the file from its version for good.
-    async fn delete(&mut self, id: i64) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM product_version_files WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

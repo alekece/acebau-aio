@@ -12,6 +12,7 @@ use crate::{
     PreviewDeletion, ReadOnlyRepository, Record, Replace, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    repository::Update,
     types::{NonBlank, Shade},
 };
 
@@ -203,6 +204,21 @@ impl<C: Connection> Repository<Filament> for C {
         })
     }
 
+    async fn delete(&mut self, id: FilamentId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM filaments WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<Filament> for C {
     /// Stores the filament's fields. Fails with [`Error::UniqueViolation`] when another filament has its brand, kind
     /// and colour, and [`Error::ForeignKeyViolation`] when its kind is no filament kind.
     async fn update(&mut self, id: FilamentId, row: Validated<Filament>) -> Result<Record<Filament>, Error> {
@@ -218,19 +234,6 @@ impl<C: Connection> Repository<Filament> for C {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
-    }
-
-    async fn delete(&mut self, id: FilamentId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM filaments WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

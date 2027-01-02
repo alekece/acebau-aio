@@ -12,6 +12,7 @@ use crate::{
     PreviewDeletion, ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    repository::Update,
     types::NonBlank,
 };
 
@@ -219,6 +220,21 @@ impl<C: Connection> Repository<Material> for C {
         })
     }
 
+    async fn delete(&mut self, id: MaterialId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM materials WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<Material> for C {
     /// Stores the material's fields. Fails with [`Error::UniqueViolation`] when another material has its name,
     /// [`Error::ForeignKeyViolation`] when its category is no material category, and [`Error::UnitInUse`] when it
     /// changes the unit of a material with offers, recipe lines or stock on hand.
@@ -253,19 +269,6 @@ impl<C: Connection> Repository<Material> for C {
         self.repository::<Material>().ensure_exists(id).await?;
 
         Err(Error::UnitInUse)
-    }
-
-    async fn delete(&mut self, id: MaterialId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM materials WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

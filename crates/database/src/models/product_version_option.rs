@@ -19,6 +19,7 @@ use crate::{
         ProductVariant, ProductVariantError, ProductVariantFilter, ProductVariantValue, ProductVersion,
         ProductVersionId, ReferentialEntryId, ReferentialId,
     },
+    repository::Update,
     types::NonBlank,
 };
 
@@ -431,6 +432,31 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
         Ok(self.repository::<ProductVersionOption>().fetch_by_id(id).await?.data)
     }
 
+    /// Deletes the option for good, with the variants taking one of its values.
+    async fn delete(&mut self, id: ProductVersionOptionId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction.repository::<ProductVersionOption>().lock(id).await?;
+
+        let variants = transaction
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_option(id))
+            .await?;
+
+        for variant in variants {
+            transaction.repository::<ProductVariant>().delete(variant.id).await?;
+        }
+
+        sqlx::query("DELETE FROM product_version_options WHERE id = $1")
+            .bind(id)
+            .execute(transaction.executor())
+            .await?;
+
+        transaction.commit().await
+    }
+}
+
+impl<C: Connection> Update<ProductVersionOption> for C {
     async fn update(
         &mut self,
         id: ProductVersionOptionId,
@@ -473,29 +499,6 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
         transaction.commit().await?;
 
         Ok(record)
-    }
-
-    /// Deletes the option for good, with the variants taking one of its values.
-    async fn delete(&mut self, id: ProductVersionOptionId) -> Result<(), Error> {
-        let mut transaction = self.begin().await?;
-
-        transaction.repository::<ProductVersionOption>().lock(id).await?;
-
-        let variants = transaction
-            .repository::<ProductVariant>()
-            .find(ProductVariantFilter::from_option(id))
-            .await?;
-
-        for variant in variants {
-            transaction.repository::<ProductVariant>().delete(variant.id).await?;
-        }
-
-        sqlx::query("DELETE FROM product_version_options WHERE id = $1")
-            .bind(id)
-            .execute(transaction.executor())
-            .await?;
-
-        transaction.commit().await
     }
 }
 
