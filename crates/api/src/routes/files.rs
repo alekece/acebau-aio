@@ -190,6 +190,10 @@ pub async fn list_file_uses(
 mod tests {
     use std::fs;
 
+    use acebau_database::{
+        Connection, Database,
+        models::{File, FileId},
+    };
     use axum::{
         body::Body,
         http::{Request, StatusCode, header},
@@ -293,11 +297,7 @@ mod tests {
         );
 
         let (status, replaced) = app
-            .json(
-                "PATCH",
-                &socle_uri,
-                &json!({"name":"Socle corrigé.3mf","file_type":"file"}),
-            )
+            .json("PATCH", &socle_uri, &json!({"name":"Socle corrigé.3mf"}))
             .await;
 
         assert_eq!(status, StatusCode::OK);
@@ -305,6 +305,10 @@ mod tests {
         assert_eq!(replaced["name"], "Socle corrigé.3mf");
         assert_eq!(replaced["size"], socle["size"]);
         assert_eq!(replaced["added_at"], socle["added_at"]);
+
+        let (status, replaced) = app.json("PATCH", &socle_uri, &json!({"file_type":"file"})).await;
+
+        assert_eq!(status, StatusCode::OK);
         assert_eq!(replaced["file_type"], "file");
 
         let (status, headers, content) = app
@@ -344,6 +348,25 @@ mod tests {
             2,
             "metadata edits do not create new content"
         );
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn a_rolled_back_metadata_patch_keeps_the_stored_file(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let (_, file) = app.upload("POST", "/api/files", "guide.pdf", b"%PDF-1.7").await;
+        let id = FileId(file["id"].as_i64().unwrap());
+        let mut database = Database::from(pool);
+        let mut transaction = database.begin().await.unwrap();
+        let locked = transaction.repository::<File>().lock(id).await.unwrap();
+        let patch = serde_json::from_value(json!({"name":"renamed.pdf"})).unwrap();
+
+        locked.patch(patch).await.unwrap();
+        transaction.rollback().await.unwrap();
+
+        let (_, stored) = app.get(&format!("/api/files/{}", id.0)).await;
+
+        assert_eq!(stored["name"], "guide.pdf");
+        assert_eq!(stored["file_type"], "file");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]

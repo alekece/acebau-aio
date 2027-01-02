@@ -275,7 +275,7 @@ impl FileLibrary {
             return Err(ErrorResponse::not_found());
         }
 
-        let record = transaction.repository::<File>().patch(id, patch).await?;
+        let record = file.patch(patch).await?;
 
         transaction.commit().await?;
 
