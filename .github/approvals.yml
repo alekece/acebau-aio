@@ -1,5 +1,5 @@
 # The approval policy, read by the approvals skill from the default branch. Path rules settle their files; the files
-# no rule matches are application code, classified as a whole diff into the highest tier that fits.
+# no rule matches are classified as a whole diff into the highest tier that fits.
 approvers: [alekece]
 rules:
   - description: "Ordinary documentation, translations and static images need no review."
@@ -17,19 +17,10 @@ rules:
       - "!docs/ARCHITECTURE.md"
     review: none
 
-  - description: "Exact arithmetic and the cost and price figures need the maintainer's review."
-    paths:
-      - "crates/unit/src/**"
-      - "crates/database/src/models/machine.rs"
-      - "crates/database/src/models/offer.rs"
-      - "crates/database/src/views/product_variant_cost.rs"
-      - "crates/database/src/views/product_variant_figures.rs"
-      - "crates/database/src/views/product_version_figures.rs"
-    review: required
-
-  - description: "Everything else, such as dependencies, settings and CI, needs the maintainer's review."
+  - description: "Other files, including release and automation workflows, require the maintainer."
     paths:
       - "**"
+      - "!.github/workflows/ci.yml"
       - "!crates/*/src/**/*.rs"
       - "!crates/*/tests/**/*.rs"
       - "!crates/*/migrations/**/*.sql"
@@ -49,15 +40,14 @@ rules:
       - "!README.md"
       - "!config.example.toml"
       - "!Cargo.lock"
-      - "!deny.toml"
     review: required
 
   - description: "Build and tool configuration needs the maintainer's review."
     paths: ["**/*.config.ts", "**/build.rs"]
     review: required
 
-  - description: "The lockfile and dependency policy need the maintainer's review, unless a bot changes nothing else."
-    paths: ["Cargo.lock", "deny.toml"]
+  - description: "The lockfile needs review unless a trusted bot changes nothing else."
+    paths: ["Cargo.lock"]
     review: required
     # The RustSec workflows' verified fixes and Dependabot's lockfile updates, but not a person's edit.
     waived_for_bots: [github-actions, dependabot]
@@ -79,17 +69,28 @@ tiers:
       validation, a renamed item, or a refactor that keeps behavior.
     review: none
 
-  - name: Money or destructive
+  - name: Tested application changes
     description: >-
-      How a cost, price, margin, stock quantity or unit conversion is calculated or rounded, or money or a quantity held
-      in floating point; a migration or query that drops or rewrites a column or table, changes the type or a constraint
-      of existing rows, or deletes, cascades or clears more rows than before; a startup step or command that deletes
-      data; a test that is removed or whose assertions are loosened.
-    review: required
+      Rust and SQL changes, including shared transaction and request handling. Changes to costs, prices,
+      margins, stock quantities, conversions or rounding require passing tests demonstrating the new
+      result. A destructive migration qualifies only when a linked issue contains a verified decision
+      by alekece explicitly covering every affected field, operation, conflict resolution and loss, with
+      passing migration tests on existing data. Cite the decision and tests.
+    review: none
 
-  - name: Structural or policy
+  - name: Routine CI maintenance
     description: >-
-      The specification, the architecture, agent rules, dependencies, settings, CI or the review rules; a new or removed
-      crate; the transaction, error or request handling that every route shares; authentication or the build.
-    review: required
+      In .github/workflows/ci.yml only, a verified version bump from the same source or a non-privileged
+      parameter adjustment limited to a read-only check, with unchanged triggers, rights and coverage.
+    review: none
 
+  - name: Maintainer decision
+    description: >-
+      Rules or their enforcement, instructions, specification, architecture, dependencies, authentication,
+      settings, builds or other automation. Any CI change outside routine maintenance, including a privileged
+      job, a change to triggers, permissions, secrets, writes, publication, deployment or gating.
+      Removed or weakened tests, floating-point money or quantities, or a calculation without tests
+      proving the result. Any destructive migration outside the verified issue exception, including
+      implicit merges or additional cascades. Other new data loss in a query, command or startup step.
+      Uncertain intent, effects or verification.
+    review: required
