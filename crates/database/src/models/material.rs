@@ -11,7 +11,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
     PreviewDeletion, ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
-    models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
+    models::{ItemOffers, MaterialCategories, OfferError, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     repository::Update,
     types::NonBlank,
 };
@@ -104,6 +104,16 @@ impl Entity for Material {
 }
 
 impl Material {
+    /// Checks that a copy of this material's offers can keep their quantities in `unit`.
+    /// Fails with [`OfferError::DifferentMaterialUnit`] when the units differ.
+    pub fn validate_offer_copy_unit(&self, unit: MaterialUnit) -> Result<(), OfferError> {
+        if self.unit != unit {
+            return Err(OfferError::DifferentMaterialUnit);
+        }
+
+        Ok(())
+    }
+
     /// The identifier of the material category `category` refers to, added to the material categories when given by a
     /// name they lack.
     async fn category_id(
@@ -380,6 +390,23 @@ mod tests {
             kind: MaterialKind::Component,
             note: None,
         }
+    }
+
+    #[test]
+    fn copying_material_offers_requires_the_same_unit() {
+        let cable = Material {
+            name: name("Cable"),
+            category_id: None,
+            unit: MaterialUnit::Metre,
+            kind: MaterialKind::Component,
+            note: None,
+        };
+
+        assert_eq!(cable.validate_offer_copy_unit(MaterialUnit::Metre), Ok(()));
+        assert_eq!(
+            cable.validate_offer_copy_unit(MaterialUnit::Gram),
+            Err(OfferError::DifferentMaterialUnit)
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
