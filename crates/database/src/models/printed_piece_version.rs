@@ -7,7 +7,7 @@ use struct_patch::Patch;
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ItemKind,
-    ReadOnlyRepository, Record, Repository, Validated, Versioned,
+    ReadOnlyRepository, Record, Replace, Repository, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{FileId, PrintProfile, PrintedPiece, PrintedPieceId},
     types::{NonBlank, Positive},
@@ -220,7 +220,7 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     /// Deletes the version for good, with its print profiles, the recipe lines using it; deleting the piece's last
     /// version deletes the piece. Fails with [`Error::NotFound`] when it does not exist, including when it is deleted
     /// meanwhile, and with [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the
-    /// piece's current version and the piece has others: [`Repository::replace`] deletes it.
+    /// piece's current version and the piece has others: [`Replace::replace`] deletes it.
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         PrintedPieceVersion::delete_version(self, id).await
     }
@@ -253,7 +253,9 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
 
         DeletionImpact::from_child_rows(rows)
     }
+}
 
+impl<C: Connection> Replace<PrintedPieceVersion> for C {
     /// Gives the recipe lines using it the replacement version, another version of its piece, which becomes current
     /// when it was, then deletes it with its print profiles. Fails with
     /// [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming its recipe lines in a variant that

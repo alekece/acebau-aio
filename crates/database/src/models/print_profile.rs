@@ -7,9 +7,10 @@ use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Repository, Validated,
+    ChildOf, Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Replace, Repository, Validated,
     handle::AsRepository,
     models::{MachineModelId, PrintedPieceVersion, PrintedPieceVersionId},
+    replacement::Replacement,
     types::{Positive, Rating},
 };
 
@@ -267,15 +268,37 @@ impl<C: Connection> Repository<PrintProfile> for C {
     }
 }
 
+impl<C: Connection> Replace<PrintProfile> for C {
+    /// Deletes the profile only if another profile of the same version can take its place.
+    async fn replace(&mut self, id: PrintProfileId, replacement_id: PrintProfileId) -> Result<(), Error> {
+        let mut transaction = self.begin().await?;
+
+        let version_id = transaction
+            .repository::<PrintProfile>()
+            .fetch_by_id(id)
+            .await?
+            .printed_piece_version_id;
+
+        let found = transaction
+            .repository::<PrintProfile>()
+            .child::<PrintedPieceVersion>(version_id)
+            .lock(replacement_id);
+
+        Replacement::check(id, replacement_id, found).await?;
+        transaction.repository::<PrintProfile>().delete(id).await?;
+        transaction.commit().await
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use sqlx::PgPool;
 
     use super::*;
     use crate::{
-        Database, Executor,
+        Database, Executor, ReplacementError,
         models::{NewPrintedPiece, PrintedPiece},
-        testing::{assert_repository_contract, name, piece},
+        testing::{assert_replacement_contract, assert_repository_contract, name, piece, store_catalogue},
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -340,6 +363,34 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_profile_of_another_version_cannot_replace_the_original(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let catalogue = store_catalogue(&mut database).await;
+        let original = PrintProfileId(catalogue.print_profile);
+
+        database
+            .repository::<PrintedPiece>()
+            .insert(&NewPrintedPiece {
+                copy_print_profiles_from: Some(PrintedPieceVersionId(catalogue.printed_piece_version)),
+                ..piece("ORBIT-SOCLE-M")
+            })
+            .await
+            .unwrap();
+
+        let profiles = database.repository::<PrintProfile>().fetch_all().await.unwrap();
+        let other = profiles.iter().find(|profile| profile.id != original).unwrap().id;
+
+        assert!(matches!(
+            database.repository::<PrintProfile>().replace(original, other).await,
+            Err(Error::Replacement(ReplacementError::Unknown))
+        ));
+        assert_eq!(
+            database.repository::<PrintProfile>().fetch_all().await.unwrap(),
+            profiles
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_replacement_keeps_its_profile_until_commit(pool: PgPool) {
         let mut database = Database::from(pool);
 
@@ -382,5 +433,9 @@ mod tests {
             lock.unwrap_err().as_database_error().unwrap().code().as_deref(),
             Some("55P03")
         );
+
+        transaction.rollback().await.unwrap();
+
+        assert_replacement_contract::<PrintProfile>(&mut database, profiles[0], profiles[1], PrintProfileId(999)).await;
     }
 }

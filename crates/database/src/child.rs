@@ -2,7 +2,7 @@ use std::marker::PhantomData;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Expandable, Expanded, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, Transaction, handle::Locked,
+    Replace, Repository, Transaction, handle::Locked,
 };
 
 /// An entity stored under a record of the entity `P`, its parent, which it names.
@@ -130,13 +130,21 @@ where
         Ok(impact)
     }
 
-    /// Replaces the child `id` with another child of the parent, then deletes it, as [`Repository::replace`] does;
+    /// Replaces the child `id` with another child of the parent, then deletes it, as [`Replace::replace`] does;
     /// the replacement stays locked until the transaction ends. Fails with
     /// [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is no other child of the
     /// parent.
+    ///
+    /// ```compile_fail
+    /// use acebau_database::{Child, Database, models::{RecipeLine, RecipeLineId, ProductVariant}};
+    /// async fn substitute(lines: Child<'_, Database, RecipeLine, ProductVariant>, a: RecipeLineId, b: RecipeLineId) {
+    ///     lines.replace(a, b).await.unwrap();
+    /// }
+    /// ```
     pub async fn replace(self, id: E::Id, replacement_id: E::Id) -> Result<(), Error>
     where
         E::Id: PartialEq,
+        for<'t> Transaction<'t>: Replace<E>,
     {
         let mut transaction = self.connection.begin().await?;
 

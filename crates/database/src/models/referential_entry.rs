@@ -17,7 +17,8 @@ use sqlx::{
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
-    IsolationLevel, Item, ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, TryPatch, Validated,
+    IsolationLevel, Item, ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat, TryPatch,
+    Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{Builtin, ProductVariant, ProductVariantFilter, Referential, ReferentialId, ReferentialShape},
@@ -628,7 +629,7 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
     /// Deletes the entry for good, with the variants taking it as a value; the materials, filaments and version files
     /// using it lose their category, kind or file type, and the options picking it lose that value. Fails with
     /// [`ReplacementError::Required`] naming the products taking it as their category or collection:
-    /// [`Repository::replace`] deletes it.
+    /// [`Replace::replace`] deletes it.
     async fn delete(&mut self, id: ReferentialEntryId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;
 
@@ -708,7 +709,9 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
 
         DeletionImpact::from_child_rows(rows)
     }
+}
 
+impl<C: Connection> Replace<ReferentialEntry> for C {
     /// Gives the items referring to it the replacement, another entry of its referential, then deletes it; an option
     /// picking both keeps the replacement once. Fails with [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming the products,
     /// filaments and variants that would then be alike another one of theirs.

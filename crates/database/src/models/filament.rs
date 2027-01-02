@@ -9,7 +9,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    ReadOnlyRepository, Record, Replace, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
@@ -256,7 +256,9 @@ impl<C: Connection> Repository<Filament> for C {
 
         Ok(DeletionImpact::from_rows(rows))
     }
+}
 
+impl<C: Connection> Replace<Filament> for C {
     /// Gives the recipe lines using it the replacement filament, then deletes it with its offers. Fails with
     /// [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming its recipe lines in a variant that has a line of the same piece version
     /// in the replacement.

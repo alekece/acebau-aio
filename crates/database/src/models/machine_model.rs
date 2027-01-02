@@ -7,7 +7,7 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record, Replace,
     Repository, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
@@ -165,7 +165,9 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         Ok(DeletionImpact::from_rows(rows))
     }
+}
 
+impl<C: Connection> Replace<MachineModel> for C {
     /// Gives its machines and the print profiles for it the replacement model, then deletes it. Fails with
     /// [`ReplacementError::Duplicates`](crate::ReplacementError::Duplicates) naming its print profiles for a piece version and nozzle diameter the
     /// replacement already has a profile for.

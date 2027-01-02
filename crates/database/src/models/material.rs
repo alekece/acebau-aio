@@ -9,7 +9,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel, Item,
-    ReadOnlyRepository, Record, ReplacementError, Repository, SqlCompat, Validated,
+    ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ItemOffers, MaterialCategories, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::NonBlank,
@@ -291,7 +291,9 @@ impl<C: Connection> Repository<Material> for C {
 
         Ok(DeletionImpact::from_rows(rows))
     }
+}
 
+impl<C: Connection> Replace<Material> for C {
     /// Gives the recipe lines using it the replacement material, then deletes it with its offers. Fails with
     /// [`ReplacementError::OtherUnit`] naming its recipe lines when the replacement is counted in another unit, and
     /// with [`ReplacementError::Duplicates`] naming its recipe lines in a variant that has a line of the replacement.
