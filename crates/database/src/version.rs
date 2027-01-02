@@ -16,6 +16,9 @@ pub(crate) trait Versioned: ChildOf<Self::Parent, Id: PartialEq> {
     /// What it is a version of.
     type Parent: Entity<Id: PartialEq>;
 
+    /// The column of its table holding its parent's identifier.
+    const PARENT_KEY: &'static str;
+
     /// The kind of item a version is in a deletion's impact.
     const ITEM_KIND: ItemKind;
 

@@ -222,8 +222,6 @@ impl Expandable for ProductVersion {
 }
 
 impl ChildOf<Product> for ProductVersion {
-    const PARENT_KEY: &'static str = "product_id";
-
     fn parent_id(&self) -> Option<ProductId> {
         Some(self.product_id)
     }
@@ -232,6 +230,7 @@ impl ChildOf<Product> for ProductVersion {
 impl Versioned for ProductVersion {
     type Parent = Product;
 
+    const PARENT_KEY: &'static str = "product_id";
     const ITEM_KIND: ItemKind = ItemKind::ProductVersion;
 
     fn current_version_id(product: &Product) -> Option<ProductVersionId> {
