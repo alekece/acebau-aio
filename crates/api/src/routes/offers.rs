@@ -2,7 +2,7 @@
 
 use acebau_database::{
     Connection, Entity, Error, Record, Transaction,
-    models::{FilamentId, MaterialId, Offer, OfferFilter, OfferId, OfferItem},
+    models::{FilamentId, Material, MaterialId, NewMaterial, Offer, OfferFilter, OfferId, OfferItem},
 };
 use acebau_unit::Price;
 use serde::Serialize;
@@ -25,15 +25,9 @@ pub struct OfferResponse {
     pub unit_price: Option<Price>,
 }
 
-pub(super) enum OfferCopy {
-    Material {
-        source: MaterialId,
-        destination: MaterialId,
-    },
-    Filament {
-        source: FilamentId,
-        destination: FilamentId,
-    },
+pub(super) struct OfferCopy {
+    source: OfferItem,
+    destination: OfferItem,
 }
 
 impl From<Record<Offer>> for OfferResponse {
@@ -49,17 +43,48 @@ impl From<Record<Offer>> for OfferResponse {
 }
 
 impl OfferCopy {
-    /// Copies the source's current offers, starting new price histories. Both items must exist, and material copies
-    /// must use the source's unit. Fails as offer validation and insertion do.
-    pub(super) async fn insert(self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
-        let (source, destination) = match self {
-            Self::Material { source, destination } => (OfferItem::Material(source), OfferItem::Material(destination)),
-            Self::Filament { source, destination } => (OfferItem::Filament(source), OfferItem::Filament(destination)),
-        };
+    /// Creates a material with copies of the source's current offers and fresh price histories.
+    /// Fails when the source is missing, the units differ, or the material or its offers cannot be stored.
+    pub(super) async fn create_material(
+        source: MaterialId,
+        material: &NewMaterial,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<Record<Material>, Error> {
+        let source_material = transaction.repository::<Material>().fetch_by_id(source).await?;
 
+        source_material.validate_offer_copy_unit(material.unit)?;
+
+        let created = transaction.repository::<Material>().insert(material).await?;
+
+        Self {
+            source: OfferItem::Material(source),
+            destination: OfferItem::Material(created.id),
+        }
+        .insert(transaction)
+        .await?;
+
+        Ok(created)
+    }
+
+    /// Copies current offers between existing filaments, starting fresh price histories.
+    /// Fails as offer validation and insertion do.
+    pub(super) async fn insert_filament_offers(
+        source: FilamentId,
+        destination: FilamentId,
+        transaction: &mut Transaction<'_>,
+    ) -> Result<(), Error> {
+        Self {
+            source: OfferItem::Filament(source),
+            destination: OfferItem::Filament(destination),
+        }
+        .insert(transaction)
+        .await
+    }
+
+    async fn insert(self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
         let filter = OfferFilter {
-            material_id: source.material_id(),
-            filament_id: source.filament_id(),
+            material_id: self.source.material_id(),
+            filament_id: self.source.filament_id(),
             ..OfferFilter::default()
         };
 
@@ -67,7 +92,7 @@ impl OfferCopy {
 
         for offer in offers {
             let copy = Offer {
-                item: destination,
+                item: self.destination,
                 ..offer.data
             }
             .validate(&())?;

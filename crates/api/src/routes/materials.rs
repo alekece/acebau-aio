@@ -1,10 +1,10 @@
 //! The materials that go into products.
 
 use acebau_database::{
-    Connection, Database, DeletionImpact, Entity, Error, Expanded, IsolationLevel, Page, PageQuery, Record,
+    Connection, Database, DeletionImpact, Entity, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
         Material, MaterialCategories, MaterialId, MaterialKind, MaterialPatch, MaterialUnit, NewMaterial, NewOffer,
-        Offer, OfferError, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
+        Offer, OfferFilter, OfferId, OfferItem, OfferPatch, ReferentialEntry, ReferentialEntryRef,
         ReferentialEntryRefSchema,
     },
     types::NonBlank,
@@ -125,20 +125,7 @@ pub async fn create_material(
         Some(source) => {
             let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
 
-            let source_material = transaction.repository::<Material>().fetch_by_id(source).await?;
-
-            if source_material.unit != request.material.unit {
-                return Err(Error::from(OfferError::DifferentMaterialUnit).into());
-            }
-
-            let created = transaction.repository::<Material>().insert(&request.material).await?;
-
-            OfferCopy::Material {
-                source,
-                destination: created.id,
-            }
-            .insert(&mut transaction)
-            .await?;
+            let created = OfferCopy::create_material(source, &request.material, &mut transaction).await?;
 
             let record = transaction
                 .repository::<Material>()
@@ -789,7 +776,7 @@ mod tests {
 
         for (unit, id, status, code) in [
             (
-                "piece",
+                "gram",
                 source["id"].clone(),
                 StatusCode::UNPROCESSABLE_ENTITY,
                 "invalid_input",

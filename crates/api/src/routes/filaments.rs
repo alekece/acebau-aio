@@ -163,12 +163,7 @@ pub async fn create_filament(
 
             let created = transaction.repository::<Filament>().insert(&request.filament).await?;
 
-            OfferCopy::Filament {
-                source,
-                destination: created.id,
-            }
-            .insert(&mut transaction)
-            .await?;
+            OfferCopy::insert_filament_offers(source, created.id, &mut transaction).await?;
 
             let record = transaction
                 .repository::<Filament>()
