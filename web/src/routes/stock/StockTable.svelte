@@ -38,7 +38,7 @@
 		type Tab
 	} from './stock.svelte.js';
 
-	type Row = (StockItem & { groupName?: string }) | StockGroup;
+	type Row = (StockItem & { parent?: StockGroup }) | StockGroup;
 	let {
 		tab,
 		list,
@@ -84,7 +84,7 @@
 	const rows = $derived(
 		selectedGroup?.items ??
 			current.groups.map((entry) =>
-				entry.total === 1 ? { ...entry.items[0], groupName: entry.name } : entry
+				entry.total === 1 ? { ...entry.items[0], parent: entry } : entry
 			)
 	);
 	const totals = $derived(selectedGroup ?? current);
@@ -121,7 +121,7 @@
 	const view = new TableView<Row>(() => rows, {
 		name: {
 			key: (row) => row.name,
-			filter: (row) => ('items' in row ? row.name : (row.groupName ?? row.name)),
+			filter: (row) => ('items' in row ? row.name : (row.parent?.name ?? row.name)),
 			text: (row) =>
 				'items' in row
 					? [row.name, ...row.items.flatMap((item) => [item.name, item.sku ?? '', item.bin ?? ''])]
@@ -201,7 +201,22 @@
 		<Table.Cell class="text-right tabular-nums">{amount(row, 'reserved')}</Table.Cell>
 	{/if}
 	{#if tab === 'products' && !view.hidden.has('defects')}
-		<Table.Cell class="text-right tabular-nums">{row.defects || '—'}</Table.Cell>
+		<Table.Cell class="text-right tabular-nums">
+			{#if row.defects}
+				{const product = $derived('items' in row ? row : row.parent)}
+				<span class="text-primary hover:underline">
+					<RowLink
+						href={product
+							? resolve('/stock') + '?tab=products&defects=' + encodeURIComponent(product.key)
+							: href(row) + '#defects'}
+					>
+						<span class="sr-only">{m.stock_show_defects({ name: row.name })} </span>{row.defects}
+					</RowLink>
+				</span>
+			{:else}
+				—
+			{/if}
+		</Table.Cell>
 	{/if}
 	{#if !view.hidden.has('available')}
 		<Table.Cell class="text-right tabular-nums {availability(row, tab)}">

@@ -2,16 +2,20 @@
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
 	import HistoryIcon from '@lucide/svelte/icons/history';
 	import LockIcon from '@lucide/svelte/icons/lock';
+	import ScanEyeIcon from '@lucide/svelte/icons/scan-eye';
+	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import Big from 'big.js';
 	import { getAbortSignal, untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
+	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
 	import type { operations } from '#lib/api/schema.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
 	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import Figure from '#lib/components/Figure.svelte';
+	import IconButton from '#lib/components/IconButton.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import ShownValue from '#lib/components/ShownValue.svelte';
@@ -29,8 +33,16 @@
 	import { TableView } from '#lib/table-view.svelte.js';
 	import { quantityUnits } from '../../../components/materials.js';
 	import { photoOf } from '../../../products/products.js';
+	import Defects from '../../Defects.svelte';
+	import { severities } from '../../defects.js';
 	import { operations as movementLabels } from '../../movements.js';
-	import { availability, quantity, stockResource, type Tab } from '../../stock.svelte.js';
+	import {
+		availability,
+		quantity,
+		stockResource,
+		stockRows,
+		type Tab
+	} from '../../stock.svelte.js';
 	import type { PageData } from './$types';
 
 	let {
@@ -94,11 +106,7 @@
 	const date = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
 	const view = new TableView({ total: () => detail.history.total }, {}, 'table');
 	type MovementQuery = NonNullable<operations['list_stock_movements']['parameters']['query']>;
-	const movements = $derived.by(async () => {
-		const { records, total } = detail.history;
-		const start = (view.page - 1) * view.perPage;
-		const end = Math.min(start + view.perPage, total);
-		const rows = view.sort ? [] : records.slice(start, end);
+	const movements = $derived.by(() => {
 		const signal = getAbortSignal();
 		const selection: MovementQuery = {
 			...params.query,
@@ -106,17 +114,10 @@
 			sort: view.sort?.column as MovementQuery['sort'],
 			descending: view.sort?.descending
 		};
-		let offset = start + rows.length;
-		while (offset < end) {
-			const query = { ...selection, offset, limit: end - offset };
-			const page = await ApiError.unwrap(
-				api.GET('/api/stock/movements', { params: { query }, signal })
-			);
-			rows.push(...page.records);
-			if (page.next === undefined) break;
-			offset = page.next;
-		}
-		return rows;
+		return stockRows(detail.history.records, view, (offset, limit) => {
+			const query = { ...selection, offset, limit };
+			return ApiError.unwrap(api.GET('/api/stock/movements', { params: { query }, signal }));
+		});
 	});
 </script>
 
@@ -126,13 +127,24 @@
 		{#if item.photo_file_id}<Thumbnail src={photoOf(item)} alt="" class="size-9" />{/if}
 		{item.name}
 	</h1>
-	<div class="grid grid-cols-2 gap-3">
+	<div
+		class="grid gap-3 {tab === 'products'
+			? 'grid-cols-3 max-sm:gap-1.5 max-sm:[&_svg:not(button_svg)]:hidden max-sm:[&>div]:p-2'
+			: 'grid-cols-2'}"
+	>
 		<Figure
 			label={m.stock_reserved()}
 			hint={m.stock_reserved_hint()}
 			icon={LockIcon}
 			value={quantity(item.reserved, item.unit)}
 		/>
+		{#if tab === 'products'}
+			<Figure
+				label={m.stock_defects()}
+				icon={ScanEyeIcon}
+				value={item.defects === null ? '—' : String(item.defects)}
+			/>
+		{/if}
 		<Figure label={m.stock_available()} icon={CircleCheckIcon}>
 			<span class="text-lg font-semibold tabular-nums {availability(item, tab)}">
 				{quantity(item.available, item.unit)}
@@ -161,6 +173,26 @@
 			</Field.Field>
 		</div>
 	</Section>
+	{#if tab === 'products'}
+		<Section title={m.stock_defects()} id="defects">
+			{#snippet actions()}
+				<IconButton href={resolve('/settings?tab=stock')} label={m.stock_discounts()}>
+					<SettingsIcon />
+				</IconButton>
+			{/snippet}
+			<Defects
+				environmentId={detail.environment_id}
+				variants={[item]}
+				defects={detail.defects}
+				{autosave}
+				onchange={(updated: NonNullable<PageData['detail']>) => {
+					if (physical != null && item.physical !== null && new Big(physical).eq(item.physical))
+						physical = updated.item.physical;
+					detail = updated;
+				}}
+			/>
+		</Section>
+	{/if}
 	<Section title={m.stock_history()}>
 		<Table.Root>
 			<Table.Header>
@@ -187,6 +219,8 @@
 								{movementLabels[row.operation]()}
 								{#if row.operation === 'reserve' || row.operation === 'release'}
 									· {quantity(row.quantity, row.unit)}
+								{:else if row.severity}
+									· {severities[row.severity]()}
 								{/if}
 								{#if row.other_environment_name}
 									{sign > 0 ? '←' : '→'} {row.other_environment_name}

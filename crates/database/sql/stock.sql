@@ -32,23 +32,12 @@ WITH colours AS (
     JOIN printed_pieces p ON p.id = v.printed_piece_id
     JOIN colours f ON f.id = pairings.filament_id
     UNION ALL
-    SELECT ROW('product_variant', v.id, NULL)::stock_reference, 'product:' || p.id,
-        names.product, concat_ws(' · ', names.product, names.variant), coalesce(names.variant, v.sku),
-        'piece', v.sku, NULL, v.photo_file_id
-    FROM product_variants v
-    JOIN product_versions versions ON versions.id = v.product_version_id
-    JOIN products p ON p.id = versions.product_id
-    JOIN referential_entries category ON category.id = p.category_id
-    JOIN referential_entries collection ON collection.id = p.collection_id
-    CROSS JOIN LATERAL (
-        SELECT concat_ws(' ', category.name, collection.name, p.name) AS product,
-            nullif(concat_ws(' · ', CASE WHEN p.last_version_number > 1 THEN 'V' || versions.number END,
-                (SELECT string_agg(entries.name, ' · ' ORDER BY options.option_id)
-                 FROM product_variant_values options JOIN referential_entries entries ON entries.id = options.entry_id
-                 WHERE options.variant_id = v.id)), '') AS variant
-    ) names
+    SELECT ROW('product_variant', id, NULL)::stock_reference, 'product:' || product_id,
+        product, name, label, 'piece', sku, NULL, photo_file_id
+    FROM stock_variants
 )
 SELECT c.*, b.physical::text, b.reserved::text, b.bin,
+    (SELECT count(*) FROM active_defects WHERE environment_id = $1 AND reference = c.reference) AS defects,
     (SELECT id FROM stock_movements WHERE environment_id = $1 AND reference = c.reference
      ORDER BY id DESC LIMIT 1) AS last_movement_id
 FROM catalogue c

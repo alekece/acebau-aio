@@ -1,5 +1,6 @@
 //! Physical stock of catalogue references in one workshop and the movements that established it.
 
+mod defect;
 mod movement;
 
 use std::num::NonZeroUsize;
@@ -11,18 +12,26 @@ use sqlx::{AssertSqlSafe, FromRow, Row, postgres::PgRow};
 use time::OffsetDateTime;
 
 use self::movement::Movement;
-pub use self::movement::{MovementMode, StockBatch, StockEffect, StockError, StockLine, StockPreview};
+pub use self::{
+    defect::{
+        DefectAction, DefectDescription, DefectEdit, DefectOrder, DefectPage, DefectSeverity, NewStockDefect,
+        StockDefect, StockDefectFilter, StockDefectId, StockDefectPage, StockDefectPatch, StockDefectRecord,
+    },
+    movement::{BatchOperation, MovementMode, StockBatch, StockEffect, StockError, StockLine, StockPreview},
+};
 use crate::{
     Connection, Error, Executor, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat, Transaction,
     View,
-    models::{Environment, EnvironmentId, FilamentId, FileId, Material, MaterialId, MaterialUnit},
+    models::{Environment, EnvironmentId, FilamentId, FileId, Material, MaterialId, MaterialUnit, ProductVariantId},
     types::{NonBlank, NonNegative, Shade, Sku},
 };
 
 pub type StockMovementRecord = Record<StockMovement>;
 pub type StockMovementPage = Page<StockMovementRecord>;
 
-const HISTORY_LIMIT: usize = 20;
+pub type HistoryPage = StockPage<MovementOrder>;
+
+const STOCK_PAGE_LIMIT: usize = 20;
 
 /// What identifies one quantity of stock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
@@ -167,6 +176,10 @@ pub enum StockOperation {
     Release,
     Transfer,
     Reset,
+    DefectReported,
+    DefectUpdated,
+    DefectRemoved,
+    Sale,
 }
 
 /// The physical variation and balance in the reference's unit at the time.
@@ -201,6 +214,11 @@ pub struct StockMovement {
     pub environment_name: NonBlank,
     pub reference: StockReference,
     pub operation: StockOperation,
+    /// The affected unit for defect reports, edits, removals and sales. Its description is in the note.
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub defect_id: Option<StockDefectId>,
+    #[cfg_attr(feature = "utoipa", schema(required = true))]
+    pub severity: Option<DefectSeverity>,
     /// The quantity counted or moved in the reference's unit.
     #[sqlx(rename = "amount")]
     pub quantity: NonNegative<Scalar>,
@@ -237,13 +255,32 @@ pub enum MovementOrder {
     Balance,
 }
 
-/// A page of movements, most recently recorded first unless an order is specified.
-#[derive(Default, Clone, Copy)]
-pub struct HistoryPage {
+/// A page of at most 20 stock records, sorted over the full selection.
+#[derive(Clone, Copy)]
+pub struct StockPage<Order> {
     pub offset: usize,
     pub limit: Option<NonZeroUsize>,
-    pub sort: Option<MovementOrder>,
+    pub sort: Option<Order>,
     pub descending: bool,
+}
+
+impl<Order> Default for StockPage<Order> {
+    fn default() -> Self {
+        Self {
+            offset: 0,
+            limit: None,
+            sort: None,
+            descending: false,
+        }
+    }
+}
+
+impl<Order> StockPage<Order> {
+    fn size(&self) -> usize {
+        self.limit
+            .map_or(STOCK_PAGE_LIMIT, NonZeroUsize::get)
+            .min(STOCK_PAGE_LIMIT)
+    }
 }
 
 impl HistoryPage {
@@ -259,10 +296,6 @@ impl HistoryPage {
         let direction = if self.descending { "DESC" } else { "ASC" };
 
         format!("{column} {direction}, id DESC")
-    }
-
-    fn size(&self) -> usize {
-        self.limit.map_or(HISTORY_LIMIT, NonZeroUsize::get).min(HISTORY_LIMIT)
     }
 }
 
@@ -333,13 +366,14 @@ pub struct StockFigures {
 }
 
 impl StockFigures {
-    fn for_item(reference: StockReference, physical: WideScalar, reserved: WideScalar) -> Self {
-        let available = &physical - &reserved;
+    fn for_item(reference: StockReference, physical: WideScalar, reserved: WideScalar, defects: usize) -> Self {
+        let protected = &reserved + &WideScalar::from(Scalar::from_number(defects.to_sql()));
+        let available = &physical - &protected;
 
         Self {
             physical: Some(physical),
             reserved: Some(reserved),
-            defects: (reference.kind == StockKind::ProductVariant).then_some(0),
+            defects: (reference.kind == StockKind::ProductVariant).then_some(defects),
             reorder: reference.reorder(&available),
             available: Some(available),
         }
@@ -406,7 +440,13 @@ impl FromRow<'_, PgRow> for StockItem {
             bin: row.try_get("bin")?,
             last_movement_id: row.try_get("last_movement_id")?,
             figures: match row.try_get("physical")? {
-                Some(physical) => StockFigures::for_item(reference, physical, row.try_get("reserved")?),
+                Some(physical) => StockFigures::for_item(
+                    reference,
+                    physical,
+                    row.try_get("reserved")?,
+                    usize::try_from(row.try_get::<i64, _>("defects")?)
+                        .map_err(|error| sqlx::Error::Decode(Box::new(error)))?,
+                ),
                 None => StockFigures::default(),
             },
         })
@@ -582,6 +622,8 @@ pub struct StockDetail {
     pub environment_id: EnvironmentId,
     pub item: StockItem,
     pub history: StockMovementPage,
+    /// The first 20 affected units still present, empty for other kinds of stock.
+    pub defects: StockDefectPage,
 }
 
 pub enum StockEdit {
@@ -602,7 +644,6 @@ impl StockDetail {
     ) -> Result<Self, Error> {
         let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
         let workshop = Workshop::resolve(&mut transaction, environment_id).await?;
-        let environment_id = workshop.0.id;
 
         if edit.is_some() {
             reference.lock_unit(&mut transaction).await?;
@@ -614,16 +655,34 @@ impl StockDetail {
             item.apply(&mut transaction, &workshop, edit).await?;
         }
 
+        Self::finish(transaction, &workshop, item).await
+    }
+
+    async fn finish(mut transaction: Transaction<'_>, workshop: &Workshop, item: StockItem) -> Result<Self, Error> {
         let history = workshop
-            .history(&mut transaction, Some(reference), HistoryPage::default())
+            .history(&mut transaction, Some(item.reference), HistoryPage::default())
             .await?;
+
+        let defects = if item.figures.defects.is_some_and(|total| total > 0) {
+            workshop
+                .defects(
+                    &mut transaction,
+                    None,
+                    Some(ProductVariantId(item.reference.id)),
+                    DefectPage::default(),
+                )
+                .await?
+        } else {
+            Page::new(Vec::new(), 0, 0)
+        };
 
         transaction.commit().await?;
 
         Ok(Self {
-            environment_id,
+            environment_id: workshop.0.id,
             item,
             history,
+            defects,
         })
     }
 }

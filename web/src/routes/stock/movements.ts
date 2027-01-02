@@ -15,8 +15,12 @@ export const operations = {
 	reserve: m.stock_reserve,
 	release: m.stock_release,
 	transfer: m.stock_transfer,
-	reset: m.stock_reset_record
-} satisfies Record<Operation, () => string>;
+	reset: m.stock_reset_record,
+	defect_reported: m.stock_defect_reported,
+	defect_updated: m.stock_defect_updated,
+	defect_removed: m.stock_defect_removed,
+	sale: m.stock_sale
+} satisfies Record<components['schemas']['StockMovementRecord']['operation'], () => string>;
 
 export function reference({ kind, id, filament_id }: StockItem) {
 	return { kind, id, filament_id };

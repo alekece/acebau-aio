@@ -7,7 +7,7 @@ use struct_patch::Patch;
 
 use crate::{
     Apply, Connection, Error, Executor, Singleton,
-    types::{NonNegative, Percentage, Positive, SkuPattern},
+    types::{NonNegative, Percentage, Positive, SkuPattern, WholePercentage},
 };
 
 /// Which of a variant's manufacturing costs is shown and gives its margins.
@@ -125,6 +125,12 @@ pub struct Settings {
     /// The share of its machine model's average lifetime from which a machine shows as ageing, above 0 and at most 1;
     /// 0.8 by default.
     pub lifetime_warning: Positive<Percentage>,
+    /// Discount on a unit with a minor defect, initially 10 %.
+    pub minor_defect_discount: WholePercentage,
+    /// Discount on a unit with a moderate defect, initially 20 %.
+    pub moderate_defect_discount: WholePercentage,
+    /// Discount on a unit with a major defect, initially 30 %.
+    pub major_defect_discount: WholePercentage,
     /// How many rows a page of a list shows, above 0; 15 by default.
     pub list_rows_per_page: Positive<i32>,
     /// How many rows a page of a table inside a page shows, above 0; 10 by default.
@@ -143,6 +149,7 @@ impl Default for Settings {
     #[expect(clippy::expect_used, reason = "the defaults are within their bounds")]
     fn default() -> Self {
         let percentage = |share| Percentage::new(Scalar::from_number(share)).expect("the share is from 0 to 1");
+        let discount = |value| WholePercentage::try_from(value).expect("the discount is from 0 to 100");
 
         Self {
             sku_pattern: SkuPattern::default(),
@@ -153,6 +160,9 @@ impl Default for Settings {
             direct_target_margin: percentage(Decimal::new(7, 1)),
             reseller_target_margin: percentage(Decimal::new(45, 2)),
             lifetime_warning: Positive::new(percentage(Decimal::new(8, 1))).expect("0.8 is positive"),
+            minor_defect_discount: discount(10),
+            moderate_defect_discount: discount(20),
+            major_defect_discount: discount(30),
             list_rows_per_page: Positive::new(15).expect("15 is positive"),
             table_rows_per_page: Positive::new(10).expect("10 is positive"),
             length_unit: PreferredLengthUnit::default(),
@@ -202,7 +212,8 @@ impl<C: Connection> Singleton<Settings> for C {
              mass_unit = $10, \
              power_unit = $11, \
              duration_unit = $12, \
-             sku_pattern = $13, vat_rate = $14",
+             sku_pattern = $13, vat_rate = $14, \
+             minor_defect_discount = $15, moderate_defect_discount = $16, major_defect_discount = $17",
         )
         .bind(settings.shown_cost)
         .bind(settings.loss_rate)
@@ -218,6 +229,9 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.duration_unit)
         .bind(&settings.sku_pattern)
         .bind(settings.vat_rate)
+        .bind(settings.minor_defect_discount)
+        .bind(settings.moderate_defect_discount)
+        .bind(settings.major_defect_discount)
         .execute(transaction.executor())
         .await?;
         transaction.commit().await?;
@@ -229,8 +243,9 @@ impl<C: Connection> Singleton<Settings> for C {
         sqlx::query(
             "INSERT INTO settings (shown_cost, loss_rate, overhead_rate, direct_target_margin, \
              reseller_target_margin, lifetime_warning, list_rows_per_page, table_rows_per_page, length_unit, mass_unit, \
-             power_unit, duration_unit, sku_pattern, vat_rate) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+             power_unit, duration_unit, sku_pattern, vat_rate, \
+             minor_defect_discount, moderate_defect_discount, major_defect_discount) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17) \
              ON CONFLICT (id) DO NOTHING",
         )
         .bind(settings.shown_cost)
@@ -247,6 +262,9 @@ impl<C: Connection> Singleton<Settings> for C {
         .bind(settings.duration_unit)
         .bind(&settings.sku_pattern)
         .bind(settings.vat_rate)
+        .bind(settings.minor_defect_discount)
+        .bind(settings.moderate_defect_discount)
+        .bind(settings.major_defect_discount)
         .execute(self.executor())
         .await?;
 

@@ -2222,6 +2222,59 @@ export interface paths {
 		patch: operations['update_business_settings'];
 		trace?: never;
 	};
+	'/api/stock/defects': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Lists the affected units still present, optionally for a single product or variant. */
+		get: operations['list_stock_defects'];
+		put?: never;
+		/** Sets one available unit aside with a description and severity. */
+		post: operations['report_stock_defect'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
+	'/api/stock/defects/{id}': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		post?: never;
+		/** Removes a confirmed defect, returning one unit to normal availability. */
+		delete: operations['remove_stock_defect'];
+		options?: never;
+		head?: never;
+		/** Changes a defect’s description or severity without moving stock. */
+		patch: operations['update_stock_defect'];
+		trace?: never;
+	};
+	'/api/stock/defects/{id}/sale': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		get?: never;
+		put?: never;
+		/** Records the confirmed sale of a defective unit, taking it out of stock without an order or financial entry. */
+		post: operations['sell_defective_unit'];
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/stock/movements': {
 		parameters: {
 			query?: never;
@@ -2573,6 +2626,11 @@ export interface components {
 			credit: components['schemas']['BankMovementId'];
 			debit: components['schemas']['BankMovementId'];
 		};
+		/**
+		 * @description Operations that can apply to a batch. A defect always identifies a single affected unit.
+		 * @enum {string}
+		 */
+		BatchOperation: 'count' | 'receipt' | 'withdraw' | 'reserve' | 'release' | 'transfer' | 'reset';
 		/**
 		 * @description The margin target requiring the higher public price before rounding.
 		 * @enum {string}
@@ -2965,6 +3023,10 @@ export interface components {
 			id: components['schemas']['PurchaseId'];
 			payment: components['schemas']['PaidPurchase'];
 		};
+		/** @description A nonblank defect description of at most 1,024 characters, excluding surrounding whitespace. */
+		DefectDescription: string;
+		/** @enum {string} */
+		DefectSeverity: 'minor' | 'moderate' | 'major';
 		/** @description An item a deletion touches. */
 		DeletionImpact: {
 			/** @description What the deletion does to it. */
@@ -3851,6 +3913,12 @@ export interface components {
 			/** @description Unique within its referential. */
 			name: components['schemas']['NonBlank'];
 			shade?: components['schemas']['Shade'] | null;
+		};
+		/** @description A defect on one unit otherwise available at full price. */
+		NewStockDefect: {
+			description: components['schemas']['DefectDescription'];
+			severity: components['schemas']['DefectSeverity'];
+			variant_id: components['schemas']['ProductVariantId'];
 		};
 		/**
 		 * @description Text with at least one non-whitespace character and no NUL character, such as a name. Building or deserializing
@@ -4965,8 +5033,14 @@ export interface components {
 			 *     more by default.
 			 */
 			loss_rate: components['schemas']['NonNegative_Scalar'];
+			/** @description Discount on a unit with a major defect, initially 30 %. */
+			major_defect_discount: components['schemas']['WholePercentage'];
 			/** @description The unit a mass field opens in; grams by default. */
 			mass_unit: components['schemas']['PreferredMassUnit'];
+			/** @description Discount on a unit with a minor defect, initially 10 %. */
+			minor_defect_discount: components['schemas']['WholePercentage'];
+			/** @description Discount on a unit with a moderate defect, initially 20 %. */
+			moderate_defect_discount: components['schemas']['WholePercentage'];
 			/**
 			 * @description The share a machine's electricity and amortization are increased by for unexpected expenses, at least 0: 0.3
 			 *     for 30 % more by default.
@@ -4992,7 +5066,10 @@ export interface components {
 			lifetime_warning?: components['schemas']['Positive_Percentage'];
 			list_rows_per_page?: components['schemas']['Positive_i32'];
 			loss_rate?: components['schemas']['NonNegative_Scalar'];
+			major_defect_discount?: components['schemas']['WholePercentage'];
 			mass_unit?: components['schemas']['PreferredMassUnit'];
+			minor_defect_discount?: components['schemas']['WholePercentage'];
+			moderate_defect_discount?: components['schemas']['WholePercentage'];
 			overhead_rate?: components['schemas']['NonNegative_Scalar'];
 			power_unit?: components['schemas']['PreferredPowerUnit'];
 			reseller_target_margin?: components['schemas']['Percentage'];
@@ -5145,7 +5222,7 @@ export interface components {
 			destination_id?: components['schemas']['EnvironmentId'] | null;
 			lines: components['schemas']['StockLine'][];
 			note?: components['schemas']['NonBlank'] | null;
-			operation: components['schemas']['StockOperation'];
+			operation: components['schemas']['BatchOperation'];
 			/** @description For counts only, require every reference to be uncounted. Defaults to false. */
 			uncounted_only?: boolean;
 		};
@@ -5164,8 +5241,36 @@ export interface components {
 			quantity: components['schemas']['NonNegative_Scalar'];
 			unit: components['schemas']['CountUnit'];
 		};
+		/** Format: int64 */
+		StockDefectId: number;
+		/** @description Changes to an existing defect. Omitted fields keep their values. */
+		StockDefectPatch: {
+			description?: components['schemas']['DefectDescription'];
+			severity?: components['schemas']['DefectSeverity'];
+		};
+		StockDefectRecord: {
+			description: components['schemas']['DefectDescription'];
+			discount: components['schemas']['WholePercentage'];
+			discounted_price: components['schemas']['WidePrice'] | null;
+			environment_id: components['schemas']['EnvironmentId'];
+			name: components['schemas']['NonBlank'];
+			product_id: components['schemas']['ProductId'];
+			severity: components['schemas']['DefectSeverity'];
+			variant_id: components['schemas']['ProductVariantId'];
+		} & {
+			id: components['schemas']['StockDefectId'];
+		};
+		StockDefectRecordPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['StockDefectRecord'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		/** @description A reference's current balance and up to 20 of its latest movements, newest first. */
 		StockDetail: {
+			/** @description The first 20 affected units still present, empty for other kinds of stock. */
+			defects: components['schemas']['StockDefectRecordPage'];
 			environment_id: components['schemas']['EnvironmentId'];
 			history: components['schemas']['StockMovementRecordPage'];
 			item: components['schemas']['StockItem'];
@@ -5232,6 +5337,7 @@ export interface components {
 		/** Format: int64 */
 		StockMovementId: number;
 		StockMovementRecord: (components['schemas']['StockChange'] & {
+			defect_id: components['schemas']['StockDefectId'] | null;
 			environment_id: components['schemas']['EnvironmentId'];
 			environment_name: components['schemas']['NonBlank'];
 			lot_cost: components['schemas']['NonNegative_Price'] | null;
@@ -5244,6 +5350,7 @@ export interface components {
 			/** @description The quantity counted or moved in the reference's unit. */
 			quantity: components['schemas']['NonNegative_Scalar'];
 			reference: components['schemas']['StockReference'];
+			severity: components['schemas']['DefectSeverity'] | null;
 			sku: components['schemas']['Sku'] | null;
 			unit: components['schemas']['MaterialUnit'];
 		}) & {
@@ -5257,7 +5364,18 @@ export interface components {
 			total: number;
 		};
 		/** @enum {string} */
-		StockOperation: 'count' | 'receipt' | 'withdraw' | 'reserve' | 'release' | 'transfer' | 'reset';
+		StockOperation:
+			| 'count'
+			| 'receipt'
+			| 'withdraw'
+			| 'reserve'
+			| 'release'
+			| 'transfer'
+			| 'reset'
+			| 'defect_reported'
+			| 'defect_updated'
+			| 'defect_removed'
+			| 'sale';
 		/** @description The effect of every line in request order. */
 		StockPreview: {
 			lines: components['schemas']['StockEffect'][];
@@ -5389,6 +5507,11 @@ export interface components {
 		 *     stored text exactly.
 		 */
 		WebAddress: string;
+		/**
+		 * Format: int32
+		 * @description A whole percentage from 0 to 100 inclusive.
+		 */
+		WholePercentage: number;
 		/**
 		 * Format: decimal
 		 * @description An exact decimal number, in €.
@@ -14286,6 +14409,319 @@ export interface operations {
 				};
 			};
 			/** @description The database cannot be reached */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	list_stock_defects: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+				product_id?: components['schemas']['ProductId'];
+				variant_id?: components['schemas']['ProductVariantId'];
+				/** @description The most defects to return, capped at 20. Defaults to 20. */
+				limit?: number;
+				/** @description How many defects to skip. Defaults to zero. */
+				offset?: number;
+				/** @description Order over the whole selection. By default the first reported defect comes first. */
+				sort?: 'name' | 'description' | 'severity' | 'discount';
+				/** @description Reverse the selected sort order. */
+				descending?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The defects with current discounts and prices */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDefectRecordPage'];
+				};
+			};
+			/** @description Unknown workshop */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid query */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	report_stock_defect: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['NewStockDefect'];
+			};
+		};
+		responses: {
+			/** @description The variant with its new defect */
+			201: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDetail'];
+				};
+			};
+			/** @description Unknown workshop or variant */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Uncounted stock, no available unit or concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid defect */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	remove_stock_defect: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path: {
+				/** @description The active defect */
+				id: components['schemas']['StockDefectId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant with its updated balance and history */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDetail'];
+				};
+			};
+			/** @description Unknown workshop or active defect */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid input */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	update_stock_defect: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path: {
+				/** @description The active defect */
+				id: components['schemas']['StockDefectId'];
+			};
+			cookie?: never;
+		};
+		requestBody: {
+			content: {
+				'application/json': components['schemas']['StockDefectPatch'];
+			};
+		};
+		responses: {
+			/** @description The variant with its updated balance and history */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDetail'];
+				};
+			};
+			/** @description Unknown workshop or active defect */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid input */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	sell_defective_unit: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+			};
+			header?: never;
+			path: {
+				/** @description The active defect */
+				id: components['schemas']['StockDefectId'];
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The variant with its updated balance and history */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockDetail'];
+				};
+			};
+			/** @description Unknown workshop or active defect */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Concurrent update */
+			409: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid input */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
 			503: {
 				headers: {
 					[name: string]: unknown;

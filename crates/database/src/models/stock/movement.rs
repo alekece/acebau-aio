@@ -6,7 +6,10 @@ use acebau_unit::{Price, Scalar, WideScalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use super::{CountUnit, StockFigures, StockItem, StockMovementId, StockOperation, StockReference, Workshop};
+use super::{
+    CountUnit, DefectSeverity, NewStockDefect, StockDefectId, StockFigures, StockItem, StockMovementId, StockOperation,
+    StockReference, Workshop,
+};
 use crate::{
     Connection, Error, Executor, IsolationLevel, Transaction,
     models::{EnvironmentId, MaterialUnit},
@@ -30,6 +33,34 @@ pub enum StockError {
     Changed,
 }
 
+/// Operations that can apply to a batch. A defect always identifies a single affected unit.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(feature = "serde", derive(Deserialize), serde(rename_all = "snake_case"))]
+#[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema), schema(rename_all = "snake_case"))]
+pub enum BatchOperation {
+    Count,
+    Receipt,
+    Withdraw,
+    Reserve,
+    Release,
+    Transfer,
+    Reset,
+}
+
+impl From<BatchOperation> for StockOperation {
+    fn from(operation: BatchOperation) -> Self {
+        match operation {
+            BatchOperation::Count => Self::Count,
+            BatchOperation::Receipt => Self::Receipt,
+            BatchOperation::Withdraw => Self::Withdraw,
+            BatchOperation::Reserve => Self::Reserve,
+            BatchOperation::Release => Self::Release,
+            BatchOperation::Transfer => Self::Transfer,
+            BatchOperation::Reset => Self::Reset,
+        }
+    }
+}
+
 /// One movement per reference. The quantity is positive except for a count or a reset.
 #[derive(Debug)]
 #[cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))]
@@ -51,7 +82,7 @@ pub struct StockLine {
 #[cfg_attr(feature = "serde", derive(Deserialize), serde(deny_unknown_fields))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
 pub struct StockBatch {
-    pub operation: StockOperation,
+    pub operation: BatchOperation,
     /// For counts only, require every reference to be uncounted. Defaults to false.
     #[cfg_attr(feature = "serde", serde(default))]
     pub uncounted_only: bool,
@@ -100,19 +131,19 @@ impl StockBatch {
         environment_id: Option<EnvironmentId>,
         mode: MovementMode,
     ) -> Result<StockPreview, Error> {
-        if self.lines.is_empty() || (self.operation == StockOperation::Transfer) != self.destination_id.is_some() {
+        if self.lines.is_empty() || (self.operation == BatchOperation::Transfer) != self.destination_id.is_some() {
             return Err(Error::InvalidValue(
                 "a movement needs lines and only a transfer needs a destination".into(),
             ));
         }
 
-        if self.uncounted_only && self.operation != StockOperation::Count {
+        if self.uncounted_only && self.operation != BatchOperation::Count {
             return Err(Error::InvalidValue(
                 "only counts can require uncounted references".into(),
             ));
         }
 
-        let sides = if self.operation == StockOperation::Transfer {
+        let sides = if self.operation == BatchOperation::Transfer {
             2
         } else {
             1
@@ -158,13 +189,15 @@ impl StockBatch {
 
             line.validate(self.operation, &item)?;
 
-            if self.operation == StockOperation::Receipt {
+            if self.operation == BatchOperation::Receipt {
                 item.open(&mut transaction, mode, &source, line.opening_count).await?;
             }
 
             let movement = Movement {
                 workshop: &source,
-                operation: self.operation,
+                operation: self.operation.into(),
+                defect_id: None,
+                severity: None,
                 quantity,
                 note: self.note.as_ref(),
                 lot_cost: line.lot_cost,
@@ -208,15 +241,15 @@ impl StockBatch {
 }
 
 impl StockLine {
-    fn validate(&self, operation: StockOperation, item: &StockItem) -> Result<(), Error> {
-        if self.lot_cost.is_some() && operation != StockOperation::Receipt
-            || self.opening_count.is_some() && !matches!(operation, StockOperation::Receipt | StockOperation::Transfer)
-            || self.expected_movement_id.is_some() != (operation == StockOperation::Reset)
+    fn validate(&self, operation: BatchOperation, item: &StockItem) -> Result<(), Error> {
+        if self.lot_cost.is_some() && operation != BatchOperation::Receipt
+            || self.opening_count.is_some() && !matches!(operation, BatchOperation::Receipt | BatchOperation::Transfer)
+            || self.expected_movement_id.is_some() != (operation == BatchOperation::Reset)
         {
             return Err(Error::InvalidValue("the line does not match the operation".into()));
         }
 
-        if operation == StockOperation::Reset {
+        if operation == BatchOperation::Reset {
             if self.quantity != NonNegative::default() {
                 return Err(Error::InvalidValue("a reset sets the balance to zero".into()));
             }
@@ -226,7 +259,7 @@ impl StockLine {
             {
                 return Err(StockError::Changed.into());
             }
-        } else if operation != StockOperation::Count && self.quantity == NonNegative::default() {
+        } else if operation != BatchOperation::Count && self.quantity == NonNegative::default() {
             return Err(Error::InvalidValue("the quantity must be positive".into()));
         }
 
@@ -248,6 +281,8 @@ pub(super) struct Movement<'a> {
     note: Option<&'a NonBlank>,
     lot_cost: Option<NonNegative<Price>>,
     other: Option<Transfer<'a>>,
+    defect_id: Option<StockDefectId>,
+    severity: Option<DefectSeverity>,
 }
 
 impl<'a> Movement<'a> {
@@ -259,7 +294,27 @@ impl<'a> Movement<'a> {
             note,
             lot_cost: None,
             other: None,
+            defect_id: None,
+            severity: None,
         }
+    }
+
+    pub(super) fn defect(
+        workshop: &'a Workshop,
+        operation: StockOperation,
+        defect_id: Option<StockDefectId>,
+        defect: &'a NewStockDefect,
+    ) -> Result<Self, Error> {
+        Ok(Self {
+            workshop,
+            operation,
+            quantity: NonNegative::new(Scalar::from_number(1))?,
+            note: Some(&defect.description),
+            lot_cost: None,
+            other: None,
+            defect_id,
+            severity: Some(defect.severity),
+        })
     }
 
     fn after(&self, item: &StockItem) -> Result<StockFigures, Error> {
@@ -269,6 +324,7 @@ impl<'a> Movement<'a> {
 
         let amount = WideScalar::from(*self.quantity);
         let mut reserved = item.figures.reserved.clone().unwrap_or_default();
+        let mut defects = item.figures.defects.unwrap_or_default();
         let current = item.figures.physical.as_ref().ok_or(StockError::Uncounted);
 
         let physical = match self.operation {
@@ -276,6 +332,21 @@ impl<'a> Movement<'a> {
             StockOperation::Receipt => current? + &amount,
             StockOperation::Transfer if matches!(self.other, Some(Transfer::From(_))) => current? + &amount,
             StockOperation::Withdraw | StockOperation::Transfer => current? - &amount,
+            StockOperation::DefectReported => {
+                defects += 1;
+
+                current?.clone()
+            }
+            StockOperation::DefectUpdated => current?.clone(),
+            StockOperation::DefectRemoved | StockOperation::Sale => {
+                defects = defects.checked_sub(1).ok_or(StockError::Changed)?;
+
+                if self.operation == StockOperation::Sale {
+                    current? - &amount
+                } else {
+                    current?.clone()
+                }
+            }
             StockOperation::Reserve => {
                 reserved = &reserved + &amount;
 
@@ -294,7 +365,13 @@ impl<'a> Movement<'a> {
             }
         };
 
-        if physical < reserved {
+        let figures = StockFigures::for_item(item.reference, physical, reserved, defects);
+
+        if figures
+            .available
+            .as_ref()
+            .is_some_and(|available| available < &WideScalar::default())
+        {
             let error = match self.operation {
                 StockOperation::Count | StockOperation::Reset => StockError::Protected,
                 _ => StockError::Unavailable,
@@ -303,7 +380,7 @@ impl<'a> Movement<'a> {
             return Err(error.into());
         }
 
-        Ok(StockFigures::for_item(item.reference, physical, reserved))
+        Ok(figures)
     }
 }
 
@@ -349,8 +426,10 @@ impl StockItem {
                      RETURNING old.physical AS previous, physical
                  )
                  INSERT INTO stock_movements (environment_id, reference, unit, balance, previous,
-                     environment_name, name, sku, operation, note, quantity, lot_cost, other_environment_name)
-                 SELECT $1, $2, $3, physical, previous, $6, $7, $8, $9, $10, $11, $12, $13 FROM changed
+                     environment_name, name, sku, operation, note, quantity, lot_cost, other_environment_name, defect_id, severity)
+                 SELECT $1, $2, $3, physical, previous, $6, $7, $8, $9, $10, $11, $12, $13,
+                     CASE WHEN $9 = 'defect_reported' THEN nextval('stock_defect_ids') ELSE $14 END, $15
+                 FROM changed
                  RETURNING id",
             )
             .bind(movement.workshop.0.id)
@@ -366,6 +445,8 @@ impl StockItem {
             .bind(movement.quantity)
             .bind(movement.lot_cost)
             .bind(other)
+            .bind(movement.defect_id)
+            .bind(movement.severity)
             .fetch_one(transaction.executor())
             .await?;
 

@@ -7,6 +7,7 @@ import { settled } from '#lib/autosave.svelte.js';
 import { exactly } from '#lib/format.js';
 import { m } from '#lib/paraglide/messages.js';
 import { getLocale } from '#lib/paraglide/runtime.js';
+import type { TableView } from '#lib/table-view.svelte.js';
 
 export type StockItem = components['schemas']['StockItem'];
 export type StockGroup = components['schemas']['StockGroup'];
@@ -42,6 +43,25 @@ export async function listStock(tab: Tab, environment_id: number, group_by_piece
 			}
 		})
 	);
+}
+
+/** The rows of a visible page, reusing any already included in the initial order. */
+export async function stockRows<Row>(
+	records: Row[],
+	view: TableView<unknown>,
+	read: (offset: number, limit: number) => Promise<{ records: Row[]; next?: number }>
+) {
+	const start = (view.page - 1) * view.perPage;
+	const end = Math.min(start + view.perPage, view.total);
+	const rows = view.sort ? [] : records.slice(start, end);
+	let offset = start + rows.length;
+	while (offset < end) {
+		const page = await read(offset, end - offset);
+		rows.push(...page.records);
+		if (page.next === undefined) break;
+		offset = page.next;
+	}
+	return rows;
 }
 
 /** A missing count has no balance. A known balance may be zero or a lower bound. */
