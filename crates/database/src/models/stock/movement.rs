@@ -7,12 +7,13 @@ use acebau_unit::{Price, Scalar, WideScalar};
 use serde::{Deserialize, Serialize};
 
 use super::{
-    CountUnit, DefectSeverity, NewStockDefect, StockDefectId, StockFigures, StockItem, StockMovementId, StockOperation,
-    StockReference, Workshop,
+    CountUnit, DefectSeverity, NewStockDefect, StockDefectId, StockFigures, StockItem, StockMovement, StockMovementId,
+    StockOperation, StockReference, StockRow, Workshop,
 };
 use crate::{
-    Connection, Error, Executor, IsolationLevel, Transaction,
-    models::{EnvironmentId, MaterialUnit},
+    Connection, Error, Executor, Handle, IsolationLevel, Transaction,
+    handle::AsRepository,
+    models::{Environment, EnvironmentId, MaterialUnit},
     types::{NonBlank, NonNegative},
 };
 
@@ -122,15 +123,7 @@ pub enum MovementMode {
 }
 
 impl StockBatch {
-    /// Previews or records all lines together, including any opening counts.
-    /// Fails with [Error::NotFound] for unknown references or workshops, [Error::InvalidValue] for an
-    /// invalid combination, quantity, unit or duplicate, and [Error::Stock] for a balance that disallows the change.
-    pub async fn apply(
-        &self,
-        database: &mut impl Connection,
-        environment_id: Option<EnvironmentId>,
-        mode: MovementMode,
-    ) -> Result<StockPreview, Error> {
+    fn validate(&self) -> Result<(), Error> {
         if self.lines.is_empty() || (self.operation == BatchOperation::Transfer) != self.destination_id.is_some() {
             return Err(Error::InvalidValue(
                 "a movement needs lines and only a transfer needs a destination".into(),
@@ -157,54 +150,77 @@ impl StockBatch {
             ));
         }
 
-        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-        let source = Workshop::resolve(&mut transaction, environment_id).await?;
+        Ok(())
+    }
+}
 
-        let destination = match self.destination_id {
-            Some(id) if id == source.0.id => return Err(Error::InvalidValue("choose a different destination".into())),
-            Some(id) => Some(Workshop::resolve(&mut transaction, Some(id)).await?),
+impl<C: Connection> Handle<'_, C, StockMovement, AsRepository> {
+    /// Previews or records all lines together, including any opening counts.
+    /// Fails with [Error::NotFound] for unknown references or workshops, [Error::InvalidValue] for an
+    /// invalid combination, quantity, unit or duplicate, and [Error::Stock] for a balance that disallows the change.
+    /// Requires at least repeatable read inside a transaction.
+    pub async fn apply_batch(
+        mut self,
+        environment_id: Option<EnvironmentId>,
+        batch: &StockBatch,
+        mode: MovementMode,
+    ) -> Result<StockPreview, Error> {
+        batch.validate()?;
+
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let source = transaction.repository::<Environment>().workshop(environment_id).await?;
+
+        let destination = match batch.destination_id {
+            Some(id) if id == source.id => return Err(Error::InvalidValue("choose a different destination".into())),
+            Some(id) => Some(transaction.repository::<Environment>().fetch_by_id(id).await?),
             None => None,
         };
 
         let mut references = HashSet::new();
-        let mut lines = Vec::with_capacity(self.lines.len());
+        let mut lines = Vec::with_capacity(batch.lines.len());
 
-        for line in &self.lines {
+        for line in &batch.lines {
             if !references.insert(line.reference) {
                 return Err(Error::InvalidValue("a reference may appear only once".into()));
             }
 
             if mode == MovementMode::Record {
-                line.reference.lock_unit(&mut transaction).await?;
+                transaction.repository::<StockItem>().lock_unit(line.reference).await?;
             }
 
-            let mut item = source.item(&mut transaction, line.reference).await?;
+            let mut item = transaction.view::<StockRow>().item(source.id, line.reference).await?;
 
-            if self.uncounted_only && item.figures.physical.is_some() {
+            if batch.uncounted_only && item.figures.physical.is_some() {
                 return Err(StockError::Changed.into());
             }
 
             let before = item.figures.clone();
             let quantity = line.unit.convert(line.quantity, item.unit)?;
 
-            line.validate(self.operation, &item)?;
+            line.validate(batch.operation, &item)?;
 
-            if self.operation == BatchOperation::Receipt {
-                item.open(&mut transaction, mode, &source, line.opening_count).await?;
+            if batch.operation == BatchOperation::Receipt {
+                transaction
+                    .repository::<StockMovement>()
+                    .open(&mut item, mode, &source, line.opening_count)
+                    .await?;
             }
 
             let movement = Movement {
                 workshop: &source,
-                operation: self.operation.into(),
+                operation: batch.operation.into(),
                 defect_id: None,
                 severity: None,
                 quantity,
-                note: self.note.as_ref(),
+                note: batch.note.as_ref(),
                 lot_cost: line.lot_cost,
                 other: destination.as_ref().map(Transfer::To),
             };
 
-            item.move_stock(&mut transaction, mode, movement).await?;
+            transaction
+                .repository::<StockMovement>()
+                .move_stock(&mut item, mode, movement)
+                .await?;
 
             let mut effect = StockEffect {
                 before,
@@ -214,11 +230,15 @@ impl StockBatch {
             };
 
             if let Some(destination) = &destination {
-                let mut receiving = destination.item(&mut transaction, line.reference).await?;
+                let mut receiving = transaction
+                    .view::<StockRow>()
+                    .item(destination.id, line.reference)
+                    .await?;
 
                 effect.destination_before = Some(receiving.figures.clone());
-                receiving
-                    .open(&mut transaction, mode, destination, line.opening_count)
+                transaction
+                    .repository::<StockMovement>()
+                    .open(&mut receiving, mode, destination, line.opening_count)
                     .await?;
 
                 let arrival = Movement {
@@ -227,7 +247,10 @@ impl StockBatch {
                     ..movement
                 };
 
-                receiving.move_stock(&mut transaction, mode, arrival).await?;
+                transaction
+                    .repository::<StockMovement>()
+                    .move_stock(&mut receiving, mode, arrival)
+                    .await?;
                 effect.destination_after = Some(receiving.figures);
             }
 
@@ -384,20 +407,20 @@ impl<'a> Movement<'a> {
     }
 }
 
-impl StockItem {
+impl Handle<'_, Transaction<'_>, StockMovement, AsRepository> {
     async fn open(
-        &mut self,
-        transaction: &mut Transaction<'_>,
+        self,
+        item: &mut StockItem,
         mode: MovementMode,
         workshop: &Workshop,
         count: Option<NonNegative<Scalar>>,
     ) -> Result<(), Error> {
         if let Some(count) = count {
-            if self.figures.physical.is_some() {
+            if item.figures.physical.is_some() {
                 return Err(StockError::Changed.into());
             }
 
-            self.move_stock(transaction, mode, Movement::count(workshop, count, None))
+            self.move_stock(item, mode, Movement::count(workshop, count, None))
                 .await?;
         }
 
@@ -405,16 +428,16 @@ impl StockItem {
     }
 
     pub(super) async fn move_stock(
-        &mut self,
-        transaction: &mut Transaction<'_>,
+        mut self,
+        item: &mut StockItem,
         mode: MovementMode,
         movement: Movement<'_>,
     ) -> Result<(), Error> {
-        self.figures = movement.after(self)?;
+        item.figures = movement.after(item)?;
 
         if mode == MovementMode::Record {
             let other = movement.other.map(|transfer| match transfer {
-                Transfer::To(other) | Transfer::From(other) => &other.0.name,
+                Transfer::To(other) | Transfer::From(other) => &other.name,
             });
 
             let id = sqlx::query_scalar(
@@ -432,14 +455,14 @@ impl StockItem {
                  FROM changed
                  RETURNING id",
             )
-            .bind(movement.workshop.0.id)
-            .bind(self.reference)
-            .bind(self.unit)
-            .bind(&self.figures.physical)
-            .bind(&self.figures.reserved)
-            .bind(&movement.workshop.0.name)
-            .bind(&self.name)
-            .bind(&self.sku)
+            .bind(movement.workshop.id)
+            .bind(item.reference)
+            .bind(item.unit)
+            .bind(&item.figures.physical)
+            .bind(&item.figures.reserved)
+            .bind(&movement.workshop.name)
+            .bind(&item.name)
+            .bind(&item.sku)
             .bind(movement.operation)
             .bind(movement.note)
             .bind(movement.quantity)
@@ -447,10 +470,10 @@ impl StockItem {
             .bind(other)
             .bind(movement.defect_id)
             .bind(movement.severity)
-            .fetch_one(transaction.executor())
+            .fetch_one(self.executor())
             .await?;
 
-            self.last_movement_id = Some(id);
+            item.last_movement_id = Some(id);
         }
 
         Ok(())

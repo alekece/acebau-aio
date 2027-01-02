@@ -4,12 +4,16 @@ use acebau_unit::WidePrice;
 use derive_more::{Deref, Display};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, FromRow};
+use sqlx::{FromRow, Postgres, QueryBuilder};
 
-use super::{Movement, MovementMode, StockDetail, StockKind, StockOperation, StockPage, StockReference, Workshop};
+use super::{
+    Movement, MovementMode, StockDetail, StockKind, StockMovement, StockOperation, StockPage, StockReference, StockRow,
+    StockSelection,
+};
 use crate::{
-    Connection, Error, Executor, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat, Transaction,
-    models::{EnvironmentId, ProductId, ProductVariantId},
+    Connection, Error, Handle, Identity, IsolationLevel, Page, ReadOnlyRepository, Record,
+    handle::AsRepository,
+    models::{Environment, EnvironmentId, ProductId, ProductVariantId},
     types::{NonBlank, WholePercentage},
 };
 
@@ -84,22 +88,6 @@ pub enum DefectOrder {
     Discount,
 }
 
-impl DefectPage {
-    fn order(&self) -> String {
-        let column = match self.sort {
-            None => return StockDefect::ORDER_BY.into(),
-            Some(DefectOrder::Name) => "name",
-            Some(DefectOrder::Description) => "description",
-            Some(DefectOrder::Severity) => "severity",
-            Some(DefectOrder::Discount) => "discount",
-        };
-
-        let direction = if self.descending { "DESC" } else { "ASC" };
-
-        format!("{column} {direction}, id")
-    }
-}
-
 #[derive(Default)]
 pub struct StockDefectFilter {
     pub environment_id: Option<EnvironmentId>,
@@ -108,24 +96,34 @@ pub struct StockDefectFilter {
     pub page: Option<DefectPage>,
 }
 
-impl StockDefectFilter {
-    const MATCH: &'static str = "WHERE ($1::bigint IS NULL OR environment_id = $1)
-                                   AND ($2::bigint IS NULL OR product_id = $2)
-                                   AND ($3::bigint IS NULL OR variant_id = $3)";
+impl StockSelection for StockDefectFilter {
+    type Order = DefectOrder;
 
-    async fn count(&self, transaction: &mut Transaction<'_>) -> Result<usize, Error> {
-        let count = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT count(*) FROM {} {}",
-            StockDefect::TABLE,
-            Self::MATCH
-        )))
-        .bind(self.environment_id)
-        .bind(self.product_id)
-        .bind(self.variant_id)
-        .fetch_one(transaction.executor())
-        .await?;
+    fn workshop(&mut self) -> &mut Option<EnvironmentId> {
+        &mut self.environment_id
+    }
 
-        usize::from_sql(count)
+    fn page(&mut self) -> &mut Option<DefectPage> {
+        &mut self.page
+    }
+
+    fn column(order: &Self::Order) -> &'static str {
+        match order {
+            DefectOrder::Name => "name",
+            DefectOrder::Description => "description",
+            DefectOrder::Severity => "severity",
+            DefectOrder::Discount => "discount",
+        }
+    }
+
+    fn restrict(&self, query: &mut QueryBuilder<Postgres>) {
+        if let Some(product_id) = self.product_id {
+            query.push(" AND product_id = ").push_bind(product_id);
+        }
+
+        if let Some(variant_id) = self.variant_id {
+            query.push(" AND variant_id = ").push_bind(variant_id);
+        }
     }
 }
 
@@ -133,46 +131,7 @@ impl<C: Connection> ReadOnlyRepository<StockDefect> for C {
     type Filter = StockDefectFilter;
 
     async fn find(&mut self, filter: StockDefectFilter) -> Result<Vec<StockDefectRecord>, Error> {
-        let page = filter.page.unwrap_or_default();
-
-        let query = format!(
-            "SELECT * FROM {} {} ORDER BY {} LIMIT $4 OFFSET $5",
-            StockDefect::TABLE,
-            StockDefectFilter::MATCH,
-            page.order()
-        );
-
-        Ok(sqlx::query_as(AssertSqlSafe(query))
-            .bind(filter.environment_id)
-            .bind(filter.product_id)
-            .bind(filter.variant_id)
-            .bind(filter.page.map(|page| page.size().to_sql()))
-            .bind(page.offset.to_sql())
-            .fetch_all(self.executor())
-            .await?)
-    }
-}
-
-impl Workshop {
-    /// Up to 20 affected units still present and the total matching both optional catalogue filters.
-    pub async fn defects(
-        &self,
-        transaction: &mut Transaction<'_>,
-        product_id: Option<ProductId>,
-        variant_id: Option<ProductVariantId>,
-        page: DefectPage,
-    ) -> Result<StockDefectPage, Error> {
-        let filter = StockDefectFilter {
-            environment_id: Some(self.0.id),
-            product_id,
-            variant_id,
-            page: Some(page),
-        };
-
-        let total = filter.count(transaction).await?;
-        let records = transaction.repository::<StockDefect>().find(filter).await?;
-
-        Ok(Page::new(records, page.offset, total))
+        self.repository::<StockDefect>().stock_records(filter).await
     }
 }
 
@@ -243,24 +202,32 @@ impl DefectEdit {
     }
 }
 
-impl DefectAction {
+impl<C: Connection> Handle<'_, C, StockDefect, AsRepository> {
+    /// Up to 20 affected units still present and the total matching both optional catalogue filters.
+    /// Fails with [Error::NotFound] for an unknown workshop, [Error::InvalidValue] when a choice is required
+    /// or [Error::IsolationLevel] inside a transaction weaker than repeatable read.
+    pub async fn defects(self, filter: StockDefectFilter) -> Result<StockDefectPage, Error> {
+        self.workshop_page(filter).await
+    }
+
     /// Records a change to one unit and returns the resulting balance and history. Fails with
     /// [Error::NotFound] for an unknown workshop, variant or active defect in that workshop,
     /// [Error::InvalidValue] when a workshop choice is required, or [Error::Stock] when no unit is available.
+    /// Requires at least repeatable read inside a transaction.
     pub async fn apply(
-        self,
-        database: &mut impl Connection,
+        mut self,
         environment_id: Option<EnvironmentId>,
+        action: DefectAction,
     ) -> Result<StockDetail, Error> {
-        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-        let workshop = Workshop::resolve(&mut transaction, environment_id).await?;
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let workshop = transaction.repository::<Environment>().workshop(environment_id).await?;
 
-        let (operation, id, defect) = match self {
-            Self::Report(new) => (Some(StockOperation::DefectReported), None, new),
-            Self::Change(id, edit) => {
+        let (operation, id, defect) = match action {
+            DefectAction::Report(new) => (Some(StockOperation::DefectReported), None, new),
+            DefectAction::Change(id, edit) => {
                 let current = transaction.repository::<StockDefect>().fetch_by_id(id).await?.data;
 
-                if current.environment_id != workshop.0.id {
+                if current.environment_id != workshop.id {
                     return Err(Error::NotFound);
                 }
 
@@ -275,15 +242,21 @@ impl DefectAction {
         };
 
         let reference = StockReference::new(StockKind::ProductVariant, defect.variant_id.0, None)?;
-        let mut item = workshop.item(&mut transaction, reference).await?;
+        let mut item = transaction.view::<StockRow>().item(workshop.id, reference).await?;
 
         if let Some(operation) = operation {
             let movement = Movement::defect(&workshop, operation, id, &defect)?;
 
-            item.move_stock(&mut transaction, MovementMode::Record, movement)
+            transaction
+                .repository::<StockMovement>()
+                .move_stock(&mut item, MovementMode::Record, movement)
                 .await?;
         }
 
-        StockDetail::finish(transaction, &workshop, item).await
+        let detail = transaction.view::<StockDetail>().for_item(workshop.id, item).await?;
+
+        transaction.commit().await?;
+
+        Ok(detail)
     }
 }

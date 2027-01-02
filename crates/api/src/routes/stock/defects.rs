@@ -3,12 +3,12 @@
 use std::num::NonZeroUsize;
 
 use acebau_database::{
-    Connection, Database, IsolationLevel,
+    Connection, Database,
     models::{
         EnvironmentId, ProductId, ProductVariantId,
         stock::{
-            DefectAction, DefectEdit, DefectOrder, DefectPage, NewStockDefect, StockDefectId, StockDefectPage,
-            StockDefectPatch, StockDetail, Workshop,
+            DefectAction, DefectEdit, DefectOrder, DefectPage, NewStockDefect, StockDefect, StockDefectFilter,
+            StockDefectId, StockDefectPage, StockDefectPatch, StockDetail,
         },
     },
 };
@@ -59,16 +59,14 @@ pub async fn list_stock_defects(
         descending: query.descending.unwrap_or_default(),
     };
 
-    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-    let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
+    let filter = StockDefectFilter {
+        environment_id: query.environment_id,
+        product_id: query.product_id,
+        variant_id: query.variant_id,
+        page: Some(page),
+    };
 
-    let defects = workshop
-        .defects(&mut transaction, query.product_id, query.variant_id, page)
-        .await?;
-
-    transaction.commit().await?;
-
-    Ok(Json(defects))
+    Ok(Json(database.repository::<StockDefect>().defects(filter).await?))
 }
 
 /// Sets one available unit aside with a description and severity.
@@ -87,8 +85,9 @@ pub async fn report_stock_defect(
     Query(query): Query<WorkshopQuery>,
     Json(new): Json<NewStockDefect>,
 ) -> Result<(StatusCode, Json<StockDetail>), ErrorResponse> {
-    let detail = DefectAction::Report(new)
-        .apply(&mut database, query.environment_id)
+    let detail = database
+        .repository::<StockDefect>()
+        .apply(query.environment_id, DefectAction::Report(new))
         .await?;
 
     Ok((StatusCode::CREATED, Json(detail)))
@@ -112,8 +111,12 @@ pub async fn update_stock_defect(
     Query(query): Query<WorkshopQuery>,
     Json(patch): Json<StockDefectPatch>,
 ) -> Result<Json<StockDetail>, ErrorResponse> {
-    let detail = DefectAction::Change(id, DefectEdit::Update(patch))
-        .apply(&mut database, query.environment_id)
+    let detail = database
+        .repository::<StockDefect>()
+        .apply(
+            query.environment_id,
+            DefectAction::Change(id, DefectEdit::Update(patch)),
+        )
         .await?;
 
     Ok(Json(detail))
@@ -136,8 +139,9 @@ pub async fn remove_stock_defect(
     Path(id): Path<StockDefectId>,
     Query(query): Query<WorkshopQuery>,
 ) -> Result<Json<StockDetail>, ErrorResponse> {
-    let detail = DefectAction::Change(id, DefectEdit::Remove)
-        .apply(&mut database, query.environment_id)
+    let detail = database
+        .repository::<StockDefect>()
+        .apply(query.environment_id, DefectAction::Change(id, DefectEdit::Remove))
         .await?;
 
     Ok(Json(detail))
@@ -160,8 +164,9 @@ pub async fn sell_defective_unit(
     Path(id): Path<StockDefectId>,
     Query(query): Query<WorkshopQuery>,
 ) -> Result<Json<StockDetail>, ErrorResponse> {
-    let detail = DefectAction::Change(id, DefectEdit::Sell)
-        .apply(&mut database, query.environment_id)
+    let detail = database
+        .repository::<StockDefect>()
+        .apply(query.environment_id, DefectAction::Change(id, DefectEdit::Sell))
         .await?;
 
     Ok(Json(detail))

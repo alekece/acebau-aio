@@ -3,17 +3,17 @@
 mod defect;
 mod movement;
 mod overview;
+mod page;
+#[cfg(test)]
+mod tests;
 mod trend;
-
-use std::num::NonZeroUsize;
 
 use acebau_unit::{Mass, Price, Scalar, WideScalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{AssertSqlSafe, FromRow, Row, postgres::PgRow};
+use sqlx::{FromRow, Postgres, QueryBuilder, Row, postgres::PgRow};
 use time::OffsetDateTime;
 
-use self::movement::Movement;
 pub use self::{
     defect::{
         DefectAction, DefectDescription, DefectEdit, DefectOrder, DefectPage, DefectSeverity, NewStockDefect,
@@ -21,22 +21,24 @@ pub use self::{
     },
     movement::{BatchOperation, MovementMode, StockBatch, StockEffect, StockError, StockLine, StockPreview},
     overview::{IdleFilament, OverviewFilter, PurchaseOrder, StockOverview, StockPurchase},
+    page::StockPage,
     trend::{StockDay, StockPeriod, StockTrend},
 };
+use self::{movement::Movement, page::StockSelection};
 use crate::{
     Connection, Error, Executor, Handle, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat,
     Transaction, View,
-    handle::AsRepository,
+    handle::{AsRepository, AsView},
     models::{Environment, EnvironmentId, FilamentId, FileId, Material, MaterialId, MaterialUnit, ProductVariantId},
     types::{NonBlank, NonNegative, Shade, Sku},
 };
+
+type Workshop = Record<Environment>;
 
 pub type StockMovementRecord = Record<StockMovement>;
 pub type StockMovementPage = Page<StockMovementRecord>;
 
 pub type HistoryPage = StockPage<MovementOrder>;
-
-const STOCK_PAGE_LIMIT: usize = 20;
 
 /// What identifies one quantity of stock.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, sqlx::Type)]
@@ -103,14 +105,6 @@ impl StockReference {
         }
 
         Ok(Self { kind, id, filament_id })
-    }
-
-    async fn lock_unit(self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
-        if self.kind == StockKind::Material {
-            transaction.repository::<Material>().lock(MaterialId(self.id)).await?;
-        }
-
-        Ok(())
     }
 
     fn reorder(self, available: &WideScalar) -> bool {
@@ -261,51 +255,6 @@ pub enum MovementOrder {
     Balance,
 }
 
-/// A page of at most 20 stock records, sorted over the full selection.
-#[derive(Clone, Copy)]
-pub struct StockPage<Order> {
-    pub offset: usize,
-    pub limit: Option<NonZeroUsize>,
-    pub sort: Option<Order>,
-    pub descending: bool,
-}
-
-impl<Order> Default for StockPage<Order> {
-    fn default() -> Self {
-        Self {
-            offset: 0,
-            limit: None,
-            sort: None,
-            descending: false,
-        }
-    }
-}
-
-impl<Order> StockPage<Order> {
-    fn size(&self) -> usize {
-        self.limit
-            .map_or(STOCK_PAGE_LIMIT, NonZeroUsize::get)
-            .min(STOCK_PAGE_LIMIT)
-    }
-}
-
-impl HistoryPage {
-    fn order(&self) -> String {
-        let column = match self.sort {
-            None => return StockMovement::ORDER_BY.into(),
-            Some(MovementOrder::Date) => "occurred_at",
-            Some(MovementOrder::Name) => "name",
-            Some(MovementOrder::Movement) => "(operation, coalesce(note, ''))",
-            Some(MovementOrder::Change) => "(balance - previous)",
-            Some(MovementOrder::Balance) => "balance",
-        };
-
-        let direction = if self.descending { "DESC" } else { "ASC" };
-
-        format!("{column} {direction}, id DESC")
-    }
-}
-
 #[derive(Default)]
 pub struct StockMovementFilter {
     pub environment_id: Option<EnvironmentId>,
@@ -315,79 +264,59 @@ pub struct StockMovementFilter {
     pub page: Option<HistoryPage>,
 }
 
-impl StockMovementFilter {
-    const MATCH: &'static str = "WHERE ($1::bigint IS NULL OR environment_id = $1)
-                                   AND ($2::stock_reference IS NOT DISTINCT FROM NULL OR reference = $2)
-                                   AND ($3::stock_operation IS NULL OR operation = $3)
-                                   AND ($4::text IS NULL OR strpos(
-                                       lower(concat_ws(' ', name, sku, note, other_environment_name)), lower($4)) > 0)";
+impl StockSelection for StockMovementFilter {
+    type Order = MovementOrder;
+
+    fn workshop(&mut self) -> &mut Option<EnvironmentId> {
+        &mut self.environment_id
+    }
+
+    fn page(&mut self) -> &mut Option<HistoryPage> {
+        &mut self.page
+    }
+
+    fn column(order: &Self::Order) -> &'static str {
+        match order {
+            MovementOrder::Date => "occurred_at",
+            MovementOrder::Name => "name",
+            MovementOrder::Movement => "(operation, coalesce(note, ''))",
+            MovementOrder::Change => "(balance - previous)",
+            MovementOrder::Balance => "balance",
+        }
+    }
+
+    fn restrict(&self, query: &mut QueryBuilder<Postgres>) {
+        if let Some(reference) = self.reference {
+            query.push(" AND reference = ").push_bind(reference);
+        }
+
+        if let Some(operation) = self.operation {
+            query.push(" AND operation = ").push_bind(operation);
+        }
+
+        if let Some(search) = &self.search {
+            query
+                .push(" AND strpos(lower(concat_ws(' ', name, sku, note, other_environment_name)), lower(")
+                .push_bind(search)
+                .push(")) > 0");
+        }
+    }
 }
 
 impl<C: Connection> Handle<'_, C, StockMovement, AsRepository> {
     /// Up to 20 movements and the total matching all filters, including deleted references.
-    /// Fails with [Error::NotFound] for an unknown workshop or [Error::InvalidValue] when a choice is required.
-    pub async fn history(mut self, mut filter: StockMovementFilter) -> Result<StockMovementPage, Error> {
-        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-        let workshop = Workshop::resolve(&mut transaction, filter.environment_id).await?;
-
-        filter.environment_id = Some(workshop.0.id);
-
-        let history = transaction.repository::<StockMovement>().history_page(filter).await?;
-
-        transaction.commit().await?;
-
-        Ok(history)
-    }
-}
-
-impl Handle<'_, Transaction<'_>, StockMovement, AsRepository> {
-    async fn history_page(mut self, mut filter: StockMovementFilter) -> Result<StockMovementPage, Error> {
-        let page = filter.page.unwrap_or_default();
-
-        filter.page = Some(page);
-
-        let count = sqlx::query_scalar(AssertSqlSafe(format!(
-            "SELECT count(*) FROM {} {}",
-            StockMovement::TABLE,
-            StockMovementFilter::MATCH
-        )))
-        .bind(filter.environment_id)
-        .bind(filter.reference)
-        .bind(filter.operation)
-        .bind(&filter.search)
-        .fetch_one(self.executor())
-        .await?;
-
-        Ok(Page::new(
-            self.find(filter).await?,
-            page.offset,
-            usize::from_sql(count)?,
-        ))
+    /// Fails with [Error::NotFound] for an unknown workshop, [Error::InvalidValue] when a choice is required
+    /// or [Error::IsolationLevel] inside a transaction weaker than repeatable read.
+    pub async fn history(self, filter: StockMovementFilter) -> Result<StockMovementPage, Error> {
+        self.workshop_page(filter).await
     }
 }
 
 impl<C: Connection> ReadOnlyRepository<StockMovement> for C {
     type Filter = StockMovementFilter;
 
-    async fn find(&mut self, filter: StockMovementFilter) -> Result<Vec<Record<StockMovement>>, Error> {
-        let page = filter.page.unwrap_or_default();
-
-        let query = format!(
-            "SELECT * FROM {} {} ORDER BY {} LIMIT $5 OFFSET $6",
-            StockMovement::TABLE,
-            StockMovementFilter::MATCH,
-            page.order()
-        );
-
-        Ok(sqlx::query_as(AssertSqlSafe(query))
-            .bind(filter.environment_id)
-            .bind(filter.reference)
-            .bind(filter.operation)
-            .bind(filter.search)
-            .bind(filter.page.map(|page| page.size().to_sql()))
-            .bind(page.offset.to_sql())
-            .fetch_all(self.executor())
-            .await?)
+    async fn find(&mut self, filter: StockMovementFilter) -> Result<Vec<StockMovementRecord>, Error> {
+        self.repository::<StockMovement>().stock_records(filter).await
     }
 }
 
@@ -551,60 +480,10 @@ pub struct StockList {
     pub groups: Vec<StockGroup>,
 }
 
-/// The chosen workshop, implicit when there is exactly one.
-pub struct Workshop(Record<Environment>);
-
-impl Workshop {
-    /// Fails with [Error::NotFound] for an unknown workshop or [Error::InvalidValue] when a choice is required.
-    pub async fn resolve(database: &mut impl Connection, id: Option<EnvironmentId>) -> Result<Self, Error> {
-        let environments = database.repository::<Environment>();
-
-        match id {
-            Some(id) => Ok(Self(environments.fetch_by_id(id).await?)),
-            None => {
-                let [workshop] = environments
-                    .fetch_all()
-                    .await?
-                    .try_into()
-                    .map_err(|_| Error::InvalidValue("choose an environment for stock".into()))?;
-
-                Ok(Self(workshop))
-            }
-        }
-    }
-
-    async fn item(&self, transaction: &mut Transaction<'_>, reference: StockReference) -> Result<StockItem, Error> {
-        let rows = transaction
-            .view::<StockRow>()
-            .find(StockFilter {
-                environment_id: Some(self.0.id),
-                reference: Some(reference),
-                ..StockFilter::default()
-            })
-            .await?;
-
-        Ok(rows.into_iter().next().ok_or(Error::NotFound)?.item)
-    }
-
-    /// The references of this kind and their grouped balances.
-    pub async fn list(
-        &self,
-        database: &mut impl Connection,
-        kind: StockKind,
-        group_by_piece: bool,
-    ) -> Result<StockList, Error> {
-        let rows = database
-            .view::<StockRow>()
-            .find(StockFilter {
-                environment_id: Some(self.0.id),
-                kind: Some(kind),
-                reference: None,
-                group_by_piece,
-            })
-            .await?;
-
-        let mut list = StockList {
-            environment_id: self.0.id,
+impl StockList {
+    fn from_rows(environment_id: EnvironmentId, rows: Vec<StockRow>) -> Self {
+        let mut list = Self {
+            environment_id,
             total: rows.len(),
             uncounted: 0,
             groups: Vec::new(),
@@ -634,7 +513,67 @@ impl Workshop {
             group.items.push(row.item);
         }
 
-        Ok(list)
+        list
+    }
+}
+
+impl<C: Connection> Handle<'_, C, Environment, AsRepository> {
+    async fn workshop(self, id: Option<EnvironmentId>) -> Result<Workshop, Error> {
+        match id {
+            Some(id) => self.fetch_by_id(id).await,
+            None => {
+                let [workshop] = self
+                    .fetch_all()
+                    .await?
+                    .try_into()
+                    .map_err(|_| Error::InvalidValue("choose an environment for stock".into()))?;
+
+                Ok(workshop)
+            }
+        }
+    }
+}
+
+impl Handle<'_, Transaction<'_>, StockRow, AsView> {
+    async fn item(self, environment_id: EnvironmentId, reference: StockReference) -> Result<StockItem, Error> {
+        let rows = self
+            .find(StockFilter {
+                environment_id: Some(environment_id),
+                reference: Some(reference),
+                ..StockFilter::default()
+            })
+            .await?;
+
+        Ok(rows.into_iter().next().ok_or(Error::NotFound)?.item)
+    }
+}
+
+impl<C: Connection> Handle<'_, C, StockList, AsView> {
+    /// The references of this kind and their grouped balances. Fails with [Error::NotFound] for an unknown
+    /// workshop, [Error::InvalidValue] when a choice is required or [Error::IsolationLevel] inside a
+    /// transaction weaker than repeatable read.
+    pub async fn list(
+        mut self,
+        environment_id: Option<EnvironmentId>,
+        kind: StockKind,
+        group_by_piece: bool,
+    ) -> Result<StockList, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let workshop = transaction.repository::<Environment>().workshop(environment_id).await?;
+
+        let rows = transaction
+            .view::<StockRow>()
+            .find(StockFilter {
+                environment_id: Some(workshop.id),
+                kind: Some(kind),
+                reference: None,
+                group_by_piece,
+            })
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(StockList::from_rows(workshop.id, rows))
     }
 }
 
@@ -655,97 +594,103 @@ pub enum StockEdit {
     Bin(Option<NonBlank>),
 }
 
-impl StockDetail {
+impl<C: Connection> Handle<'_, C, StockItem, AsRepository> {
     /// Reads the reference, after applying any edit in the same transaction. Fails with [Error::NotFound]
     /// for an unknown reference or environment and [Error::InvalidValue] for a missing workshop choice,
     /// a fractional piece or a count in an incompatible unit. A count below the protected stock
-    /// fails with [StockError::Protected].
-    pub async fn apply(
-        database: &mut impl Connection,
+    /// fails with [StockError::Protected]. Requires at least repeatable read inside a transaction.
+    pub async fn detail(
+        mut self,
         environment_id: Option<EnvironmentId>,
         reference: StockReference,
         edit: Option<StockEdit>,
-    ) -> Result<Self, Error> {
-        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-        let workshop = Workshop::resolve(&mut transaction, environment_id).await?;
+    ) -> Result<StockDetail, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let workshop = transaction.repository::<Environment>().workshop(environment_id).await?;
 
         if edit.is_some() {
-            reference.lock_unit(&mut transaction).await?;
+            transaction.repository::<StockItem>().lock_unit(reference).await?;
         }
 
-        let mut item = workshop.item(&mut transaction, reference).await?;
+        let mut item = transaction.view::<StockRow>().item(workshop.id, reference).await?;
 
-        if let Some(edit) = edit {
-            item.apply(&mut transaction, &workshop, edit).await?;
+        match edit {
+            Some(StockEdit::Bin(bin)) => {
+                sqlx::query(
+                    "INSERT INTO stock_balances (environment_id, reference, unit, bin) VALUES ($1, $2, $3, $4)
+                     ON CONFLICT (environment_id, reference) DO UPDATE SET bin = excluded.bin",
+                )
+                .bind(workshop.id)
+                .bind(item.reference)
+                .bind(item.unit)
+                .bind(&bin)
+                .execute(transaction.executor())
+                .await?;
+
+                item.bin = bin;
+            }
+            Some(StockEdit::Count(count)) => {
+                let quantity = count.unit.convert(count.quantity, item.unit)?;
+                let movement = Movement::count(&workshop, quantity, count.note.as_ref());
+
+                transaction
+                    .repository::<StockMovement>()
+                    .move_stock(&mut item, MovementMode::Record, movement)
+                    .await?;
+            }
+            None => {}
         }
 
-        Self::finish(transaction, &workshop, item).await
+        let detail = transaction.view::<StockDetail>().for_item(workshop.id, item).await?;
+
+        transaction.commit().await?;
+
+        Ok(detail)
     }
+}
 
-    async fn finish(mut transaction: Transaction<'_>, workshop: &Workshop, item: StockItem) -> Result<Self, Error> {
-        let history = transaction
+impl Handle<'_, Transaction<'_>, StockItem, AsRepository> {
+    async fn lock_unit(mut self, reference: StockReference) -> Result<(), Error> {
+        if reference.kind == StockKind::Material {
+            self.repository::<Material>().lock(MaterialId(reference.id)).await?;
+        }
+
+        Ok(())
+    }
+}
+
+impl Handle<'_, Transaction<'_>, StockDetail, AsView> {
+    async fn for_item(mut self, environment_id: EnvironmentId, item: StockItem) -> Result<StockDetail, Error> {
+        let history = self
             .repository::<StockMovement>()
-            .history_page(StockMovementFilter {
-                environment_id: Some(workshop.0.id),
-                reference: Some(item.reference),
-                ..StockMovementFilter::default()
-            })
+            .stock_page(
+                environment_id,
+                StockMovementFilter {
+                    reference: Some(item.reference),
+                    ..StockMovementFilter::default()
+                },
+            )
             .await?;
 
         let defects = if item.figures.defects.is_some_and(|total| total > 0) {
-            workshop
-                .defects(
-                    &mut transaction,
-                    None,
-                    Some(ProductVariantId(item.reference.id)),
-                    DefectPage::default(),
+            self.repository::<StockDefect>()
+                .stock_page(
+                    environment_id,
+                    StockDefectFilter {
+                        variant_id: Some(ProductVariantId(item.reference.id)),
+                        ..StockDefectFilter::default()
+                    },
                 )
                 .await?
         } else {
             Page::new(Vec::new(), 0, 0)
         };
 
-        transaction.commit().await?;
-
-        Ok(Self {
-            environment_id: workshop.0.id,
+        Ok(StockDetail {
+            environment_id,
             item,
             history,
             defects,
         })
-    }
-}
-
-impl StockItem {
-    async fn apply(
-        &mut self,
-        transaction: &mut Transaction<'_>,
-        workshop: &Workshop,
-        edit: StockEdit,
-    ) -> Result<(), Error> {
-        match edit {
-            StockEdit::Bin(bin) => {
-                sqlx::query(
-                    "INSERT INTO stock_balances (environment_id, reference, unit, bin) VALUES ($1, $2, $3, $4)
-                     ON CONFLICT (environment_id, reference) DO UPDATE SET bin = excluded.bin",
-                )
-                .bind(workshop.0.id)
-                .bind(self.reference)
-                .bind(self.unit)
-                .bind(&bin)
-                .execute(transaction.executor())
-                .await?;
-
-                self.bin = bin;
-            }
-            StockEdit::Count(count) => {
-                let quantity = count.unit.convert(count.quantity, self.unit)?;
-                let movement = Movement::count(workshop, quantity, count.note.as_ref());
-
-                self.move_stock(transaction, MovementMode::Record, movement).await?;
-            }
-        }
-
-        Ok(())
     }
 }

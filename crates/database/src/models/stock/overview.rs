@@ -6,11 +6,11 @@ use acebau_unit::{Scalar, WideScalar};
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use super::{StockFilter, StockItem, StockKind, StockPage, StockPeriod, StockReference, StockRow, Workshop};
+use super::{StockFilter, StockItem, StockKind, StockPage, StockPeriod, StockReference, StockRow};
 use crate::{
     Connection, Error, Executor, Handle, IsolationLevel, Page,
     handle::AsView,
-    models::{EnvironmentId, FilamentId, MaterialId, MaterialUnit, Offer, OfferItem},
+    models::{Environment, EnvironmentId, FilamentId, MaterialId, MaterialUnit, Offer, OfferItem},
     types::{NonBlank, Positive},
 };
 
@@ -156,10 +156,15 @@ pub struct StockOverview {
 
 impl<C: Connection> Handle<'_, C, StockOverview, AsView> {
     /// Returns one workshop snapshot. Fails with [Error::NotFound] for an unknown workshop or
-    /// [Error::InvalidValue] when a workshop choice is required.
+    /// [Error::InvalidValue] when a workshop choice is required. Requires at least repeatable read inside a transaction.
     pub async fn overview(mut self, filter: OverviewFilter) -> Result<StockOverview, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
-        let environment_id = Workshop::resolve(&mut transaction, filter.environment_id).await?.0.id;
+
+        let environment_id = transaction
+            .repository::<Environment>()
+            .workshop(filter.environment_id)
+            .await?
+            .id;
 
         let rows = transaction
             .view::<StockRow>()
