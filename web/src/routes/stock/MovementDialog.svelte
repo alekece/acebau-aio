@@ -44,6 +44,7 @@
 		transfer = false,
 		receipt,
 		missingOnly = false,
+		missingChoices,
 		onclose,
 		onsaved
 	}: {
@@ -54,6 +55,7 @@
 		/** Suggested receipt in the reference unit. Null starts a receipt with no estimate. */
 		receipt?: string | null;
 		missingOnly?: boolean;
+		missingChoices?: Catalogue;
 		onclose: () => void;
 		onsaved: () => void;
 	} = $props();
@@ -116,7 +118,10 @@
 	let loadError = $state<string>();
 
 	$effect(() => {
-		if (missingOnly) return;
+		if (missingOnly) {
+			stock = missingChoices ? { from: missingChoices } : undefined;
+			return;
+		}
 		const signal = getAbortSignal();
 		const arrival = destination;
 		const departure = source;
@@ -359,7 +364,7 @@
 					<Table.Body
 						class="max-sm:block max-sm:[&_td:only-child]:block max-sm:[&>tr:has(td:only-child)]:block"
 					>
-						{#if !missingOnly && !lines.some((row) => !row.item)}
+						{#if (!missingOnly || (missingChoices && lines.length < Object.keys(missingChoices).length)) && !lines.some((row) => !row.item)}
 							<AddRow
 								columns={showCosts ? 6 : 5}
 								label={m.stock_add_reference()}

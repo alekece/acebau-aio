@@ -45,19 +45,26 @@ impl From<Scalar> for WideDecimal<Scalar> {
 }
 
 impl WideDecimal<Scalar> {
+    fn rational(&self) -> BigRational {
+        let scale = self.value.fractional_digit_count().max(0);
+        let numerator = self.value.with_scale(scale).into_bigint_and_scale().0;
+        let denominator = BigDecimal::from(1).with_scale(scale).into_bigint_and_scale().0;
+
+        BigRational::new(numerator, denominator)
+    }
+
+    /// The smallest positive whole number that makes the product an integer.
+    pub fn integer_multiplier(&self) -> Self {
+        Self::new(BigDecimal::from(self.rational().denom().clone()))
+    }
+
     /// The quotient rounded up to a whole number, or none for a zero divisor.
     pub fn checked_div_ceil(&self, divisor: &Self) -> Option<Self> {
         if divisor.value.is_zero() {
             return None;
         }
 
-        let scale = self
-            .value
-            .fractional_digit_count()
-            .max(divisor.value.fractional_digit_count());
-        let numerator = self.value.with_scale(scale).into_bigint_and_scale().0;
-        let denominator = divisor.value.with_scale(scale).into_bigint_and_scale().0;
-        let quotient = BigRational::new(numerator, denominator).ceil().to_integer();
+        let quotient = (self.rational() / divisor.rational()).ceil().to_integer();
 
         Some(Self::new(BigDecimal::from(quotient)))
     }
@@ -204,6 +211,8 @@ mod tests {
 
         assert_eq!(count.to_string(), "400000000000000000000000000001");
         assert_eq!((&count * &size).to_string(), "1000000000000000000000000000002.5");
+        assert_eq!(size.integer_multiplier().to_string(), "2");
+        assert_eq!(count.integer_multiplier().to_string(), "1");
         assert_eq!(size.checked_div_ceil(&size).unwrap().to_string(), "1");
         assert_eq!(size.checked_div_ceil(&WideDecimal::default()), None);
     }

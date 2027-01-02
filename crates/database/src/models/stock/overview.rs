@@ -94,6 +94,12 @@ impl StockPurchase {
 
         let lots = match (&shortfall, &lot_size) {
             (Some(need), _) if *need == WideScalar::default() => Some(WideScalar::default()),
+            (Some(need), Some(size)) if item.unit == MaterialUnit::Piece => {
+                let lots_per_group = size.integer_multiplier();
+
+                need.checked_div_ceil(&(size * &lots_per_group))
+                    .map(|groups| &groups * &lots_per_group)
+            }
             (Some(need), Some(size)) => need.checked_div_ceil(size),
             _ => None,
         };

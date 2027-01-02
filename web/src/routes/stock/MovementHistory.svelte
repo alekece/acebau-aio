@@ -20,7 +20,8 @@
 	import ListControls from '#lib/components/ListControls.svelte';
 	import SearchInput from '#lib/components/SearchInput.svelte';
 	import * as Select from '#lib/components/ui/select/index.js';
-	import { quantity, stockRows } from './stock.svelte.js';
+	import { settled } from '#lib/autosave.svelte.js';
+	import { quantity, stockResource, stockRows } from './stock.svelte.js';
 
 	type Query = NonNullable<operations['list_stock_movements']['parameters']['query']>;
 	let {
@@ -96,6 +97,7 @@
 		) => Promise<components['schemas']['StockMovementRecordPage']>,
 		signal: AbortSignal
 	) {
+		await settled(stockResource);
 		const start = (page - 1) * size;
 		const first = await read(start, size);
 		if (!signal.aborted) total = first.total;

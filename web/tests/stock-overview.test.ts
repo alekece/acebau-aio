@@ -159,6 +159,9 @@ test('opens all four shortcuts for the selected workshop and counts only missing
 	await workshop(api, 'Annexe');
 	const { variants } = await recipe(api, environment_id);
 	const { id } = await filament(api, 'Sylve', 'Blanc', '#faf6ee');
+	created(
+		await api.POST('/api/materials', { body: { name: 'Sachet', kind: 'packaging', unit: 'piece' } })
+	);
 	const { id: box } = created(
 		await api.POST('/api/materials', { body: { name: 'Étui', kind: 'packaging', unit: 'piece' } })
 	);
@@ -211,12 +214,61 @@ test('opens all four shortcuts for the selected workshop and counts only missing
 	await capture(page, info, 'uncounted');
 	await row.getByRole('button', { name: /Compter/ }).click();
 	const dialog = page.getByRole('dialog');
-	await dialog.getByRole('spinbutton', { name: /Compté/ }).fill('0');
+	const amount = dialog.getByRole('spinbutton', { name: /Compté/ });
+	await expect(amount).toBeFocused();
+	await amount.fill('0');
+	await dialog.getByRole('button', { name: 'Ajouter une référence' }).click();
+	await dialog.getByRole('combobox', { name: 'Référence', exact: true }).first().click();
+	await expect(page.getByRole('option', { name: /Étui/ })).toHaveCount(0);
+	await page.getByRole('option', { name: /Sachet/ }).click();
+	await amount.first().fill('3');
 	await dialog.getByRole('button', { name: 'Valider' }).click();
 	await expect(row).toHaveCount(0);
+	await expect(page.getByRole('row').filter({ hasText: 'Sachet' })).toHaveCount(0);
 	await page.getByRole('button', { name: 'Fermer', exact: true }).click();
 	await expect(page.getByRole('link', { name: 'Filaments à racheter · 2' })).toBeVisible();
 	await choose(page, 'Environnement', 'Annexe');
 	await expect(page.getByRole('link', { name: 'Filaments à racheter · 0' })).toBeVisible();
 	await expect(page.getByRole('link', { name: 'Produits avec défaut · 0' })).toBeVisible();
+});
+
+test('waits for the pending count before loading workshop history on return', async ({
+	page,
+	api
+}) => {
+	const { id: environment_id } = await workshop(api, 'Atelier principal');
+	const { id } = await filament(api, 'Sylve', 'Sauge', '#899987');
+	created(
+		await api.POST('/api/stock/{kind}/{id}/counts', {
+			params: { path: { kind: 'filament', id }, query: { environment_id } },
+			body: { unit: 'gram', quantity: '600' }
+		})
+	);
+	await page.goto('/stock');
+	await page
+		.getByRole('region', { name: 'Filaments sans sortie' })
+		.getByRole('link', { name: /Sauge/ })
+		.click();
+	const gate = Promise.withResolvers<void>();
+	await page.route('**/stock/filament/*/counts?*', async (route) => {
+		await gate.promise;
+		await route.continue();
+	});
+	const input = page.getByRole('spinbutton', { name: 'En stock' });
+	await input.fill('721');
+	const request = page.waitForRequest((r) => r.method() === 'POST' && r.url().includes('/counts?'));
+	await input.press('Tab');
+	await request;
+	try {
+		await page.goBack();
+		await expect(page.getByRole('region', { name: 'Mouvements', exact: true })).toBeVisible();
+	} finally {
+		gate.resolve();
+	}
+	await expect(
+		page
+			.getByRole('region', { name: 'Mouvements', exact: true })
+			.getByRole('row')
+			.filter({ hasText: '721' })
+	).toHaveCount(1);
 });

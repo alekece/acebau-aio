@@ -70,7 +70,7 @@
 	async function close(saved = false) {
 		const selected = selection;
 		selection = undefined;
-		if (saved) rows = rows.filter(({ item }) => item !== selected?.item);
+		if (saved) await load();
 		await tick();
 		if (selected?.trigger.isConnected) selected.trigger.focus();
 		else document.getElementById('uncounted-title')?.focus();
@@ -156,6 +156,7 @@
 		items={[selection.item]}
 		{environmentId}
 		missingOnly
+		missingChoices={Object.fromEntries(rows.map((entry) => [key(entry.item), entry]))}
 		onclose={() => close()}
 		onsaved={() => close(true)}
 	/>

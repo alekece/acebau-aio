@@ -590,6 +590,44 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn stock_overview_suggests_whole_lots_that_can_be_received_in_whole_pieces(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let material = app
+            .create("/api/materials", &json!({"name":"Clip", "unit":"piece"}))
+            .await;
+        let supplier = app.create("/api/suppliers", &json!({"name":"Glint"})).await;
+        let path = format!("/api/materials/{}/offers", material["id"]);
+        let url = "/api/stock/movements";
+        let mut line = json!({"reference":{"kind":"material","id":material["id"]},"unit":"piece","quantity":"1"});
+
+        workshop(&app, "Hill").await;
+        app.create(
+            &path,
+            &json!({"supplier_id":supplier["id"], "lot_price":"1", "quantity_per_lot":"2.5"}),
+        )
+        .await;
+
+        for operation in ["count", "withdraw"] {
+            app.create(url, &json!({"operation":operation,"lines":[line]})).await;
+        }
+
+        let order = &app.get("/api/stock/overview").await.1["purchases"]["records"][0];
+
+        assert_eq!(order["lot_size"], "2.5");
+        assert_eq!(order["lots"], "2");
+        assert_eq!(order["purchase"], "5.0");
+
+        line["quantity"] = order["purchase"].clone();
+
+        let receipt = json!({"operation":"receipt","lines":[line]});
+        let (status, preview) = app.json("POST", "/api/stock/movements/preview", &receipt).await;
+
+        assert_eq!(status, StatusCode::OK, "{preview}");
+        assert_eq!(preview["lines"][0]["after"]["available"], "5.0");
+        assert_eq!(app.create(url, &receipt).await, preview);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn stock_trend_tracks_daily_physical_balances_and_cover_from_available_stock(pool: PgPool) {
         let app = TestApp::new(pool.clone());
         let id = filament(&app, "Mist").await;
