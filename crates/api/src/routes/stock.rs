@@ -5,13 +5,14 @@ pub mod defects;
 use std::num::NonZeroUsize;
 
 use acebau_database::{
-    Connection, Database, IsolationLevel,
+    Connection, Database,
     models::{
         EnvironmentId, FilamentId,
         stock::{
             HistoryPage, MovementMode, MovementOrder, OverviewFilter, PurchaseOrder, StockBatch, StockCount,
-            StockDetail, StockEdit, StockKind, StockList, StockMovement, StockMovementFilter, StockMovementPage,
-            StockOperation, StockOverview, StockPage, StockPeriod, StockPreview, StockReference, StockTrend, Workshop,
+            StockDetail, StockEdit, StockItem, StockKind, StockList, StockMovement, StockMovementFilter,
+            StockMovementPage, StockOperation, StockOverview, StockPage, StockPeriod, StockPreview, StockReference,
+            StockTrend,
         },
     },
     types::NonBlank,
@@ -147,14 +148,10 @@ pub async fn list_stock(
     Path(kind): Path<StockKind>,
     Query(query): Query<StockListQuery>,
 ) -> Result<Json<StockList>, ErrorResponse> {
-    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-    let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
-
-    let list = workshop
-        .list(&mut transaction, kind, query.group_by_piece.unwrap_or_default())
+    let list = database
+        .view::<StockList>()
+        .list(query.environment_id, kind, query.group_by_piece.unwrap_or_default())
         .await?;
-
-    transaction.commit().await?;
 
     Ok(Json(list))
 }
@@ -241,13 +238,11 @@ pub async fn get_stock_trend(
     Query(query): Query<TrendQuery>,
 ) -> Result<Json<StockTrend>, ErrorResponse> {
     let reference = StockReference::new(path.kind, path.id, query.filament_id)?;
-    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-    let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
-    let trend = workshop
-        .trend(&mut transaction, reference, query.days.unwrap_or_default())
-        .await?;
 
-    transaction.commit().await?;
+    let trend = database
+        .view::<StockTrend>()
+        .trend(query.environment_id, reference, query.days.unwrap_or_default())
+        .await?;
 
     Ok(Json(trend))
 }
@@ -269,8 +264,9 @@ pub async fn preview_stock_movements(
     Query(query): Query<WorkshopQuery>,
     Json(batch): Json<StockBatch>,
 ) -> Result<Json<StockPreview>, ErrorResponse> {
-    let preview = batch
-        .apply(&mut database, query.environment_id, MovementMode::Preview)
+    let preview = database
+        .repository::<StockMovement>()
+        .apply_batch(query.environment_id, &batch, MovementMode::Preview)
         .await?;
 
     Ok(Json(preview))
@@ -293,8 +289,9 @@ pub async fn record_stock_movements(
     Query(query): Query<WorkshopQuery>,
     Json(batch): Json<StockBatch>,
 ) -> Result<(StatusCode, Json<StockPreview>), ErrorResponse> {
-    let result = batch
-        .apply(&mut database, query.environment_id, MovementMode::Record)
+    let result = database
+        .repository::<StockMovement>()
+        .apply_batch(query.environment_id, &batch, MovementMode::Record)
         .await?;
 
     Ok((StatusCode::CREATED, Json(result)))
@@ -317,7 +314,11 @@ pub async fn get_stock(
     Query(query): Query<StockQuery>,
 ) -> Result<Json<StockDetail>, ErrorResponse> {
     let reference = StockReference::new(path.kind, path.id, query.filament_id)?;
-    let detail = StockDetail::apply(&mut database, query.environment_id, reference, None).await?;
+
+    let detail = database
+        .repository::<StockItem>()
+        .detail(query.environment_id, reference, None)
+        .await?;
 
     Ok(Json(detail))
 }
@@ -342,13 +343,10 @@ pub async fn update_stock_bin(
 ) -> Result<Json<StockDetail>, ErrorResponse> {
     let reference = StockReference::new(path.kind, path.id, query.filament_id)?;
 
-    let detail = StockDetail::apply(
-        &mut database,
-        query.environment_id,
-        reference,
-        patch.bin.map(StockEdit::Bin),
-    )
-    .await?;
+    let detail = database
+        .repository::<StockItem>()
+        .detail(query.environment_id, reference, patch.bin.map(StockEdit::Bin))
+        .await?;
 
     Ok(Json(detail))
 }
@@ -373,13 +371,10 @@ pub async fn count_stock(
 ) -> Result<(StatusCode, Json<StockDetail>), ErrorResponse> {
     let reference = StockReference::new(path.kind, path.id, query.filament_id)?;
 
-    let detail = StockDetail::apply(
-        &mut database,
-        query.environment_id,
-        reference,
-        Some(StockEdit::Count(count)),
-    )
-    .await?;
+    let detail = database
+        .repository::<StockItem>()
+        .detail(query.environment_id, reference, Some(StockEdit::Count(count)))
+        .await?;
 
     Ok((StatusCode::CREATED, Json(detail)))
 }

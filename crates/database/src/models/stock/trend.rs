@@ -6,8 +6,12 @@ use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
 use time::Date;
 
-use super::{StockKind, StockReference, Workshop};
-use crate::{Error, Executor, Transaction, models::MaterialUnit};
+use super::{StockKind, StockReference, StockRow};
+use crate::{
+    Connection, Error, Executor, Handle, IsolationLevel,
+    handle::AsView,
+    models::{Environment, EnvironmentId, MaterialUnit},
+};
 
 /// Calendar days through today in Europe/Paris.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -57,28 +61,37 @@ pub struct StockTrend {
     pub last_sale: Option<Date>,
 }
 
-impl Workshop {
-    /// Returns the reference's daily stock and activity, or [Error::NotFound] for an unknown reference.
+impl<C: Connection> Handle<'_, C, StockTrend, AsView> {
+    /// The reference's daily stock and activity. Fails with [Error::NotFound] for an unknown workshop or
+    /// reference, [Error::InvalidValue] when a workshop choice is required or [Error::IsolationLevel] inside a
+    /// transaction weaker than repeatable read.
     pub async fn trend(
-        &self,
-        transaction: &mut Transaction<'_>,
+        mut self,
+        environment_id: Option<EnvironmentId>,
         reference: StockReference,
         period: StockPeriod,
     ) -> Result<StockTrend, Error> {
-        let item = self.item(transaction, reference).await?;
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+        let workshop = transaction.repository::<Environment>().workshop(environment_id).await?;
+        let item = transaction.view::<StockRow>().item(workshop.id, reference).await?;
+
         let available = match reference.kind {
             StockKind::Filament | StockKind::Material => item.figures.available,
             StockKind::PrintedPiece | StockKind::ProductVariant => None,
         };
 
-        Ok(sqlx::query_as(include_str!("../../../sql/stock_trend.sql"))
-            .bind(self.0.id)
+        let trend = sqlx::query_as(include_str!("../../../sql/stock_trend.sql"))
+            .bind(workshop.id)
             .bind(reference)
             .bind(period as i32)
             .bind(available)
             .bind(item.unit)
             .bind(item.figures.physical)
             .fetch_one(transaction.executor())
-            .await?)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(trend)
     }
 }
