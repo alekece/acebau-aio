@@ -10,8 +10,9 @@ use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Executor, Identity, ReadOnlyRepository, Record, Repository, Transaction,
-    Validated,
+    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
+    Transaction, Validated,
+    handle::AsRepository,
     models::{Filament, FilamentId, Material, MaterialId, SupplierId},
     types::{NonBlank, NonNegative, Positive, WebAddress},
 };
@@ -345,23 +346,6 @@ impl UnitPrice {
     }
 }
 
-impl Record<Offer> {
-    /// Appends the offer's lot price and quantity per lot to its price history.
-    async fn append_to_price_history(&self, transaction: &mut Transaction<'_>) -> Result<(), Error> {
-        sqlx::query("INSERT INTO offer_prices (offer_id, lot_price, quantity_per_lot) SELECT $1, $2, $3 \
-             WHERE NOT EXISTS (SELECT FROM \
-                 (SELECT lot_price, quantity_per_lot FROM offer_prices WHERE offer_id=$1 ORDER BY id DESC LIMIT 1) latest \
-             WHERE lot_price=$2 AND quantity_per_lot=$3)")
-            .bind(self.id)
-            .bind(self.lot_price)
-            .bind(self.quantity_per_lot)
-            .execute(transaction.executor())
-            .await?;
-
-        Ok(())
-    }
-}
-
 impl PartialEq for UnitPrice {
     fn eq(&self, other: &Self) -> bool {
         self.cmp(other) == Ordering::Equal
@@ -381,6 +365,23 @@ impl Ord for UnitPrice {
         Exact::from(*self.lot_price)
             .scaled(other.quantity_per_lot.value())
             .cmp(&Exact::from(*other.lot_price).scaled(self.quantity_per_lot.value()))
+    }
+}
+
+impl Handle<'_, Transaction<'_>, Offer, AsRepository> {
+    /// Records the first lot price and quantity per lot, then each change to either.
+    async fn record_price(mut self, offer: &Record<Offer>) -> Result<(), Error> {
+        sqlx::query("INSERT INTO offer_prices (offer_id, lot_price, quantity_per_lot) SELECT $1, $2, $3 \
+             WHERE NOT EXISTS (SELECT FROM \
+                 (SELECT lot_price, quantity_per_lot FROM offer_prices WHERE offer_id=$1 ORDER BY id DESC LIMIT 1) latest \
+             WHERE lot_price=$2 AND quantity_per_lot=$3)")
+            .bind(offer.id)
+            .bind(offer.lot_price)
+            .bind(offer.quantity_per_lot)
+            .execute(self.executor())
+            .await?;
+
+        Ok(())
     }
 }
 
@@ -436,7 +437,7 @@ impl<C: Connection> Repository<Offer> for C {
             data: offer.clone(),
         };
 
-        record.append_to_price_history(&mut transaction).await?;
+        transaction.repository::<Offer>().record_price(&record).await?;
         transaction.commit().await?;
 
         Ok(record)
@@ -463,7 +464,7 @@ impl<C: Connection> Repository<Offer> for C {
         .await?
         .ok_or(Error::NotFound)?;
 
-        record.append_to_price_history(&mut transaction).await?;
+        transaction.repository::<Offer>().record_price(&record).await?;
         transaction.commit().await?;
 
         Ok(record)
@@ -519,12 +520,14 @@ mod tests {
     use crate::{
         Database,
         models::{MaterialUnit, Supplier},
-        testing::{assert_repository_contract, name, offer, store_offer_dependencies, store_offers, validated},
+        testing::{
+            assert_repository_contract, name, offer, store_filaments, store_offer_dependencies, store_offers, validated,
+        },
         views::{OfferPrice, OfferPriceFilter},
     };
 
     /// The lot prices and quantities per lot in the price history of the offer `id`, oldest first.
-    async fn history(database: &mut Database, id: OfferId) -> Vec<(Decimal, Decimal)> {
+    async fn history(database: &mut impl Connection, id: OfferId) -> Vec<(Decimal, Decimal)> {
         let filter = OfferPriceFilter {
             offer_id: Some(id),
             ..OfferPriceFilter::default()
@@ -619,6 +622,88 @@ mod tests {
             ]
         );
         assert_eq!(history(&mut database, ids[1]).await, [(dec!(25), dec!(20))]);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn repeating_a_price_or_changing_only_the_pack_keeps_the_same_history(pool: PgPool) {
+        let mut database = Database::from(pool);
+
+        store_filaments(&mut database).await;
+
+        let spool = Offer {
+            item: OfferItem::Filament(FilamentId(1)),
+            spools_per_pack: Some(Positive::new(1).unwrap()),
+            ..offer(dec!(19.99), dec!(1000))
+        };
+
+        let id = store_offers(&mut database, &[spool]).await[0];
+        let price = NonNegative::new(Price::from_euros(dec!(15))).unwrap();
+
+        for _ in 0..2 {
+            let patch = OfferPatch {
+                lot_price: Some(price),
+                ..OfferPatch::default()
+            };
+
+            database.repository::<Offer>().patch(id, patch).await.unwrap();
+        }
+
+        let size = Positive::new(5).unwrap();
+        let pack = OfferPatch {
+            spools_per_pack: Some(Some(size)),
+            ..OfferPatch::default()
+        };
+
+        database.repository::<Offer>().patch(id, pack).await.unwrap();
+
+        let saved = database.repository::<Offer>().fetch_by_id(id).await.unwrap();
+
+        assert_eq!(saved.spools_per_pack, Some(size));
+        assert_eq!(saved.lot_price, price);
+        assert_eq!(
+            history(&mut database, id).await,
+            [(dec!(19.99), dec!(1000)), (dec!(15), dec!(1000))]
+        );
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn rolling_back_the_callers_transaction_undoes_offers_and_their_price_history(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let initial = offer(dec!(12.90), dec!(10)).validate(&()).unwrap();
+        let new = offer(dec!(25), dec!(20)).validate(&()).unwrap();
+
+        store_offer_dependencies(&mut database).await;
+
+        let original = database.repository::<Offer>().insert(&initial).await.unwrap();
+        let id = original.id;
+        let mut transaction = database.begin().await.unwrap();
+        let created = transaction.repository::<Offer>().insert(&new).await.unwrap();
+
+        let patch = OfferPatch {
+            lot_price: Some(NonNegative::new(Price::from_euros(dec!(11.90))).unwrap()),
+            ..OfferPatch::default()
+        };
+
+        transaction.repository::<Offer>().patch(id, patch).await.unwrap();
+        assert_eq!(
+            transaction.repository::<Offer>().fetch_by_id(id).await.unwrap().data,
+            offer(dec!(11.90), dec!(10))
+        );
+        assert_eq!(
+            history(&mut transaction, id).await,
+            [(dec!(12.90), dec!(10)), (dec!(11.90), dec!(10))]
+        );
+        assert_eq!(
+            transaction.repository::<Offer>().fetch_by_id(created.id).await.unwrap(),
+            created
+        );
+        assert_eq!(history(&mut transaction, created.id).await, [(dec!(25), dec!(20))]);
+
+        transaction.rollback().await.unwrap();
+
+        assert_eq!(database.repository::<Offer>().fetch_all().await.unwrap(), [original]);
+        assert_eq!(history(&mut database, id).await, [(dec!(12.90), dec!(10))]);
+        assert!(history(&mut database, created.id).await.is_empty());
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
