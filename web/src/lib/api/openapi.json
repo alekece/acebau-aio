@@ -23040,7 +23040,7 @@
       },
       "StockDay": {
         "type": "object",
-        "description": "Physical stock at the end of one day, unknown until the first count.",
+        "description": "Physical stock at the end of one day, unknown before the first count or in a different unit.",
         "required": [
           "date",
           "physical"
@@ -23729,7 +23729,7 @@
       },
       "StockTrend": {
         "type": "object",
-        "description": "Daily balances in chronological order and activity over the selected period.",
+        "description": "Daily balances in chronological order and activity in the current unit over the selected period.",
         "required": [
           "days",
           "unit",

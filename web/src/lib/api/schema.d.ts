@@ -5258,7 +5258,7 @@ export interface components {
 			quantity: components['schemas']['NonNegative_Scalar'];
 			unit: components['schemas']['CountUnit'];
 		};
-		/** @description Physical stock at the end of one day, unknown until the first count. */
+		/** @description Physical stock at the end of one day, unknown before the first count or in a different unit. */
 		StockDay: {
 			/** Format: date */
 			date: string;
@@ -5413,7 +5413,7 @@ export interface components {
 			id: number;
 			kind: components['schemas']['StockKind'];
 		};
-		/** @description Daily balances in chronological order and activity over the selected period. */
+		/** @description Daily balances in chronological order and activity in the current unit over the selected period. */
 		StockTrend: {
 			cover_days: components['schemas']['WideScalar'] | null;
 			days: components['schemas']['StockDay'][];

@@ -4,6 +4,17 @@ import { servicesStack } from './services-setup.js';
 import { inDatabase } from './stack.js';
 import { capture, choose, filament, recipe, workshop } from './stock.js';
 
+// Just after midnight in the workshop, still the previous date in a New York browser.
+function dateMovements(workerIndex: number, daysAgo: string) {
+	inDatabase(servicesStack, 'psql', [
+		'--dbname=acebau_test_' + workerIndex,
+		'--set=ON_ERROR_STOP=1',
+		`--command=UPDATE stock_movements SET occurred_at =
+       ((now() AT TIME ZONE 'Europe/Paris')::date - (${daysAgo})
+       + TIME '00:15') AT TIME ZONE 'Europe/Paris'`
+	]);
+}
+
 for (const viewport of [
 	{ width: 1440, height: 900 },
 	{ width: 390, height: 844 }
@@ -36,15 +47,10 @@ for (const viewport of [
 				);
 			}
 
-			// Just after midnight in the workshop, still the previous date in the browser.
-			inDatabase(servicesStack, 'psql', [
-				'--dbname=acebau_test_' + info.workerIndex,
-				'--set=ON_ERROR_STOP=1',
-				`--command=UPDATE stock_movements SET occurred_at =
-					((now() AT TIME ZONE 'Europe/Paris')::date -
-					CASE operation WHEN 'count' THEN 6 WHEN 'receipt' THEN 4 WHEN 'withdraw' THEN 2 ELSE 1 END
-					+ TIME '00:15') AT TIME ZONE 'Europe/Paris'`
-			]);
+			dateMovements(
+				info.workerIndex,
+				"CASE operation WHEN 'count' THEN 6 WHEN 'receipt' THEN 4 WHEN 'withdraw' THEN 2 ELSE 1 END"
+			);
 			const summary = created(
 				await api.GET('/api/stock/{kind}/{id}/trend', { params: { path, query } })
 			);
@@ -91,7 +97,7 @@ for (const viewport of [
 			await expect(trend.locator('time')).toHaveAttribute('datetime', summary.days[26].date);
 			await expect(slider).toHaveAttribute('aria-valuetext', /1\s?500\s*g/);
 			await slider.press('Home');
-			await expect(slider).toHaveAttribute('aria-valuetext', /À compter/);
+			await expect(slider).toHaveAttribute('aria-valuetext', /Stock inconnu/);
 			await expect(trend.locator('time')).toHaveAttribute('datetime', summary.days[0].date);
 			await capture(page, info, 'trend-unknown');
 			await slider.press('End');
@@ -126,6 +132,68 @@ for (const viewport of [
 		});
 	});
 }
+
+test('leaves a gap between days counted in pieces when the material was measured in metres', async ({
+	page,
+	api
+}, info) => {
+	const { id: environment_id } = await workshop(api, 'Atelier principal');
+	const { id } = created(
+		await api.POST('/api/materials', { body: { name: 'Cordon', unit: 'piece' } })
+	);
+	const path = { kind: 'material', id } as const;
+	async function count(unit: 'piece' | 'metre', quantity: string) {
+		created(
+			await api.POST('/api/stock/{kind}/{id}/counts', {
+				params: { path, query: { environment_id } },
+				body: { unit, quantity }
+			})
+		);
+	}
+	await count('piece', '5');
+	for (const [from, to, amount] of [
+		['piece', 'metre', '10'],
+		['metre', 'piece', '2']
+	] as const) {
+		await count(from, '0');
+		created(
+			await api.PATCH('/api/materials/{material_id}', {
+				params: { path: { material_id: id } },
+				body: { unit: to }
+			})
+		);
+		await count(to, amount);
+	}
+	dateMovements(
+		info.workerIndex,
+		`CASE WHEN unit='piece' AND balance=5 THEN 2
+             WHEN (unit='piece' AND balance=0) OR balance=10 THEN 1 ELSE 0 END`
+	);
+	await page.goto('/stock/materials/' + id + '?days=7');
+	const trend = page.getByRole('region', { name: 'Évolution du stock' });
+	const slider = trend.getByRole('slider');
+	await expect(slider).toHaveAttribute('aria-valuetext', /2 u/);
+	await slider.press('ArrowLeft');
+	await expect(slider).toHaveAttribute('aria-valuetext', /Stock inconnu/);
+	// Neither the line nor the shading may bridge the missing day.
+	const shapes = trend.locator('svg[viewBox="0 0 7 100"] path');
+	expect(
+		await shapes.evaluateAll((paths) =>
+			paths.map((path) => {
+				const { x, width } = (path as SVGPathElement).getBBox();
+				return [x, width];
+			})
+		)
+	).toEqual([
+		[4, 1],
+		[4, 1],
+		[6, 1],
+		[6, 1]
+	]);
+	await capture(page, info, 'trend-unit-gap');
+	await slider.press('ArrowLeft');
+	await expect(slider).toHaveAttribute('aria-valuetext', /5 u/);
+});
 
 test('updates the last sale on the finished variant without a days-of-cover estimate', async ({
 	page,

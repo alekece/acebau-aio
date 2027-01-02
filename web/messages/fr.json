@@ -505,6 +505,7 @@
 	"stock_change": "Variation",
 	"stock_after": "Après",
 	"stock_invalid_count": "Saisissez une quantité positive ou nulle, entière pour les articles comptés à la pièce.",
+	"stock_past_unknown": "Stock inconnu",
 	"stock_trend": "Évolution du stock",
 	"stock_period": "Période",
 	"stock_days": "{count} jours",

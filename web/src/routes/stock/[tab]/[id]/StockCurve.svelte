@@ -48,12 +48,18 @@
 		const heights = days.map(({ physical }) =>
 			physical === null ? null : ceiling.minus(physical).times(100).div(ceiling).toFixed()
 		);
-		const first = heights.findIndex((y) => y !== null);
+		// A day in another unit can fall between two runs of known balances.
+		const segments = [];
 		let line = '';
-		for (let i = 0; i < heights.length; i++) {
-			const y = heights[i];
+		let start = 0;
+		for (const [i, y] of heights.entries()) {
 			if (y === null) continue;
-			line += (i === first ? 'M' + i + ' ' + y : 'V' + y) + 'H' + (i + 1);
+			if (!line) start = i;
+			line += (line ? 'V' + y : 'M' + i + ' ' + y) + 'H' + (i + 1);
+			if (heights[i + 1] == null) {
+				segments.push({ start, line, area: line + 'V100H' + start + 'Z' });
+				line = '';
+			}
 		}
 		return {
 			ticks: [ceiling, half, new Big(0)].map((tick) => {
@@ -61,14 +67,16 @@
 				return label.length > 9 ? exactly(compactAxis, tick) : label;
 			}),
 			heights,
-			line,
-			area: line + 'V100H' + first + 'Z'
+			segments
 		};
 	});
 
 	let index = $derived(days.length - 1);
 	const inspected = $derived(days[index]);
 	const day = $derived(date.format(new Date(inspected.date)));
+	const unknown = $derived(
+		index === days.length - 1 ? m.stock_uncounted() : m.stock_past_unknown()
+	);
 	function position(dayIndex: number) {
 		return ((dayIndex + 0.5) * 100) / days.length + '%';
 	}
@@ -146,16 +154,16 @@
 			viewBox="0 0 {days.length} 100"
 			preserveAspectRatio="none"
 		>
-			{#if curve.line}
-				<path d={curve.area} fill="currentColor" fill-opacity="0.07" />
+			{#each curve.segments as segment (segment.start)}
+				<path d={segment.area} fill="currentColor" fill-opacity="0.07" />
 				<path
-					d={curve.line}
+					d={segment.line}
 					fill="none"
 					stroke="currentColor"
 					stroke-width="2"
 					vector-effect="non-scaling-stroke"
 				/>
-			{/if}
+			{/each}
 		</svg>
 		<div
 			class="absolute inset-y-0 border-l border-dashed border-foreground/30"
@@ -179,7 +187,7 @@
 			aria-label={m.stock_daily_balance()}
 			aria-valuetext={day +
 				' · ' +
-				(inspected.physical === null ? m.stock_uncounted() : amount(inspected.physical))}
+				(inspected.physical === null ? unknown : amount(inspected.physical))}
 			oninput={(event: Event & { currentTarget: HTMLInputElement }) =>
 				(index = event.currentTarget.valueAsNumber)}
 		/>

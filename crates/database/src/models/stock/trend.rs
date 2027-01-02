@@ -25,7 +25,7 @@ pub enum StockPeriod {
     Year = 365,
 }
 
-/// Physical stock at the end of one day, unknown until the first count.
+/// Physical stock at the end of one day, unknown before the first count or in a different unit.
 #[derive(Debug, sqlx::Type)]
 #[sqlx(type_name = "record")]
 #[cfg_attr(feature = "serde", derive(Serialize))]
@@ -36,7 +36,7 @@ pub struct StockDay {
     pub physical: Option<WideScalar>,
 }
 
-/// Daily balances in chronological order and activity over the selected period.
+/// Daily balances in chronological order and activity in the current unit over the selected period.
 #[derive(Debug, FromRow)]
 #[cfg_attr(feature = "serde", derive(Serialize))]
 #[cfg_attr(feature = "utoipa", derive(utoipa::ToSchema))]
@@ -77,6 +77,7 @@ impl Workshop {
             .bind(period as i32)
             .bind(available)
             .bind(item.unit)
+            .bind(item.figures.physical)
             .fetch_one(transaction.executor())
             .await?)
     }

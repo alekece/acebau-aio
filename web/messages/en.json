@@ -505,6 +505,7 @@
 	"stock_change": "Change",
 	"stock_after": "After",
 	"stock_invalid_count": "Enter zero or a positive quantity. Use a whole number for items counted by the piece.",
+	"stock_past_unknown": "Unknown balance",
 	"stock_trend": "Stock over time",
 	"stock_period": "Period",
 	"stock_days": "{count} days",

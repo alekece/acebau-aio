@@ -754,6 +754,81 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn stock_trend_keeps_only_compatible_days_and_activity_when_a_material_changes_units(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let material = app
+            .create("/api/materials", &json!({"name":"Cord","unit":"metre"}))
+            .await;
+        let id = &material["id"];
+        let catalogue = format!("/api/materials/{id}");
+        let url = format!("/api/stock/material/{id}/trend?days=7");
+        let reference = json!({"kind":"material","id":id});
+
+        workshop(&app, "Hill").await;
+
+        let record = async |operation: &str, quantity: &str, unit: &str, days_ago: i32| {
+            let line = json!({"reference":reference,"unit":unit,"quantity":quantity});
+
+            app.create("/api/stock/movements", &json!({"operation":operation,"lines":[line]}))
+                .await;
+
+            sqlx::query(
+                "UPDATE stock_movements SET occurred_at =
+                 ((current_timestamp AT TIME ZONE 'Europe/Paris')::date - $1::integer) AT TIME ZONE 'Europe/Paris'
+                 WHERE id = (SELECT max(id) FROM stock_movements)",
+            )
+            .bind(days_ago)
+            .execute(&pool)
+            .await
+            .unwrap();
+        };
+        let switch = async |unit: &str| {
+            let changed = app.json("PATCH", &catalogue, &json!({"unit":unit})).await;
+
+            assert_eq!(changed.0, StatusCode::OK, "{}", changed.1);
+        };
+
+        record("count", "0", "metre", 5).await;
+        record("receipt", "10", "metre", 5).await;
+        record("withdraw", "10", "metre", 4).await;
+        switch("piece").await;
+
+        let empty = app.get(&url).await.1;
+
+        assert_eq!(empty["days"][5]["physical"], Value::Null);
+        assert_eq!(empty["days"][6]["physical"], "0");
+        assert_eq!(empty["last_withdrawal"], Value::Null);
+
+        record("receipt", "5", "piece", 3).await;
+
+        let pieces = app.get(&url).await.1;
+
+        assert_eq!(pieces["days"][1]["physical"], Value::Null);
+        assert_eq!(pieces["days"][6]["physical"], "5");
+        assert_eq!(pieces["receipts"], "5");
+        assert_eq!(pieces["withdrawals"], "0");
+        assert_eq!(pieces["cover_days"], Value::Null);
+
+        record("withdraw", "5", "piece", 2).await;
+        switch("metre").await;
+        record("receipt", "2", "metre", 0).await;
+
+        let metres = app.get(&url).await.1;
+        let days = &metres["days"];
+
+        assert_eq!(days[1]["physical"], "10");
+        assert_eq!(days[2]["physical"], "0");
+        assert_eq!(days[3]["physical"], Value::Null);
+        assert_eq!(days[4]["physical"], Value::Null);
+        assert_eq!(days[5]["physical"], Value::Null);
+        assert_eq!(days[6]["physical"], "2");
+        assert_eq!(metres["receipts"], "12");
+        assert_eq!(metres["withdrawals"], "10");
+        assert_eq!(metres["last_withdrawal"], days[2]["date"]);
+        assert_eq!(metres["cover_days"], "1.4");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn packaging_and_fractional_materials_keep_their_own_units_and_bins(pool: PgPool) {
         let app = TestApp::new(pool);
 

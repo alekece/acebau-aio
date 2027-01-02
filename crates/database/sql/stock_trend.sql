@@ -4,7 +4,7 @@ WITH calendar AS (
     SELECT zone, (current_timestamp AT TIME ZONE zone)::date AS today
     FROM calendar
 ), movements AS (
-    SELECT id, (occurred_at AT TIME ZONE zone)::date AS day, operation, quantity,
+    SELECT id, (occurred_at AT TIME ZONE zone)::date AS day, operation, quantity, unit,
            operation IN ('withdraw', 'sale') AS withdrawal
     FROM stock_movements CROSS JOIN period
     WHERE environment_id = $1 AND reference = $2
@@ -14,7 +14,7 @@ WITH calendar AS (
            max(day) FILTER (WHERE withdrawal) AS last_withdrawal,
            max(day) FILTER (WHERE operation = 'sale') AS last_sale
     FROM movements CROSS JOIN period
-    WHERE day <= today
+    WHERE day <= today AND unit = $5
 ), changes AS (
     -- Carry the opening balance into the first day, then keep the last movement on each day.
     SELECT greatest(day, today - ($3 - 1)) AS day, max(id) AS last_id
@@ -28,8 +28,9 @@ WITH calendar AS (
     FROM days LEFT JOIN changes USING (day)
 )
 SELECT ARRAY(
-           SELECT ROW(day, balance::text)
-           FROM closing LEFT JOIN stock_movements USING (id)
+           -- A material can change unit at zero without a new movement. Only today's balance is then known.
+           SELECT ROW(day, CASE WHEN day = today THEN $6::text WHEN unit = $5 THEN balance::text END)
+           FROM closing LEFT JOIN stock_movements USING (id) CROSS JOIN period
            ORDER BY day
        ) AS days,
        receipts::text, withdrawals::text, last_withdrawal, last_sale,
