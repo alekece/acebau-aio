@@ -2,6 +2,7 @@
 
 mod defect;
 mod movement;
+mod trend;
 
 use std::num::NonZeroUsize;
 
@@ -18,6 +19,7 @@ pub use self::{
         StockDefect, StockDefectFilter, StockDefectId, StockDefectPage, StockDefectPatch, StockDefectRecord,
     },
     movement::{BatchOperation, MovementMode, StockBatch, StockEffect, StockError, StockLine, StockPreview},
+    trend::{StockDay, StockPeriod, StockTrend},
 };
 use crate::{
     Connection, Error, Executor, Identity, IsolationLevel, Page, ReadOnlyRepository, Record, SqlCompat, Transaction,

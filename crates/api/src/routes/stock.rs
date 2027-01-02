@@ -10,7 +10,7 @@ use acebau_database::{
         EnvironmentId, FilamentId,
         stock::{
             HistoryPage, MovementMode, MovementOrder, StockBatch, StockCount, StockDetail, StockEdit, StockKind,
-            StockList, StockMovementPage, StockPreview, StockReference, Workshop,
+            StockList, StockMovementPage, StockPeriod, StockPreview, StockReference, StockTrend, Workshop,
         },
     },
     types::NonBlank,
@@ -70,6 +70,19 @@ pub struct StockQuery {
     environment_id: Option<EnvironmentId>,
     /// Required for a printed piece version and forbidden otherwise.
     filament_id: Option<FilamentId>,
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
+pub struct TrendQuery {
+    /// Required unless the workshop is the only one.
+    environment_id: Option<EnvironmentId>,
+    /// Required for a printed piece version and forbidden otherwise.
+    filament_id: Option<FilamentId>,
+    /// Calendar days through today in Europe/Paris. Defaults to 30.
+    #[param(inline, nullable = false)]
+    days: Option<StockPeriod>,
 }
 
 #[derive(Deserialize, utoipa::IntoParams)]
@@ -148,6 +161,34 @@ pub async fn list_stock_movements(
     transaction.commit().await?;
 
     Ok(Json(history))
+}
+
+/// Shows end-of-day physical stock and consumption for a workshop reference.
+#[utoipa::path(
+    get, path = "/api/stock/{kind}/{id}/trend", tag = "stock",
+    params(StockPath, TrendQuery),
+    responses(
+        (status = OK, description = "The daily balances and activity over the period", body = StockTrend),
+        (status = NOT_FOUND, description = "Unknown workshop or reference", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Missing workshop choice or invalid query", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
+    ),
+)]
+pub async fn get_stock_trend(
+    State(mut database): State<Database>,
+    Path(path): Path<StockPath>,
+    Query(query): Query<TrendQuery>,
+) -> Result<Json<StockTrend>, ErrorResponse> {
+    let reference = StockReference::new(path.kind, path.id, query.filament_id)?;
+    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
+    let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
+    let trend = workshop
+        .trend(&mut transaction, reference, query.days.unwrap_or_default())
+        .await?;
+
+    transaction.commit().await?;
+
+    Ok(Json(trend))
 }
 
 /// Checks all lines and returns the projected balances without changing stock or history.
@@ -300,6 +341,93 @@ mod tests {
         let new = json!({"brand":"Lunel", "kind":{"name":"PLA"}, "colour":colour, "shade":"#b9c9b8"});
 
         app.create("/api/filaments", &new).await["id"].clone()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn stock_trend_tracks_daily_physical_balances_and_cover_from_available_stock(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let id = filament(&app, "Mist").await;
+        let url = format!("/api/stock/filament/{id}/trend");
+
+        workshop(&app, "Hill").await;
+
+        let (status, empty) = app.get(&url).await;
+
+        assert_eq!(status, StatusCode::OK, "{empty}");
+        assert_eq!(empty["days"].as_array().unwrap().len(), 30);
+        assert!(
+            empty["days"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .all(|day| day["physical"].is_null())
+        );
+        assert_eq!(empty["cover_days"], Value::Null);
+        assert_eq!(empty["last_withdrawal"], Value::Null);
+        assert_eq!(app.get(&format!("{url}?days=31")).await.1["code"], "invalid_input");
+        assert_eq!(
+            app.get(&format!("{url}?filament_id={id}")).await.1["code"],
+            "invalid_input"
+        );
+        assert_eq!(app.get("/api/stock/filament/0/trend").await.0, StatusCode::NOT_FOUND);
+
+        for (operation, quantity) in [
+            ("count", "1000"),
+            ("receipt", "500"),
+            ("withdraw", "300"),
+            ("reserve", "200"),
+        ] {
+            let line = json!({"reference":{"kind":"filament","id":id},"unit":"gram","quantity":quantity});
+
+            app.create("/api/stock/movements", &json!({"operation":operation,"lines":[line]}))
+                .await;
+        }
+
+        sqlx::query(
+            "UPDATE stock_movements SET occurred_at =
+             ((current_timestamp AT TIME ZONE 'Europe/Paris')::date -
+              CASE operation WHEN 'count' THEN 8 WHEN 'receipt' THEN 7 ELSE 6 END +
+              CASE operation WHEN 'count' THEN time '23:59' ELSE time '00:01' END) AT TIME ZONE 'Europe/Paris'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let trend = app.get(&url).await.1;
+        let days = &trend["days"];
+
+        assert_eq!(days[20]["physical"], Value::Null);
+        assert_eq!(days[21]["physical"], "1000");
+        assert_eq!(days[22]["physical"], "1500");
+        assert_eq!(days[23]["physical"], "1200");
+        assert_eq!(days[29]["physical"], "1200");
+        assert_eq!(trend["unit"], "gram");
+        assert_eq!(trend["receipts"], "500");
+        assert_eq!(trend["withdrawals"], "300");
+        assert_eq!(trend["cover_days"], "100");
+        assert_eq!(trend["last_withdrawal"], days[23]["date"]);
+        assert_eq!(trend["last_sale"], Value::Null);
+
+        for length in [7, 90, 365] {
+            let series = app.get(&format!("{url}?days={length}")).await.1;
+
+            assert_eq!(series["days"].as_array().unwrap().len(), length);
+            assert_eq!(series["days"][length - 1], days[29]);
+            assert_eq!(series["receipts"], if length == 7 { "0" } else { "500" });
+            assert_eq!(series["withdrawals"], "300");
+        }
+
+        sqlx::query("UPDATE stock_movements SET occurred_at = occurred_at - interval '30 days'")
+            .execute(&pool)
+            .await
+            .unwrap();
+
+        let inactive = app.get(&url).await.1;
+
+        assert_eq!(inactive["days"][0]["physical"], "1200");
+        assert_eq!(inactive["withdrawals"], "0");
+        assert_eq!(inactive["cover_days"], Value::Null);
+        assert!(inactive["last_withdrawal"].is_string());
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -626,6 +754,82 @@ mod tests {
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn stock_trend_filters_quantities_but_preserves_the_last_withdrawal_when_units_change(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let material = app
+            .create("/api/materials", &json!({"name":"Cord","unit":"metre"}))
+            .await;
+        let id = &material["id"];
+        let catalogue = format!("/api/materials/{id}");
+        let url = format!("/api/stock/material/{id}/trend?days=7");
+        let reference = json!({"kind":"material","id":id});
+
+        workshop(&app, "Hill").await;
+
+        let record = async |operation: &str, quantity: &str, unit: &str, days_ago: i32| {
+            let line = json!({"reference":reference,"unit":unit,"quantity":quantity});
+
+            app.create("/api/stock/movements", &json!({"operation":operation,"lines":[line]}))
+                .await;
+
+            sqlx::query(
+                "UPDATE stock_movements SET occurred_at =
+                 ((current_timestamp AT TIME ZONE 'Europe/Paris')::date - $1::integer) AT TIME ZONE 'Europe/Paris'
+                 WHERE id = (SELECT max(id) FROM stock_movements)",
+            )
+            .bind(days_ago)
+            .execute(&pool)
+            .await
+            .unwrap();
+        };
+        let switch = async |unit: &str| {
+            let changed = app.json("PATCH", &catalogue, &json!({"unit":unit})).await;
+
+            assert_eq!(changed.0, StatusCode::OK, "{}", changed.1);
+        };
+
+        record("count", "0", "metre", 5).await;
+        record("receipt", "10", "metre", 5).await;
+        record("withdraw", "10", "metre", 4).await;
+        switch("piece").await;
+
+        let empty = app.get(&url).await.1;
+
+        assert_eq!(empty["days"][5]["physical"], Value::Null);
+        assert_eq!(empty["days"][6]["physical"], "0");
+        assert_eq!(empty["last_withdrawal"], empty["days"][2]["date"]);
+
+        record("receipt", "5", "piece", 3).await;
+
+        let pieces = app.get(&url).await.1;
+
+        assert_eq!(pieces["days"][1]["physical"], Value::Null);
+        assert_eq!(pieces["days"][6]["physical"], "5");
+        assert_eq!(pieces["receipts"], "5");
+        assert_eq!(pieces["withdrawals"], "0");
+        assert_eq!(pieces["cover_days"], Value::Null);
+        assert_eq!(pieces["last_withdrawal"], pieces["days"][2]["date"]);
+
+        record("withdraw", "5", "piece", 2).await;
+        switch("metre").await;
+        record("receipt", "2", "metre", 0).await;
+
+        let metres = app.get(&url).await.1;
+        let days = &metres["days"];
+
+        assert_eq!(days[1]["physical"], "10");
+        assert_eq!(days[2]["physical"], "0");
+        assert_eq!(days[3]["physical"], Value::Null);
+        assert_eq!(days[4]["physical"], Value::Null);
+        assert_eq!(days[5]["physical"], Value::Null);
+        assert_eq!(days[6]["physical"], "2");
+        assert_eq!(metres["receipts"], "12");
+        assert_eq!(metres["withdrawals"], "10");
+        assert_eq!(metres["last_withdrawal"], days[4]["date"]);
+        assert_eq!(metres["cover_days"], "1.4");
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
     async fn packaging_and_fractional_materials_keep_their_own_units_and_bins(pool: PgPool) {
         let app = TestApp::new(pool);
 
@@ -818,6 +1022,17 @@ mod tests {
         assert_eq!(destination["history"]["records"][0]["other_environment_name"], "Hill");
         assert_eq!(destination["history"]["records"][0]["change"], "400");
         assert_eq!(destination["item"]["physical"], "450");
+
+        let outbound = app.get(&format!("{target}/trend?environment_id={hill}")).await.1;
+        let inbound = app.get(&format!("{target}/trend?environment_id={valley}")).await.1;
+
+        assert_eq!(outbound["days"][29]["physical"], "1000");
+        assert_eq!(outbound["receipts"], "1000");
+        assert_eq!(outbound["withdrawals"], "100");
+        assert_eq!(outbound["cover_days"], "240");
+        assert_eq!(inbound["days"][29]["physical"], "450");
+        assert_eq!(inbound["receipts"], "0");
+        assert_eq!(inbound["withdrawals"], "0");
 
         let mut reset = line("0");
 

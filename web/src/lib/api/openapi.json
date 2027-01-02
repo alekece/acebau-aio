@@ -13252,6 +13252,111 @@
         }
       }
     },
+    "/api/stock/{kind}/{id}/trend": {
+      "get": {
+        "tags": [
+          "stock"
+        ],
+        "summary": "Shows end-of-day physical stock and consumption for a workshop reference.",
+        "operationId": "get_stock_trend",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/StockKind"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The filament, material, printed piece version or finished variant identifier.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "environment_id",
+            "in": "query",
+            "description": "Required unless the workshop is the only one.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EnvironmentId"
+            }
+          },
+          {
+            "name": "filament_id",
+            "in": "query",
+            "description": "Required for a printed piece version and forbidden otherwise.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FilamentId"
+            }
+          },
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Calendar days through today in Europe/Paris. Defaults to 30.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Calendar days through today in Europe/Paris.",
+              "enum": [
+                "7",
+                "30",
+                "90",
+                "365"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The daily balances and activity over the period",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockTrend"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown workshop or reference",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing workshop choice or invalid query",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Database unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/suppliers": {
       "get": {
         "tags": [
@@ -22933,6 +23038,30 @@
         },
         "additionalProperties": false
       },
+      "StockDay": {
+        "type": "object",
+        "description": "Physical stock at the end of one day, unknown before the first count or in a different unit.",
+        "required": [
+          "date",
+          "physical"
+        ],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "physical": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "StockDefectId": {
         "type": "integer",
         "format": "int64"
@@ -23595,6 +23724,64 @@
           },
           "kind": {
             "$ref": "#/components/schemas/StockKind"
+          }
+        }
+      },
+      "StockTrend": {
+        "type": "object",
+        "description": "Daily balances in chronological order and totals in the current unit over the selected period.",
+        "required": [
+          "days",
+          "unit",
+          "receipts",
+          "withdrawals",
+          "cover_days",
+          "last_withdrawal",
+          "last_sale"
+        ],
+        "properties": {
+          "cover_days": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WideScalar",
+                "description": "Availability divided by daily withdrawals for filaments and materials with consumption."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "days": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockDay"
+            }
+          },
+          "last_sale": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Most recent sale, even before the selected period."
+          },
+          "last_withdrawal": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date",
+            "description": "Most recent withdrawal of this reference, even before a unit change or the selected period."
+          },
+          "receipts": {
+            "$ref": "#/components/schemas/WideScalar"
+          },
+          "unit": {
+            "$ref": "#/components/schemas/MaterialUnit"
+          },
+          "withdrawals": {
+            "$ref": "#/components/schemas/WideScalar",
+            "description": "Withdrawals including sales, excluding transfers, counts and reservations."
           }
         }
       },
