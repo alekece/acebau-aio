@@ -96,8 +96,6 @@ impl Entity for PrintedPieceVersion {
 }
 
 impl ChildOf<PrintedPiece> for PrintedPieceVersion {
-    const PARENT_KEY: &'static str = "printed_piece_id";
-
     fn parent_id(&self) -> Option<PrintedPieceId> {
         Some(self.printed_piece_id)
     }
@@ -106,6 +104,7 @@ impl ChildOf<PrintedPiece> for PrintedPieceVersion {
 impl Versioned for PrintedPieceVersion {
     type Parent = PrintedPiece;
 
+    const PARENT_KEY: &'static str = "printed_piece_id";
     const ITEM_KIND: ItemKind = ItemKind::PrintedPieceVersion;
 
     fn current_version_id(piece: &PrintedPiece) -> Option<PrintedPieceVersionId> {
