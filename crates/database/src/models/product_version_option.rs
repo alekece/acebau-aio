@@ -7,13 +7,14 @@ use std::{
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
-use sqlx::{Postgres, postgres::PgArguments, query::QueryAs};
+use sqlx::{AssertSqlSafe, Postgres, postgres::PgArguments, query::QueryAs};
 use thiserror::Error;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated,
+    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, PreviewDeletion,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
+    impact::IMPACT_ITEMS_SQL,
     models::{
         ProductVariant, ProductVariantError, ProductVariantFilter, ProductVariantValue, ProductVersion,
         ProductVersionId, ReferentialEntryId, ReferentialId,
@@ -498,6 +499,37 @@ impl<C: Connection> Repository<ProductVersionOption> for C {
     }
 }
 
+impl<C: Connection> PreviewDeletion<ProductVersionOption> for C {
+    /// The variants taking a value of this option, including archived variants.
+    async fn deletion_impact(&mut self, id: ProductVersionOptionId) -> Result<Vec<DeletionImpact>, Error> {
+        let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;
+
+        transaction
+            .repository::<ProductVersionOption>()
+            .ensure_exists(id)
+            .await?;
+
+        let variants = transaction
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_option(id))
+            .await?;
+
+        let ids: Vec<_> = variants.into_iter().map(|variant| variant.id).collect();
+
+        let rows = sqlx::query_as(AssertSqlSafe(format!(
+            "WITH {IMPACT_ITEMS_SQL} SELECT *, 'deleted' AS effect, NULL AS field FROM impact_items \
+             WHERE kind = 'product_variant' AND id = ANY($1) ORDER BY label, id",
+        )))
+        .bind(ids)
+        .fetch_all(transaction.executor())
+        .await?;
+
+        transaction.commit().await?;
+
+        Ok(DeletionImpact::from_rows(rows))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -506,9 +538,15 @@ mod tests {
 
     use super::*;
     use crate::{
-        Database,
-        models::{NewReferentialEntry, Product, ProductVersion, Referential, ReferentialEntry},
-        testing::{assert_repository_contract, first_version, name, product, referential, store_environment},
+        Database, ItemKind,
+        models::{
+            NewReferentialEntry, Product, ProductVariantId, ProductVariantPatch, ProductVersion, Referential,
+            ReferentialEntry,
+        },
+        testing::{
+            assert_deletion_impact_contract, assert_repository_contract, first_version, name, product, referential,
+            store_catalogue, store_colours, store_environment, touched,
+        },
     };
 
     thread_local! {
@@ -558,6 +596,91 @@ mod tests {
                 "{values:?}"
             );
         }
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn deleting_an_option_removes_exactly_the_previewed_variants(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let control = store_catalogue(&mut database).await;
+        let option = ProductVersionOptionId(colours.option);
+        let other_version = ProductVersionId(control.product_version);
+        let [cafe, ble] = colours.variants;
+
+        database
+            .repository::<ProductVariant>()
+            .patch(
+                ProductVariantId(ble),
+                ProductVariantPatch {
+                    archived: Some(true),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        let unused = database
+            .repository::<ProductVersionOption>()
+            .insert(&(
+                ProductVersionId(colours.product_version),
+                NewProductVersionOption {
+                    referential_id: ReferentialId(colours.couleur),
+                    name: Some(name("Socle")),
+                    value_ids: Vec::new(),
+                },
+            ))
+            .await
+            .unwrap();
+
+        assert!(matches!(
+            database
+                .repository::<ProductVersionOption>()
+                .child::<ProductVersion>(other_version)
+                .deletion_impact(option)
+                .await,
+            Err(Error::NotFound)
+        ));
+
+        let parents = [
+            (ItemKind::Product, colours.product),
+            (ItemKind::ProductVersion, colours.product_version),
+        ];
+        let expected = [
+            touched(ItemKind::ProductVariant, ble, "FLOOR-BL", &parents, None),
+            touched(ItemKind::ProductVariant, cafe, "FLOOR-CA", &parents, None),
+        ];
+
+        let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await.unwrap();
+
+        assert_eq!(
+            transaction
+                .repository::<ProductVersionOption>()
+                .child::<ProductVersion>(ProductVersionId(colours.product_version))
+                .deletion_impact(option)
+                .await
+                .unwrap(),
+            expected
+        );
+        transaction
+            .repository::<ProductVersionOption>()
+            .delete(option)
+            .await
+            .unwrap();
+
+        let survivors = transaction
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::default())
+            .await
+            .unwrap();
+
+        assert_eq!(
+            survivors.into_iter().map(|variant| variant.id.0).collect::<Vec<_>>(),
+            [control.product_variant]
+        );
+        transaction.rollback().await.unwrap();
+
+        assert_deletion_impact_contract::<ProductVersionOption>(&mut database, Some(unused.id), option, &expected)
+            .await;
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

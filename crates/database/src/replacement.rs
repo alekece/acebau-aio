@@ -100,7 +100,7 @@ mod tests {
     use sqlx::{AssertSqlSafe, PgPool, Postgres};
 
     use crate::{
-        Connection, Database, Effect, Entity, Executor, ItemKind, ReferenceField, Replace,
+        Connection, Database, Effect, Entity, Executor, ItemKind, PreviewDeletion, ReferenceField, Replace,
         models::{
             Collections, Environment, EnvironmentId, Filament, FilamentId, FilamentKinds, File, FileTypes,
             MachineModel, MachineModelId, Material, MaterialCategories, MaterialId, MaterialKind, MaterialUnit,
@@ -260,7 +260,7 @@ mod tests {
     ) where
         E: Entity,
         E::Id: std::fmt::Debug,
-        Database: Replace<E>,
+        Database: Replace<E> + PreviewDeletion<E>,
     {
         let impacts = database.repository::<E>().deletion_impact(id).await.unwrap();
         let mut counts = Vec::with_capacity(links.len());

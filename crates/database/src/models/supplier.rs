@@ -6,8 +6,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, PreviewDeletion, ReadOnlyRepository,
+    Record, Repository, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{Email, NonBlank, PhoneNumber, WebAddress},
 };
@@ -129,7 +129,9 @@ impl<C: Connection> Repository<Supplier> for C {
 
         Ok(())
     }
+}
 
+impl<C: Connection> PreviewDeletion<Supplier> for C {
     /// Its offers, which are part of it.
     async fn deletion_impact(&mut self, id: SupplierId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;

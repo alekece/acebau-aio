@@ -9,7 +9,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    PreviewDeletion, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{CurrentProfiles, FileId, PrintProfile, PrintedPieceVersion, PrintedPieceVersionId},
     types::{NonBlank, Positive},
@@ -302,7 +302,9 @@ impl<C: Connection> Repository<PrintedPiece> for C {
 
         Ok(())
     }
+}
 
+impl<C: Connection> PreviewDeletion<PrintedPiece> for C {
     /// Its versions, which are part of it, each taking its print profiles, and the recipe lines using them, which name
     /// `printed_piece_version_id`.
     async fn deletion_impact(&mut self, id: PrintedPieceId) -> Result<Vec<DeletionImpact>, Error> {

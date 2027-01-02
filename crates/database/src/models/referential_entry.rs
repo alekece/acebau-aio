@@ -17,8 +17,8 @@ use sqlx::{
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Handle, Identity,
-    IsolationLevel, Item, ReadOnlyRepository, Record, Replace, ReplacementError, Repository, SqlCompat, TryPatch,
-    Validated,
+    IsolationLevel, Item, PreviewDeletion, ReadOnlyRepository, Record, Replace, ReplacementError, Repository,
+    SqlCompat, TryPatch, Validated,
     handle::AsRepository,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{Builtin, ProductVariant, ProductVariantFilter, Referential, ReferentialId, ReferentialShape},
@@ -666,7 +666,9 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
 
         transaction.commit().await
     }
+}
 
+impl<C: Connection> PreviewDeletion<ReferentialEntry> for C {
     /// The products taking it as their category or collection, naming `category_id` or `collection_id`, which need
     /// a replacement; the materials, filaments and version files it is cleared from, naming
     /// `category_id`, `kind_id` or `file_type_id`; the options picking it, cleared of it in `value_ids`; and the

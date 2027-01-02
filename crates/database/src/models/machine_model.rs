@@ -7,8 +7,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ReadOnlyRepository, Record, Replace,
-    Repository, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, PreviewDeletion, ReadOnlyRepository,
+    Record, Replace, Repository, Validated,
     impact::IMPACT_ITEMS_SQL,
     types::{NonBlank, NonNegative, Positive},
 };
@@ -141,7 +141,9 @@ impl<C: Connection> Repository<MachineModel> for C {
 
         Ok(())
     }
+}
 
+impl<C: Connection> PreviewDeletion<MachineModel> for C {
     /// Its machines and the print profiles for it, each naming `machine_model_id`.
     async fn deletion_impact(&mut self, id: MachineModelId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;

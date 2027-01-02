@@ -14,8 +14,8 @@ use sqlx::{
 use thiserror::Error;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    TryPatch, Validated,
+    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, PreviewDeletion, ReadOnlyRepository, Record,
+    Repository, SqlCompat, TryPatch, Validated,
     handle::AsRepository,
     models::{
         FilamentId, MaterialId, MaterialUnit, PrintedPieceId, PrintedPieceVersionId, ProductVariant, ProductVariantId,
@@ -535,6 +535,8 @@ impl<C: Connection> Repository<RecipeLine> for C {
         Ok(())
     }
 }
+
+impl<C: Connection> PreviewDeletion<RecipeLine> for C {}
 
 #[cfg(test)]
 mod tests {

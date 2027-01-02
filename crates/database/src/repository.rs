@@ -194,9 +194,12 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
 
     /// Deletes the record `id` for good. Fails with [`Error::NotFound`] when it does not exist.
     fn delete(&mut self, id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
+}
 
-    /// What deleting the record `id` deletes with it, each item with what it takes along, by kind then label: by
-    /// default nothing, so a type whose deletion touches no other record need not implement it. Fails with
+/// A repository that can list the effects of deleting a record. The default is for records whose
+/// deletion touches no other item.
+pub trait PreviewDeletion<E: Entity>: Repository<E> {
+    /// What deleting `id` touches, by kind then label, each item with what it takes along. Fails with
     /// [`Error::NotFound`] when it does not exist, and may fail with [`Error::IsolationLevel`] inside a transaction
     /// weaker than repeatable read.
     fn deletion_impact(&mut self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send

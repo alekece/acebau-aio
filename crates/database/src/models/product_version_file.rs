@@ -10,8 +10,8 @@ use struct_patch::Patch;
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated,
+    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, PreviewDeletion, ReadOnlyRepository, Record,
+    Repository, SqlCompat, Validated,
     handle::AsRepository,
     models::{
         FileId, FileTypes, ProductVersion, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
@@ -238,6 +238,8 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
         Ok(())
     }
 }
+
+impl<C: Connection> PreviewDeletion<ProductVersionFile> for C {}
 
 #[cfg(test)]
 mod tests {

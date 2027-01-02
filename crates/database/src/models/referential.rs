@@ -12,7 +12,7 @@ use sqlx::{
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
+    PreviewDeletion, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{BuiltinReferential, ProductVariant, ProductVariantFilter, ReferentialEntryId},
     types::{Abbreviation, NonBlank},
@@ -334,7 +334,9 @@ impl<C: Connection> Repository<Referential> for C {
 
         Ok(())
     }
+}
 
+impl<C: Connection> PreviewDeletion<Referential> for C {
     /// Its values, which are part of it, and the options using it, each taking the variants taking one of its values.
     /// Fails with [`Error::InvalidValue`] when it is built in.
     async fn deletion_impact(&mut self, id: ReferentialId) -> Result<Vec<DeletionImpact>, Error> {

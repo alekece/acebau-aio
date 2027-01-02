@@ -9,7 +9,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    ReadOnlyRepository, Record, Replace, Repository, SqlCompat, Validated,
+    PreviewDeletion, ReadOnlyRepository, Record, Replace, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{FilamentKinds, ItemOffers, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef},
     types::{NonBlank, Shade},
@@ -232,7 +232,9 @@ impl<C: Connection> Repository<Filament> for C {
 
         Ok(())
     }
+}
 
+impl<C: Connection> PreviewDeletion<Filament> for C {
     /// Its offers, which are part of it, and the recipe lines using it, which name `filament_id`.
     async fn deletion_impact(&mut self, id: FilamentId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;

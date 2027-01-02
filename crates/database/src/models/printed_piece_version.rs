@@ -6,7 +6,7 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ItemKind,
+    ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, ItemKind, PreviewDeletion,
     ReadOnlyRepository, Record, Replace, Repository, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{FileId, PrintProfile, PrintedPiece, PrintedPieceId},
@@ -224,7 +224,9 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
     async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
         PrintedPieceVersion::delete_version(self, id).await
     }
+}
 
+impl<C: Connection> PreviewDeletion<PrintedPieceVersion> for C {
     /// Its print profiles, which are part of it, the recipe lines using it, which name `printed_piece_version_id`, and
     /// its piece when it is the piece's last version.
     async fn deletion_impact(&mut self, id: PrintedPieceVersionId) -> Result<Vec<DeletionImpact>, Error> {
