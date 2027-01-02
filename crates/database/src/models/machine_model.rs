@@ -10,6 +10,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, PreviewDeletion, ReadOnlyRepository,
     Record, Replace, Repository, Validated,
     impact::IMPACT_ITEMS_SQL,
+    repository::Update,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -104,6 +105,21 @@ impl<C: Connection> Repository<MachineModel> for C {
         })
     }
 
+    async fn delete(&mut self, id: MachineModelId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM machine_models WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<MachineModel> for C {
     async fn update(
         &mut self,
         id: MachineModelId,
@@ -127,19 +143,6 @@ impl<C: Connection> Repository<MachineModel> for C {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
-    }
-
-    async fn delete(&mut self, id: MachineModelId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM machine_models WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

@@ -11,6 +11,7 @@ use crate::{
     ReadOnlyRepository, Record, Replace, ReplacementError, Repository, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ProductVersion, ProductVersionId},
+    repository::Update,
     types::{NonBlank, NonNegative, Percentage},
 };
 
@@ -124,27 +125,6 @@ impl<C: Connection> Repository<Environment> for C {
         })
     }
 
-    async fn update(&mut self, id: EnvironmentId, row: Validated<Environment>) -> Result<Record<Environment>, Error> {
-        let query = "UPDATE environments SET \
-                     name = $2, \
-                     electricity_price = $3, \
-                     usage = $4, \
-                     fixed_costs = $5, \
-                     labour_rate = $6 \
-                     WHERE id = $1 RETURNING *";
-
-        sqlx::query_as(query)
-            .bind(id)
-            .bind(&row.name)
-            .bind(row.electricity_price)
-            .bind(row.usage)
-            .bind(row.fixed_costs)
-            .bind(row.labour_rate)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     /// Deletes the environment for good, with its machines and the product versions made there, each as deleting the
     /// version does. Fails with [`ReplacementError::Required`] naming the versions made there that are the current
     /// version of a product with versions made elsewhere: another version of each must become current first.
@@ -195,6 +175,29 @@ impl<C: Connection> Repository<Environment> for C {
         transaction.commit().await?;
 
         Ok(())
+    }
+}
+
+impl<C: Connection> Update<Environment> for C {
+    async fn update(&mut self, id: EnvironmentId, row: Validated<Environment>) -> Result<Record<Environment>, Error> {
+        let query = "UPDATE environments SET \
+                     name = $2, \
+                     electricity_price = $3, \
+                     usage = $4, \
+                     fixed_costs = $5, \
+                     labour_rate = $6 \
+                     WHERE id = $1 RETURNING *";
+
+        sqlx::query_as(query)
+            .bind(id)
+            .bind(&row.name)
+            .bind(row.electricity_price)
+            .bind(row.usage)
+            .bind(row.fixed_costs)
+            .bind(row.labour_rate)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
     }
 }
 

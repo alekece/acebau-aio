@@ -12,6 +12,7 @@ use crate::{
     PreviewDeletion, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{CurrentProfiles, FileField, FileId, PrintProfile, PrintedPieceVersion, PrintedPieceVersionId},
+    repository::Update,
     types::{NonBlank, Positive},
 };
 
@@ -274,6 +275,22 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         Ok(())
     }
 
+    /// Deletes the piece for good, with its versions, their print profiles and the recipe lines using them.
+    async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<PrintedPiece> for C {
     /// Stores the piece's reference and current version. Fails with [`Error::UniqueViolation`] when another piece has
     /// its reference.
     async fn update(
@@ -292,20 +309,6 @@ impl<C: Connection> Repository<PrintedPiece> for C {
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
-    }
-
-    /// Deletes the piece for good, with its versions, their print profiles and the recipe lines using them.
-    async fn delete(&mut self, id: PrintedPieceId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM printed_pieces WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

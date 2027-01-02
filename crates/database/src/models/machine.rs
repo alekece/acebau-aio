@@ -17,6 +17,7 @@ use crate::{
     Connection, Entity, Error, Expandable, Expanded, Identity, PreviewDeletion, ReadOnlyRepository, Record, Repository,
     SqlCompat, Validated,
     models::{Environment, EnvironmentId, MachineModel, MachineModelId},
+    repository::Update,
     types::{NonBlank, NonNegative, Percentage, Positive},
 };
 
@@ -365,6 +366,21 @@ impl<C: Connection> Repository<Machine> for C {
         })
     }
 
+    async fn delete(&mut self, id: MachineId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM machines WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<Machine> for C {
     async fn update(&mut self, id: MachineId, row: Validated<Machine>) -> Result<Record<Machine>, Error> {
         let query = "UPDATE machines SET \
                      nickname = $2, \
@@ -392,19 +408,6 @@ impl<C: Connection> Repository<Machine> for C {
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)
-    }
-
-    async fn delete(&mut self, id: MachineId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM machines WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

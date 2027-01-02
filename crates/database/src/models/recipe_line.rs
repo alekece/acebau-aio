@@ -21,6 +21,7 @@ use crate::{
         FilamentId, MaterialId, MaterialUnit, PrintedPieceId, PrintedPieceVersionId, ProductVariant, ProductVariantId,
         ProductVersionId,
     },
+    repository::Update,
     types::Positive,
 };
 
@@ -491,6 +492,22 @@ impl<C: Connection> Repository<RecipeLine> for C {
         Ok(self.repository::<RecipeLine>().fetch_by_id(id).await?.data)
     }
 
+    /// Deletes the line for good.
+    async fn delete(&mut self, id: RecipeLineId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM recipe_lines WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<RecipeLine> for C {
     async fn update(&mut self, id: RecipeLineId, row: Validated<RecipeLine>) -> Result<Record<RecipeLine>, Error> {
         let mut line = row.into_inner();
         let columns = RecipeElementColumns::from(line.element);
@@ -519,20 +536,6 @@ impl<C: Connection> Repository<RecipeLine> for C {
         line.packaging = material.is_some_and(|material| material.packaging);
 
         Ok(Record { id, data: line })
-    }
-
-    /// Deletes the line for good.
-    async fn delete(&mut self, id: RecipeLineId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM recipe_lines WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

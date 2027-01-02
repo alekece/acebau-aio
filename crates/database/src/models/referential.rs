@@ -15,6 +15,7 @@ use crate::{
     PreviewDeletion, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
     models::{BuiltinReferential, ProductVariant, ProductVariantFilter, ReferentialEntryId},
+    repository::Update,
     types::{Abbreviation, NonBlank},
 };
 
@@ -284,22 +285,6 @@ impl<C: Connection> Repository<Referential> for C {
         })
     }
 
-    /// Renames a referential the user created; its shape is kept. Fails with [`Error::NotFound`] when it does not
-    /// exist, and [`Error::UniqueViolation`] when another referential has the name.
-    async fn update(&mut self, id: ReferentialId, row: Validated<Referential>) -> Result<Record<Referential>, Error> {
-        let name = match &row.kind {
-            ReferentialKind::Custom(name) => Some(name),
-            ReferentialKind::Builtin(_) => None,
-        };
-
-        sqlx::query_as("UPDATE referentials SET name = $2 WHERE id = $1 RETURNING *")
-            .bind(id)
-            .bind(name)
-            .fetch_optional(self.executor())
-            .await?
-            .ok_or(Error::NotFound)
-    }
-
     /// Deletes a referential the user created for good, with its entries, the options using it as their attribute and
     /// the variants taking one of its values. Fails with [`Error::NotFound`] when it does not exist, and
     /// [`Error::InvalidValue`] when it is built in.
@@ -333,6 +318,24 @@ impl<C: Connection> Repository<Referential> for C {
         transaction.commit().await?;
 
         Ok(())
+    }
+}
+
+impl<C: Connection> Update<Referential> for C {
+    /// Renames a referential the user created; its shape is kept. Fails with [`Error::NotFound`] when it does not
+    /// exist, and [`Error::UniqueViolation`] when another referential has the name.
+    async fn update(&mut self, id: ReferentialId, row: Validated<Referential>) -> Result<Record<Referential>, Error> {
+        let name = match &row.kind {
+            ReferentialKind::Custom(name) => Some(name),
+            ReferentialKind::Builtin(_) => None,
+        };
+
+        sqlx::query_as("UPDATE referentials SET name = $2 WHERE id = $1 RETURNING *")
+            .bind(id)
+            .bind(name)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)
     }
 }
 

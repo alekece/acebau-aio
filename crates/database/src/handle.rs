@@ -148,8 +148,7 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         self.connection.insert(new)
     }
 
-    /// See [`Repository::update`].
-    pub fn update(self, id: E::Id, row: Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send {
+    pub(crate) fn update(self, id: E::Id, row: Validated<E>) -> impl Future<Output = Result<Record<E>, Error>> + Send {
         self.connection.update(id, row)
     }
 
@@ -159,6 +158,13 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
     }
 
     /// See [`Repository::patch`].
+    ///
+    /// ```compile_fail
+    /// use acebau_database::{Connection, Database, Entity, models::{ProductVersion, ProductVersionId}};
+    /// async fn overwrite(db: &mut Database, id: ProductVersionId, row: ProductVersion) {
+    ///     db.repository::<ProductVersion>().update(id, row.validate(&()).unwrap()).await.unwrap();
+    /// }
+    /// ```
     pub fn patch(self, id: E::Id, patch: E::Patch) -> impl Future<Output = Result<Record<E>, Error>> + Send
     where
         C: Connection,

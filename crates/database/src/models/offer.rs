@@ -14,6 +14,7 @@ use crate::{
     Transaction, Validated,
     handle::AsRepository,
     models::{Filament, FilamentId, Material, MaterialId, SupplierId},
+    repository::Update,
     types::{NonBlank, NonNegative, Positive, WebAddress},
 };
 
@@ -443,6 +444,22 @@ impl<C: Connection> Repository<Offer> for C {
         Ok(record)
     }
 
+    /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
+    async fn delete(&mut self, id: OfferId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM offers WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<Offer> for C {
     async fn update(&mut self, id: OfferId, row: Validated<Offer>) -> Result<Record<Offer>, Error> {
         let mut transaction = self.begin().await?;
 
@@ -468,20 +485,6 @@ impl<C: Connection> Repository<Offer> for C {
         transaction.commit().await?;
 
         Ok(record)
-    }
-
-    /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
-    async fn delete(&mut self, id: OfferId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM offers WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

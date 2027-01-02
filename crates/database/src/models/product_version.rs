@@ -22,6 +22,7 @@ use crate::{
         Environment, EnvironmentId, FileField, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
         ProductVersionOption,
     },
+    repository::Update,
     types::{NonBlank, NonNegative, Positive},
 };
 
@@ -460,6 +461,16 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(())
     }
 
+    /// Deletes the version for good, with its variants; deleting the product's last version deletes the product. Fails
+    /// with [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
+    /// [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the product's current
+    /// version and the product has others: [`Replace::replace`] deletes it.
+    async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
+        ProductVersion::delete_version(self, id).await
+    }
+}
+
+impl<C: Connection> Update<ProductVersion> for C {
     async fn update(
         &mut self,
         id: ProductVersionId,
@@ -480,14 +491,6 @@ impl<C: Connection> Repository<ProductVersion> for C {
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
-    }
-
-    /// Deletes the version for good, with its variants; deleting the product's last version deletes the product. Fails
-    /// with [`Error::NotFound`] when it does not exist, including when it is deleted meanwhile, and with
-    /// [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the product's current
-    /// version and the product has others: [`Replace::replace`] deletes it.
-    async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
-        ProductVersion::delete_version(self, id).await
     }
 }
 
@@ -639,6 +642,16 @@ mod tests {
         );
     }
 
+    async fn assert_stored_version(connection: &mut impl Connection, expected: &Record<ProductVersion>) {
+        let stored = connection
+            .repository::<ProductVersion>()
+            .fetch_by_id(expected.id)
+            .await
+            .unwrap();
+
+        assert_eq!(&stored, expected);
+    }
+
     #[sqlx::test(migrator = "crate::MIGRATOR")]
     async fn a_version_s_model_is_a_3d_model(pool: PgPool) {
         let mut database = Database::from(pool);
@@ -668,32 +681,119 @@ mod tests {
 
         assert_eq!(modelled.model_file_id, Some(model.id));
 
-        let refused = database
-            .repository::<ProductVersion>()
-            .patch(
-                v1.id,
-                ProductVersionPatch {
-                    model_file_id: Some(Some(notice.id)),
-                    ..Default::default()
-                },
-            )
-            .await;
+        let id = v1.id;
+        let mut expected = v1;
 
-        assert!(
-            matches!(&refused, Err(Error::InvalidValue(error))
-                if error.to_string() == ProductVersionError::InvalidModel.to_string()),
-            "{refused:?}"
-        );
-        assert_eq!(
-            database
-                .repository::<ProductVersion>()
-                .fetch_by_id(v1.id)
-                .await
-                .unwrap()
-                .model_file_id,
-            Some(model.id),
-            "a refused model leaves the stored one"
-        );
+        expected.data.model_file_id = Some(model.id);
+        assert_eq!(modelled, expected);
+        assert_stored_version(&mut database, &expected).await;
+
+        let mut transaction = database.begin().await.unwrap();
+        let locked = transaction.repository::<ProductVersion>().lock(id).await.unwrap();
+        let change = ProductVersionPatch {
+            description: Some(Some(name("Birch"))),
+            ..Default::default()
+        };
+
+        expected.data.description = Some(name("Birch"));
+        assert_eq!(locked.patch(change).await.unwrap(), expected);
+        transaction.commit().await.unwrap();
+        assert_stored_version(&mut database, &expected).await;
+
+        let invalid = ProductVersionPatch {
+            model_file_id: Some(Some(notice.id)),
+            description: Some(Some(name("Should not persist"))),
+            ..Default::default()
+        };
+
+        let assert_refused = |result: Result<Record<ProductVersion>, Error>| {
+            assert!(
+                matches!(&result, Err(Error::InvalidValue(error))
+                    if error.to_string() == ProductVersionError::InvalidModel.to_string()),
+                "{result:?}"
+            );
+        };
+
+        assert_refused(database.repository::<ProductVersion>().patch(id, invalid.clone()).await);
+        assert_stored_version(&mut database, &expected).await;
+
+        let mut transaction = database.begin().await.unwrap();
+        let locked = transaction.repository::<ProductVersion>().lock(id).await.unwrap();
+
+        assert_refused(locked.patch(invalid).await);
+        transaction.commit().await.unwrap();
+        assert_stored_version(&mut database, &expected).await;
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn version_patches_respect_the_parent_and_the_outer_transaction(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let desk = database.repository::<Product>().insert(&product("Desk")).await.unwrap();
+
+        let stool = database
+            .repository::<Product>()
+            .insert(&product("Stool"))
+            .await
+            .unwrap();
+
+        let workshop = store_environment(&mut database, "Workshop").await;
+
+        let original = database
+            .repository::<ProductVersion>()
+            .insert(&(desk.id, first_version(workshop)))
+            .await
+            .unwrap();
+
+        let id = original.id;
+        let change = ProductVersionPatch {
+            description: Some(Some(name("Oak"))),
+            ..Default::default()
+        };
+
+        let wrong_parent = database.repository::<ProductVersion>().child::<Product>(stool.id);
+
+        assert!(matches!(
+            wrong_parent.patch(id, change.clone()).await,
+            Err(Error::NotFound)
+        ));
+        assert_stored_version(&mut database, &original).await;
+
+        let mut transaction = database.begin().await.unwrap();
+        let wrong_parent = transaction.repository::<ProductVersion>().child::<Product>(stool.id);
+
+        assert!(matches!(wrong_parent.lock(id).await, Err(Error::NotFound)));
+        transaction.commit().await.unwrap();
+        assert_stored_version(&mut database, &original).await;
+
+        let mut transaction = database.begin().await.unwrap();
+        let mut expected = original.clone();
+
+        expected.data.description = Some(name("Oak"));
+
+        let patched = transaction
+            .repository::<ProductVersion>()
+            .patch(id, change.clone())
+            .await
+            .unwrap();
+
+        assert_eq!(patched, expected);
+        assert_stored_version(&mut transaction, &expected).await;
+        transaction.rollback().await.unwrap();
+        assert_stored_version(&mut database, &original).await;
+
+        let mut transaction = database.begin().await.unwrap();
+
+        let locked = transaction
+            .repository::<ProductVersion>()
+            .child::<Product>(desk.id)
+            .lock(id)
+            .await
+            .unwrap();
+
+        assert_eq!(locked.patch(change).await.unwrap(), expected);
+        assert_stored_version(&mut transaction, &expected).await;
+        transaction.rollback().await.unwrap();
+        assert_stored_version(&mut database, &original).await;
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]

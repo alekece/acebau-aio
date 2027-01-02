@@ -17,6 +17,7 @@ use crate::{
     models::{
         Collections, ProductCategories, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
     },
+    repository::Update,
     types::{Abbreviation, Code, NonBlank, Positive},
 };
 
@@ -214,6 +215,22 @@ impl<C: Connection> Repository<Product> for C {
         }
     }
 
+    /// Deletes the product for good, with its versions, variants and recipes.
+    async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM products WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<Product> for C {
     async fn update(&mut self, id: ProductId, row: Validated<Product>) -> Result<Record<Product>, Error> {
         sqlx::query_as(
             "UPDATE products SET category_id = $2, collection_id = $3, name = $4, code = $5, current_version_id = \
@@ -229,20 +246,6 @@ impl<C: Connection> Repository<Product> for C {
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
-    }
-
-    /// Deletes the product for good, with its versions, variants and recipes.
-    async fn delete(&mut self, id: ProductId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM products WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

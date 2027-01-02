@@ -10,6 +10,7 @@ use crate::{
     ReadOnlyRepository, Record, Replace, Repository, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{FileField, FileId, PrintProfile, PrintedPiece, PrintedPieceId},
+    repository::Update,
     types::{NonBlank, Positive},
 };
 
@@ -212,6 +213,16 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         Ok(())
     }
 
+    /// Deletes the version for good, with its print profiles, the recipe lines using it; deleting the piece's last
+    /// version deletes the piece. Fails with [`Error::NotFound`] when it does not exist, including when it is deleted
+    /// meanwhile, and with [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the
+    /// piece's current version and the piece has others: [`Replace::replace`] deletes it.
+    async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
+        PrintedPieceVersion::delete_version(self, id).await
+    }
+}
+
+impl<C: Connection> Update<PrintedPieceVersion> for C {
     /// Stores the version's description and file. Fails with [`Error::ForeignKeyViolation`] when the file does not
     /// exist.
     async fn update(
@@ -231,14 +242,6 @@ impl<C: Connection> Repository<PrintedPieceVersion> for C {
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
-    }
-
-    /// Deletes the version for good, with its print profiles, the recipe lines using it; deleting the piece's last
-    /// version deletes the piece. Fails with [`Error::NotFound`] when it does not exist, including when it is deleted
-    /// meanwhile, and with [`ReplacementError::Required`](crate::ReplacementError::Required) naming it when it is the
-    /// piece's current version and the piece has others: [`Replace::replace`] deletes it.
-    async fn delete(&mut self, id: PrintedPieceVersionId) -> Result<(), Error> {
-        PrintedPieceVersion::delete_version(self, id).await
     }
 }
 

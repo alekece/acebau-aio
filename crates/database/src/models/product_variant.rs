@@ -22,6 +22,7 @@ use crate::{
         FileField, FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
         ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
     },
+    repository::Update,
     types::{NonNegative, Positive, Sku},
 };
 
@@ -662,6 +663,22 @@ impl<C: Connection> Repository<ProductVariant> for C {
         })
     }
 
+    /// Deletes the variant for good, with its recipe.
+    async fn delete(&mut self, id: ProductVariantId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM product_variants WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<ProductVariant> for C {
     async fn update(
         &mut self,
         id: ProductVariantId,
@@ -700,20 +717,6 @@ impl<C: Connection> Repository<ProductVariant> for C {
             id,
             data: row.into_inner(),
         })
-    }
-
-    /// Deletes the variant for good, with its recipe.
-    async fn delete(&mut self, id: ProductVariantId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM product_variants WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

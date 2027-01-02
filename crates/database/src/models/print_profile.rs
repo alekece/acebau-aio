@@ -12,6 +12,7 @@ use crate::{
     handle::AsRepository,
     models::{MachineModelId, PrintedPieceVersion, PrintedPieceVersionId},
     replacement::Replacement,
+    repository::Update,
     types::{Positive, Rating},
 };
 
@@ -232,6 +233,21 @@ impl<C: Connection> Repository<PrintProfile> for C {
         })
     }
 
+    async fn delete(&mut self, id: PrintProfileId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM print_profiles WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Update<PrintProfile> for C {
     async fn update(
         &mut self,
         id: PrintProfileId,
@@ -253,19 +269,6 @@ impl<C: Connection> Repository<PrintProfile> for C {
         .fetch_optional(self.executor())
         .await?
         .ok_or(Error::NotFound)
-    }
-
-    async fn delete(&mut self, id: PrintProfileId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM print_profiles WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

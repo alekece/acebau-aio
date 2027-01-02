@@ -23,6 +23,7 @@ use crate::{
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{Builtin, ProductVariant, ProductVariantFilter, Referential, ReferentialId, ReferentialShape},
     replacement::Replacement,
+    repository::Update,
     types::{Code, NonBlank, Shade},
 };
 
@@ -605,27 +606,6 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
         Ok(Record { id, data: entry })
     }
 
-    async fn update(
-        &mut self,
-        id: ReferentialEntryId,
-        row: Validated<ReferentialEntry>,
-    ) -> Result<Record<ReferentialEntry>, Error> {
-        sqlx::query_as(
-            "WITH changed AS ( \
-                 UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5 \
-                 RETURNING *, old.name AS previous \
-             ) SELECT changed.*, relabel_finance(builtin, previous, name) FROM changed",
-        )
-        .bind(id)
-        .bind(&row.name)
-        .bind(row.shape.code())
-        .bind(row.shape.shade())
-        .bind(row.referential_id)
-        .fetch_optional(self.executor())
-        .await?
-        .ok_or(Error::NotFound)
-    }
-
     /// Deletes the entry for good, with the variants taking it as a value; the materials, filaments and version files
     /// using it lose their category, kind or file type, and the options picking it lose that value. Fails with
     /// [`ReplacementError::Required`] naming the products taking it as their category or collection:
@@ -665,6 +645,29 @@ impl<C: Connection> Repository<ReferentialEntry> for C {
             .await?;
 
         transaction.commit().await
+    }
+}
+
+impl<C: Connection> Update<ReferentialEntry> for C {
+    async fn update(
+        &mut self,
+        id: ReferentialEntryId,
+        row: Validated<ReferentialEntry>,
+    ) -> Result<Record<ReferentialEntry>, Error> {
+        sqlx::query_as(
+            "WITH changed AS ( \
+                 UPDATE referential_entries SET name = $2, code = $3, shade = $4 WHERE id = $1 AND referential_id = $5 \
+                 RETURNING *, old.name AS previous \
+             ) SELECT changed.*, relabel_finance(builtin, previous, name) FROM changed",
+        )
+        .bind(id)
+        .bind(&row.name)
+        .bind(row.shape.code())
+        .bind(row.shape.shade())
+        .bind(row.referential_id)
+        .fetch_optional(self.executor())
+        .await?
+        .ok_or(Error::NotFound)
     }
 }
 
