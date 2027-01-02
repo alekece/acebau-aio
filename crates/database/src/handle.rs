@@ -6,8 +6,8 @@ use derive_more::{Deref, DerefMut};
 
 use crate::{
     Child, ChildOf, Connection, CopyFrom, DeletionImpact, Entity, Error, Expandable, Expanded, Identity,
-    IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record, Repository, Selection, Singleton, SummarizedView,
-    Transaction, Validated, View, replacement::Replacement,
+    IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record, Replace, Repository, Selection, Singleton,
+    SummarizedView, Transaction, Validated, View, replacement::Replacement,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -180,12 +180,17 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         self.connection.deletion_impact(id)
     }
 
-    /// See [`Repository::replace`].
+    /// See [`Replace::replace`].
+    ///
+    /// ```compile_fail
+    /// use acebau_database::{Connection, Database, models::{File, FileId}};
+    /// async fn substitute(db: &mut Database, a: FileId, b: FileId) {
+    ///     db.repository::<File>().replace(a, b).await.unwrap();
+    /// }
+    /// ```
     pub fn replace(self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
     where
-        C: Connection,
-        E::Id: Copy + PartialEq + Send,
-        for<'t> Transaction<'t>: Repository<E>,
+        C: Replace<E>,
     {
         self.connection.replace(id, replacement_id)
     }
@@ -351,9 +356,16 @@ impl<E, P> Locked<'_, '_, E, P>
 where
     E: ChildOf<P, Id: PartialEq>,
     P: Entity<Id: PartialEq>,
-    for<'t> Transaction<'t>: Repository<E> + Repository<P>,
+    for<'t> Transaction<'t>: Replace<E> + Repository<P>,
 {
     /// Replaces the locked child with another child of the same parent as [`Child::replace`] does.
+    ///
+    /// ```compile_fail
+    /// use acebau_database::{handle::Locked, models::{RecipeLine, RecipeLineId, ProductVariant}};
+    /// async fn substitute(line: Locked<'_, '_, RecipeLine, ProductVariant>, b: RecipeLineId) {
+    ///     line.replace(b).await.unwrap();
+    /// }
+    /// ```
     pub async fn replace(self, replacement_id: E::Id) -> Result<(), Error> {
         let parent_id = self.row.parent_id().ok_or(Error::NotFound)?;
 

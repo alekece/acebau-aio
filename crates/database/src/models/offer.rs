@@ -10,7 +10,7 @@ use struct_patch::Patch;
 use thiserror::Error;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
+    ChildOf, Connection, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Replace, Repository,
     Transaction, Validated,
     handle::AsRepository,
     models::{Filament, FilamentId, Material, MaterialId, SupplierId},
@@ -470,6 +470,22 @@ impl<C: Connection> Repository<Offer> for C {
         Ok(record)
     }
 
+    /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
+    async fn delete(&mut self, id: OfferId) -> Result<(), Error> {
+        let result = sqlx::query("DELETE FROM offers WHERE id = $1")
+            .bind(id)
+            .execute(self.executor())
+            .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        Ok(())
+    }
+}
+
+impl<C: Connection> Replace<Offer> for C {
     /// Deletes the offer, which nothing refers to, and its price history for good once its replacement is locked until
     /// the transaction ends. Fails with [`Error::NotFound`] when it does not exist, and with
     /// [`ReplacementError::Unknown`](crate::ReplacementError::Unknown) when the replacement is the offer itself or does
@@ -493,20 +509,6 @@ impl<C: Connection> Repository<Offer> for C {
 
         transaction.repository::<Offer>().delete(id).await?;
         transaction.commit().await
-    }
-
-    /// Deletes the offer and its price history for good. Fails with [`Error::NotFound`] when it does not exist.
-    async fn delete(&mut self, id: OfferId) -> Result<(), Error> {
-        let result = sqlx::query("DELETE FROM offers WHERE id = $1")
-            .bind(id)
-            .execute(self.executor())
-            .await?;
-
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        Ok(())
     }
 }
 

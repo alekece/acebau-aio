@@ -8,7 +8,7 @@ use struct_patch::Patch;
 
 use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository, Record,
-    ReplacementError, Repository, Validated,
+    Replace, ReplacementError, Repository, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
@@ -231,7 +231,9 @@ impl<C: Connection> Repository<Environment> for C {
 
         Ok(DeletionImpact::from_rows(rows))
     }
+}
 
+impl<C: Connection> Replace<Environment> for C {
     /// Gives its machines and the product versions made there the replacement environment, then deletes it.
     async fn replace(&mut self, id: EnvironmentId, replacement_id: EnvironmentId) -> Result<(), Error> {
         let mut transaction = self.begin().await?;

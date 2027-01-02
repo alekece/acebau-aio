@@ -41,7 +41,7 @@ pub use crate::{
     page::{OffsetWithoutLimitError, Page, PageQuery},
     record::Record,
     replacement::ReplacementError,
-    repository::{ReadOnlyRepository, Repository},
+    repository::{ReadOnlyRepository, Replace, Repository},
     singleton::Singleton,
     sql::TryFromSql,
     views::{Selection, SummarizedView, View},

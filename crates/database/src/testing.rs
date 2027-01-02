@@ -21,8 +21,8 @@ use time::OffsetDateTime;
 
 use crate::{
     Connection, Database, DeletionImpact, Effect, Entity, Error, Executor, Expandable, Expanded, Identity,
-    IsolationLevel, Item, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, ReplacementError,
-    Repository, Singleton, SummarizedView, Transaction, Validated, View,
+    IsolationLevel, Item, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, Replace,
+    ReplacementError, Repository, Singleton, SummarizedView, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
         NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferential, NewReferentialEntry, Offer,
@@ -442,9 +442,8 @@ pub(crate) async fn assert_replacement_contract<E>(
     unknown: E::Id,
 ) where
     E: Entity,
-    E::Id: Copy + Debug + PartialEq + Send,
-    Database: Repository<E>,
-    for<'a> Transaction<'a>: Repository<E>,
+    E::Id: Debug,
+    Database: Replace<E>,
 {
     let impacts = database.repository::<E>().deletion_impact(id).await.unwrap();
 

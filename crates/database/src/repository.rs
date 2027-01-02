@@ -135,7 +135,14 @@ pub trait ReadOnlyRepository<T: Identity> {
     }
 }
 
-/// The stored records of type `E`, read and written.
+/// The stored records of type `E`, read and written. Replacement requires a separate [`Replace`] implementation.
+///
+/// ```compile_fail
+/// use acebau_database::{Database, Repository, models::{File, FileId}};
+/// async fn substitute(db: &mut Database, a: FileId, b: FileId) {
+///     Repository::<File>::replace(db, a, b).await.unwrap();
+/// }
+/// ```
 pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
     /// Stores a new record. Fails with [`Error::UniqueViolation`] when it would
     /// duplicate a unique value, and [`Error::ForeignKeyViolation`] when it refers to a record that does not exist.
@@ -202,23 +209,12 @@ pub trait Repository<E: Entity>: ReadOnlyRepository<E> {
             Ok(Vec::new())
         }
     }
+}
 
-    /// Gives every item referring to the record `id` the record `replacement_id` instead, then deletes the record for
-    /// good as [`Repository::delete`] does, in one transaction: nothing changes when it fails. By default nothing
-    /// refers to it, so a type whose records nothing refers to need not implement it. Fails with [`Error::NotFound`]
-    /// when the record does not exist, and with [`Error::Replacement`] when the replacement cannot take its place.
-    fn replace(&mut self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send
-    where
-        Self: Connection,
-        E::Id: Copy + PartialEq + Send,
-        for<'t> Transaction<'t>: Repository<E>,
-    {
-        async move {
-            let mut transaction = self.begin().await?;
-
-            transaction.repository::<E>().replacement(id, replacement_id).await?;
-            transaction.repository::<E>().delete(id).await?;
-            transaction.commit().await
-        }
-    }
+/// A repository that can replace one record of type `E` with another.
+pub trait Replace<E: Entity>: Repository<E> {
+    /// Transfers references to `replacement_id` and deletes `id` with its parts in one transaction.
+    /// Fails with [`Error::NotFound`] when `id` does not exist and [`Error::Replacement`] when
+    /// `replacement_id` cannot take its place. On failure both records and their references are unchanged.
+    fn replace(&mut self, id: E::Id, replacement_id: E::Id) -> impl Future<Output = Result<(), Error>> + Send;
 }
