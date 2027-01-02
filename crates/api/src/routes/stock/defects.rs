@@ -336,6 +336,13 @@ mod tests {
         assert_eq!(app.json("POST", &sale, &Value::Null).await.0, StatusCode::NOT_FOUND);
         assert_eq!(app.get(&detail).await.1, sold);
 
+        let trend = app.get(&format!("{detail}/trend")).await.1;
+
+        assert_eq!(trend["days"][29]["physical"], "3");
+        assert_eq!(trend["withdrawals"], "1");
+        assert_eq!(trend["cover_days"], Value::Null);
+        assert_eq!(trend["last_sale"], trend["days"][29]["date"]);
+
         let history = &sold["history"]["records"];
 
         assert_eq!(history[0]["operation"], "sale");

@@ -271,6 +271,7 @@ impl Default for Routes {
                 .routes(routes!(stock::preview_stock_movements))
                 .routes(routes!(stock::get_stock, stock::update_stock_bin))
                 .routes(routes!(stock::count_stock))
+                .routes(routes!(stock::get_stock_trend))
                 .routes(routes!(suppliers::list_suppliers, suppliers::create_supplier))
                 .routes(routes!(
                     suppliers::get_supplier,

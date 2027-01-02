@@ -2362,6 +2362,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/stock/{kind}/{id}/trend': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Shows end-of-day physical stock and consumption for a workshop reference. */
+		get: operations['get_stock_trend'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/suppliers': {
 		parameters: {
 			query?: never;
@@ -5241,6 +5258,12 @@ export interface components {
 			quantity: components['schemas']['NonNegative_Scalar'];
 			unit: components['schemas']['CountUnit'];
 		};
+		/** @description Physical stock at the end of one day, unknown until the first count. */
+		StockDay: {
+			/** Format: date */
+			date: string;
+			physical: components['schemas']['WideScalar'] | null;
+		};
 		/** Format: int64 */
 		StockDefectId: number;
 		/** @description Changes to an existing defect. Omitted fields keep their values. */
@@ -5389,6 +5412,25 @@ export interface components {
 			 */
 			id: number;
 			kind: components['schemas']['StockKind'];
+		};
+		/** @description Daily balances in chronological order and activity over the selected period. */
+		StockTrend: {
+			cover_days: components['schemas']['WideScalar'] | null;
+			days: components['schemas']['StockDay'][];
+			/**
+			 * Format: date
+			 * @description Most recent sale, even before the selected period.
+			 */
+			last_sale: string | null;
+			/**
+			 * Format: date
+			 * @description Most recent withdrawal, even before the selected period.
+			 */
+			last_withdrawal: string | null;
+			receipts: components['schemas']['WideScalar'];
+			unit: components['schemas']['MaterialUnit'];
+			/** @description Withdrawals including sales, excluding transfers, counts and reservations. */
+			withdrawals: components['schemas']['WideScalar'];
 		};
 		/** @description The lowest positive public price excluding VAT meeting both margin targets, or why none is available. */
 		SuggestedPrice:
@@ -15152,6 +15194,64 @@ export interface operations {
 				};
 			};
 			/** @description Missing workshop choice, invalid reference, quantity or unit */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_stock_trend: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+				/** @description Required for a printed piece version and forbidden otherwise. */
+				filament_id?: components['schemas']['FilamentId'];
+				/** @description Calendar days through today in Europe/Paris. Defaults to 30. */
+				days?: '7' | '30' | '90' | '365';
+			};
+			header?: never;
+			path: {
+				kind: components['schemas']['StockKind'];
+				/** @description The filament, material, printed piece version or finished variant identifier. */
+				id: number;
+			};
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description The daily balances and activity over the period */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockTrend'];
+				};
+			};
+			/** @description Unknown workshop or reference */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid query */
 			422: {
 				headers: {
 					[name: string]: unknown;

@@ -69,7 +69,7 @@ export function quantity(value: string | null, unit: StockItem['unit'], partial 
 	if (value === null) return '—';
 	const format = new Intl.NumberFormat(getLocale(), {
 		...(unit === 'piece' ? {} : { style: 'unit', unit: unit === 'metre' ? 'meter' : 'gram' }),
-		maximumFractionDigits: 20
+		maximumFractionDigits: 28
 	});
 	return (partial ? '≥ ' : '') + exactly(format, value);
 }

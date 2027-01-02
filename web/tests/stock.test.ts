@@ -80,7 +80,9 @@ for (const viewport of [
 					item: { physical: '600', available: '600', bin: 'Bac C2', reorder: true },
 					history: { total: 1, records: [{ operation: 'count', change: null, balance: '600' }] }
 				});
-			await expect(page.locator('time')).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT/);
+			await expect(
+				page.getByRole('region', { name: 'Historique des mouvements' }).locator('time')
+			).toHaveAttribute('datetime', /^\d{4}-\d\d-\d\dT/);
 			await expect(page.getByRole('row').filter({ hasText: 'Comptage' })).toContainText(/600\s*g/);
 			await capture(page, info, 'filament');
 			await page.goBack();

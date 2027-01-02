@@ -44,6 +44,7 @@
 		type Tab
 	} from '../../stock.svelte.js';
 	import type { PageData } from './$types';
+	import Trend from './Trend.svelte';
 
 	let {
 		tab,
@@ -103,7 +104,11 @@
 		}, stockResource);
 	}
 
-	const date = new Intl.DateTimeFormat(getLocale(), { dateStyle: 'medium', timeStyle: 'short' });
+	const date = new Intl.DateTimeFormat(getLocale(), {
+		dateStyle: 'medium',
+		timeStyle: 'short',
+		timeZone: 'Europe/Paris'
+	});
 	const view = new TableView({ total: () => detail.history.total }, {}, 'table');
 	type MovementQuery = NonNullable<operations['list_stock_movements']['parameters']['query']>;
 	const movements = $derived.by(() => {
@@ -128,7 +133,7 @@
 		{item.name}
 	</h1>
 	<div
-		class="grid gap-3 {tab === 'products'
+		class="grid gap-3 wrap-anywhere {tab === 'products'
 			? 'grid-cols-3 max-sm:gap-1.5 max-sm:[&_svg:not(button_svg)]:hidden max-sm:[&>div]:p-2'
 			: 'grid-cols-2'}"
 	>
@@ -193,6 +198,7 @@
 			/>
 		</Section>
 	{/if}
+	<Trend {params} movement={item.last_movement_id} />
 	<Section title={m.stock_history()}>
 		<Table.Root>
 			<Table.Header>
