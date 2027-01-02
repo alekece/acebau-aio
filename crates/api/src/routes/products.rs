@@ -1341,16 +1341,9 @@ pub async fn update_product_variant(
 
     let selected = patch.photo_file_id.flatten();
 
-    transaction
-        .repository::<ProductVersion>()
-        .child(product_id)
-        .lock(product_version_id)
-        .await?;
-
     let record = transaction
         .repository::<ProductVariant>()
-        .child(product_version_id)
-        .patch(product_variant_id, patch)
+        .patch_for_product(product_id, product_version_id, product_variant_id, patch)
         .await?;
 
     file_library.check_selection(&mut transaction, selected).await?;
