@@ -14,8 +14,8 @@ use struct_patch::Patch;
 use time::Date;
 
 use crate::{
-    Connection, Entity, Error, Expandable, Expanded, Identity, ReadOnlyRepository, Record, Repository, SqlCompat,
-    Validated,
+    Connection, Entity, Error, Expandable, Expanded, Identity, PreviewDeletion, ReadOnlyRepository, Record, Repository,
+    SqlCompat, Validated,
     models::{Environment, EnvironmentId, MachineModel, MachineModelId},
     types::{NonBlank, NonNegative, Percentage, Positive},
 };
@@ -407,6 +407,8 @@ impl<C: Connection> Repository<Machine> for C {
         Ok(())
     }
 }
+
+impl<C: Connection> PreviewDeletion<Machine> for C {}
 
 #[cfg(test)]
 mod tests {

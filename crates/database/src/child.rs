@@ -1,8 +1,8 @@
 use std::marker::PhantomData;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, IsolationLevel, ReadOnlyRepository, Record,
-    Replace, Repository, Transaction, handle::Locked,
+    Connection, DeletionImpact, Entity, Error, Expandable, Expanded, IsolationLevel, PreviewDeletion,
+    ReadOnlyRepository, Record, Replace, Repository, Transaction, handle::Locked,
 };
 
 /// An entity stored under a record of the entity `P`, its parent, which it names.
@@ -113,8 +113,11 @@ where
         transaction.commit().await
     }
 
-    /// What deleting the child `id` deletes with it, as [`Repository::deletion_impact`] lists it.
-    pub async fn deletion_impact(self, id: E::Id) -> Result<Vec<DeletionImpact>, Error> {
+    /// What deleting the child `id` touches, as [`PreviewDeletion::deletion_impact`] lists it.
+    pub async fn deletion_impact(self, id: E::Id) -> Result<Vec<DeletionImpact>, Error>
+    where
+        for<'t> Transaction<'t>: PreviewDeletion<E>,
+    {
         let mut transaction = self.connection.begin_with(IsolationLevel::RepeatableRead).await?;
 
         transaction

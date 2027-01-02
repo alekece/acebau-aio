@@ -7,7 +7,8 @@ use sqlx::{FromRow, Row, postgres::PgRow};
 use struct_patch::Patch;
 
 use crate::{
-    ChildOf, Connection, Entity, Error, Handle, Identity, ReadOnlyRepository, Record, Replace, Repository, Validated,
+    ChildOf, Connection, Entity, Error, Handle, Identity, PreviewDeletion, ReadOnlyRepository, Record, Replace,
+    Repository, Validated,
     handle::AsRepository,
     models::{MachineModelId, PrintedPieceVersion, PrintedPieceVersionId},
     replacement::Replacement,
@@ -267,6 +268,8 @@ impl<C: Connection> Repository<PrintProfile> for C {
         Ok(())
     }
 }
+
+impl<C: Connection> PreviewDeletion<PrintProfile> for C {}
 
 impl<C: Connection> Replace<PrintProfile> for C {
     /// Deletes the profile only if another profile of the same version can take its place.

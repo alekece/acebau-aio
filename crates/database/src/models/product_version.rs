@@ -16,7 +16,7 @@ use thiserror::Error;
 
 use crate::{
     ChildOf, Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
-    ItemKind, ReadOnlyRepository, Record, Replace, Repository, SqlCompat, Validated, Versioned,
+    ItemKind, PreviewDeletion, ReadOnlyRepository, Record, Replace, Repository, SqlCompat, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{
         Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
@@ -487,7 +487,9 @@ impl<C: Connection> Repository<ProductVersion> for C {
     async fn delete(&mut self, id: ProductVersionId) -> Result<(), Error> {
         ProductVersion::delete_version(self, id).await
     }
+}
 
+impl<C: Connection> PreviewDeletion<ProductVersion> for C {
     /// Its variants, which are part of it, and its product when it is the product's last version.
     async fn deletion_impact(&mut self, id: ProductVersionId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;

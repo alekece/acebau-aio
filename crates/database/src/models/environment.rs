@@ -7,8 +7,8 @@ use sqlx::AssertSqlSafe;
 use struct_patch::Patch;
 
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, ReadOnlyRepository, Record,
-    Replace, ReplacementError, Repository, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Identity, IsolationLevel, Item, PreviewDeletion,
+    ReadOnlyRepository, Record, Replace, ReplacementError, Repository, Validated,
     impact::{IMPACT_ITEMS_SQL, ItemRow},
     models::{ProductVersion, ProductVersionId},
     types::{NonBlank, NonNegative, Percentage},
@@ -196,7 +196,9 @@ impl<C: Connection> Repository<Environment> for C {
 
         Ok(())
     }
+}
 
+impl<C: Connection> PreviewDeletion<Environment> for C {
     /// Its machines and the product versions made there, each naming `environment_id`; a version takes its variants,
     /// and its product when every version of the product is made there.
     async fn deletion_impact(&mut self, id: EnvironmentId) -> Result<Vec<DeletionImpact>, Error> {

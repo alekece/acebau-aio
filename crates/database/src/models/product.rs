@@ -10,8 +10,8 @@ use struct_patch::Patch;
 #[cfg(feature = "utoipa")]
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
-    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Connection, DeletionImpact, Entity, Error, Executor, Handle, Identity, IsolationLevel, PreviewDeletion,
+    ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     handle::AsRepository,
     impact::IMPACT_ITEMS_SQL,
     models::{
@@ -244,7 +244,9 @@ impl<C: Connection> Repository<Product> for C {
 
         Ok(())
     }
+}
 
+impl<C: Connection> PreviewDeletion<Product> for C {
     /// Its versions, which are part of it, each taking its variants.
     async fn deletion_impact(&mut self, id: ProductId) -> Result<Vec<DeletionImpact>, Error> {
         let mut transaction = self.begin_with(IsolationLevel::RepeatableRead).await?;

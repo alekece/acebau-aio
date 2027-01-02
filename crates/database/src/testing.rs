@@ -21,8 +21,8 @@ use time::OffsetDateTime;
 
 use crate::{
     Connection, Database, DeletionImpact, Effect, Entity, Error, Executor, Expandable, Expanded, Identity,
-    IsolationLevel, Item, ItemKind, PageQuery, Parent, ReadOnlyRepository, Record, ReferenceField, Replace,
-    ReplacementError, Repository, Singleton, SummarizedView, Transaction, Validated, View,
+    IsolationLevel, Item, ItemKind, PageQuery, Parent, PreviewDeletion, ReadOnlyRepository, Record, ReferenceField,
+    Replace, ReplacementError, Repository, Singleton, SummarizedView, Transaction, Validated, View,
     models::{
         Environment, EnvironmentId, Filament, File, MaterialId, NewFilament, NewPrintedPiece, NewProduct,
         NewProductVariant, NewProductVersion, NewProductVersionOption, NewReferential, NewReferentialEntry, Offer,
@@ -361,8 +361,8 @@ pub(crate) async fn assert_deletion_impact_contract<E>(
 ) where
     E: Entity,
     E::Id: Copy + Debug + Send,
-    Database: Repository<E>,
-    for<'a> Transaction<'a>: Repository<E>,
+    Database: PreviewDeletion<E>,
+    for<'a> Transaction<'a>: PreviewDeletion<E>,
 {
     if let Some(untouched) = untouched {
         assert_eq!(database.repository::<E>().deletion_impact(untouched).await.unwrap(), []);
@@ -443,7 +443,7 @@ pub(crate) async fn assert_replacement_contract<E>(
 ) where
     E: Entity,
     E::Id: Debug,
-    Database: Replace<E>,
+    Database: Replace<E> + PreviewDeletion<E>,
 {
     let impacts = database.repository::<E>().deletion_impact(id).await.unwrap();
 

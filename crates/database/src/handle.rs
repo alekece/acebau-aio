@@ -6,8 +6,8 @@ use derive_more::{Deref, DerefMut};
 
 use crate::{
     Child, ChildOf, Connection, CopyFrom, DeletionImpact, Entity, Error, Expandable, Expanded, Identity,
-    IsolationLevel, Page, PageQuery, ReadOnlyRepository, Record, Replace, Repository, Selection, Singleton,
-    SummarizedView, Transaction, Validated, View, replacement::Replacement,
+    IsolationLevel, Page, PageQuery, PreviewDeletion, ReadOnlyRepository, Record, Replace, Repository, Selection,
+    Singleton, SummarizedView, Transaction, Validated, View, replacement::Replacement,
 };
 
 /// Access to the values of type `T` through their repository: read them, and write them when they are entities.
@@ -172,10 +172,17 @@ impl<C: Repository<E>, E: Entity> Handle<'_, C, E, AsRepository> {
         self.connection.delete(id)
     }
 
-    /// See [`Repository::deletion_impact`].
+    /// See [`PreviewDeletion::deletion_impact`]. For files, read [`FileUse`](crate::views::FileUse) instead.
+    ///
+    /// ```compile_fail
+    /// use acebau_database::{Connection, Database, models::{File, FileId}};
+    /// async fn preview(db: &mut Database, id: FileId) {
+    ///     db.repository::<File>().deletion_impact(id).await.unwrap();
+    /// }
+    /// ```
     pub fn deletion_impact(self, id: E::Id) -> impl Future<Output = Result<Vec<DeletionImpact>, Error>> + Send
     where
-        C: Connection,
+        C: Connection + PreviewDeletion<E>,
     {
         self.connection.deletion_impact(id)
     }
