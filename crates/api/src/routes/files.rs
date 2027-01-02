@@ -522,12 +522,27 @@ mod tests {
             .await;
 
         sqlx::raw_sql(
-            "CREATE TABLE deletion_guard (file_id bigint REFERENCES files);
+            "CREATE TABLE deletion_guard (file_id bigint CONSTRAINT keep_file REFERENCES files);
             INSERT INTO deletion_guard SELECT id FROM files",
         )
         .execute(&pool)
         .await
         .unwrap();
+
+        assert_ne!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
+        assert_eq!(app.get(&uri).await.1["missing_content"], false);
+        assert_eq!(
+            app.send(Request::get(format!("{uri}/content")).body(Body::empty()).unwrap())
+                .await
+                .2,
+            MODEL,
+            "a rejected database delete must leave the original content intact"
+        );
+
+        sqlx::query("ALTER TABLE deletion_guard ALTER CONSTRAINT keep_file DEFERRABLE INITIALLY DEFERRED")
+            .execute(&pool)
+            .await
+            .unwrap();
 
         assert_ne!(app.delete(&uri).await.0, StatusCode::NO_CONTENT);
         assert_eq!(app.get(&uri).await.1["missing_content"], true);

@@ -292,11 +292,12 @@ impl FileLibrary {
             return Err(ErrorResponse::protected_file());
         }
 
+        transaction.repository::<File>().delete(id).await?;
+
         if owners.len() == 1 {
             self.storage.delete(&file.storage_key).await?;
         }
 
-        transaction.repository::<File>().delete(id).await?;
         transaction.commit().await?;
 
         Ok(())
