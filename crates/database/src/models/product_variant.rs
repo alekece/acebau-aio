@@ -16,11 +16,11 @@ use thiserror::Error;
 
 use crate::{
     ChildOf, Connection, CopyFrom, Entity, Error, Executor, Handle, Identity, ReadOnlyRepository, Record, Repository,
-    SqlCompat, UniqueViolationKind, Validated,
+    SqlCompat, Transaction, UniqueViolationKind, Validated,
     handle::AsRepository,
     models::{
-        FileField, FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
-        ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
+        FileField, FileId, ProductId, ProductVersion, ProductVersionId, ProductVersionOption,
+        ProductVersionOptionFilter, ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
     },
     repository::Update,
     types::{NonNegative, Positive, Sku},
@@ -379,6 +379,106 @@ impl FromRow<'_, PgRow> for ProductVariant {
 }
 
 impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
+    /// Changes a variant as [`Repository::patch`] does. Fails with [`Error::NotFound`] if the product
+    /// has no such version or the version has no such variant.
+    pub async fn patch_for_product(
+        mut self,
+        product: ProductId,
+        version: ProductVersionId,
+        id: ProductVariantId,
+        patch: ProductVariantPatch,
+    ) -> Result<Record<ProductVariant>, Error> {
+        let mut transaction = self.begin().await?;
+
+        transaction
+            .repository::<ProductVersion>()
+            .child(product)
+            .lock(version)
+            .await?;
+
+        let current = transaction
+            .repository::<ProductVariant>()
+            .lock_in_version(version, id)
+            .await?;
+
+        let record = transaction
+            .repository::<ProductVariant>()
+            .patch_locked(id, current, patch)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
+    }
+
+    /// Locks the variant under its already locked version.
+    async fn lock_in_version(
+        mut self,
+        version: ProductVersionId,
+        id: ProductVariantId,
+    ) -> Result<ProductVariant, Error> {
+        sqlx::query("SELECT FROM product_variants WHERE id = $1 AND product_version_id = $2 FOR UPDATE")
+            .bind(id)
+            .bind(version)
+            .fetch_optional(self.executor())
+            .await?
+            .ok_or(Error::NotFound)?;
+
+        Ok(self.fetch_by_id(id).await?.data)
+    }
+
+    async fn validation_context(
+        mut self,
+        current: Option<Record<ProductVariant>>,
+        row: &ProductVariant,
+    ) -> Result<ProductVariantContext, Error> {
+        let id = current.as_ref().map(|record| record.id);
+
+        let current_values = match current {
+            Some(current) => {
+                if let Some(photo) = row.photo_file_id
+                    && Some(photo) != current.photo_file_id
+                {
+                    FileField::Photo.check(&mut **self, photo).await?;
+                }
+
+                Some(current.data.values)
+            }
+            None => None,
+        };
+
+        if current_values.as_ref().is_some_and(|values| {
+            values.len() == row.values.len() && values.iter().all(|value| row.values.contains(value))
+        }) {
+            return Ok(ProductVariantContext {
+                current_values,
+                ..ProductVariantContext::default()
+            });
+        }
+
+        let options = self
+            .repository::<ProductVersionOption>()
+            .find(ProductVersionOptionFilter::from_product_version(row.product_version_id))
+            .await?;
+
+        let variants = self
+            .repository::<ProductVariant>()
+            .find(ProductVariantFilter::from_product_version(row.product_version_id))
+            .await?;
+
+        let taken_values = variants
+            .into_iter()
+            .filter(|variant| Some(variant.id) != id)
+            .map(|variant| variant.data.values)
+            .collect();
+
+        Ok(ProductVariantContext {
+            current_values,
+            options,
+            taken_values,
+        })
+    }
+
     /// Stores `variant` with its values and returns its identifier. Fails with [`Error::UniqueViolation`] when another
     /// variant of its version has its SKU, with [`Error::ForeignKeyViolation`] when its photo is missing or protected,
     /// and with [`Error::InvalidValue`] when its photo is not an image.
@@ -478,6 +578,65 @@ impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
         .await?;
 
         Ok(())
+    }
+}
+
+impl Handle<'_, Transaction<'_>, ProductVariant, AsRepository> {
+    async fn patch_locked(
+        mut self,
+        id: ProductVariantId,
+        current: ProductVariant,
+        patch: ProductVariantPatch,
+    ) -> Result<Record<ProductVariant>, Error> {
+        let mut row = current.clone();
+
+        row.apply(patch);
+
+        let context = self
+            .repository::<ProductVariant>()
+            .validation_context(Some(Record { id, data: current }), &row)
+            .await?;
+
+        let row = row.validate(&context)?;
+
+        self.save(id, row, context.current_values.as_deref()).await
+    }
+
+    async fn save(
+        mut self,
+        id: ProductVariantId,
+        row: Validated<ProductVariant>,
+        current_values: Option<&[ProductVariantValue]>,
+    ) -> Result<Record<ProductVariant>, Error> {
+        let result = sqlx::query(
+            "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, \
+             height = $7, weight = $8, archived = $9 WHERE id = $1 AND product_version_id = $10",
+        )
+        .bind(id)
+        .bind(&row.sku)
+        .bind(row.photo_file_id)
+        .bind(row.price)
+        .bind(row.length)
+        .bind(row.width)
+        .bind(row.height)
+        .bind(row.weight)
+        .bind(row.archived)
+        .bind(row.product_version_id)
+        .execute(self.executor())
+        .await?;
+
+        if result.rows_affected() == 0 {
+            return Err(Error::NotFound);
+        }
+
+        if current_values != Some(row.values.as_slice()) {
+            self.set_values(id, &row.values).await?;
+        }
+
+        Ok(Record {
+            id,
+            data: row.into_inner(),
+        })
     }
 }
 
@@ -593,20 +752,33 @@ impl<C: Connection> Repository<ProductVariant> for C {
     }
 
     async fn lock(&mut self, id: ProductVariantId) -> Result<ProductVariant, Error> {
-        let product_version_id = self
-            .repository::<ProductVariant>()
-            .fetch_by_id(id)
-            .await?
-            .product_version_id;
-
-        Repository::<ProductVersion>::lock(self, product_version_id).await?;
-        sqlx::query("SELECT FROM product_variants WHERE id = $1 FOR UPDATE")
+        let version = sqlx::query_scalar("SELECT product_version_id FROM product_variants WHERE id = $1")
             .bind(id)
             .fetch_optional(self.executor())
             .await?
             .ok_or(Error::NotFound)?;
 
-        Ok(self.repository::<ProductVariant>().fetch_by_id(id).await?.data)
+        Repository::<ProductVersion>::lock(self, version).await?;
+
+        self.repository::<ProductVariant>().lock_in_version(version, id).await
+    }
+
+    async fn patch(
+        &mut self,
+        id: ProductVariantId,
+        patch: ProductVariantPatch,
+    ) -> Result<Record<ProductVariant>, Error> {
+        let mut transaction = self.begin().await?;
+        let current = transaction.repository::<ProductVariant>().lock(id).await?.into_inner();
+
+        let record = transaction
+            .repository::<ProductVariant>()
+            .patch_locked(id, current, patch)
+            .await?;
+
+        transaction.commit().await?;
+
+        Ok(record)
     }
 
     async fn context(
@@ -614,51 +786,14 @@ impl<C: Connection> Repository<ProductVariant> for C {
         id: Option<ProductVariantId>,
         row: &ProductVariant,
     ) -> Result<ProductVariantContext, Error> {
-        let current_values = match id {
-            Some(id) => {
-                let current = self.repository::<ProductVariant>().fetch_by_id(id).await?;
-
-                if let Some(photo) = row.photo_file_id
-                    && Some(photo) != current.photo_file_id
-                {
-                    FileField::Photo.check(self, photo).await?;
-                }
-
-                Some(current.data.values)
-            }
+        let current = match id {
+            Some(id) => Some(self.repository::<ProductVariant>().fetch_by_id(id).await?),
             None => None,
         };
 
-        if current_values.as_ref().is_some_and(|values| {
-            values.len() == row.values.len() && values.iter().all(|value| row.values.contains(value))
-        }) {
-            return Ok(ProductVariantContext {
-                current_values,
-                ..ProductVariantContext::default()
-            });
-        }
-
-        let options = self
-            .repository::<ProductVersionOption>()
-            .find(ProductVersionOptionFilter::from_product_version(row.product_version_id))
-            .await?;
-
-        let variants = self
-            .repository::<ProductVariant>()
-            .find(ProductVariantFilter::from_product_version(row.product_version_id))
-            .await?;
-
-        let taken_values = variants
-            .into_iter()
-            .filter(|variant| Some(variant.id) != id)
-            .map(|variant| variant.data.values)
-            .collect();
-
-        Ok(ProductVariantContext {
-            current_values,
-            options,
-            taken_values,
-        })
+        self.repository::<ProductVariant>()
+            .validation_context(current, row)
+            .await
     }
 
     /// Deletes the variant for good, with its recipe.
@@ -684,37 +819,16 @@ impl<C: Connection> Update<ProductVariant> for C {
     ) -> Result<Record<ProductVariant>, Error> {
         let mut transaction = self.begin().await?;
 
-        let result = sqlx::query(
-            "UPDATE product_variants SET sku = $2, photo_file_id = $3, price = $4, length = $5, width = $6, \
-             height = $7, weight = $8, archived = $9 WHERE id = $1 AND product_version_id = $10",
-        )
-        .bind(id)
-        .bind(&row.sku)
-        .bind(row.photo_file_id)
-        .bind(row.price)
-        .bind(row.length)
-        .bind(row.width)
-        .bind(row.height)
-        .bind(row.weight)
-        .bind(row.archived)
-        .bind(row.product_version_id)
-        .execute(transaction.executor())
-        .await?;
+        let current = transaction.repository::<ProductVariant>().fetch_by_id(id).await?;
 
-        if result.rows_affected() == 0 {
-            return Err(Error::NotFound);
-        }
-
-        transaction
+        let record = transaction
             .repository::<ProductVariant>()
-            .set_values(id, &row.values)
+            .save(id, row, Some(&current.values))
             .await?;
+
         transaction.commit().await?;
 
-        Ok(Record {
-            id,
-            data: row.into_inner(),
-        })
+        Ok(record)
     }
 }
 
@@ -848,6 +962,121 @@ mod tests {
             variants
         );
         assert_eq!(database.repository::<RecipeLine>().fetch_all().await.unwrap(), lines);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn archiving_keeps_the_stored_value_rows(pool: PgPool) {
+        let mut database = Database::from(pool.clone());
+        let colours = store_colours(&mut database).await;
+        let id = ProductVariantId(colours.variants[0]);
+
+        let value_row = || {
+            sqlx::query_scalar::<_, String>("SELECT xmin::text FROM product_variant_values WHERE variant_id = $1")
+                .bind(id)
+                .fetch_one(&pool)
+        };
+
+        let original = value_row().await.unwrap();
+
+        let archived = database
+            .repository::<ProductVariant>()
+            .patch(
+                id,
+                ProductVariantPatch {
+                    archived: Some(true),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+
+        assert!(archived.archived);
+        assert_eq!(value_row().await.unwrap(), original);
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn a_failed_variant_patch_leaves_the_outer_transaction_usable(pool: PgPool) {
+        let mut database = Database::from(pool);
+        let colours = store_colours(&mut database).await;
+        let product = ProductId(colours.product);
+        let version = ProductVersionId(colours.product_version);
+        let id = ProductVariantId(colours.variants[0]);
+        let original = database.repository::<ProductVariant>().fetch_by_id(id).await.unwrap();
+        let other = store_catalogue(&mut database).await;
+        let mut transaction = database.begin().await.unwrap();
+
+        let select = |value_id| ProductVariantPatch {
+            values: Some(vec![ProductVariantValue {
+                option_id: ProductVersionOptionId(colours.option),
+                value_id,
+            }]),
+            archived: Some(true),
+            ..Default::default()
+        };
+
+        for (parent, version) in [
+            (ProductId(other.product), version),
+            (ProductId(other.product), ProductVersionId(other.product_version)),
+        ] {
+            assert!(matches!(
+                transaction
+                    .repository::<ProductVariant>()
+                    .patch_for_product(parent, version, id, select(colours.values[2]))
+                    .await,
+                Err(Error::NotFound)
+            ));
+        }
+
+        assert!(matches!(
+            transaction
+                .repository::<ProductVariant>()
+                .patch_for_product(product, version, id, select(colours.values[1]))
+                .await,
+            Err(Error::UniqueViolation(UniqueViolationKind::VariantValues))
+        ));
+
+        let duplicate = ProductVariantPatch {
+            sku: Some(Sku::new("FLOOR-BL").unwrap()),
+            ..select(colours.values[2])
+        };
+
+        assert!(matches!(
+            transaction
+                .repository::<ProductVariant>()
+                .patch_for_product(product, version, id, duplicate)
+                .await,
+            Err(Error::UniqueViolation(_))
+        ));
+        assert_eq!(
+            transaction
+                .repository::<ProductVariant>()
+                .fetch_by_id(id)
+                .await
+                .unwrap(),
+            original
+        );
+
+        transaction
+            .repository::<ProductVariant>()
+            .patch_for_product(product, version, id, select(colours.values[2]))
+            .await
+            .unwrap();
+
+        let saved = transaction
+            .repository::<ProductVariant>()
+            .fetch_by_id(id)
+            .await
+            .unwrap();
+
+        assert!(saved.archived);
+        assert_eq!(saved.values[0].value_id, colours.values[2]);
+
+        transaction.rollback().await.unwrap();
+
+        assert_eq!(
+            database.repository::<ProductVariant>().fetch_by_id(id).await.unwrap(),
+            original
+        );
     }
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
