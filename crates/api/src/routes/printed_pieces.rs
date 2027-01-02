@@ -3,8 +3,8 @@
 use acebau_database::{
     Connection, Database, DeletionImpact, Expanded, IsolationLevel, Page, PageQuery, Record,
     models::{
-        FileField, NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter,
-        PrintProfileId, PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
+        NewPrintProfile, NewPrintedPiece, NewPrintedPieceVersion, PrintProfile, PrintProfileFilter, PrintProfileId,
+        PrintProfilePatch, PrintedPiece, PrintedPieceId, PrintedPiecePatch, PrintedPieceVersion,
         PrintedPieceVersionFilter, PrintedPieceVersionId, PrintedPieceVersionPatch,
     },
     types::{NonBlank, Positive},
@@ -122,12 +122,9 @@ pub async fn create_printed_piece(
 ) -> Result<(StatusCode, Json<PrintedPieceResponse>), ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    file_library
-        .check_selection(&mut transaction, new.file_id, FileField::PrintedModel)
-        .await?;
-
     let piece = transaction.repository::<PrintedPiece>().expand().insert(&new).await?;
 
+    file_library.check_selection(&mut transaction, new.file_id).await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(piece.into())))
@@ -302,9 +299,7 @@ pub async fn add_printed_piece_version(
         .insert(&(printed_piece_id, new))
         .await?;
 
-    file_library
-        .check_selection(&mut transaction, version.file_id, FileField::PrintedModel)
-        .await?;
+    file_library.check_selection(&mut transaction, version.file_id).await?;
     transaction.commit().await?;
 
     Ok((StatusCode::CREATED, Json(version)))
@@ -335,9 +330,7 @@ pub async fn update_printed_piece_version(
 ) -> Result<Json<PrintedPieceVersionRecord>, ErrorResponse> {
     let mut transaction = database.begin().await?;
 
-    file_library
-        .check_selection(&mut transaction, patch.file_id.flatten(), FileField::PrintedModel)
-        .await?;
+    let selected = patch.file_id.flatten();
 
     let version = transaction
         .repository::<PrintedPieceVersion>()
@@ -345,6 +338,7 @@ pub async fn update_printed_piece_version(
         .patch(printed_piece_version_id, patch)
         .await?;
 
+    file_library.check_selection(&mut transaction, selected).await?;
     transaction.commit().await?;
 
     Ok(Json(version))

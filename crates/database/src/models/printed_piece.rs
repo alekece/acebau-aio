@@ -11,7 +11,7 @@ use crate::{
     Connection, DeletionImpact, Entity, Error, Executor, Expandable, Expanded, Identity, IsolationLevel,
     PreviewDeletion, ReadOnlyRepository, Record, Repository, SqlCompat, Validated,
     impact::IMPACT_ITEMS_SQL,
-    models::{CurrentProfiles, FileId, PrintProfile, PrintedPieceVersion, PrintedPieceVersionId},
+    models::{CurrentProfiles, FileField, FileId, PrintProfile, PrintedPieceVersion, PrintedPieceVersionId},
     types::{NonBlank, Positive},
 };
 
@@ -185,10 +185,15 @@ impl<C: Connection> ReadOnlyRepository<Expanded<PrintedPiece>> for C {
 }
 
 impl<C: Connection> Repository<PrintedPiece> for C {
-    /// Stores a new piece with its version 1, which is current. Fails with [`Error::UniqueViolation`] when another piece
-    /// has its reference, and [`Error::ForeignKeyViolation`] when the file or source version does not exist.
+    /// Stores a new piece with its version 1, which is current. Fails with [`Error::UniqueViolation`] when another
+    /// piece has its reference, and [`Error::ForeignKeyViolation`] when the file is missing or protected or the
+    /// source version does not exist. A file other than a 3MF gives [`Error::InvalidValue`].
     async fn insert(&mut self, new: &NewPrintedPiece) -> Result<Record<PrintedPiece>, Error> {
         let mut transaction = self.begin().await?;
+
+        if let Some(id) = new.file_id {
+            FileField::PrintedModel.check(&mut transaction, id).await?;
+        }
 
         if let Some(source) = new.copy_print_profiles_from {
             transaction

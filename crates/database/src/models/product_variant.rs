@@ -19,7 +19,7 @@ use crate::{
     SqlCompat, UniqueViolationKind, Validated,
     handle::AsRepository,
     models::{
-        FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
+        FileField, FileId, ProductVersion, ProductVersionId, ProductVersionOption, ProductVersionOptionFilter,
         ProductVersionOptionId, ProductVersionOptionsExt, RecipeLine, ReferentialEntryId,
     },
     types::{NonNegative, Positive, Sku},
@@ -381,8 +381,13 @@ impl FromRow<'_, PgRow> for ProductVariant {
 
 impl<C: Connection> Handle<'_, C, ProductVariant, AsRepository> {
     /// Stores `variant` with its values and returns its identifier. Fails with [`Error::UniqueViolation`] when another
-    /// variant of its version has its SKU, and with [`Error::ForeignKeyViolation`] when its photo does not exist.
+    /// variant of its version has its SKU, with [`Error::ForeignKeyViolation`] when its photo is missing or protected,
+    /// and with [`Error::InvalidValue`] when its photo is not an image.
     async fn store(mut self, variant: &ProductVariant) -> Result<ProductVariantId, Error> {
+        if let Some(id) = variant.photo_file_id {
+            FileField::Photo.check(&mut **self, id).await?;
+        }
+
         let id = sqlx::query_scalar(
             "INSERT INTO product_variants \
              (product_version_id, sku, photo_file_id, price, length, width, height, weight, archived) \
@@ -531,11 +536,11 @@ impl<C: Connection> ReadOnlyRepository<ProductVariant> for C {
 }
 
 impl<C: Connection> Repository<ProductVariant> for C {
-    /// Adds a variant to the version, with the SKU it gives. Fails with [`Error::NotFound`] when the version does not
-    /// exist, with [`Error::InvalidValue`] when its values are not one of each option of the version that uses values,
-    /// among those it uses, or it gives no SKU, with [`Error::UniqueViolation`] when another variant of the version
-    /// takes its values or has its SKU, and with [`Error::ForeignKeyViolation`] when its photo or the variant whose
-    /// recipe it starts from does not exist.
+    /// Adds a variant to the version with the given SKU. Fails with [`Error::NotFound`] for a missing version,
+    /// [`Error::InvalidValue`] for a missing SKU, a photo other than an image or values that do not supply one
+    /// allowed value per option that uses values. [`Error::UniqueViolation`] means another variant of the version
+    /// has the same values or SKU. [`Error::ForeignKeyViolation`] means the photo is missing or protected or the
+    /// recipe source does not exist.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVariant),
@@ -611,7 +616,17 @@ impl<C: Connection> Repository<ProductVariant> for C {
         row: &ProductVariant,
     ) -> Result<ProductVariantContext, Error> {
         let current_values = match id {
-            Some(id) => Some(self.repository::<ProductVariant>().fetch_by_id(id).await?.data.values),
+            Some(id) => {
+                let current = self.repository::<ProductVariant>().fetch_by_id(id).await?;
+
+                if let Some(photo) = row.photo_file_id
+                    && Some(photo) != current.photo_file_id
+                {
+                    FileField::Photo.check(self, photo).await?;
+                }
+
+                Some(current.data.values)
+            }
             None => None,
         };
 

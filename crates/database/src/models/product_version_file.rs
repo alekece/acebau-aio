@@ -11,10 +11,11 @@ use struct_patch::Patch;
 use crate::models::referential_entry::schema::ReferentialEntryRef as ReferentialEntryRefSchema;
 use crate::{
     ChildOf, Connection, Entity, Error, Executor, Handle, Identity, PreviewDeletion, ReadOnlyRepository, Record,
-    Repository, SqlCompat, Validated,
+    Repository, SqlCompat, Transaction, Validated,
     handle::AsRepository,
     models::{
-        FileId, FileTypes, ProductVersion, ProductVersionId, ReferentialEntry, ReferentialEntryId, ReferentialEntryRef,
+        FileField, FileId, FileTypes, ProductVersion, ProductVersionId, ReferentialEntry, ReferentialEntryId,
+        ReferentialEntryRef,
     },
 };
 
@@ -121,17 +122,24 @@ impl<C: Connection> Handle<'_, C, ProductVersionFile, AsRepository> {
             .await?
             .ok_or(Error::NotFound)
     }
+}
 
+impl Handle<'_, Transaction<'_>, ProductVersionFile, AsRepository> {
     /// Gives the version `to` a link to each file of the version `from`, with its purpose.
     pub(super) async fn copy_all(mut self, from: ProductVersionId, to: ProductVersionId) -> Result<(), Error> {
-        sqlx::query(
+        let ids = sqlx::query_scalar(
             "INSERT INTO product_version_files (file_id, product_version_id, file_type_id)
-            SELECT file_id, $2, file_type_id FROM product_version_files WHERE product_version_id = $1",
+            SELECT file_id, $2, file_type_id FROM product_version_files WHERE product_version_id = $1
+            RETURNING file_id",
         )
         .bind(from)
         .bind(to)
-        .execute(self.executor())
+        .fetch_all(self.executor())
         .await?;
+
+        for id in ids {
+            FileField::Attachment.check(&mut **self, id).await?;
+        }
 
         Ok(())
     }
@@ -169,13 +177,15 @@ impl<C: Connection> ReadOnlyRepository<ProductVersionFile> for C {
 
 impl<C: Connection> Repository<ProductVersionFile> for C {
     /// Adds a file to the version, adding a type given by name to the file types when they lack it. Fails with
-    /// [`Error::ForeignKeyViolation`] when the version or the file does not exist, or the type is no file type, and
-    /// with [`Error::UniqueViolation`] when the file is already attached to this version.
+    /// [`Error::ForeignKeyViolation`] when the version or file is missing, the file is protected or the type is no
+    /// file type, and with [`Error::UniqueViolation`] when the file is already attached to this version.
     async fn insert(
         &mut self,
         (product_version_id, new): &(ProductVersionId, NewProductVersionFile),
     ) -> Result<Record<ProductVersionFile>, Error> {
         let mut transaction = self.begin().await?;
+
+        FileField::Attachment.check(&mut transaction, new.file_id).await?;
 
         let file_type_id = match &new.file_type {
             Some(file_type) => Some(transaction.repository::<ReferentialEntry>().resolve(file_type).await?),
@@ -204,6 +214,16 @@ impl<C: Connection> Repository<ProductVersionFile> for C {
             id,
             data: file.into_inner(),
         })
+    }
+
+    async fn context(&mut self, id: Option<i64>, row: &ProductVersionFile) -> Result<(), Error> {
+        if let Some(id) = id
+            && self.repository::<ProductVersionFile>().fetch_by_id(id).await?.file_id != row.file_id
+        {
+            FileField::Attachment.check(self, row.file_id).await?;
+        }
+
+        Ok(())
     }
 
     async fn update(

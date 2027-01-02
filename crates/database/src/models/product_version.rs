@@ -19,7 +19,7 @@ use crate::{
     ItemKind, PreviewDeletion, ReadOnlyRepository, Record, Replace, Repository, SqlCompat, Validated, Versioned,
     impact::IMPACT_ITEMS_SQL,
     models::{
-        Environment, EnvironmentId, File, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
+        Environment, EnvironmentId, FileField, FileId, Product, ProductId, ProductVariant, ProductVersionFile,
         ProductVersionOption,
     },
     types::{NonBlank, NonNegative, Positive},
@@ -347,10 +347,10 @@ impl<C: Connection> ReadOnlyRepository<Expanded<ProductVersion>> for C {
 
 impl<C: Connection> Repository<ProductVersion> for C {
     /// Adds a version to the product, numbered after the last number it gave and starting from its current version,
-    /// and makes it current.
-    /// Fails with [`Error::NotFound`] when the product does not exist, with [`Error::InvalidValue`] when its first
-    /// version comes without a labour time, or without an environment while there is not exactly one,
-    /// and with [`Error::ForeignKeyViolation`] when the environment does not exist.
+    /// and makes it current. Fails with [`Error::NotFound`] for a missing product and
+    /// [`Error::ForeignKeyViolation`] for a missing environment or a missing or protected file.
+    /// [`Error::InvalidValue`] means a copied file has an incompatible format or the first version lacks a labour
+    /// time or an environment when there is not exactly one.
     async fn insert(
         &mut self,
         (product_id, new): &(ProductId, NewProductVersion),
@@ -446,13 +446,15 @@ impl<C: Connection> Repository<ProductVersion> for C {
         Ok(Record { id, data: version })
     }
 
-    async fn context(&mut self, _: Option<ProductVersionId>, row: &ProductVersion) -> Result<(), Error> {
-        if let Some(id) = row.model_file_id {
-            let file = self.repository::<File>().for_reference(id).await?;
-
-            if !file.is_3d_model() {
-                return Err(ProductVersionError::InvalidModel.into());
+    async fn context(&mut self, id: Option<ProductVersionId>, row: &ProductVersion) -> Result<(), Error> {
+        if let Some(file_id) = row.model_file_id {
+            if let Some(id) = id
+                && self.repository::<ProductVersion>().fetch_by_id(id).await?.model_file_id == Some(file_id)
+            {
+                return Ok(());
             }
+
+            FileField::AssembledModel.check(self, file_id).await?;
         }
 
         Ok(())
@@ -538,7 +540,7 @@ mod tests {
     use super::*;
     use crate::{
         Database, ItemKind, ReplacementError,
-        models::{NewProductVariant, NewProductVersionFile, ProductPatch, ProductVariant, ReferentialEntryRef},
+        models::{File, NewProductVariant, NewProductVersionFile, ProductPatch, ProductVariant, ReferentialEntryRef},
         testing::{
             assert_deletion_impact_contract, assert_replacement_contract, assert_repository_contract, file,
             first_version, name, product, store_catalogue, store_environment, touched,
