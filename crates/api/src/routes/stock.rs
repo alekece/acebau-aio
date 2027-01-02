@@ -9,8 +9,9 @@ use acebau_database::{
     models::{
         EnvironmentId, FilamentId,
         stock::{
-            HistoryPage, MovementMode, MovementOrder, StockBatch, StockCount, StockDetail, StockEdit, StockKind,
-            StockList, StockMovementPage, StockPeriod, StockPreview, StockReference, StockTrend, Workshop,
+            HistoryPage, MovementMode, MovementOrder, OverviewFilter, PurchaseOrder, StockBatch, StockCount,
+            StockDetail, StockEdit, StockKind, StockList, StockMovement, StockMovementFilter, StockMovementPage,
+            StockOperation, StockOverview, StockPage, StockPeriod, StockPreview, StockReference, StockTrend, Workshop,
         },
     },
     types::NonBlank,
@@ -41,6 +42,29 @@ pub struct WorkshopQuery {
 #[derive(Deserialize, utoipa::IntoParams)]
 #[into_params(parameter_in = Query)]
 #[serde(deny_unknown_fields)]
+pub struct OverviewQuery {
+    /// Required unless the workshop is the only one.
+    environment_id: Option<EnvironmentId>,
+    /// Calendar days through today in Europe/Paris for idle colours. Defaults to 30.
+    #[param(inline, nullable = false)]
+    days: Option<StockPeriod>,
+    /// Rows per panel, capped at 20. Defaults to five.
+    #[param(value_type = Option<usize>, minimum = 1)]
+    limit: Option<NonZeroUsize>,
+    /// How many idle colours to skip.
+    idle_offset: Option<usize>,
+    /// How many supplies to skip.
+    purchase_offset: Option<usize>,
+    /// Order over all supplies to replenish. Defaults to least available first.
+    #[param(inline, nullable = false)]
+    sort: Option<PurchaseOrder>,
+    /// Reverse the selected purchase order.
+    descending: Option<bool>,
+}
+
+#[derive(Deserialize, utoipa::IntoParams)]
+#[into_params(parameter_in = Query)]
+#[serde(deny_unknown_fields)]
 pub struct MovementsQuery {
     /// Required unless the workshop is the only one.
     environment_id: Option<EnvironmentId>,
@@ -50,6 +74,11 @@ pub struct MovementsQuery {
     id: Option<i64>,
     /// Required for a printed piece version and forbidden otherwise.
     filament_id: Option<FilamentId>,
+    /// Match part of the recorded item name, SKU, note or transfer workshop, ignoring case.
+    search: Option<NonBlank>,
+    /// Restrict to one type of movement.
+    #[param(inline, nullable = false)]
+    operation: Option<StockOperation>,
     /// The most movements to return, capped at 20. Defaults to 20.
     #[param(value_type = Option<usize>, minimum = 1)]
     limit: Option<NonZeroUsize>,
@@ -130,6 +159,36 @@ pub async fn list_stock(
     Ok(Json(list))
 }
 
+/// Shows the workshop's alerts, purchase suggestions and idle colours.
+#[utoipa::path(
+    get, path = "/api/stock/overview", tag = "stock",
+    params(OverviewQuery),
+    responses(
+        (status = OK, description = "Workshop counters and one page per panel", body = StockOverview),
+        (status = NOT_FOUND, description = "Unknown workshop", body = ErrorResponse),
+        (status = UNPROCESSABLE_ENTITY, description = "Missing workshop choice or invalid query", body = ErrorResponse),
+        (status = SERVICE_UNAVAILABLE, description = "Database unavailable", body = ErrorResponse),
+    ),
+)]
+pub async fn get_stock_overview(
+    State(mut database): State<Database>,
+    Query(query): Query<OverviewQuery>,
+) -> Result<Json<StockOverview>, ErrorResponse> {
+    let filter = OverviewFilter {
+        environment_id: query.environment_id,
+        period: query.days.unwrap_or_default(),
+        idle_offset: query.idle_offset.unwrap_or_default(),
+        purchases: StockPage {
+            offset: query.purchase_offset.unwrap_or_default(),
+            limit: query.limit.or(NonZeroUsize::new(5)),
+            sort: query.sort,
+            descending: query.descending.unwrap_or_default(),
+        },
+    };
+
+    Ok(Json(database.view::<StockOverview>().overview(filter).await?))
+}
+
 /// Lists a page of workshop movements, including records of deleted references.
 #[utoipa::path(
     get, path = "/api/stock/movements", tag = "stock",
@@ -154,13 +213,15 @@ pub async fn list_stock_movements(
         descending: query.descending.unwrap_or_default(),
     };
 
-    let mut transaction = database.begin_with(IsolationLevel::RepeatableRead).await?;
-    let workshop = Workshop::resolve(&mut transaction, query.environment_id).await?;
-    let history = workshop.history(&mut transaction, reference, page).await?;
+    let filter = StockMovementFilter {
+        environment_id: query.environment_id,
+        reference,
+        operation: query.operation,
+        search: query.search,
+        page: Some(page),
+    };
 
-    transaction.commit().await?;
-
-    Ok(Json(history))
+    Ok(Json(database.repository::<StockMovement>().history(filter).await?))
 }
 
 /// Shows end-of-day physical stock and consumption for a workshop reference.
@@ -341,6 +402,191 @@ mod tests {
         let new = json!({"brand":"Lunel", "kind":{"name":"PLA"}, "colour":colour, "shade":"#b9c9b8"});
 
         app.create("/api/filaments", &new).await["id"].clone()
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn stock_overview_separates_alerts_from_thirty_day_purchases_and_idle_periods(pool: PgPool) {
+        let app = TestApp::new(pool.clone());
+        let workshop_id = workshop(&app, "Hill").await;
+        let amber = filament(&app, "Amber").await;
+        let mist = filament(&app, "Mist").await;
+        let pearl = filament(&app, "Pearl").await;
+        let supplier = app.create("/api/suppliers", &json!({"name":"Zircon"})).await;
+        let url = "/api/stock/overview";
+        let movements = "/api/stock/movements";
+        let line = |id: &Value, quantity: &str| json!({"reference":{"kind":"filament","id":id},"unit":"gram","quantity":quantity});
+
+        filament(&app, "Slate").await;
+
+        for (price, size) in [("20", 1), ("19.99", 5), ("19.99", 2)] {
+            app.create(
+                &format!("/api/filaments/{amber}/offers"),
+                &json!({
+                    "supplier_id":supplier["id"], "lot_price":price, "spools_per_pack":size
+                }),
+            )
+            .await;
+        }
+
+        app.create(
+            movements,
+            &json!({"operation":"count", "lines":[line(&amber, "4250"),line(&mist, "900"),line(&pearl, "300")]}),
+        )
+        .await;
+        app.create(
+            movements,
+            &json!({"operation":"withdraw", "note":"Trial roll", "lines":[line(&amber, "3690"),line(&pearl, "100")]}),
+        )
+        .await;
+        app.create(
+            movements,
+            &json!({"operation":"reserve", "lines":[line(&amber, "100"),line(&mist, "900")]}),
+        )
+        .await;
+
+        sqlx::query(
+            "UPDATE stock_movements SET occurred_at =
+            ((current_timestamp AT TIME ZONE 'Europe/Paris')::date - 7 + time '23:59') AT TIME ZONE 'Europe/Paris'
+            WHERE operation = 'withdraw'",
+        )
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let (status, overview) = app.get(url).await;
+
+        assert_eq!(status, StatusCode::OK, "{overview}");
+        assert_eq!(overview["environment_id"], workshop_id);
+        assert_eq!(overview["filaments"], 3);
+        assert_eq!(overview["materials"], 0);
+        assert_eq!(overview["uncounted"], 1);
+        assert_eq!(overview["idle"]["total"], 1);
+        assert_eq!(overview["heaviest"], "900");
+        assert_eq!(overview["idle"]["records"][0]["item"]["id"], mist);
+
+        let purchases = &overview["purchases"]["records"];
+
+        assert_eq!(purchases[0]["withdrawals"], "0");
+        assert_eq!(purchases[0]["shortfall"], Value::Null);
+        assert_eq!(purchases[0]["purchase"], Value::Null);
+        assert_eq!(purchases[1]["shortfall"], "0");
+        assert_eq!(purchases[1]["purchase"], "0");
+        assert_eq!(purchases[1]["after_receipt"], "200");
+
+        let order = &purchases[2];
+
+        assert_eq!(order["item"]["available"], "460");
+        assert_eq!(order["withdrawals"], "3690");
+        assert_eq!(order["shortfall"], "3230");
+        assert_eq!(order["lots"], "1");
+        assert_eq!(order["lot_size"], "5000");
+        assert_eq!(order["spools"], "5");
+        assert_eq!(order["spools_per_pack"], 5);
+        assert_eq!(order["purchase"], "5000");
+        assert_eq!(order["after_receipt"], "5460");
+
+        let week = app
+            .get(&format!("{url}?days=7&limit=1&idle_offset=1&sort=name"))
+            .await
+            .1;
+
+        assert_eq!(week["idle"]["total"], 3);
+        assert_eq!(week["idle"]["next"], 2);
+        assert_eq!(week["heaviest"], "900");
+        assert_eq!(week["idle"]["records"][0]["item"]["id"], amber);
+        assert_eq!(week["purchases"]["records"][0], *order);
+        assert_eq!(week["purchases"]["next"], 1);
+
+        let last = app
+            .get(&format!(
+                "{url}?limit=1&purchase_offset=2&sort=available&descending=true"
+            ))
+            .await
+            .1;
+
+        assert_eq!(last["purchases"]["total"], 3);
+        assert_eq!(last["purchases"]["records"][0]["item"]["id"], mist);
+        assert_eq!(last["purchases"]["next"], Value::Null);
+        assert_eq!(
+            app.get(&format!("{url}?days=8")).await.0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+
+        let matches = app
+            .get(&format!("{movements}?search=ROLL&operation=withdraw&sort=name&limit=1"))
+            .await
+            .1;
+
+        assert_eq!(matches["total"], 2);
+        assert_eq!(matches["records"][0]["reference"]["id"], amber);
+        assert_eq!(
+            app.get(&format!("{movements}?search=mist&operation=reserve")).await.1["total"],
+            1
+        );
+        assert_eq!(
+            app.get(&format!("{movements}?search=mist&operation=withdraw")).await.1["total"],
+            0
+        );
+
+        let receipt = json!({"operation":"receipt", "lines":[line(&amber, order["purchase"].as_str().unwrap())]});
+
+        app.create(movements, &receipt).await;
+        assert_eq!(app.get(url).await.1["filaments"], 2);
+        assert_eq!(
+            app.get(&format!("/api/stock/filament/{amber}")).await.1["item"]["available"],
+            "5460"
+        );
+
+        let annex = workshop(&app, "Annex").await;
+        let other = app.get(&format!("{url}?environment_id={annex}")).await.1;
+
+        assert_eq!(app.get(url).await.0, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(other["filaments"], 0);
+        assert_eq!(other["uncounted"], 4);
+        assert_eq!(other["idle"]["total"], 0);
+    }
+
+    #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
+    async fn stock_overview_rounds_up_the_best_material_lot_and_distinguishes_a_missing_offer(pool: PgPool) {
+        let app = TestApp::new(pool);
+        let material = app
+            .create("/api/materials", &json!({"name":"Cord", "unit":"metre"}))
+            .await;
+        let supplier = app.create("/api/suppliers", &json!({"name":"Glint"})).await;
+        let path = format!("/api/materials/{}/offers", material["id"]);
+        let url = "/api/stock/overview";
+        let line = json!({"reference":{"kind":"material","id":material["id"]},"unit":"metre","quantity":"5.0001"});
+
+        workshop(&app, "Hill").await;
+
+        for operation in ["count", "withdraw"] {
+            app.create("/api/stock/movements", &json!({"operation":operation,"lines":[line]}))
+                .await;
+        }
+
+        let overview = app.get(url).await.1;
+        let missing = &overview["purchases"]["records"][0];
+
+        assert_eq!(overview["materials"], 1);
+        assert_eq!(missing["shortfall"], "5.0001");
+        assert_eq!(missing["lot_size"], Value::Null);
+        assert_eq!(missing["purchase"], Value::Null);
+        assert_eq!(missing["after_receipt"], Value::Null);
+
+        for (price, size) in [("1", "1"), ("2", "2.5")] {
+            app.create(
+                &path,
+                &json!({"supplier_id":supplier["id"], "lot_price":price, "quantity_per_lot":size}),
+            )
+            .await;
+        }
+
+        let order = &app.get(url).await.1["purchases"]["records"][0];
+
+        assert_eq!(order["spools"], Value::Null);
+        assert_eq!(order["lot_size"], "2.5");
+        assert_eq!(order["lots"], "3");
+        assert_eq!(order["purchase"], "7.5");
     }
 
     #[sqlx::test(migrator = "acebau_database::MIGRATOR")]
@@ -793,6 +1039,11 @@ mod tests {
         record("withdraw", "10", "metre", 4).await;
         switch("piece").await;
 
+        let order = &app.get("/api/stock/overview").await.1["purchases"]["records"][0];
+
+        assert_eq!(order["withdrawals"], "0");
+        assert_eq!(order["shortfall"], Value::Null);
+
         let empty = app.get(&url).await.1;
 
         assert_eq!(empty["days"][5]["physical"], Value::Null);
@@ -1120,6 +1371,11 @@ mod tests {
         for (operation, reorder, grams, units) in [("reserve", true, "1000", "0"), ("release", false, "1100", "1")] {
             app.create(url, &json!({"operation":operation,"lines":[colour("100"),boxes]}))
                 .await;
+
+            let overview = app.get("/api/stock/overview").await.1;
+
+            assert_eq!(overview["filaments"], usize::from(reorder));
+            assert_eq!(overview["materials"], usize::from(reorder));
 
             for (kind, available) in [("filament", grams), ("material", units)] {
                 let group = &app.get(&format!("/api/stock/{kind}")).await.1["groups"][0];

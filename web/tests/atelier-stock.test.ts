@@ -234,7 +234,7 @@ for (const viewport of [
 test('Back keeps the workshop chosen in Atelier when returning to Stock', async ({ page, api }) => {
 	await workshop(api, 'Atelier principal');
 	await workshop(api, 'Annexe');
-	await page.goto('/stock');
+	await page.goto('/stock?tab=filaments');
 	await choose(page, 'Environnement', 'Atelier principal');
 	await page.getByRole('searchbox').fill('Solène');
 	await page.getByRole('link', { name: 'Produits', exact: true }).click();

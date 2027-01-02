@@ -1,13 +1,8 @@
-WITH calendar AS (
-    SELECT 'Europe/Paris' AS zone
-), period AS (
-    SELECT zone, (current_timestamp AT TIME ZONE zone)::date AS today
-    FROM calendar
+WITH period AS (
+    SELECT (current_timestamp AT TIME ZONE 'Europe/Paris')::date AS today
 ), movements AS (
-    SELECT id, (occurred_at AT TIME ZONE zone)::date AS day, operation,
-           CASE WHEN unit = $5 THEN quantity END AS quantity,
-           operation IN ('withdraw', 'sale') AS withdrawal
-    FROM stock_movements CROSS JOIN period
+    SELECT id, day, operation, CASE WHEN unit = $5 THEN quantity END AS quantity, withdrawal
+    FROM stock_activity
     WHERE environment_id = $1 AND reference = $2
 ), activity AS (
     SELECT coalesce(sum(quantity) FILTER (WHERE operation = 'receipt' AND day > today - $3::integer), 0) AS receipts,

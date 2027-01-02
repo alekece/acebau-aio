@@ -1,49 +1,33 @@
 <script lang="ts">
 	import CircleCheckIcon from '@lucide/svelte/icons/circle-check';
-	import HistoryIcon from '@lucide/svelte/icons/history';
 	import LockIcon from '@lucide/svelte/icons/lock';
 	import ScanEyeIcon from '@lucide/svelte/icons/scan-eye';
 	import SettingsIcon from '@lucide/svelte/icons/settings';
 	import Big from 'big.js';
-	import { getAbortSignal, untrack } from 'svelte';
+	import { untrack } from 'svelte';
 	import { toast } from 'svelte-sonner';
 
 	import { resolve } from '$app/paths';
 	import { api } from '#lib/api/client.js';
 	import { ApiError } from '#lib/api/errors.js';
-	import type { operations } from '#lib/api/schema.js';
 	import { Autosave } from '#lib/autosave.svelte.js';
-	import EmptyRow from '#lib/components/EmptyRow.svelte';
 	import Figure from '#lib/components/Figure.svelte';
 	import IconButton from '#lib/components/IconButton.svelte';
 	import QuantityInput from '#lib/components/QuantityInput.svelte';
 	import Section from '#lib/components/Section.svelte';
 	import ShownValue from '#lib/components/ShownValue.svelte';
-	import SortableHead from '#lib/components/SortableHead.svelte';
 	import SwatchDot from '#lib/components/SwatchDot.svelte';
-	import TablePagination from '#lib/components/TablePagination.svelte';
 	import Thumbnail from '#lib/components/Thumbnail.svelte';
 	import * as Field from '#lib/components/ui/field/index.js';
 	import { Input } from '#lib/components/ui/input/index.js';
-	import * as Table from '#lib/components/ui/table/index.js';
 	import { display } from '#lib/display.svelte.js';
-	import { euros, exactly } from '#lib/format.js';
 	import { m } from '#lib/paraglide/messages.js';
-	import { getLocale } from '#lib/paraglide/runtime.js';
-	import { TableView } from '#lib/table-view.svelte.js';
 	import { quantityUnits } from '../../../components/materials.js';
 	import { photoOf } from '../../../products/products.js';
 	import Defects from '../../Defects.svelte';
-	import { severities } from '../../defects.js';
-	import { operations as movementLabels } from '../../movements.js';
-	import {
-		availability,
-		quantity,
-		stockResource,
-		stockRows,
-		type Tab
-	} from '../../stock.svelte.js';
+	import { availability, quantity, stockResource, type Tab } from '../../stock.svelte.js';
 	import type { PageData } from './$types';
+	import MovementHistory from '../../MovementHistory.svelte';
 	import Trend from './Trend.svelte';
 
 	let {
@@ -103,27 +87,6 @@
 			}
 		}, stockResource);
 	}
-
-	const date = new Intl.DateTimeFormat(getLocale(), {
-		dateStyle: 'medium',
-		timeStyle: 'short',
-		timeZone: 'Europe/Paris'
-	});
-	const view = new TableView({ total: () => detail.history.total }, {}, 'table');
-	type MovementQuery = NonNullable<operations['list_stock_movements']['parameters']['query']>;
-	const movements = $derived.by(() => {
-		const signal = getAbortSignal();
-		const selection: MovementQuery = {
-			...params.query,
-			...params.path,
-			sort: view.sort?.column as MovementQuery['sort'],
-			descending: view.sort?.descending
-		};
-		return stockRows(detail.history.records, view, (offset, limit) => {
-			const query = { ...selection, offset, limit };
-			return ApiError.unwrap(api.GET('/api/stock/movements', { params: { query }, signal }));
-		});
-	});
 </script>
 
 <div class="flex min-w-0 flex-col gap-5 p-4 md:p-6">
@@ -199,68 +162,5 @@
 		</Section>
 	{/if}
 	<Trend {params} movement={item.last_movement_id} />
-	<Section title={m.stock_history()}>
-		<Table.Root>
-			<Table.Header>
-				<Table.Row>
-					<SortableHead {view} column="date" label={m.stock_date()} />
-					<SortableHead {view} column="movement" label={m.stock_movement()} />
-					<SortableHead {view} column="change" label={m.stock_change()} end />
-					<SortableHead {view} column="balance" label={m.stock_after()} end />
-				</Table.Row>
-			</Table.Header>
-			<Table.Body>
-				{#await movements}
-					<Table.Row>
-						<Table.Cell colspan={4} role="status">{m.stock_loading()}</Table.Cell>
-					</Table.Row>
-				{:then rows}
-					{#each rows as row (row.id)}
-						{const sign = $derived(row.change === null ? 0 : new Big(row.change).cmp(0))}
-						<Table.Row>
-							<Table.Cell>
-								<time datetime={row.occurred_at}>{date.format(new Date(row.occurred_at))}</time>
-							</Table.Cell>
-							<Table.Cell class="wrap-anywhere whitespace-normal">
-								{movementLabels[row.operation]()}
-								{#if row.operation === 'reserve' || row.operation === 'release'}
-									· {quantity(row.quantity, row.unit)}
-								{:else if row.severity}
-									· {severities[row.severity]()}
-								{/if}
-								{#if row.other_environment_name}
-									{sign > 0 ? '←' : '→'} {row.other_environment_name}
-								{/if}
-								{#if row.lot_cost !== null}
-									· {m.stock_lot_cost()} {exactly(euros(), row.lot_cost)}
-								{/if}
-								{#if row.note}<span class="block text-xs text-muted-foreground">
-										{row.note}
-									</span>{/if}
-							</Table.Cell>
-							<Table.Cell
-								class="text-right tabular-nums {sign < 0
-									? 'text-destructive'
-									: sign > 0
-										? 'text-success'
-										: ''}"
-							>
-								{sign > 0 ? '+' : ''}{quantity(row.change, row.unit)}
-							</Table.Cell>
-							<Table.Cell class="text-right tabular-nums">
-								{quantity(row.balance, row.unit)}
-							</Table.Cell>
-						</Table.Row>
-					{:else}
-						<EmptyRow columns={4} icon={HistoryIcon} label={m.stock_no_history()} />
-					{/each}
-				{:catch error}
-					<Table.Row>
-						<Table.Cell colspan={4} role="alert">{ApiError.message(error)}</Table.Cell>
-					</Table.Row>
-				{/await}
-			</Table.Body>
-		</Table.Root>
-		<TablePagination {view} list="movements" />
-	</Section>
+	<MovementHistory query={{ ...params.query, ...params.path }} initial={detail.history} />
 </div>

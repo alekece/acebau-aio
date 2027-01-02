@@ -274,6 +274,7 @@ mod tests {
         let group = &app.get("/api/stock/product_variant").await.1["groups"][0];
 
         assert_eq!(group["defects"], 2);
+        assert_eq!(app.get("/api/stock/overview").await.1["defects"], 2);
         assert_eq!(group["available"], "1");
         assert_eq!(
             app.get(&format!("{DEFECTS}?product_id={}", product["id"])).await.1["records"],

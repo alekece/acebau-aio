@@ -42,6 +42,7 @@
 		items,
 		environments = [],
 		transfer = false,
+		receipt,
 		missingOnly = false,
 		onclose,
 		onsaved
@@ -50,6 +51,8 @@
 		items: StockItem[];
 		environments?: Environment[];
 		transfer?: boolean;
+		/** Suggested receipt in the reference unit. Null starts a receipt with no estimate. */
+		receipt?: string | null;
 		missingOnly?: boolean;
 		onclose: () => void;
 		onsaved: () => void;
@@ -84,8 +87,16 @@
 		return { id: ++sequence, item, cost: '' };
 	}
 
-	let lines = $state<Line[]>(untrack(() => (items.length ? items.map(line) : [line()])));
-	let operation = $state<Movement>(untrack(() => (transfer ? 'transfer' : 'count')));
+	let lines = $state<Line[]>(
+		untrack(() => {
+			const rows = items.length ? items.map(line) : [line()];
+			if (receipt != null) rows[0].amount = receipt;
+			return rows;
+		})
+	);
+	let operation = $state<Movement>(
+		untrack(() => (transfer ? 'transfer' : receipt !== undefined ? 'receipt' : 'count'))
+	);
 	let source = $state(untrack(() => environmentId));
 	const destinations = $derived(environments.filter((entry) => entry.id !== source));
 	let destination = $derived(
@@ -295,6 +306,10 @@
 							value={operation}
 							disabled={missingOnly}
 							onValueChange={(value) => {
+								if (operation === 'receipt' && receipt != null && value !== 'receipt')
+									for (const row of lines)
+										if (row.amount === receipt && row.item && key(row.item) === key(items[0]))
+											row.amount = undefined;
 								operation = value as Movement;
 								note = '';
 							}}

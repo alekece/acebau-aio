@@ -600,9 +600,8 @@ export interface paths {
 		options?: never;
 		head?: never;
 		/**
-		 * Changes the fields the body holds and keeps the others; `null` clears the link. A filament offer has no brand. A change of lot price
-		 *     joins the offer's price history. A filament's lot stays a spool of 1 kg. An empty JSON object changes nothing and
-		 *     answers the offer as it is.
+		 * Changes the supplied fields and keeps the others. A null link clears it. A filament offer has no brand.
+		 *     The price and its history refer to one 1 kg spool. Changing the number of spools per pack preserves both.
 		 */
 		patch: operations['update_filament_offer'];
 		trace?: never;
@@ -2310,6 +2309,23 @@ export interface paths {
 		patch?: never;
 		trace?: never;
 	};
+	'/api/stock/overview': {
+		parameters: {
+			query?: never;
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		/** Shows the workshop's alerts, purchase suggestions and idle colours. */
+		get: operations['get_stock_overview'];
+		put?: never;
+		post?: never;
+		delete?: never;
+		options?: never;
+		head?: never;
+		patch?: never;
+		trace?: never;
+	};
 	'/api/stock/{kind}': {
 		parameters: {
 			query?: never;
@@ -3184,7 +3200,7 @@ export interface components {
 		FilamentId: number;
 		/** @description An offer of a filament with its price history. */
 		FilamentOfferResponse: components['schemas']['OfferResponse'] & {
-			/** @description Every lot price it has had, from its first, each with the day it took it. */
+			/** @description Every price per kilogram from the first, with its effective date. */
 			price_history: components['schemas']['OfferPrice'][];
 		};
 		/** @description The fields of a filament to change; a field left out keeps its value, and `null` clears an optional one. */
@@ -3339,6 +3355,18 @@ export interface components {
 		FiscalCategory: 'bic_goods' | 'bic_services' | 'bnc_services';
 		/** @description A bank account number in electronic format, without spaces. */
 		Iban: string;
+		/** @description A colour physically present with no withdrawals in the selected period. */
+		IdleFilament: {
+			item: components['schemas']['StockItem'];
+			range: components['schemas']['NonBlank'];
+		};
+		IdleFilamentPage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['IdleFilament'][];
+			/** @description How many values the whole list holds. */
+			total: number;
+		};
 		/** @description Amounts in euros. Missing charges and unfiled months leave net income and its average unknown. */
 		Indicators: {
 			complete_income?: components['schemas']['WidePrice'] | null;
@@ -3783,11 +3811,12 @@ export interface components {
 			note?: components['schemas']['NonBlank'] | null;
 			shade: components['schemas']['Shade'];
 		};
-		/** @description An offer to create for a filament, which the route creating it names: a lot of one spool of 1 kg. */
+		/** @description An offer for a filament priced per kilogram and sold in packs of 1 kg spools. */
 		NewFilamentOffer: {
 			link?: components['schemas']['WebAddress'] | null;
 			/** @description The price of one spool of 1 kg. */
 			lot_price: components['schemas']['NonNegative_Price'];
+			spools_per_pack?: components['schemas']['Positive_i32'] | null;
 			supplier_id: components['schemas']['SupplierId'];
 		};
 		/** @description A material to create. */
@@ -3988,13 +4017,11 @@ export interface components {
 		Offer: {
 			brand?: components['schemas']['NonBlank'] | null;
 			link?: components['schemas']['WebAddress'] | null;
-			/** @description The price of one lot. */
+			/** @description The price of one material lot or one 1 kg spool of filament. */
 			lot_price: components['schemas']['NonNegative_Price'];
-			/**
-			 * @description How much of the item one lot holds, in the item's unit, such as 10 for a 10 m roll of a material counted in
-			 *     metres, or 1000 for a 1 kg spool of filament, counted in grams.
-			 */
+			/** @description The quantity covered by the price, in the item's unit. Always 1000 for a filament, counted in grams. */
 			quantity_per_lot: components['schemas']['Positive_Scalar'];
+			spools_per_pack: components['schemas']['Positive_i32'] | null;
 			supplier_id: components['schemas']['SupplierId'];
 		};
 		/**
@@ -4007,6 +4034,7 @@ export interface components {
 			link?: components['schemas']['WebAddress'] | null;
 			lot_price?: components['schemas']['NonNegative_Price'];
 			quantity_per_lot?: components['schemas']['Positive_Scalar'];
+			spools_per_pack?: components['schemas']['Positive_i32'] | null;
 			supplier_id?: components['schemas']['SupplierId'];
 		};
 		/** @description A lot price and quantity per lot an offer has had, from the day it took them. */
@@ -5399,9 +5427,42 @@ export interface components {
 			| 'defect_updated'
 			| 'defect_removed'
 			| 'sale';
+		/** @description Workshop counters across all references, and a page from each list. */
+		StockOverview: {
+			/** @description Finished units set aside for a defect. */
+			defects: number;
+			environment_id: components['schemas']['EnvironmentId'];
+			/** @description Colours and materials at their respective purchase thresholds. */
+			filaments: number;
+			heaviest: components['schemas']['WideScalar'] | null;
+			idle: components['schemas']['IdleFilamentPage'];
+			materials: number;
+			purchases: components['schemas']['StockPurchasePage'];
+			uncounted: number;
+		};
 		/** @description The effect of every line in request order. */
 		StockPreview: {
 			lines: components['schemas']['StockEffect'][];
+		};
+		/** @description A supply at its purchase threshold. Quantities use the item's unit. */
+		StockPurchase: {
+			after_receipt: components['schemas']['WideScalar'] | null;
+			item: components['schemas']['StockItem'];
+			lot_size: components['schemas']['WideScalar'] | null;
+			lots: components['schemas']['WideScalar'] | null;
+			purchase: components['schemas']['WideScalar'] | null;
+			shortfall: components['schemas']['WideScalar'] | null;
+			spools: components['schemas']['WideScalar'] | null;
+			spools_per_pack: components['schemas']['Positive_i32'] | null;
+			/** @description Consumption in the last 30 days. */
+			withdrawals: components['schemas']['WideScalar'];
+		};
+		StockPurchasePage: {
+			/** @description The offset of the following page; absent on the last page. */
+			next?: number;
+			records: components['schemas']['StockPurchase'][];
+			/** @description How many values the whole list holds. */
+			total: number;
 		};
 		/** @description A catalogue identifier, paired with a filament only for a printed piece version. */
 		StockReference: {
@@ -14785,12 +14846,27 @@ export interface operations {
 				id?: number;
 				/** @description Required for a printed piece version and forbidden otherwise. */
 				filament_id?: components['schemas']['FilamentId'];
+				/** @description Match part of the recorded item name, SKU, note or transfer workshop, ignoring case. */
+				search?: components['schemas']['NonBlank'];
+				/** @description Restrict to one type of movement. */
+				operation?:
+					| 'count'
+					| 'receipt'
+					| 'withdraw'
+					| 'reserve'
+					| 'release'
+					| 'transfer'
+					| 'reset'
+					| 'defect_reported'
+					| 'defect_updated'
+					| 'defect_removed'
+					| 'sale';
 				/** @description The most movements to return, capped at 20. Defaults to 20. */
 				limit?: number;
 				/** @description How many movements to skip. Defaults to zero. */
 				offset?: number;
 				/** @description Order over the whole selection. By default the latest recorded movement comes first. */
-				sort?: 'date' | 'movement' | 'change' | 'balance';
+				sort?: 'date' | 'name' | 'movement' | 'change' | 'balance';
 				/** @description Reverse the selected sort order. */
 				descending?: boolean;
 			};
@@ -14945,6 +15021,68 @@ export interface operations {
 				};
 			};
 			/** @description Missing workshop choice or invalid movement */
+			422: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Database unavailable */
+			503: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+		};
+	};
+	get_stock_overview: {
+		parameters: {
+			query?: {
+				/** @description Required unless the workshop is the only one. */
+				environment_id?: components['schemas']['EnvironmentId'];
+				/** @description Calendar days through today in Europe/Paris for idle colours. Defaults to 30. */
+				days?: '7' | '30' | '90' | '365';
+				/** @description Rows per panel, capped at 20. Defaults to five. */
+				limit?: number;
+				/** @description How many idle colours to skip. */
+				idle_offset?: number;
+				/** @description How many supplies to skip. */
+				purchase_offset?: number;
+				/** @description Order over all supplies to replenish. Defaults to least available first. */
+				sort?: 'name' | 'available';
+				/** @description Reverse the selected purchase order. */
+				descending?: boolean;
+			};
+			header?: never;
+			path?: never;
+			cookie?: never;
+		};
+		requestBody?: never;
+		responses: {
+			/** @description Workshop counters and one page per panel */
+			200: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['StockOverview'];
+				};
+			};
+			/** @description Unknown workshop */
+			404: {
+				headers: {
+					[name: string]: unknown;
+				};
+				content: {
+					'application/json': components['schemas']['ErrorResponse'];
+				};
+			};
+			/** @description Missing workshop choice or invalid query */
 			422: {
 				headers: {
 					[name: string]: unknown;

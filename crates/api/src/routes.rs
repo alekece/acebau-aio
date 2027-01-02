@@ -258,6 +258,7 @@ impl Default for Routes {
                     settings::update_business_settings
                 ))
                 .routes(routes!(stock::list_stock))
+                .routes(routes!(stock::get_stock_overview))
                 .routes(routes!(
                     stock::defects::list_stock_defects,
                     stock::defects::report_stock_defect

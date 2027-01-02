@@ -55,6 +55,7 @@ mod tests {
         Database, Entity, Executor,
         models::{FilamentId, MaterialId, OfferItem},
         testing::{assert_view_contract, name, offer, store_offer_dependencies},
+        types::Positive,
     };
 
     #[sqlx::test(migrator = "crate::MIGRATOR")]
@@ -84,6 +85,7 @@ mod tests {
 
         let spool = Offer {
             item: OfferItem::Filament(FilamentId(1)),
+            spools_per_pack: Some(Positive::new(1).unwrap()),
             supplier_id: allshop,
             ..offer(dec!(16.99), dec!(1000))
         };
